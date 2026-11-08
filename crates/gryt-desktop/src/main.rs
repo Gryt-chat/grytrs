@@ -803,7 +803,7 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                 .gap(px(2.0))
                                 .child(
                                     div()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_size(px(t::TEXT_SM))
                                         .text_color(rgb(t::TEXT))
                                         .child(name),
@@ -1004,7 +1004,7 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                                 // `.gmc-nm`: 16px at weight 800.
                                 div()
                                     .text_size(px(16.0))
-                                    .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                    .font_family(t::FONT_BODY_EXTRABOLD).font_weight(gpui::FontWeight::EXTRA_BOLD)
                                     .text_color(rgb(t::TEXT))
                                     .child(row.name.clone()),
                             )
@@ -1213,7 +1213,7 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
                                         .pt(px(2.0))
                                         .pb(px(6.0))
                                         .text_size(px(t::TEXT_XS))
-                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                                         .text_color(rgb(t::MUTED))
                                         .child(format!("{} \u{2014} {count}", title.to_uppercase())),
                                 )
@@ -1391,7 +1391,7 @@ fn server_rail(
                                         .when(item.failed, |d| d.border_color(rgb(t::WARNING_9)))
                                         .cursor_pointer()
                                         .text_size(px(t::TEXT_XS))
-                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(rgb(t::TEXT))
                                         .child(t::initial(&item.name)),
                                 )
@@ -2028,6 +2028,7 @@ fn main() {
     }
 
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
+        icons::load_fonts(cx);
         composer::bind_keys(cx);
         bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);

@@ -46,7 +46,7 @@ fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement 
                     div()
                         .flex_1()
                         .text_size(px(t::TEXT_SM))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(t::NEUTRAL_12))
                         .child(title.to_string()),
                 )
@@ -112,7 +112,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .text_size(px(t::TEXT_XS))
                         .child(
                             div()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
                                 .child(m.who().to_string()),
                         )
@@ -263,7 +263,7 @@ fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                         .child(
                                             div()
                                                 .text_size(px(t::TEXT_SM))
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(who),
                                         )
                                         .child(div().flex_1())

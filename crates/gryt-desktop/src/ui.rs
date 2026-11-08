@@ -100,7 +100,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
         .px(px(size.px()))
         .rounded(px(t::RADIUS_CONTROL))
         .text_size(px(size.text()))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(text))
         .cursor_pointer();
     if let Some(fill) = fill {
@@ -188,7 +188,7 @@ pub fn avatar_frame(side: f32) -> Div {
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
-        .font_weight(gpui::FontWeight::MEDIUM)
+        .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
 }
 
 /// `Badge`: `min-w-5 rounded-full px-1.5 py-0.5 text-[0.65rem] leading-none
@@ -218,7 +218,7 @@ pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
         .bg(rgb(fill))
         // 0.65rem at a 16px root.
         .text_size(px(10.4))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(ink));
     if ring {
         d = d.border_2().border_color(rgb(t::BG));
