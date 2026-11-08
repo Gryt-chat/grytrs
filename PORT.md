@@ -50,7 +50,7 @@ the size of the job is written down rather than discovered.
 - [ ] `NameTag`, `BotTag`, `PresenceDot`, `GameIcon`, `GroupFace`
 - [ ] `ChatEditorBar`, `ComposerFormatBar`, `composerLexical`
 - [ ] `MentionAutocomplete`
-- [ ] system rows — `MessageRow`'s joined and left lines
+- [x] system rows — `MessageRow`'s joined and left lines
 - [ ] `MlsNoticeLine`, `NotEncryptedPopover`, `SecurityNoticeBanner`
 - [ ] `LocalHistoryProblem`, `UnreachableServer`, `ServerLoadingStates`
 - [ ] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
