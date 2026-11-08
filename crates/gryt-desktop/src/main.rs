@@ -603,16 +603,29 @@ fn spawn_session(
     );
     shared.lock().expect("ui state").status = format!("connecting to {host}");
 
+    let secret = identity.secret_bytes();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("runtime");
         rt.block_on(async move {
+            // Tokens belong to one connection, so a reconnect is a fresh
+            // session on the same key. Backoff caps at 30s: a server that is
+            // down stays down, and hammering it does not help.
+            let mut backoff = 1u64;
+            loop {
+            let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
             let mut session = Session::new(identity, &nickname);
-            if let Some(code) = invite {
+            if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }
+            {
+                let mut st = shared.lock().expect("ui state");
+                st.failed = false;
+                st.latency_ms = None;
+            }
+            let shared = shared.clone();
             let result =
                 transport::run(&host, secure, &mut session, &mut commands, |s, event| {
                     let mut st = shared.lock().expect("ui state");
@@ -686,10 +699,19 @@ fn spawn_session(
                     true
                 })
                 .await;
-            if let Err(e) = result {
-                let mut st = shared.lock().expect("ui state");
-                st.status = e.to_string();
-                st.failed = true;
+            match result {
+                // on_event returned false, which only this client decides.
+                Ok(()) => return,
+                Err(e) => {
+                    {
+                        let mut st = shared.lock().expect("ui state");
+                        st.status = format!("{e} — retrying in {backoff}s");
+                        st.failed = true;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
+                    backoff = (backoff * 2).min(30);
+                }
+            }
             }
         });
     });
