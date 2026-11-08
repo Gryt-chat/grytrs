@@ -106,3 +106,39 @@ citation.
 `Xwayland` is present but no compositor is installed, and there is no GPU
 passthrough. So compilation and linking are testable here; opening a window,
 frame rates and memory are not. Those need a desktop session on real hardware.
+
+## Why gryt-voice cannot be built on Windows
+
+Not the toolchain. I installed LLVM on the assumption that the blocker was the
+missing compiler, and that was wrong.
+
+With clang 23.1.5 present, `voice_helper.c` compiles cleanly (deprecation
+warnings about `strtok` only). The build then dies in `native/core/net.c`:
+
+```
+native/core/net.c:6:10: fatal error: 'netdb.h' file not found
+```
+
+`net.c` includes `netdb.h`, `pthread.h`, `sys/socket.h`, `sys/time.h` and
+`unistd.h`, and there is no `_WIN32` branch anywhere in `native/core/`. The file
+says so itself, on line 17:
+
+```c
+/* shortcut: POSIX sockets only; Windows needs Winsock here before the desktop
+   app can use the native path. */
+```
+
+So the native voice path is Linux and macOS today. `build-helper.mjs` already
+lists the Windows libraries (`ws2_32`, `ole32`, `winmm`), which is what made it
+look supported: the link flags are staged for a port that has not happened.
+
+### What it would take
+
+Porting `net.c`: Winsock2 instead of BSD sockets (`WSAStartup`, `closesocket`,
+`SOCKET` rather than `int fd`), Windows threads or a pthreads shim for the
+receive thread, and `select`/timeout handling that differs. A few hundred lines
+touched in one file, in `packages/voice`, which is not a review-required path.
+
+Until then, real voice on the Windows client is blocked on that port, and the
+GPUI client's halos stay synthetic there. On Linux the binary exists and its
+output already matches the parser.
