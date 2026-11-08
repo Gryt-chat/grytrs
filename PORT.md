@@ -40,7 +40,10 @@ the size of the job is written down rather than discovered.
 - [ ] `UnreadScroller` — the sidebar's jump-to-next-unread
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
-- [ ] `EmojiText`, `EmojiList`, `EmojiPicker`, `EmojiAutocomplete`
+- [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
+- [ ] `EmojiText`, `EmojiList`, `EmojiAutocomplete` — custom and server emoji
+- [ ] the picker's own search box: this client has one text field and the
+      composer is it, so the box shows the query rather than taking it
 - [ ] `AttachmentGrid`, `ImageAttachment`, `MessageAttachment`, `FileCard`
 - [ ] `ChatMediaPlayer`, `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
 - [ ] `LinkEmbed`, `LinkPreviewCard`, `EmbedRenderers`, `EmbedConsent`

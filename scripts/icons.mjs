@@ -67,6 +67,15 @@ const WANTED = [
   "SignOut:fill",
   "At:bold",
   "CopySimple:bold",
+  "Smiley:bold",
+  "HandWaving:bold",
+  "PawPrint:bold",
+  "ForkKnife:bold",
+  "AirplaneTilt:bold",
+  "SoccerBall:bold",
+  "Lightbulb:bold",
+  "Heart:bold",
+  "Flag:bold",
 ];
 
 const kebab = (name) =>
