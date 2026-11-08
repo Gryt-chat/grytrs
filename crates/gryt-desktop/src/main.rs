@@ -31,6 +31,23 @@ const AVATAR: f32 = 32.0;
 const HALO_MAX: f32 = 14.0;
 const ROW_H: f32 = 52.0;
 const MESSAGE_H: f32 = 44.0;
+const GROUPED_H: f32 = 22.0;
+const PAGE: u32 = 50;
+
+/// Local wall-clock, which is what a chat line wants. The offset is the OS's,
+/// so this is a dependency rather than arithmetic: a tz database is not ours.
+fn clock(m: &Message) -> String {
+    match m.created_at_ms() {
+        Some(ms) => chrono::DateTime::from_timestamp_millis(ms)
+            .map(|utc| {
+                chrono::DateTime::<chrono::Local>::from(utc)
+                    .format("%H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default(),
+        None => String::new(),
+    }
+}
 
 #[derive(Default, Clone)]
 pub struct Shared {
@@ -43,6 +60,10 @@ pub struct Shared {
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
+    /// A fetch with `before` prepends instead of replacing, and a short answer
+    /// means there is nothing older to ask for.
+    pub loading_older: bool,
+    pub exhausted: bool,
 }
 
 #[derive(Clone)]
@@ -93,11 +114,39 @@ impl Client {
     }
 
     fn open_channel(&self, id: &str) {
-        self.shared.lock().expect("ui state").open = Some(id.to_string());
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.open = Some(id.to_string());
+            st.messages.clear();
+            st.loading_older = false;
+            st.exhausted = false;
+        }
         let _ = self.commands.send(Command::FetchHistory {
             conversation_id: id.to_string(),
-            limit: 50,
+            limit: PAGE,
         });
+    }
+
+    fn load_older(&self) {
+        let (open, oldest) = {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.loading_older || st.exhausted {
+                return;
+            }
+            let oldest = st.messages.first().map(|m| m.message_id.clone());
+            st.loading_older = true;
+            (st.open.clone(), oldest)
+        };
+        match (open, oldest) {
+            (Some(conversation_id), Some(before)) => {
+                let _ = self.commands.send(Command::FetchBefore {
+                    conversation_id,
+                    limit: PAGE,
+                    before,
+                });
+            }
+            _ => self.shared.lock().expect("ui state").loading_older = false,
+        }
     }
 }
 
@@ -218,6 +267,35 @@ fn messages_pane(
                         .child(title),
                 ),
         )
+        .child(if !view.exhausted && !empty {
+            div()
+                .id("older")
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(28.0))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::ACCENT))
+                        .child(if view.loading_older {
+                            "Loading…"
+                        } else {
+                            "Load older messages"
+                        }),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.load_older();
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        } else {
+            div().h(px(0.0)).into_any_element()
+        })
         .child(if empty {
             div()
                 .flex()
@@ -241,33 +319,58 @@ fn messages_pane(
                         .filter_map(|ix| msgs.get(ix).cloned().map(|m| (ix, m)))
                         .map(|(ix, m)| {
                             let system = m.is_system;
-                            div()
+                            // A run by one person collapses into one header.
+                            let grouped = ix
+                                .checked_sub(1)
+                                .and_then(|p| msgs.get(p))
+                                .is_some_and(|prev| m.groups_with(prev));
+                            let row = div()
                                 .id(ix)
                                 .flex()
                                 .flex_col()
                                 .justify_center()
                                 .px_4()
-                                .h(px(MESSAGE_H))
-                                .child(
-                                    div()
-                                        .text_size(px(10.0))
-                                        .text_color(rgb(if system {
-                                            t::MUTED
-                                        } else {
-                                            t::ACCENT_LIGHT
-                                        }))
-                                        .child(if system {
-                                            "system".to_string()
-                                        } else {
-                                            m.who().to_string()
-                                        }),
-                                )
-                                .child(
+                                .h(px(if grouped { GROUPED_H } else { MESSAGE_H }));
+                            if grouped {
+                                return row.child(
                                     div()
                                         .text_size(px(12.0))
-                                        .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
+                                        .text_color(rgb(t::TEXT))
                                         .child(m.body().to_string()),
-                                )
+                                );
+                            }
+                            row.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(if system {
+                                                t::MUTED
+                                            } else {
+                                                t::ACCENT_LIGHT
+                                            }))
+                                            .child(if system {
+                                                "system".to_string()
+                                            } else {
+                                                m.who().to_string()
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(9.0))
+                                            .text_color(rgb(t::MUTED))
+                                            .child(clock(&m)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
+                                    .child(m.body().to_string()),
+                            )
                         })
                         .collect()
                 }),
@@ -534,7 +637,18 @@ fn spawn_session(
                                 })
                                 .collect();
                         }
-                        Event::History(ms) => st.messages = ms,
+                        Event::History(ms) => {
+                            if st.loading_older {
+                                st.exhausted = ms.len() < PAGE as usize;
+                                st.loading_older = false;
+                                let mut older = ms;
+                                older.extend(st.messages.drain(..));
+                                st.messages = older;
+                            } else {
+                                st.exhausted = ms.len() < PAGE as usize;
+                                st.messages = ms;
+                            }
+                        }
                         Event::Message(m) => {
                             if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 st.messages.push(m);

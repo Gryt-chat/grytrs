@@ -61,7 +61,10 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     FetchHistory { conversation_id: String, limit: u32 },
+    /// Older than a message id, for scrollback.
+    FetchBefore { conversation_id: String, limit: u32, before: String },
     Send { conversation_id: String, text: String },
+    FetchMembers,
     Activity(String),
 }
 
@@ -203,6 +206,11 @@ impl Session {
             Command::FetchHistory { conversation_id, limit } => {
                 self.fetch_history(&conversation_id, limit)
             }
+            Command::FetchBefore { conversation_id, limit, before } => self.emit(
+                events::CHAT_FETCH,
+                json!({ "conversationId": conversation_id, "limit": limit, "before": before }),
+            ),
+            Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({})),
             Command::Send { conversation_id, text } => {
                 self.send_message(&conversation_id, &text)
             }

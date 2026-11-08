@@ -14,3 +14,4 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "b5cd310b
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }

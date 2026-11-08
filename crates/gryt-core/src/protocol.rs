@@ -9,6 +9,7 @@ pub mod events {
     pub const TOKEN_REFRESH: &str = "token:refresh";
     pub const CHAT_FETCH: &str = "chat:fetch";
     pub const CHAT_SEND: &str = "chat:send";
+    pub const MEMBERS_FETCH: &str = "members:fetch";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
 
     pub const CHAT_HISTORY: &str = "chat:history";
@@ -108,6 +109,12 @@ pub struct Message {
     pub is_system: bool,
     #[serde(rename = "threadId", default)]
     pub thread_id: Option<String>,
+    #[serde(rename = "senderServerUserId", default)]
+    pub sender_id: Option<String>,
+    /// Epoch milliseconds or an ISO string, depending on the path it came
+    /// down. Read it through `created_at_ms` rather than matching here.
+    #[serde(rename = "createdAt", default)]
+    pub created_at: Option<serde_json::Value>,
 }
 
 impl Message {
@@ -121,6 +128,61 @@ impl Message {
     pub fn body(&self) -> &str {
         self.text.as_deref().unwrap_or("")
     }
+
+    /// Epoch milliseconds, whichever way the server spelled it. An ISO string
+    /// is parsed by hand to the minute, which is all a chat line shows.
+    pub fn created_at_ms(&self) -> Option<i64> {
+        match self.created_at.as_ref()? {
+            serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+            serde_json::Value::String(s) => iso_to_ms(s),
+            _ => None,
+        }
+    }
+
+    /// Whether this line should sit under the previous one with no header: the
+    /// same person, within five minutes, neither of them a system line.
+    pub fn groups_with(&self, previous: &Message) -> bool {
+        if self.is_system || previous.is_system {
+            return false;
+        }
+        if self.sender_id.is_some() && self.sender_id != previous.sender_id {
+            return false;
+        }
+        if self.sender_id.is_none() && self.sender_nickname != previous.sender_nickname {
+            return false;
+        }
+        match (self.created_at_ms(), previous.created_at_ms()) {
+            (Some(a), Some(b)) => (a - b).abs() < 5 * 60 * 1000,
+            _ => true,
+        }
+    }
+}
+
+/// `2026-11-08T17:41:32.123Z` and the forms around it, to epoch milliseconds.
+/// Days-from-civil is Howard Hinnant's algorithm, which is the standard one.
+fn iso_to_ms(s: &str) -> Option<i64> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 19 {
+        return None;
+    }
+    let num = |a: usize, b: usize| s.get(a..b)?.parse::<i64>().ok();
+    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (h, mi, sec) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    let ms = s
+        .get(20..23)
+        .and_then(|f| f.parse::<i64>().ok())
+        .filter(|_| bytes.get(19) == Some(&b'.'))
+        .unwrap_or(0);
+
+    let y_adj = if mo <= 2 { y - 1 } else { y };
+    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
+    let yoe = y_adj - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+
+    Some(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms)
 }
 
 /// `chat:history` answers a fetch. The server has sent `messages` under a few
@@ -236,6 +298,53 @@ mod tests {
             Refusal::from_value(&json!({"code":"rate_limited"})).describe(),
             "rate_limited"
         );
+    }
+
+    #[test]
+    fn a_timestamp_arrives_as_a_number_or_a_string() {
+        let from_number: Message =
+            serde_json::from_value(json!({"createdAt": 1_762_620_092_123i64})).unwrap();
+        assert_eq!(from_number.created_at_ms(), Some(1_762_620_092_123));
+
+        // 20765 days from the epoch to 2026-11-08, plus 17:41:32.123.
+        let from_iso: Message =
+            serde_json::from_value(json!({"createdAt": "2026-11-08T17:41:32.123Z"})).unwrap();
+        assert_eq!(from_iso.created_at_ms(), Some(1_794_159_692_123));
+
+        // Without the fractional part, and without a Z.
+        let plain: Message =
+            serde_json::from_value(json!({"createdAt": "2026-11-08T17:41:32"})).unwrap();
+        assert_eq!(plain.created_at_ms(), Some(1_794_159_692_000));
+
+        let without: Message = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(without.created_at_ms(), None);
+    }
+
+    /// The epoch itself, so the days-from-civil arithmetic is pinned to a value
+    /// anybody can check rather than to its own output.
+    #[test]
+    fn the_unix_epoch_is_zero() {
+        assert_eq!(iso_to_ms("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(iso_to_ms("1970-01-02T00:00:00Z"), Some(86_400_000));
+        assert_eq!(iso_to_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
+    }
+
+    #[test]
+    fn lines_group_by_sender_and_a_five_minute_gap() {
+        let at = |ms: i64, who: &str| -> Message {
+            serde_json::from_value(json!({
+                "senderServerUserId": who, "createdAt": ms, "text": "x"
+            }))
+            .unwrap()
+        };
+        let first = at(0, "u1");
+        assert!(at(60_000, "u1").groups_with(&first));
+        assert!(!at(6 * 60_000, "u1").groups_with(&first));
+        assert!(!at(60_000, "u2").groups_with(&first));
+
+        let system: Message = serde_json::from_value(json!({"isSystem": true})).unwrap();
+        assert!(!system.groups_with(&first));
+        assert!(!at(60_000, "u1").groups_with(&system));
     }
 
     #[test]
