@@ -1,0 +1,15 @@
+[package]
+name = "gryt-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# gpui_platform is what wires gpui to a real window: gpui_windows, gpui_linux,
+# gpui_macos and gpui_wgpu. Zed sets publish = false workspace-wide, so these
+# only exist in git. Pinned, because main takes commits daily.
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "b5cd310b3b54dfc659fcc06453e6358843dfe216" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "b5cd310b3b54dfc659fcc06453e6358843dfe216" }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time"] }
+base64 = "0.23.1"

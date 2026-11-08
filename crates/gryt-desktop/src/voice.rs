@@ -1,0 +1,209 @@
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::thread;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Report {
+    pub route: i32,
+    pub mic_db: f32,
+    pub mic_speaking: bool,
+    pub levels: HashMap<u32, f32>,
+    pub buffered: HashMap<u32, f32>,
+    pub speaking: Vec<u32>,
+    pub rtt: HashMap<u32, f32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    Report(Report),
+    Started(bool),
+}
+
+fn pairs(section: &str) -> HashMap<u32, f32> {
+    section
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| {
+            let (id, v) = s.split_once(':')?;
+            Some((id.parse().ok()?, v.parse().ok()?))
+        })
+        .collect()
+}
+
+fn ids(section: &str) -> Vec<u32> {
+    section
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse().ok())
+        .collect()
+}
+
+/// Matches `report()` in native/tools/voice_helper.c and voiceHelperLines.ts on the
+/// Electron side. A missing section is absent rather than empty, so default and move on.
+pub fn parse(line: &str) -> Option<Line> {
+    let line = line.trim_end();
+    if let Some(rest) = line.strip_prefix("started ") {
+        return Some(Line::Started(rest.trim() == "1"));
+    }
+    let rest = line.strip_prefix("r ")?;
+    let mut head = rest.split(' ');
+    let route = head.next()?.parse().ok()?;
+    let mic_db = head.next()?.parse().ok()?;
+    let mic_speaking = head.next()?.trim() == "1";
+
+    let mut r = Report { route, mic_db, mic_speaking, ..Default::default() };
+    for tok in head {
+        match tok.split_once('=') {
+            Some(("l", v)) => r.levels = pairs(v),
+            Some(("b", v)) => r.buffered = pairs(v),
+            Some(("s", v)) => r.speaking = ids(v),
+            Some(("t", v)) => r.rtt = pairs(v),
+            _ => {}
+        }
+    }
+    Some(Line::Report(r))
+}
+
+pub struct Engine {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    pub rx: Receiver<Line>,
+}
+
+impl Engine {
+    /// Spawns the real `gryt-voice` binary. Build it with
+    /// `node native/tools/build-helper.mjs` in packages/voice.
+    pub fn spawn(exe: &str) -> std::io::Result<Self> {
+        let mut child = Command::new(exe)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let stdout = child.stdout.take().expect("piped");
+        let stdin = child.stdin.take().expect("piped");
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(parsed) = parse(&line) {
+                    if tx.send(parsed).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        Ok(Self { child: Some(child), stdin: Some(stdin), rx })
+    }
+
+    /// Emits the helper's own line format at its own 20Hz, so the render path is
+    /// measured on real parsing and real state churn without any signalling.
+    pub fn synthetic(members: u32) -> Self {
+        let (tx, rx) = channel();
+        thread::spawn(move || {
+            let mut t = 0f32;
+            loop {
+                t += 0.05;
+                let levels: Vec<String> = (1..=members)
+                    .map(|i| {
+                        let phase = t + i as f32 * 0.7;
+                        let db = -60.0 + 55.0 * (phase.sin() * 0.5 + 0.5);
+                        format!("{i}:{db:.1}")
+                    })
+                    .collect();
+                let talking: Vec<String> = (1..=members)
+                    .filter(|i| ((t + *i as f32 * 0.7).sin() * 0.5 + 0.5) > 0.55)
+                    .map(|i| i.to_string())
+                    .collect();
+                let buffered: Vec<String> =
+                    (1..=members).map(|i| format!("{i}:{:.1}", 20.0 + (i % 5) as f32 * 3.0)).collect();
+                let rtt: Vec<String> =
+                    (1..=members).map(|i| format!("{i}:{:.1}", 18.0 + (i % 7) as f32 * 4.0)).collect();
+                let line = format!(
+                    "r 0 {:.1} {} l={} b={} s={} t={}",
+                    -45.0 + 30.0 * (t.sin() * 0.5 + 0.5),
+                    u8::from(t.sin() > 0.2),
+                    levels.join(","),
+                    buffered.join(","),
+                    talking.join(","),
+                    rtt.join(",")
+                );
+                let Some(p) = parse(&line) else { return };
+                if tx.send(p).is_err() {
+                    return;
+                }
+                thread::sleep(std::time::Duration::from_millis(50));
+            }
+        });
+        Self { child: None, stdin: None, rx }
+    }
+
+    pub fn send(&mut self, cmd: &str) -> std::io::Result<()> {
+        match self.stdin.as_mut() {
+            Some(w) => {
+                writeln!(w, "{cmd}")?;
+                w.flush()
+            }
+            None => Ok(()),
+        }
+    }
+
+    pub fn start(&mut self, session: u32, key_b64: &str, period: u32, addrs: &[&str]) -> std::io::Result<()> {
+        self.send(&format!("start {session} {key_b64} {period} {}", addrs.join(" ")))
+    }
+
+    pub fn sending(&mut self, on: bool) -> std::io::Result<()> {
+        self.send(&format!("sending {}", u8::from(on)))
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.send("quit");
+        if let Some(c) = self.child.as_mut() {
+            let _ = c.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_full_report() {
+        let Some(Line::Report(r)) =
+            parse("r 2 -31.5 1 l=7:-20.0,9:-55.5 b=7:22.0 s=7 t=7:18.5,9:41.0\n")
+        else {
+            panic!("not a report");
+        };
+        assert_eq!(r.route, 2);
+        assert_eq!(r.mic_db, -31.5);
+        assert!(r.mic_speaking);
+        assert_eq!(r.levels[&7], -20.0);
+        assert_eq!(r.levels[&9], -55.5);
+        assert_eq!(r.speaking, vec![7]);
+        assert_eq!(r.rtt[&9], 41.0);
+    }
+
+    #[test]
+    fn parses_empty_sections() {
+        let Some(Line::Report(r)) = parse("r -1 -120.0 0 l= b= s= t=") else {
+            panic!("not a report");
+        };
+        assert_eq!(r.route, -1);
+        assert!(r.levels.is_empty());
+        assert!(r.speaking.is_empty());
+    }
+
+    #[test]
+    fn parses_started() {
+        assert_eq!(parse("started 1"), Some(Line::Started(true)));
+        assert_eq!(parse("started 0"), Some(Line::Started(false)));
+    }
+
+    #[test]
+    fn ignores_anything_else() {
+        assert_eq!(parse("hello"), None);
+        assert_eq!(parse(""), None);
+    }
+}
