@@ -93,7 +93,14 @@ fn initial_tile(m: &Message, size: f32) -> AnyElement {
 /// here is a multiple of 16: a block takes `0.5` above and below, a paragraph
 /// after a paragraph takes `1.5`, and a heading takes `1.25`, `1` or `0.75`
 /// above with `0.25` below. Headings are ems of the body size.
-fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -> AnyElement {
+fn block(
+    ix: usize,
+    b: usize,
+    blk: &markdown::Block,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let line = blk.line.clone();
     let size = match blk.kind {
         // 1.4em, 1.2em, 1.1em of 16.
@@ -115,13 +122,37 @@ fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -
         text.into_any_element()
     } else {
         let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
+        let actions = actions.clone();
+        let message = message.to_string();
         InteractiveText::new(("link", (ix * 64 + b) as u64), text)
             .on_click(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
-                move |hit, _window, cx| {
-                    if let Some(url) = targets.get(hit) {
-                        cx.open_url(url);
+                move |hit, window, cx| {
+                    let Some(url) = targets.get(hit) else { return };
+                    // `BlurredWord`'s toggle and `openChannelLink`. Both need
+                    // the whole client, so they go round through the action
+                    // channel and land on the next frame.
+                    if let Some(n) = url.strip_prefix("blur:") {
+                        let _ = actions.send(crate::debug::Request::Reveal {
+                            message: message.clone(),
+                            at: n.parse().unwrap_or(0),
+                        });
+                        window.refresh();
+                        return;
                     }
+                    if let Some(gryt_core::mentions::Target::Channel { id, host }) =
+                        gryt_core::mentions::target(url)
+                    {
+                        // Another server's channel would mean switching
+                        // server too, which this port does not do from a
+                        // link yet.
+                        if host.is_none() {
+                            let _ = actions.send(crate::debug::Request::Open(id));
+                            window.refresh();
+                        }
+                        return;
+                    }
+                    cx.open_url(url);
                 },
             )
             .into_any_element()
@@ -482,24 +513,66 @@ fn attachment_elements(
 /// The line above a reply, naming who is being answered and quoting the start
 /// of it. Nothing when the quoted message is not in the page on screen, which
 /// is honest: making one up would be worse.
-fn reply_quote(m: &Message, page: &[Message]) -> Option<AnyElement> {
+/// `getReplyPreview`: the quoted message's own words, cut to 100 characters
+/// with an ellipsis. No sender name — the real one shows the text alone — and
+/// mentions read as `@name` rather than as a link, which is what
+/// `toPlainNotificationText` does to them.
+fn reply_preview(quoted: Option<&Message>, channels: &[(String, String)]) -> String {
+    let Some(q) = quoted else {
+        return "Original message".to_string();
+    };
+    let name = |id: &str, host: Option<&str>| {
+        host.is_none()
+            .then(|| channels.iter().find(|(c, _)| c == id))
+            .flatten()
+            .map(|(_, n)| n.clone())
+    };
+    let text = gryt_core::mentions::plain_text(q.body(), &name);
+    if !text.is_empty() {
+        // Counted in characters, which is what `String.prototype.slice` does
+        // to a string of BMP text and what a cut has to respect here anyway.
+        let mut cut: String = text.chars().take(100).collect();
+        if cut.chars().count() < text.chars().count() {
+            cut.push_str("...");
+        }
+        return crate::emoji::shortcodes(&cut).into_owned();
+    }
+    // `getAttachmentPreview`: the file names, else the word.
+    let names: Vec<String> = q
+        .files()
+        .iter()
+        .filter_map(|f| f.original_name.clone())
+        .collect();
+    if names.is_empty() {
+        "Attachment".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// `MessageRow.tsx`'s reply line: a 2px `--gryt-accent-8` rule, 8px of
+/// indent, 2px under it, 12px italic at 0.6 opacity on one line.
+fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> Option<AnyElement> {
     let id = m.reply_to.as_deref()?;
     let quoted = page.iter().find(|q| q.message_id == id);
-    let line = match quoted {
-        Some(q) => format!("{}: {}", q.who(), q.body()),
-        None => "Original message".to_string(),
-    };
-    let short: String = line.chars().take(120).collect();
     Some(
         div()
             .border_l_2()
             .border_color(rgb(t::ACCENT_8))
             .pl_2()
             .mb(px(2.0))
-            .text_size(px(t::TEXT_XS))
+            .max_w_full()
+            .overflow_hidden()
+            .text_size(px(12.0))
+            .line_height(px(12.0 * 1.4))
             .italic()
-            .text_color(rgb(t::NEUTRAL_10))
-            .child(short)
+            .font_family(t::FONT_BODY_ITALIC)
+            .opacity(0.6)
+            .text_color(rgb(t::NEUTRAL_12))
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .child(reply_preview(quoted, channels))
             .into_any_element(),
     )
 }
@@ -1057,7 +1130,12 @@ fn bot_tag() -> AnyElement {
 /// continuation (the avatar plus the gap), 8px of padding on the hovered part
 /// with `calc(--gryt-radius-md + 8px)` of radius, and `--gryt-neutral-4` under
 /// the cursor.
-pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+pub fn row(
+    ix: usize,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let Some(m) = view.messages.get(ix).cloned() else {
         return div().into_any_element();
     };
@@ -1079,8 +1157,31 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     // One element per line either way. `remarkBreaks` is in the renderer's
     // plugin list, so a newline is a hard break — and the fold counts lines,
     // which it cannot do if the whole body is one element.
-    let lines: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
-        m.body()
+    // `MarkdownRenderer` is handed the flagged ranges and puts its markers in
+    // before parsing, so a flagged word survives emphasis or a link around it.
+    let flagged: Vec<(usize, usize)> = m
+        .profanity_matches
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| (r.start, r.end))
+        .collect();
+    let marked = markdown::with_profanity(m.body(), &flagged);
+    // What `channelName` resolves against: the channels this reader can see.
+    // One that is not in the list draws as `#private-channel`.
+    let seen: Vec<(String, String)> = view
+        .channels
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
+    let ctx = markdown::Ctx {
+        me: &view.me,
+        channels: &seen,
+        suppress_everyone: false,
+        revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
+    };
+    let lines: Vec<AnyElement> = if system || markdown::is_plain(&marked) {
+        marked
             .lines()
             .map(|line| {
                 div()
@@ -1091,10 +1192,10 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             })
             .collect()
     } else {
-        markdown::parse(m.body())
+        markdown::parse_with(&marked, &ctx)
             .iter()
             .enumerate()
-            .map(|(b, blk)| block(ix, b, blk, cx))
+            .map(|(b, blk)| block(ix, b, blk, &m.message_id, actions, cx))
             .collect()
     };
     let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
@@ -1274,7 +1375,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child("edited")
                 }))
         }))
-        .children(reply_quote(&m, &view.messages))
+        .children(reply_quote(&m, &view.messages, &seen))
         .children(body)
         // A row around it, because the toggle is `inline-flex` and the column
         // it sits in would otherwise stretch it the full width.
@@ -1837,7 +1938,8 @@ pub fn pane(
                 list,
                 cx.processor(|this, ix: usize, _window, cx| {
                     let view = this.shared.lock().expect("ui state").clone();
-                    row(ix, &view, cx)
+                    let actions = this.actions.clone();
+                    row(ix, &view, &actions, cx)
                 }),
             )
             .flex_1()
