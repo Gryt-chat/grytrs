@@ -1,0 +1,955 @@
+//! The message list and one message row: avatar, header, reply quote, the
+//! Markdown body, attachments, reactions and the action row.
+//!
+//! `gpui::list` rather than `uniform_list`, because a row's height depends on
+//! how long the message is, whether it quotes another one and how many
+//! reactions it has. `uniform_list` wants one height for every row and draws
+//! the wrong thing the moment that stops being true.
+
+use gpui::{
+    div, img, prelude::*, px, rgb, rgba, AnyElement, Context, InteractiveText, MouseButton,
+    StyledText, Window,
+};
+use gryt_core::protocol::Message;
+
+use crate::icons;
+use crate::images;
+use crate::markdown::{self, Kind};
+use crate::theme as t;
+use crate::{clock, Client, Panel, Shared, AVATAR};
+
+/// The reactions the picker offers. Gryt's own picker is the full Unicode set
+/// plus the server's custom emoji; this is the row people actually use.
+pub const EMOJI: &[&str] = &[
+    "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
+    "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
+];
+
+/// Who wrote it, for the avatar tile and the colour. Falls back to the nickname
+/// when the server sent no sender id, which is what a webhook looks like.
+fn sender_key(m: &Message) -> String {
+    m.sender_id
+        .clone()
+        .unwrap_or_else(|| m.sender_nickname.clone().unwrap_or_default())
+}
+
+/// The picture if the server has one and it has arrived, the coloured initial
+/// otherwise. The first frame always draws the initial, because the fetch has
+/// only just been asked for.
+fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
+    let file = m
+        .sender_avatar_file_id
+        .clone()
+        .or_else(|| {
+            m.sender_id
+                .as_deref()
+                .and_then(|id| view.members.iter().find(|r| r.id == id))
+                .and_then(|r| r.avatar.clone())
+        })
+        .unwrap_or_default();
+    if let Some(image) = view
+        .file_url(&file, true)
+        .and_then(|url| images::cache().get(&url))
+    {
+        return img(image)
+            .flex_none()
+            .size(px(size))
+            .rounded(px(size / 2.0))
+            .into_any_element();
+    }
+    initial_tile(m, size)
+}
+
+fn initial_tile(m: &Message, size: f32) -> AnyElement {
+    let key = sender_key(m);
+    let _ = size;
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(px(AVATAR))
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::tile_colour(&key)))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(rgb(t::ON_ACCENT))
+                .child(t::initial(m.who())),
+        )
+        .into_any_element()
+}
+
+/// One Markdown block. Code and quotes get their own shape; everything else is
+/// a line of text with the highlights the parser worked out.
+fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -> AnyElement {
+    let line = blk.line.clone();
+    let size = match blk.kind {
+        Kind::Heading(1) => 17.0,
+        Kind::Heading(2) => 15.0,
+        Kind::Heading(_) => 13.0,
+        Kind::Code => 11.0,
+        _ => 12.0,
+    };
+    let weight = matches!(blk.kind, Kind::Heading(_));
+    let text = StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
+    let body: AnyElement = if line.links.is_empty() {
+        text.into_any_element()
+    } else {
+        let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
+        InteractiveText::new(("link", (ix * 64 + b) as u64), text)
+            .on_click(
+                line.links.iter().map(|(r, _)| r.clone()).collect(),
+                move |hit, _window, cx| {
+                    if let Some(url) = targets.get(hit) {
+                        cx.open_url(url);
+                    }
+                },
+            )
+            .into_any_element()
+    };
+    let _ = cx;
+
+    let mut row = div().text_size(px(size)).text_color(rgb(t::TEXT));
+    if weight {
+        row = row.font_weight(gpui::FontWeight::BOLD);
+    }
+    match blk.kind {
+        Kind::Code => div()
+            .w_full()
+            .px_2()
+            .py_1()
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgb(t::SURFACE))
+            .font_family("Consolas")
+            .child(row.child(body))
+            .into_any_element(),
+        Kind::Quote => div()
+            .flex()
+            .gap_2()
+            .child(div().w(px(2.0)).flex_none().bg(rgb(t::BORDER)))
+            .child(row.text_color(rgb(t::MUTED)).child(body))
+            .into_any_element(),
+        Kind::Bullet => div()
+            .flex()
+            .gap_2()
+            .child(div().flex_none().text_size(px(12.0)).text_color(rgb(t::MUTED)).child("•"))
+            .child(row.child(body))
+            .into_any_element(),
+        _ => row.child(body).into_any_element(),
+    }
+}
+
+/// An image attachment inline, a card for anything else. The image is the
+/// thumbnail, not the original: a chat page with six full-size photographs in
+/// it is a different job from showing that they are there.
+fn attachment(
+    ix: usize,
+    a: usize,
+    file: &gryt_core::protocol::Attachment,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    if file.refused {
+        return div()
+            .px_2()
+            .py_1()
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgb(t::SURFACE_RAISED))
+            .text_size(px(10.0))
+            .text_color(rgb(t::DANGER))
+            .child(format!("{} could not be processed", file.name()))
+            .into_any_element();
+    }
+    if file.processing {
+        return div()
+            .px_2()
+            .py_1()
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgb(t::SURFACE_RAISED))
+            .text_size(px(10.0))
+            .text_color(rgb(t::MUTED))
+            .child(format!("{} is still being processed", file.name()))
+            .into_any_element();
+    }
+    if file.is_image() {
+        if let Some(image) = view
+            .file_url(&file.file_id, file.has_thumbnail)
+            .and_then(|url| images::cache().get(&url))
+        {
+            // Bounded by height so a tall screenshot does not take the page,
+            // and the width follows the aspect ratio GPUI reads off the bytes.
+            return img(image)
+                .max_h(px(240.0))
+                .max_w(px(360.0))
+                .rounded(px(t::RADIUS_SM))
+                .into_any_element();
+        }
+    }
+    let url = view.file_url(&file.file_id, false);
+    let size = file.human_size();
+    let name = file.name().to_string();
+    let image = file.is_image();
+    div()
+        .id(("file", (ix * 16 + a) as u64))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::SURFACE_RAISED))
+        .when(url.is_some(), |d| {
+            d.cursor_pointer().hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        })
+        .child(
+            div()
+                .flex_none()
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(icons::icon(icons::PAPERCLIP_BOLD, 14.0, t::NEUTRAL_11)),
+        )
+        .child(
+            div()
+                .text_size(px(11.0))
+                .text_color(rgb(t::SECONDARY))
+                .child(name),
+        )
+        .children((!size.is_empty()).then(|| {
+            div()
+                .text_size(px(9.0))
+                .text_color(rgb(t::MUTED))
+                .child(size)
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                // Opening it in the browser is what the desktop client does
+                // for anything it cannot draw.
+                if let Some(url) = &url {
+                    cx.open_url(url);
+                }
+            }),
+        )
+        .into_any_element()
+}
+
+/// The line above a reply, naming who is being answered and quoting the start
+/// of it. Nothing when the quoted message is not in the page on screen, which
+/// is honest: making one up would be worse.
+fn reply_quote(m: &Message, page: &[Message]) -> Option<AnyElement> {
+    let id = m.reply_to.as_deref()?;
+    let quoted = page.iter().find(|q| q.message_id == id);
+    let line = match quoted {
+        Some(q) => format!("{}: {}", q.who(), q.body()),
+        None => "Original message".to_string(),
+    };
+    let short: String = line.chars().take(120).collect();
+    Some(
+        div()
+            .border_l_2()
+            .border_color(rgb(t::ACCENT_8))
+            .pl_2()
+            .mb(px(2.0))
+            .text_size(px(t::TEXT_XS))
+            .italic()
+            .text_color(rgb(t::NEUTRAL_10))
+            .child(short)
+            .into_any_element(),
+    )
+}
+
+/// One small square button in the action row.
+/// `ChatView`'s header buttons and `MessageHoverToolbar`'s are the same shape:
+/// a Phosphor icon in a `p-1` hit area, muted until hovered.
+fn action(
+    id: impl Into<gpui::ElementId>,
+    glyph: &'static str,
+    colour: u32,
+    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_1()
+        .rounded(px(t::RADIUS_SM))
+        .cursor_pointer()
+        .text_color(rgb(colour))
+        .hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12)))
+        .child(icons::icon(glyph, 16.0, colour))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on_click(this, window, cx);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+fn reaction_pills(m: &Message, cx: &mut Context<Client>) -> AnyElement {
+    let id = m.message_id.clone();
+    let picking = m.message_id.clone();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .children(m.reactions().iter().enumerate().map(|(i, r)| {
+            let src = r.src.clone();
+            let on = id.clone();
+            div()
+                .id(("react", (i + 1) as u64))
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_1()
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::SURFACE_RAISED))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                .child(div().text_size(px(11.0)).text_color(rgb(t::TEXT)).child(src.clone()))
+                .child(
+                    div()
+                        .text_size(px(9.0))
+                        .text_color(rgb(t::MUTED))
+                        .child(r.amount.to_string()),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.react(&on, &src);
+                        cx.notify();
+                    }),
+                )
+        }))
+        .child(action(
+            "add-reaction",
+            icons::SMILEY_WINK_BOLD,
+            t::MUTED,
+            move |this, _, _| this.toggle_picker(&picking),
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn picker(message_id: &str, cx: &mut Context<Client>) -> AnyElement {
+    let id = message_id.to_string();
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_1()
+        .mt_1()
+        .p_2()
+        .w(px(300.0))
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .children(EMOJI.iter().enumerate().map(|(i, src)| {
+            let src = src.to_string();
+            let on = id.clone();
+            div()
+                .id(("emoji", i as u64))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(26.0))
+                .rounded(px(t::RADIUS_SM))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                .child(div().text_size(px(14.0)).child(src.clone()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.react(&on, &src);
+                        this.toggle_picker("");
+                        cx.notify();
+                    }),
+                )
+        }))
+        .into_any_element()
+}
+
+/// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
+/// gap to the column, 12px above a first-in-group row, 63px of indent on a
+/// continuation (the avatar plus the gap), 8px of padding on the hovered part
+/// with `calc(--gryt-radius-md + 8px)` of radius, and `--gryt-neutral-4` under
+/// the cursor.
+pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let Some(m) = view.messages.get(ix).cloned() else {
+        return div().into_any_element();
+    };
+    let first_in_group = !ix
+        .checked_sub(1)
+        .and_then(|p| view.messages.get(p))
+        .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
+    let system = m.is_system;
+    let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
+    let group = gpui::SharedString::from(format!("m{ix}"));
+
+    let body: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
+        vec![div()
+            .text_size(px(t::TEXT_SM))
+            .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
+            .child(m.body().to_string())
+            .into_any_element()]
+    } else {
+        markdown::parse(m.body())
+            .iter()
+            .enumerate()
+            .map(|(b, blk)| block(ix, b, blk, cx))
+            .collect()
+    };
+
+    let id_reply = m.message_id.clone();
+    let id_edit = m.message_id.clone();
+    let id_delete = m.message_id.clone();
+    let id_pin = m.message_id.clone();
+    let id_react = m.message_id.clone();
+    let pinned = m.is_pinned();
+    let attachments = m.attachment_count();
+    let edited = m.was_edited();
+
+    // `MessageHoverToolbar`, floated at the row's top-right rather than in the
+    // flow, so showing it does not move the text.
+    let mut toolbar = div()
+        .absolute()
+        .top(px(-14.0))
+        .right(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(2.0))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::NEUTRAL_3))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .invisible()
+        .group_hover(group.clone(), |s| s.visible())
+        .child(action(
+            "quick-react",
+            icons::SMILEY_WINK_BOLD,
+            t::NEUTRAL_11,
+            move |this, _, _| this.toggle_picker(&id_react),
+            cx,
+        ))
+        .child(action(
+            "reply",
+            icons::ARROW_BEND_UP_LEFT_BOLD,
+            t::NEUTRAL_11,
+            move |this, _, _| this.reply_to(&id_reply),
+            cx,
+        ));
+    if mine {
+        toolbar = toolbar.child(action(
+            "edit",
+            icons::PENCIL_SIMPLE_BOLD,
+            t::NEUTRAL_11,
+            move |this, window, cx| this.start_edit(&id_edit, window, cx),
+            cx,
+        ));
+    }
+    if may_moderate {
+        toolbar = toolbar.child(action(
+            "pin",
+            icons::PUSH_PIN_FILL,
+            if pinned { t::ACCENT_11 } else { t::NEUTRAL_11 },
+            move |this, _, _| this.pin(&id_pin, !pinned),
+            cx,
+        ));
+    }
+    if mine || may_moderate {
+        toolbar = toolbar.child(action(
+            "delete",
+            icons::TRASH_SIMPLE_BOLD,
+            t::DANGER_11,
+            move |this, _, _| this.delete(&id_delete),
+            cx,
+        ));
+    }
+
+    // The column beside the avatar, or the whole row on a continuation.
+    let column = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .children(first_in_group.then(|| {
+            div()
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .mb(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(if system {
+                            t::NEUTRAL_11
+                        } else if mine {
+                            t::ACCENT_11
+                        } else {
+                            t::NEUTRAL_12
+                        }))
+                        .child(if system {
+                            "system".to_string()
+                        } else {
+                            m.who().to_string()
+                        }),
+                )
+                .children(m.sender_is_bot.then(|| {
+                    div()
+                        .px(px(5.0))
+                        .rounded(px(t::RADIUS_SM))
+                        .bg(rgb(t::SECONDARY_9))
+                        .text_size(px(10.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::ON_SECONDARY))
+                        .child("BOT")
+                }))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(t::NEUTRAL_9))
+                        .child(clock(&m)),
+                )
+                .children(edited.then(|| {
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(t::NEUTRAL_9))
+                        .child("edited")
+                }))
+        }))
+        .children(reply_quote(&m, &view.messages))
+        .children(body)
+        .children((attachments > 0 && m.files().is_empty()).then(|| {
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::SECONDARY_11))
+                .child(format!(
+                    "{attachments} {}",
+                    if attachments == 1 { "file" } else { "files" }
+                ))
+        }))
+        .children((!m.files().is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .py(px(2.0))
+                .children(
+                    m.files()
+                        .iter()
+                        .enumerate()
+                        .map(|(a, f)| attachment(ix, a, f, view, cx)),
+                )
+        }))
+        .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, cx)))
+        .children(
+            (view.picking_for.as_deref() == Some(m.message_id.as_str()))
+                .then(|| picker(&m.message_id, cx)),
+        );
+
+    // The divider above the first message that arrived while the channel was
+    // closed. In memory for this session only, like the counts: the server has
+    // no read position, and GRYT-2047 is that decision.
+    let divider = (view.divider.as_deref() == Some(m.message_id.as_str())).then(|| {
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .py_2()
+            .child(div().flex_1().h(px(1.0)).bg(rgb(t::UNREAD)))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(t::TEXT_XS))
+                    .text_color(rgb(t::UNREAD))
+                    .child("New"),
+            )
+            .child(div().flex_1().h(px(1.0)).bg(rgb(t::UNREAD)))
+    });
+
+    let hovered = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .w_full()
+        .p_2()
+        .my(px(-2.0))
+        .rounded(px(t::RADIUS_MD + 8.0))
+        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .child(toolbar)
+        .child(
+            div()
+                .flex()
+                .gap_3()
+                .items_start()
+                .w_full()
+                .child(if first_in_group {
+                    avatar(&m, view, 51.0)
+                } else {
+                    // The continuation indents by the avatar plus the gap, which
+                    // is the 63 the TSX writes down.
+                    div().flex_none().w(px(51.0)).into_any_element()
+                })
+                .child(column),
+        );
+
+    div()
+        .id(ix)
+        .group(group)
+        .flex()
+        .flex_col()
+        .w_full()
+        .pr(px(14.0))
+        .mt(px(if first_in_group { 12.0 } else { 0.0 }))
+        .children(divider)
+        .child(hovered)
+        .into_any_element()
+}
+
+/// `ChatView.tsx`'s header: `flex min-w-0 items-center gap-2`, 16px of margin
+/// under it, 12px of padding above that, and a 1px `--gryt-neutral-6` rule.
+/// The title is `text-lg font-bold` in `--gryt-neutral-12`.
+fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let title = channel
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| "Pick a channel".to_string());
+    let voice = channel.is_some_and(|c| c.kind == "voice");
+    div()
+        .flex()
+        .min_w(px(0.0))
+        .items_center()
+        .gap_2()
+        .mb_4()
+        .pb_3()
+        .border_b_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(16.0))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(icons::icon(
+                    if voice {
+                        icons::SPEAKER_HIGH_FILL
+                    } else {
+                        icons::HASH_BOLD
+                    },
+                    18.0,
+                    t::NEUTRAL_11,
+                )),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_LG))
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(t::NEUTRAL_12))
+                .child(title),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(action(
+                    "pins-panel",
+                    icons::PUSH_PIN_FILL,
+                    if view.panel == Panel::Pins { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Pins),
+                    cx,
+                ))
+                .child(action(
+                    "search-panel",
+                    icons::MAGNIFYING_GLASS_BOLD,
+                    if view.panel == Panel::Search { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Search),
+                    cx,
+                ))
+                .child(action(
+                    "settings-panel",
+                    icons::GEAR_FILL,
+                    if view.panel == Panel::Settings { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Settings),
+                    cx,
+                )),
+        )
+        .into_any_element()
+}
+
+/// The tiles for a voice channel: one per person in it, with the halo growing
+/// on the level the engine reports. Drawn above the messages, because a voice
+/// channel in Gryt has text in it too.
+fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let open = view.open.as_deref()?;
+    let channel = view.channels.iter().find(|c| c.id == open)?;
+    if channel.kind != "voice" {
+        return None;
+    }
+    let here: Vec<_> = view
+        .members
+        .iter()
+        .filter(|m| m.presence == "in_voice")
+        .cloned()
+        .collect();
+    let connected = view.in_voice.as_deref() == Some(open);
+    let body: AnyElement = if here.is_empty() {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(96.0))
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(t::MUTED))
+                    .child(if connected {
+                        "You are the only one here"
+                    } else {
+                        "Nobody is in this channel"
+                    }),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_3()
+            .p_3()
+            .children(here.iter().map(|m| {
+                let ring = 64.0 + 16.0 * m.level;
+                let loud = m.level > 0.25;
+                let me = m.id == view.me;
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .w(px(96.0))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(80.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(ring))
+                                    .rounded(px(ring / 2.0))
+                                    .bg(rgba(
+                                        (t::ACCENT << 8) | if loud { 0x55 } else { 0x00 },
+                                    ))
+                                    .child(
+                                        match view
+                                            .avatar_url(&m.id)
+                                            .and_then(|url| images::cache().get(&url))
+                                        {
+                                            Some(image) => img(image)
+                                                .flex_none()
+                                                .size(px(56.0))
+                                                .rounded(px(28.0))
+                                                .into_any_element(),
+                                            None => div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .size(px(56.0))
+                                                .rounded(px(28.0))
+                                                .bg(rgb(t::tile_colour(&m.id)))
+                                                .child(
+                                                    div()
+                                                        .text_size(px(20.0))
+                                                        .text_color(rgb(t::ON_ACCENT))
+                                                        .child(t::initial(&m.name)),
+                                                )
+                                                .into_any_element(),
+                                        },
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(if loud { t::TEXT } else { t::MUTED }))
+                            .child(m.name.clone()),
+                    )
+                    .children((me && (view.muted || view.deafened)).then(|| {
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(rgb(t::DANGER))
+                            .child(if view.deafened { "deafened" } else { "muted" })
+                    }))
+            }))
+            .into_any_element()
+    };
+    let _ = cx;
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .bg(rgb(t::SURFACE))
+            .border_b_1()
+            .border_color(rgb(t::BORDER))
+            .child(body)
+            .into_any_element(),
+    )
+}
+
+/// Above the composer: what is being replied to, or that a message is being
+/// edited. Both are cancelled with Escape, which the composer binds.
+fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (label, what) = if let Some(id) = &view.editing {
+        let body = view
+            .messages
+            .iter()
+            .find(|m| &m.message_id == id)
+            .map(|m| m.body().to_string())
+            .unwrap_or_default();
+        ("Editing", body)
+    } else if let Some(m) = &view.replying_to {
+        ("Replying to", format!("{}: {}", m.who(), m.body()))
+    } else {
+        return None;
+    };
+    let short: String = what.chars().take(80).collect();
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgb(t::SURFACE))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(10.0))
+                    .text_color(rgb(t::ACCENT))
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(10.0))
+                    .text_color(rgb(t::MUTED))
+                    .child(short),
+            )
+            .child(action("cancel-composing", icons::X_BOLD, t::MUTED, |this, _, _| this.cancel_composing(), cx))
+            .into_any_element(),
+    )
+}
+
+pub fn pane(
+    view: &Shared,
+    composer: &gpui::Entity<crate::composer::Composer>,
+    list: gpui::ListState,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let empty = view.messages.is_empty();
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        // `ChatView.tsx` is `flex min-w-0 grow flex-col p-3` on the page
+        // background: no card, 12px of padding, and the only rule in it is the
+        // one under the header.
+        .min_w(px(0.0))
+        .h_full()
+        .p_3()
+        .child(header(view, cx))
+        .children(voice_view(view, cx))
+        .child(if !view.exhausted && !empty {
+            div()
+                .id("older")
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(26.0))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::ACCENT))
+                        .child(if view.loading_older {
+                            "Loading…"
+                        } else {
+                            "Load older messages"
+                        }),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.load_older();
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        } else {
+            div().h(px(0.0)).into_any_element()
+        })
+        .child(if empty {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(t::MUTED))
+                        .child("Nothing here yet"),
+                )
+                .into_any_element()
+        } else {
+            gpui::list(
+                list,
+                cx.processor(|this, ix: usize, _window, cx| {
+                    let view = this.shared.lock().expect("ui state").clone();
+                    row(ix, &view, cx)
+                }),
+            )
+            .flex_1()
+            .into_any_element()
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_4()
+                .py_2()
+                .border_t_1()
+                .border_color(rgb(t::BORDER))
+                .children(composing_banner(view, cx))
+                .child(composer.clone())
+                // Keeps its line always, so the composer does not jump when
+                // somebody starts typing.
+                .child(
+                    div()
+                        .h(px(13.0))
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::MUTED))
+                        .child(view.typing_line().unwrap_or_default()),
+                ),
+        )
+        .into_any_element()
+}

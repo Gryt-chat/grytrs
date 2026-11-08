@@ -23,6 +23,18 @@ struct Args {
     history: bool,
     react: Option<String>,
     voice_channel: Option<String>,
+    search: Option<String>,
+    pins: bool,
+    /// Pin, unpin, edit or delete the newest message in the channel, so the
+    /// round trip can be driven without the window.
+    pin_last: bool,
+    unpin_last: bool,
+    edit_last: Option<String>,
+    delete_last: bool,
+    reply_last: Option<String>,
+    /// Fetch this file id over HTTP with a signed URL, to prove the signing
+    /// and the GET against a real server.
+    file: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -40,6 +52,14 @@ fn parse() -> Result<Args, String> {
         history: false,
         react: None,
         voice_channel: None,
+        search: None,
+        pins: false,
+        pin_last: false,
+        unpin_last: false,
+        edit_last: None,
+        delete_last: false,
+        reply_last: None,
+        file: None,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -53,6 +73,14 @@ fn parse() -> Result<Args, String> {
             "--history" => out.history = true,
             "--react" => out.react = Some(args.next().ok_or("--react wants an emoji")?),
             "--voice-channel" => out.voice_channel = Some(args.next().ok_or("--voice-channel wants an id")?),
+            "--search" => out.search = Some(args.next().ok_or("--search wants a query")?),
+            "--pins" => out.pins = true,
+            "--pin-last" => out.pin_last = true,
+            "--unpin-last" => out.unpin_last = true,
+            "--edit-last" => out.edit_last = Some(args.next().ok_or("--edit-last wants text")?),
+            "--delete-last" => out.delete_last = true,
+            "--reply-last" => out.reply_last = Some(args.next().ok_or("--reply-last wants text")?),
+            "--file" => out.file = Some(args.next().ok_or("--file wants a file id")?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -90,16 +118,43 @@ async fn main() {
     if let Some(code) = &args.invite {
         session = session.with_invite(code);
     }
+    let on_last = args.pin_last
+        || args.unpin_last
+        || args.edit_last.is_some()
+        || args.delete_last
+        || args.reply_last.is_some();
     let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
-    let stay = args.stay || args.say.is_some() || args.react.is_some() || args.voice_channel.is_some();
+    let stay = args.stay
+        || args.say.is_some()
+        || args.react.is_some()
+        || args.voice_channel.is_some()
+        || args.search.is_some()
+        || args.pins
+        || on_last
+        || args.file.is_some();
     let voice_channel = args.voice_channel.clone();
     let tx_voice = tx.clone();
     let say = args.say.clone();
     let channel = args.channel.clone();
-    let want_history = args.history || args.react.is_some();
+    let want_history = args.history || args.react.is_some() || on_last;
     let react = args.react.clone();
     let tx_hist = tx.clone();
     let tx_react = tx.clone();
+    let tx_extra = tx.clone();
+    let file = args.file.clone();
+    let file_host = args.host.clone();
+    let file_secure = args.secure;
+    let tx_last = tx.clone();
+    let (pin_last, unpin_last, edit_last, delete_last, reply_last) = (
+        args.pin_last,
+        args.unpin_last,
+        args.edit_last.clone(),
+        args.delete_last,
+        args.reply_last.clone(),
+    );
+    let search = args.search.clone();
+    let want_pins = args.pins;
+    let pins_channel = args.channel.clone();
     let result = transport::run(&args.host, args.secure, &mut session, &mut commands, |s, event| match event {
         Event::Ready => {
             let info = s.info().expect("ready implies info");
@@ -114,6 +169,7 @@ async fn main() {
                 let _ = tx.send(Command::Send {
                     conversation_id: channel.clone(),
                     text: text.clone(),
+                    reply_to: None,
                 });
             }
             if let Some(ch) = &voice_channel {
@@ -124,6 +180,55 @@ async fn main() {
                 let _ = tx_hist.send(Command::FetchHistory {
                     conversation_id: channel.clone(),
                     limit: 20,
+                });
+            }
+            if let Some(query) = &search {
+                println!("search   {query}");
+                let _ = tx_extra.send(Command::Search {
+                    query: query.clone(),
+                    conversation_id: None,
+                    limit: 25,
+                });
+            }
+            if let Some(id) = &file {
+                if let Some(token) = s.access_token() {
+                    println!("bearer   {token}");
+                }
+                let access = s.file_access().clone();
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let url = access.url(&file_host, file_secure, id, false, now);
+                println!("file     {url}");
+                if let gryt_core::files::Access::Signing { bytes, user, until, skew_ms } = &access {
+                    use base64::Engine as _;
+                    println!(
+                        "  key    {} user={user} until={until} skew={skew_ms}",
+                        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+                    );
+                }
+                let kind = match &access {
+                    gryt_core::files::Access::None => "nothing",
+                    gryt_core::files::Access::Token(_) => "a file token",
+                    gryt_core::files::Access::Signing { .. } => "a signing key",
+                };
+                println!("  access {kind}");
+                tokio::spawn(async move {
+                    match gryt_core::http::get(&url, 4 * 1024 * 1024).await {
+                        Ok(r) => println!(
+                            "  http   {} {} ({} bytes)",
+                            r.status,
+                            r.content_type,
+                            r.body.len()
+                        ),
+                        Err(e) => println!("  http   {e}"),
+                    }
+                });
+            }
+            if want_pins {
+                let _ = tx_extra.send(Command::FetchPins {
+                    conversation_id: pins_channel.clone(),
                 });
             }
             stay
@@ -143,7 +248,10 @@ async fn main() {
             true
         }
         Event::Message(m) => {
-            println!("message  <{}> {}", m.who(), m.body());
+            match &m.reply_to {
+                Some(id) => println!("message  <{}> {}  (reply to {id})", m.who(), m.body()),
+                None => println!("message  <{}> {}", m.who(), m.body()),
+            }
             true
         }
         Event::VoiceLeft(why) => {
@@ -202,6 +310,39 @@ async fn main() {
                     .collect();
                 println!("  {:<24} <{}> {}{marks}", m.message_id, m.who(), m.body());
             }
+            if let Some(last) = ms.last() {
+                let conversation_id = channel.clone();
+                let message_id = last.message_id.clone();
+                if pin_last || unpin_last {
+                    println!("pin      {message_id} -> {}", pin_last);
+                    let _ = tx_last.send(Command::Pin {
+                        conversation_id: conversation_id.clone(),
+                        message_id: message_id.clone(),
+                        pinned: pin_last,
+                    });
+                    let _ = tx_last.send(Command::FetchPins { conversation_id: conversation_id.clone() });
+                }
+                if let Some(text) = &edit_last {
+                    println!("edit     {message_id}");
+                    let _ = tx_last.send(Command::Edit {
+                        conversation_id: conversation_id.clone(),
+                        message_id: message_id.clone(),
+                        text: text.clone(),
+                    });
+                }
+                if let Some(text) = &reply_last {
+                    println!("reply    to {message_id}");
+                    let _ = tx_last.send(Command::Send {
+                        conversation_id: conversation_id.clone(),
+                        text: text.clone(),
+                        reply_to: Some(message_id.clone()),
+                    });
+                }
+                if delete_last {
+                    println!("delete   {message_id}");
+                    let _ = tx_last.send(Command::Delete { conversation_id, message_id });
+                }
+            }
             if let Some(src) = &react {
                 if let Some(last) = ms.last() {
                     println!("react    {src} on {}", last.message_id);
@@ -218,6 +359,26 @@ async fn main() {
             println!("refused  {why}");
             // Fatal during the handshake, a report once joined.
             s.state() != gryt_core::session::State::Failed
+        }
+        Event::Pins(ps) => {
+            println!("pins     {} in {}", ps.items.len(), ps.conversation_id);
+            true
+        }
+        Event::Pinned(ps) => {
+            println!(
+                "pin      {} {}",
+                ps.message_id,
+                if ps.is_pinned() { "pinned" } else { "unpinned" }
+            );
+            true
+        }
+        Event::SearchResults(r) => {
+            println!("search   {} of {} for {:?}", r.items.len(), r.total, r.query);
+            for h in &r.items {
+                let plain: String = h.runs().into_iter().map(|(text, _)| text).collect();
+                println!("  {:<24} {plain}", h.message_id);
+            }
+            true
         }
         Event::Undecodable(what) => {
             println!("unread   {what}");

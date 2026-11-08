@@ -8,7 +8,14 @@
 //! not wired, so the speaking halos run off voice.rs's synthetic feeder at its
 //! real 20Hz. There is no composer yet: this reads.
 
+mod chat;
 mod composer;
+mod icons;
+mod ui;
+mod debug;
+mod images;
+mod markdown;
+mod panels;
 mod theme;
 mod voice;
 
@@ -16,8 +23,8 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, size, uniform_list, App, Bounds, Context, MouseButton, Window,
-    WindowBounds, WindowOptions,
+    div, prelude::*, px, rgb, rgba, size, uniform_list, App, Bounds, Context, ListAlignment,
+    ListState, MouseButton, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
@@ -27,47 +34,50 @@ use gryt_core::transport;
 use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
+/// Epoch milliseconds. A signed file URL carries its own expiry, so this is
+/// what decides which five-minute step it is signed for.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+gpui::actions!(
+    gryt,
+    [
+        ChannelUp,
+        ChannelDown,
+        ServerNext,
+        ServerPrev,
+        ToggleMute,
+        ToggleDeafen,
+        FocusSearch,
+    ]
+);
+
+/// Registered once at startup, alongside the composer's own. Alt rather than
+/// ctrl: ctrl-up is the composer's business, and alt is free in a text field.
+fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        gpui::KeyBinding::new("alt-up", ChannelUp, None),
+        gpui::KeyBinding::new("alt-down", ChannelDown, None),
+        gpui::KeyBinding::new("ctrl-tab", ServerNext, None),
+        gpui::KeyBinding::new("ctrl-shift-tab", ServerPrev, None),
+        gpui::KeyBinding::new("ctrl-shift-m", ToggleMute, None),
+        gpui::KeyBinding::new("ctrl-shift-d", ToggleDeafen, None),
+        gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
+    ]);
+}
+
+/// `SIDEBAR_WIDTH_PX` in `useServerViewLayout.ts`. The members column uses
+/// the same number.
+const SIDEBAR_WIDTH: f32 = 200.0;
+
 const AVATAR: f32 = 32.0;
 const HALO_MAX: f32 = 14.0;
 const ROW_H: f32 = 52.0;
-const MESSAGE_H: f32 = 44.0;
-const GROUPED_H: f32 = 22.0;
 const PAGE: u32 = 50;
-
-/// Reaction pills. Empty gives nothing rather than an empty row, so a message
-/// nobody reacted to keeps its height.
-fn reaction_row(reactions: &[gryt_core::protocol::Reaction]) -> Option<impl IntoElement> {
-    if reactions.is_empty() {
-        return None;
-    }
-    Some(
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .children(reactions.iter().map(|r| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .px_1()
-                    .rounded(px(t::RADIUS_SM))
-                    .bg(rgb(t::SURFACE_RAISED))
-                    .child(
-                        div()
-                            .text_size(px(10.0))
-                            .text_color(rgb(t::TEXT))
-                            .child(r.src.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(9.0))
-                            .text_color(rgb(t::MUTED))
-                            .child(r.amount.to_string()),
-                    )
-            })),
-    )
-}
 
 /// Local wall-clock, which is what a chat line wants. The offset is the OS's,
 /// so this is a dependency rather than arithmetic: a tz database is not ours.
@@ -90,7 +100,40 @@ pub struct Shared {
     pub failed: bool,
     pub server: String,
     pub role: String,
-    pub permissions: usize,
+    /// What this role may do here, as the server spells it. Needed by name
+    /// rather than counted, because `manage_messages` decides whether pin and
+    /// delete show on somebody else's message.
+    pub permissions: Vec<String>,
+    /// Our own id on this server, read out of the access token. A message is
+    /// ours when its sender matches.
+    pub me: String,
+    /// What the composer is answering, if anything.
+    pub replying_to: Option<Message>,
+    /// The message the composer is rewriting, by id.
+    pub editing: Option<String>,
+    pub pins: Vec<Message>,
+    pub panel: Panel,
+    pub search_query: String,
+    pub search_hits: Vec<gryt_core::protocol::SearchHit>,
+    pub search_total: usize,
+    /// The one message showing an emoji picker.
+    pub picking_for: Option<String>,
+    /// The member whose card is open in the members pane.
+    pub card: Option<String>,
+    /// The first message that arrived in a channel while it was closed, per
+    /// channel. Read off when the channel is opened, to place the divider.
+    pub first_unread: std::collections::HashMap<String, String>,
+    /// Where the "new messages" line goes in the open channel.
+    pub divider: Option<String>,
+    /// Where this server is and whether it is TLS, so a file URL can be built
+    /// without asking the session, which lives on the socket thread.
+    pub host: String,
+    pub secure: bool,
+    /// What reads uploads here: a signing key, a token, or nothing yet.
+    pub file_access: gryt_core::files::Access,
+    /// Bumped whenever the message list changes in any way, so the list
+    /// element knows to re-measure rows an edit made taller or shorter.
+    pub revision: u64,
     pub members: Vec<Row>,
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
@@ -123,6 +166,25 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// The URL for a file on this server, or None before the server said what
+    /// reads uploads. `thumb` asks for the small copy, which is what an avatar
+    /// wants.
+    pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
+        if self.file_access.is_none() || self.host.is_empty() || file_id.is_empty() {
+            return None;
+        }
+        Some(
+            self.file_access
+                .url(&self.host, self.secure, file_id, thumb, now_ms()),
+        )
+    }
+
+    /// The avatar for a member, if they have one and the server will serve it.
+    pub fn avatar_url(&self, id: &str) -> Option<String> {
+        let row = self.members.iter().find(|m| m.id == id)?;
+        self.file_url(row.avatar.as_deref()?, true)
+    }
+
     /// One name, two names, then a count. Past three the names stop being
     /// information and start being noise.
     pub fn typing_line(&self) -> Option<String> {
@@ -142,6 +204,16 @@ pub struct ChannelRow {
     pub kind: String,
 }
 
+/// Which right-hand panel is up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    #[default]
+    None,
+    Pins,
+    Search,
+    Settings,
+}
+
 #[derive(Clone)]
 pub struct Row {
     pub id: String,
@@ -150,9 +222,29 @@ pub struct Row {
     pub presence: String,
     pub level: f32,
     pub target: f32,
+    pub avatar: Option<String>,
+}
+
+/// One connected server. Each has its own session, its own state, and its own
+/// command channel; switching between them changes which one the panes read.
+pub struct Server {
+    pub host: String,
+    pub shared: Arc<Mutex<Shared>>,
+    pub commands: UnboundedSender<Command>,
+}
+
+/// Which server the composer and the panes are talking to. Shared with the
+/// composer so switching servers re-points it without rebuilding it, since a
+/// rebuilt composer would lose whatever was half typed.
+pub struct ActiveTarget {
+    pub shared: Arc<Mutex<Shared>>,
+    pub commands: UnboundedSender<Command>,
 }
 
 struct Client {
+    servers: Vec<Server>,
+    active: usize,
+    target: Arc<Mutex<ActiveTarget>>,
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
@@ -163,11 +255,27 @@ struct Client {
     /// Set once a report carries a route, which is the engine saying an
     /// address answered. Until then the real engine is running but silent.
     routed: bool,
-    messages_scroll: gpui::UniformListScrollHandle,
+    /// Variable row heights, so this is `list` rather than `uniform_list`.
+    messages: ListState,
+    /// What `messages` has been told about, so the splice each frame is the
+    /// smallest one that is true: the channel, the row count, the id at each
+    /// end and the revision.
+    listed: (Option<String>, usize, String, String, u64),
     /// The `appended` value already scrolled for, so one new message scrolls
     /// once rather than on every frame after it.
     scrolled_at: u64,
     composer: gpui::Entity<composer::Composer>,
+    /// The engine's nine effect values, in the order its `effects` line takes:
+    /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
+    /// gain target, compressor, compressor amount, limiter.
+    effects: [f64; 9],
+    output_gain: f32,
+    bitrate: i32,
+    /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
+    gains: std::collections::HashMap<u32, f32>,
+    /// Drained once a frame, so everything the debug socket asks for happens
+    /// on the UI thread like a click would.
+    debug: Option<tokio::sync::mpsc::UnboundedReceiver<debug::Request>>,
 }
 
 fn unit(db: f32) -> f32 {
@@ -175,6 +283,83 @@ fn unit(db: f32) -> f32 {
 }
 
 impl Client {
+    /// Everything the debug socket asked for since the last frame.
+    fn drain_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut queued = Vec::new();
+        if let Some(rx) = self.debug.as_mut() {
+            while let Ok(request) = rx.try_recv() {
+                queued.push(request);
+            }
+        }
+        for request in queued {
+            use debug::Request as R;
+            match request {
+                R::Open(id) => self.open_channel(&id),
+                R::Send(text) => {
+                    let open = self.shared.lock().expect("ui state").open.clone();
+                    let (editing, reply_to) = {
+                        let mut st = self.shared.lock().expect("ui state");
+                        (st.editing.take(), st.replying_to.take().map(|m| m.message_id))
+                    };
+                    if let Some(conversation_id) = open {
+                        let _ = self.commands.send(match editing {
+                            Some(message_id) => Command::Edit { conversation_id, message_id, text },
+                            None => Command::Send { conversation_id, text, reply_to },
+                        });
+                    }
+                }
+                R::Panel(name) => {
+                    let panel = match name.as_str() {
+                        "pins" => Panel::Pins,
+                        "search" => Panel::Search,
+                        "settings" => Panel::Settings,
+                        _ => Panel::None,
+                    };
+                    self.shared.lock().expect("ui state").panel = Panel::None;
+                    if panel != Panel::None {
+                        self.open_panel(panel);
+                    }
+                }
+                R::Switch(ix) => self.switch_to(ix),
+                R::React { message_id, src } => self.react(&message_id, &src),
+                R::Edit { message_id, text } => {
+                    if let Some(conversation_id) =
+                        self.shared.lock().expect("ui state").open.clone()
+                    {
+                        let _ = self.commands.send(Command::Edit {
+                            conversation_id,
+                            message_id,
+                            text,
+                        });
+                    }
+                }
+                R::Delete(id) => self.delete(&id),
+                R::Pin { message_id, on } => self.pin(&message_id, on),
+                R::Reply(id) => self.reply_to(&id),
+                R::Search(query) => {
+                    self.shared.lock().expect("ui state").search_query = query.clone();
+                    self.open_panel(Panel::Search);
+                    let _ = self.commands.send(Command::Search {
+                        query,
+                        conversation_id: None,
+                        limit: 25,
+                    });
+                }
+                R::Card(id) => self.toggle_card(&id),
+                R::Picker(id) => self.toggle_picker(&id),
+                R::Older => self.load_older(),
+                R::JoinVoice(id) => self.join_voice(&id),
+                R::LeaveVoice => self.leave_voice(),
+                R::Mute(on) => self.set_muted(on),
+                R::Deafen(on) => self.set_deafened(on),
+                R::Step(by) => self.step_channel(by),
+                R::StepServer(by) => self.step_server(by),
+                R::Quit => cx.quit(),
+            }
+        }
+        let _ = window;
+    }
+
     /// Levels are keyed by position, because the synthetic feeder numbers its
     /// senders 1..n while real member ids are opaque. Real voice replaces this.
     fn tick(&mut self) {
@@ -182,7 +367,7 @@ impl Client {
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
-            if r.route >= 0 && !self.routed {
+            if r.route >= 0 && self.real_voice && !self.routed {
                 self.routed = true;
                 // Said once, on stdout, because this is the moment the whole
                 // chain is proven and a window cannot be read from a script.
@@ -202,6 +387,241 @@ impl Client {
         }
     }
 
+    /// Points this client, and the composer with it, at another server.
+    fn switch_to(&mut self, ix: usize) {
+        let Some(server) = self.servers.get(ix) else {
+            return;
+        };
+        self.active = ix;
+        self.shared = server.shared.clone();
+        self.commands = server.commands.clone();
+        let mut target = self.target.lock().expect("active target");
+        target.shared = server.shared.clone();
+        target.commands = server.commands.clone();
+    }
+
+    /// Tells the list element what changed, with the smallest splice that is
+    /// true. A reset loses the scroll position, so that is only for a
+    /// different channel.
+    fn sync_list(&mut self, view: &Shared) {
+        let len = view.messages.len();
+        let first = view.messages.first().map(|m| m.message_id.clone()).unwrap_or_default();
+        let last = view.messages.last().map(|m| m.message_id.clone()).unwrap_or_default();
+        let now = (view.open.clone(), len, first.clone(), last.clone(), view.revision);
+        if now == self.listed {
+            return;
+        }
+        let (was_open, was_len, was_first, was_last, _) = self.listed.clone();
+        if was_open != view.open {
+            self.messages.reset(len);
+        } else if len > was_len && first == was_first {
+            self.messages.splice(was_len..was_len, len - was_len);
+        } else if len > was_len && last == was_last {
+            self.messages.splice(0..0, len - was_len);
+        } else {
+            self.messages.splice(0..was_len, len);
+        }
+        self.listed = now;
+    }
+
+    /// Moves `by` channels down the text channels. Voice channels are skipped:
+    /// arrowing into one would join it, which is not what an arrow key means.
+    fn step_channel(&self, by: i32) {
+        let (ids, at) = {
+            let st = self.shared.lock().expect("ui state");
+            let ids: Vec<String> = st
+                .channels
+                .iter()
+                .filter(|c| c.kind != "voice")
+                .map(|c| c.id.clone())
+                .collect();
+            let at = st
+                .open
+                .as_deref()
+                .and_then(|open| ids.iter().position(|id| id == open));
+            (ids, at)
+        };
+        if ids.is_empty() {
+            return;
+        }
+        let next = match at {
+            Some(at) => (at as i32 + by).rem_euclid(ids.len() as i32) as usize,
+            None => 0,
+        };
+        self.open_channel(&ids[next]);
+    }
+
+    fn step_server(&mut self, by: i32) {
+        if self.servers.len() < 2 {
+            return;
+        }
+        let next = (self.active as i32 + by).rem_euclid(self.servers.len() as i32) as usize;
+        self.switch_to(next);
+    }
+
+    /// Opens a member's card, or closes it if it is already that member's.
+    fn toggle_card(&self, member_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.card = match st.card.as_deref() {
+            Some(open) if open == member_id => None,
+            _ => Some(member_id.to_string()),
+        };
+    }
+
+    /// Puts `@name ` in the composer. That is also what goes on the wire: the
+    /// server turns the text into a mention when it stores the message.
+    fn mention(&self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self.composer.clone();
+        let text = format!("@{name} ");
+        composer.update(cx, |c, cx| c.append(&text, window, cx));
+        window.focus(&composer.read(cx).focus_handle.clone(), cx);
+    }
+
+    /// One step louder for one person, to 2x, then back to 1. The engine takes
+    /// the whole table on every change, so this sends all of it.
+    fn bump_gain(&mut self, member_id: &str) {
+        let slot = self
+            .shared
+            .lock()
+            .expect("ui state")
+            .members
+            .iter()
+            .position(|m| m.id == member_id);
+        let Some(slot) = slot else {
+            return;
+        };
+        // The engine numbers senders 1..n by slot, which is what the report
+        // levels are keyed by too.
+        let id = (slot + 1) as u32;
+        let next = match self.gains.get(&id).copied().unwrap_or(1.0) {
+            g if g >= 2.0 => 1.0,
+            g => (g + 0.5).min(2.0),
+        };
+        self.gains.insert(id, next);
+        let line = self
+            .gains
+            .iter()
+            .map(|(id, g)| format!("{id}={g}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.engine.send(&format!("gains {line}"));
+        self.shared.lock().expect("ui state").status =
+            format!("{member_id} at {:.0}%", next * 100.0);
+    }
+
+    fn react(&self, message_id: &str, src: &str) {
+        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self.commands.send(Command::React {
+            conversation_id,
+            message_id: message_id.to_string(),
+            src: src.to_string(),
+        });
+    }
+
+    fn reply_to(&self, message_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.replying_to = st
+            .messages
+            .iter()
+            .find(|m| m.message_id == message_id)
+            .cloned();
+        st.editing = None;
+        st.picking_for = None;
+    }
+
+    /// Editing loads the text into the composer rather than opening a second
+    /// field in the row: one input element, and the banner above it says which
+    /// message is being rewritten.
+    fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(m) = st.messages.iter().find(|m| m.message_id == message_id).cloned() else {
+                return;
+            };
+            st.editing = Some(message_id.to_string());
+            st.replying_to = None;
+            st.picking_for = None;
+            m.body().to_string()
+        };
+        let composer = self.composer.clone();
+        composer.update(cx, |c, cx| c.set_text(text, window, cx));
+        window.focus(&composer.read(cx).focus_handle.clone(), cx);
+    }
+
+    fn cancel_composing(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.editing = None;
+        st.replying_to = None;
+        st.picking_for = None;
+    }
+
+    fn delete(&self, message_id: &str) {
+        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self.commands.send(Command::Delete {
+            conversation_id,
+            message_id: message_id.to_string(),
+        });
+    }
+
+    fn pin(&self, message_id: &str, pinned: bool) {
+        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self.commands.send(Command::Pin {
+            conversation_id,
+            message_id: message_id.to_string(),
+            pinned,
+        });
+    }
+
+    /// Opens the picker on one message, or closes it. An empty id closes it,
+    /// which is what picking an emoji does.
+    fn toggle_picker(&self, message_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.picking_for = match st.picking_for.as_deref() {
+            Some(open) if open == message_id => None,
+            _ if message_id.is_empty() => None,
+            _ => Some(message_id.to_string()),
+        };
+    }
+
+    fn open_panel(&self, panel: Panel) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.panel = if st.panel == panel { Panel::None } else { panel };
+        if st.panel == Panel::Pins {
+            if let Some(conversation_id) = st.open.clone() {
+                let _ = self.commands.send(Command::FetchPins { conversation_id });
+            }
+        }
+    }
+
+    fn set_effect(&mut self, ix: usize, value: f64) {
+        self.effects[ix] = value;
+        let line = format!(
+            "effects {}",
+            self.effects
+                .iter()
+                .map(|v| format!("{v}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        self.engine.send(&line);
+    }
+
+    fn set_output(&mut self, gain: f32) {
+        self.output_gain = gain;
+        self.engine.send(&format!("output {gain}"));
+    }
+
+    fn set_bitrate(&mut self, bitrate: i32) {
+        self.bitrate = bitrate;
+        self.engine.send(&format!("bitrate {bitrate}"));
+    }
+
     fn voice_state(&self) -> VoiceState {
         match (self.real_voice, self.routed) {
             (true, true) => VoiceState::Flowing,
@@ -219,10 +639,19 @@ impl Client {
             st.loading_older = false;
             st.exhausted = false;
             st.unread.remove(id);
+            st.divider = st.first_unread.remove(id);
+            st.pins.clear();
+            st.replying_to = None;
+            st.editing = None;
+            st.picking_for = None;
+            st.revision += 1;
         }
         let _ = self.commands.send(Command::FetchHistory {
             conversation_id: id.to_string(),
             limit: PAGE,
+        });
+        let _ = self.commands.send(Command::FetchPins {
+            conversation_id: id.to_string(),
         });
     }
 
@@ -309,126 +738,152 @@ impl Client {
     }
 }
 
+/// `ServerSidebar` + `ServerHeader` + `ChannelList`, at their own sizes:
+/// `SIDEBAR_WIDTH_PX` is 200, the column is `flex flex-col h-full w-full
+/// items-center gap-4`, the header is a `Surface`, and the scroller inside is
+/// `padding: 2px 6px` so a row growing on hover is not clipped.
 fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
     let open = view.open.clone();
     let unread = view.unread.clone();
     let in_voice = view.in_voice.clone();
     // Built first: the channel list's closure takes cx by move.
     let bar = voice_bar(view, cx);
+    let name = if view.server.is_empty() {
+        "Gryt".to_string()
+    } else {
+        view.server.clone()
+    };
+    let status = match view.latency_ms {
+        Some(ms) if !view.failed => format!("{} \u{b7} {ms} ms", view.status),
+        _ => view.status.clone(),
+    };
     div()
         .flex()
         .flex_col()
-        .w(px(208.0))
+        .flex_none()
+        .w(px(SIDEBAR_WIDTH))
         .h_full()
-        .bg(rgb(t::SURFACE))
+        .items_center()
+        .gap_4()
         .child(
-            div()
+            ui::surface(false)
+                .w_full()
+                .flex_none()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .px_3()
-                .py_3()
-                .border_b_1()
-                .border_color(rgb(t::BORDER))
                 .child(
                     div()
-                        .text_size(px(14.0))
-                        .text_color(rgb(t::TEXT))
-                        .child(if view.server.is_empty() {
-                            "Gryt".to_string()
-                        } else {
-                            view.server.clone()
-                        }),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.0))
-                        .text_color(rgb(if view.failed { t::DANGER } else { t::MUTED }))
-                        .child(match view.latency_ms {
-                            Some(ms) if !view.failed => format!("{} · {ms} ms", view.status),
-                            _ => view.status.clone(),
-                        }),
+                        .flex()
+                        .w_full()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_size(px(t::TEXT_SM))
+                                        .text_color(rgb(t::TEXT))
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .text_size(px(t::TEXT_XS))
+                                        .text_color(rgb(if view.failed {
+                                            t::WARNING_11
+                                        } else {
+                                            t::MUTED
+                                        }))
+                                        .children(view.failed.then(|| {
+                                            div()
+                                                .size(px(7.0))
+                                                .rounded(px(3.5))
+                                                .bg(rgb(t::WARNING_9))
+                                        }))
+                                        .child(status),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(rgb(t::MUTED))
+                                .opacity(0.7)
+                                .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED)),
+                        ),
                 ),
         )
         .child(
             div()
+                .id("channels")
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
-                .p_2()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .gap_3()
+                .items_center()
+                .py(px(2.0))
+                .px(px(6.0))
+                .overflow_y_scroll()
                 .children(view.channels.iter().cloned().map(move |c| {
                     let selected = open.as_deref() == Some(c.id.as_str());
                     let id = c.id.clone();
                     let voice = c.kind == "voice";
-                    let is_voice = voice;
                     let unread = unread.get(&c.id).copied().unwrap_or(0);
                     let connected = in_voice.as_deref() == Some(c.id.as_str());
-                    div()
-                        .id(gpui::SharedString::from(c.id.clone()))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_2()
-                        .h(px(32.0))
-                        .rounded(px(t::RADIUS_SM))
-                        .bg(if selected {
-                            rgba(0x968ff826)
-                        } else {
-                            rgba(0x00000000)
-                        })
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                // A voice channel asks the server for a seat
-                                // instead of fetching messages.
-                                if is_voice {
-                                    this.join_voice(&id);
-                                } else {
-                                    this.open_channel(&id);
-                                }
-                                cx.notify();
-                            }),
-                        )
-                        .child(
-                            div()
-                                .w(px(14.0))
-                                .text_size(px(12.0))
-                                .text_color(rgb(t::MUTED))
-                                .child(if voice { "\u{266b}" } else { "#" }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(12.0))
-                                .text_color(rgb(if connected {
-                                    t::SUCCESS
-                                } else if selected {
-                                    t::ACCENT_LIGHT
-                                } else if unread > 0 {
-                                    t::TEXT
-                                } else {
-                                    t::MUTED
-                                }))
-                                .child(c.name.clone()),
-                        )
-                        .children((unread > 0).then(|| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .min_w(px(16.0))
-                                .h(px(16.0))
-                                .px_1()
-                                .rounded_full()
-                                .bg(rgb(t::UNREAD))
-                                .child(
-                                    div()
-                                        .text_size(px(9.0))
-                                        .text_color(rgb(t::ON_UNREAD))
-                                        .child(unread.to_string()),
-                                )
-                        }))
+                    ui::button(
+                        gpui::SharedString::from(c.id.clone()),
+                        if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
+                        ui::Size::Small,
+                    )
+                    .w_full()
+                    .justify_start()
+                    .overflow_hidden()
+                    .when(connected && !selected, |d| {
+                        d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
+                    })
+                    // `ChannelGlyph`: the speaker for voice, the teardrop for
+                    // text, both at 16.
+                    .child(
+                        div().flex().flex_none().items_center().child(icons::icon(
+                            if voice {
+                                icons::SPEAKER_HIGH_FILL
+                            } else {
+                                icons::CHAT_TEARDROP_TEXT_FILL
+                            },
+                            16.0,
+                            if selected { t::ON_ACCENT } else { t::MUTED },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .when(unread > 0 && !selected, |d| {
+                                d.text_color(rgb(t::TEXT))
+                            })
+                            .child(c.name.clone()),
+                    )
+                    .children((unread > 0 && !selected).then(|| ui::badge(unread, false)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            if voice {
+                                this.join_voice(&id);
+                            } else {
+                                this.open_channel(&id);
+                            }
+                            cx.notify();
+                        }),
+                    )
                 })),
         )
         .children(bar)
@@ -524,191 +979,6 @@ fn voice_bar(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement
     )
 }
 
-fn messages_pane(
-    view: &Shared,
-    composer: &gpui::Entity<composer::Composer>,
-    scroll: &gpui::UniformListScrollHandle,
-    cx: &mut Context<Client>,
-) -> impl IntoElement {
-    let title = view
-        .channels
-        .iter()
-        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
-        .map(|c| format!("# {}", c.name))
-        .unwrap_or_else(|| "Pick a channel".to_string());
-    let count = view.messages.len();
-    let empty = count == 0;
-
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .h_full()
-        .bg(rgb(t::BG))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .px_4()
-                .h(px(48.0))
-                .border_b_1()
-                .border_color(rgb(t::BORDER))
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .text_color(rgb(t::TEXT))
-                        .child(title),
-                ),
-        )
-        .child(if !view.exhausted && !empty {
-            div()
-                .id("older")
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(28.0))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::ACCENT))
-                        .child(if view.loading_older {
-                            "Loading…"
-                        } else {
-                            "Load older messages"
-                        }),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.load_older();
-                        cx.notify();
-                    }),
-                )
-                .into_any_element()
-        } else {
-            div().h(px(0.0)).into_any_element()
-        })
-        .child(if empty {
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(t::MUTED))
-                        .child("Nothing here yet"),
-                )
-                .into_any_element()
-        } else {
-            uniform_list(
-                "messages",
-                count,
-                cx.processor(|this, range: Range<usize>, _w, _cx| {
-                    let msgs = this.shared.lock().expect("ui state").messages.clone();
-                    range
-                        .filter_map(|ix| msgs.get(ix).cloned().map(|m| (ix, m)))
-                        .map(|(ix, m)| {
-                            let system = m.is_system;
-                            // A run by one person collapses into one header.
-                            let grouped = ix
-                                .checked_sub(1)
-                                .and_then(|p| msgs.get(p))
-                                .is_some_and(|prev| m.groups_with(prev));
-                            let row = div()
-                                .id(ix)
-                                .flex()
-                                .flex_col()
-                                .justify_center()
-                                .px_4()
-                                .h(px(if grouped { GROUPED_H } else { MESSAGE_H }));
-                            if grouped {
-                                return row.child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(t::TEXT))
-                                        .child(m.body().to_string()),
-                                );
-                            }
-                            let reactions = m.reactions().to_vec();
-                            let edited = m.was_edited();
-                            row.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(rgb(if system {
-                                                t::MUTED
-                                            } else {
-                                                t::ACCENT_LIGHT
-                                            }))
-                                            .child(if system {
-                                                "system".to_string()
-                                            } else {
-                                                m.who().to_string()
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(9.0))
-                                            .text_color(rgb(t::MUTED))
-                                            .child(clock(&m)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
-                                            .child(m.body().to_string()),
-                                    )
-                                    .children(edited.then(|| {
-                                        div()
-                                            .text_size(px(9.0))
-                                            .text_color(rgb(t::MUTED))
-                                            .child("edited")
-                                    })),
-                            )
-                            .children(reaction_row(&reactions))
-                        })
-                        .collect()
-                }),
-            )
-            .track_scroll(scroll)
-            .flex_1()
-            .into_any_element()
-        })
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_4()
-                .py_2()
-                .border_t_1()
-                .border_color(rgb(t::BORDER))
-                .child(composer.clone())
-                // Reserves its line always, so the composer does not jump when
-                // somebody starts typing.
-                .child(
-                    div()
-                        .h(px(13.0))
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(view.typing_line().unwrap_or_default()),
-                ),
-        )
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum VoiceState {
     /// No real engine: the feeder is driving the halos.
@@ -719,205 +989,581 @@ enum VoiceState {
     Flowing,
 }
 
+/// One member, open above the list. The identity comes first, because on Gryt
+/// that is the part that is actually theirs: a nickname is per server.
+fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
+    let id = view.card.clone()?;
+    let row = view.members.iter().find(|m| m.id == id)?.clone();
+    let mine = row.id == view.me;
+    let picture = view
+        .avatar_url(&row.id)
+        .and_then(|url| images::cache().get(&url));
+    let name_for_mention = row.name.clone();
+    let id_for_copy = row.id.clone();
+    let id_for_gain = row.id.clone();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_b_1()
+            .border_color(rgb(t::BORDER))
+            .bg(rgb(t::SURFACE_RAISED))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(match picture {
+                        Some(image) => gpui::img(image)
+                            .flex_none()
+                            .size(px(44.0))
+                            .rounded(px(22.0))
+                            .into_any_element(),
+                        None => div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_none()
+                            .size(px(44.0))
+                            .rounded(px(22.0))
+                            .bg(rgb(t::tile_colour(&row.id)))
+                            .child(
+                                div()
+                                    .text_size(px(17.0))
+                                    .text_color(rgb(t::ON_ACCENT))
+                                    .child(t::initial(&row.name)),
+                            )
+                            .into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(rgb(t::TEXT))
+                                    .child(row.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(t::MUTED))
+                                    .child(format!(
+                                        "{} \u{b7} {}",
+                                        t::presence_label(&row.presence),
+                                        if row.role.is_empty() { "no role" } else { &row.role }
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("close-card")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(20.0))
+                            .rounded(px(t::RADIUS_SM))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(t::MUTED))
+                                    .child("x"),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.shared.lock().expect("ui state").card = None;
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(9.0))
+                    .text_color(rgb(t::MUTED))
+                    .child(row.id.clone()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(card_action(
+                        "card-mention",
+                        "Mention",
+                        move |this: &mut Client, window: &mut Window, cx: &mut Context<Client>| {
+                            this.mention(&name_for_mention, window, cx);
+                        },
+                        cx,
+                    ))
+                    .child(card_action(
+                        "card-copy-id",
+                        "Copy id",
+                        move |_this: &mut Client, _w: &mut Window, cx: &mut Context<Client>| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                id_for_copy.clone(),
+                            ));
+                        },
+                        cx,
+                    ))
+                    .children((!mine).then(|| {
+                        card_action(
+                            "card-gain",
+                            "Louder",
+                            move |this: &mut Client, _w: &mut Window, _cx: &mut Context<Client>| {
+                                this.bump_gain(&id_for_gain);
+                            },
+                            cx,
+                        )
+                    })),
+            )
+            .into_any_element(),
+    )
+}
+
+fn card_action(
+    id: &'static str,
+    label: &'static str,
+    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_2()
+        .py(px(3.0))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::SURFACE))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        .child(
+            div()
+                .text_size(px(10.0))
+                .text_color(rgb(t::TEXT))
+                .child(label),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on_click(this, window, cx);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
+/// `SIDEBAR_WIDTH_PX` wide, `flex flex-col h-full p-3 gap-1` inside. Rows are
+/// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
+/// There is deliberately no "Members — n" heading above the groups: GRYT-904
+/// took it out because it and a group heading were the same construct.
 fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>) -> impl IntoElement {
-    let count = view.members.len();
+    // Online first, then everyone else, which is what `groupMembersByRole`
+    // leaves once a server has no roles configured.
+    let mut online: Vec<Row> = Vec::new();
+    let mut offline: Vec<Row> = Vec::new();
+    for m in &view.members {
+        if m.presence == "offline" {
+            offline.push(m.clone());
+        } else {
+            online.push(m.clone());
+        }
+    }
+    let groups = [("Online", online), ("Offline", offline)];
+
     div()
         .flex()
         .flex_col()
-        .w(px(200.0))
+        .flex_none()
+        .w(px(SIDEBAR_WIDTH))
         .h_full()
-        .bg(rgb(t::SURFACE))
-        .border_l_1()
-        .border_color(rgb(t::BORDER))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::NEUTRAL_3))
         .child(
             div()
+                .id("members")
                 .flex()
-                .items_center()
-                .px_3()
-                .h(px(48.0))
-                .border_b_1()
-                .border_color(rgb(t::BORDER))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(format!("{count} member{}", if count == 1 { "" } else { "s" })),
-                )
-                // Three states, not two. The engine being spawned is not the
-                // same as audio flowing, and calling it live before a route
-                // answers would mislead exactly like the synthetic halos did.
-                .child(
-                    div()
-                        .text_size(px(9.0))
-                        .text_color(rgb(match voice_state {
-                            VoiceState::Flowing => t::SUCCESS,
-                            VoiceState::Spawned => t::SECONDARY,
-                            VoiceState::Synthetic => t::WARNING,
-                        }))
-                        .child(match voice_state {
-                            VoiceState::Flowing => "voice engine live",
-                            VoiceState::Spawned => "voice engine idle, no route",
-                            VoiceState::Synthetic => "halos simulated",
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.0))
+                .p_3()
+                .gap_1()
+                .overflow_y_scroll()
+                .children(
+                    groups
+                        .into_iter()
+                        .filter(|(_, rows)| !rows.is_empty())
+                        .enumerate()
+                        .map(|(ix, (title, rows))| {
+                            let count = rows.len();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .when(ix > 0, |d| d.mt_4())
+                                .child(
+                                    div()
+                                        .px_1()
+                                        .pt(px(2.0))
+                                        .pb(px(6.0))
+                                        .text_size(px(t::TEXT_XS))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(rgb(t::MUTED))
+                                        .child(format!("{} \u{2014} {count}", title.to_uppercase())),
+                                )
+                                .child(
+                                    div().flex().flex_col().gap_1().children(
+                                        rows.into_iter().map(|m| member_row(&m, view, cx)),
+                                    ),
+                                )
                         }),
                 ),
         )
         .child(
-            uniform_list(
-                "members",
-                count,
-                cx.processor(|this, range: Range<usize>, _w, _cx| {
-                    let rows = this.shared.lock().expect("ui state").members.clone();
-                    range
-                        .filter_map(|ix| rows.get(ix).cloned().map(|m| (ix, m)))
-                        .map(|(ix, m)| {
-                            let halo = AVATAR + HALO_MAX * m.level;
-                            let loud = m.level > 0.25;
+            // Not in the TSX: three states of the voice engine, which is the
+            // one thing this port has that the original does not need to say.
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .text_size(px(t::TEXT_2XS))
+                .text_color(rgb(t::MUTED))
+                .child(
+                    div()
+                        .size(px(6.0))
+                        .rounded(px(3.0))
+                        .bg(rgb(match voice_state {
+                            VoiceState::Flowing => t::SUCCESS_9,
+                            VoiceState::Spawned => t::SECONDARY_9,
+                            VoiceState::Synthetic => t::WARNING_9,
+                        })),
+                )
+                .child(match voice_state {
+                    VoiceState::Flowing => "voice engine live",
+                    VoiceState::Spawned => "engine idle, no route",
+                    VoiceState::Synthetic => "halos simulated",
+                }),
+        )
+}
+
+/// `MemberItem`: `flex items-center gap-2 w-full`, a 32px avatar, then the
+/// name over the status in a 1px-gap column.
+fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
+    let id = m.id.clone();
+    let open = view.card.as_deref() == Some(m.id.as_str());
+    let halo = m.level > 0.25;
+    let picture = view
+        .avatar_url(&m.id)
+        .and_then(|url| images::cache().get(&url));
+    div()
+        .id(gpui::SharedString::from(m.id.clone()))
+        .flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(px(12.0))
+        .cursor_pointer()
+        .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
+        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .child(match picture {
+            Some(image) => gpui::img(image)
+                .flex_none()
+                .size(px(t::AVATAR_SM))
+                .rounded(px(t::RADIUS_FULL))
+                .border_1()
+                .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
+                .into_any_element(),
+            None => ui::avatar_frame(t::AVATAR_SM)
+                .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
+                .text_size(px(t::TEXT_XS))
+                .child(t::initial(&m.name))
+                .into_any_element(),
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(1.0))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(if halo { t::ACCENT_11 } else { t::TEXT }))
+                        .child(m.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::presence_colour(&m.presence)))
+                        .child(t::presence_label(&m.presence).to_string()),
+                ),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.toggle_card(&id);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// What the rail needs from one server, read once a frame so no lock is held
+/// while the tree is built.
+pub struct RailItem {
+    pub name: String,
+    pub unread: usize,
+    pub failed: bool,
+}
+
+/// `src/components/sidebar.tsx`: a column, `gap-4 items-center
+/// justify-between`, the top group `gap-4 pt-2`. The direct-messages button
+/// and the add-server button are drawn as they are there even though neither
+/// does anything yet, because their absence is what makes the column read as
+/// the wrong width.
+fn server_rail(
+    items: &[RailItem],
+    active: usize,
+    muted: bool,
+    deafened: bool,
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .h_full()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .pt_2()
+                .items_center()
+                // Above the servers, because a conversation is not one of them.
+                .child(
+                    ui::icon_button("dms", ui::Tone::Ghost, ui::Size::Medium)
+                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)),
+                )
+                .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .children(items.iter().enumerate().map(|(ix, item)| {
+                            let selected = ix == active;
+                            // Avatar size="small" with the radius overridden to
+                            // --gryt-radius-md, which is what makes a server a
+                            // rounded square rather than a circle.
                             div()
                                 .id(ix)
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px_3()
-                                .h(px(ROW_H))
+                                .relative()
                                 .child(
                                     div()
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .w(px(AVATAR + HALO_MAX))
-                                        .h(px(AVATAR + HALO_MAX))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .w(px(halo))
-                                                .h(px(halo))
-                                                .rounded_full()
-                                                .bg(if loud {
-                                                    rgba(0x968ff84d)
-                                                } else {
-                                                    rgba(0x00000000)
-                                                })
-                                                .child(
-                                                    div()
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .w(px(AVATAR))
-                                                        .h(px(AVATAR))
-                                                        .rounded_full()
-                                                        .bg(rgb(t::SURFACE_RAISED))
-                                                        .border_2()
-                                                        .border_color(rgb(t::tile_colour(&m.id)))
-                                                        .child(
-                                                            div()
-                                                                .text_size(px(13.0))
-                                                                .text_color(rgb(t::tile_colour(
-                                                                    &m.id,
-                                                                )))
-                                                                .child(t::initial(&m.name)),
-                                                        ),
-                                                ),
-                                        ),
+                                        .size(px(t::AVATAR_SM))
+                                        .rounded(px(t::RADIUS_MD))
+                                        .bg(rgb(t::SURFACE_RAISED))
+                                        .border_1()
+                                        .border_color(rgb(if selected {
+                                            t::ACCENT_9
+                                        } else {
+                                            t::BORDER
+                                        }))
+                                        .when(item.failed, |d| d.border_color(rgb(t::WARNING_9)))
+                                        .cursor_pointer()
+                                        .text_size(px(t::TEXT_XS))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(rgb(t::TEXT))
+                                        .child(t::initial(&item.name)),
                                 )
-                                .child(
+                                // Bottom-right, as in the TSX: the mic pill has
+                                // the top corner while a call is up.
+                                .children((item.unread > 0).then(|| {
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(if loud {
-                                                    t::ACCENT_LIGHT
-                                                } else {
-                                                    t::TEXT
-                                                }))
-                                                .child(m.name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .child(
-                                                    div()
-                                                        .w(px(6.0))
-                                                        .h(px(6.0))
-                                                        .rounded_full()
-                                                        .bg(rgb(t::presence_colour(&m.presence))),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_size(px(10.0))
-                                                        .text_color(rgb(t::MUTED))
-                                                        .child(format!(
-                                                            "{} · {}",
-                                                            t::presence_label(&m.presence),
-                                                            m.role
-                                                        )),
-                                                ),
-                                        ),
+                                        .absolute()
+                                        .bottom(px(-4.0))
+                                        .right(px(-4.0))
+                                        .child(ui::badge(item.unread, false))
+                                }))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.switch_to(ix);
+                                        cx.notify();
+                                    }),
                                 )
-                        })
-                        .collect()
-                }),
-            )
-            .flex_1(),
+                        })),
+                )
+                .child(
+                    ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
+                        .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED)),
+                ),
         )
         .child(
             div()
-                .px_3()
-                .py_2()
-                .border_t_1()
-                .border_color(rgb(t::BORDER))
-                .text_size(px(10.0))
-                .text_color(rgb(t::MUTED))
-                .child(format!(
-                    "{} · {} permissions",
-                    if view.role.is_empty() { "no role" } else { &view.role },
-                    view.permissions
-                )),
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .pb_3()
+                .children(voice_rail_controls(muted, deafened, cx)),
         )
+        .into_any_element()
+}
+
+/// `MiniControls direction="column"`: mute and deafen, always there, because
+/// they are how you stop talking in a hurry.
+fn voice_rail_controls(
+    muted: bool,
+    deafened: bool,
+    cx: &mut Context<Client>,
+) -> Vec<gpui::AnyElement> {
+    vec![
+        ui::icon_button(
+            "rail-mute",
+            if muted { ui::Tone::Danger } else { ui::Tone::Ghost },
+            ui::Size::XSmall,
+        )
+        .child(icons::icon(
+            if muted {
+                icons::MICROPHONE_SLASH_FILL
+            } else {
+                icons::MICROPHONE_FILL
+            },
+            16.0,
+            if muted { t::DANGER_11 } else { t::MUTED },
+        ))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.set_muted(!muted);
+                cx.notify();
+            }),
+        )
+        .into_any_element(),
+        ui::icon_button(
+            "rail-deafen",
+            if deafened { ui::Tone::Danger } else { ui::Tone::Ghost },
+            ui::Size::XSmall,
+        )
+        .child(icons::icon(icons::HEADPHONES_FILL, 16.0, if deafened { t::DANGER_11 } else { t::MUTED }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.set_deafened(!deafened);
+                cx.notify();
+            }),
+        )
+        .into_any_element(),
+    ]
 }
 
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.request_animation_frame();
+        self.drain_debug(window, cx);
         self.tick();
 
         // Cloned so the lock is not held while the element tree is built.
         let view = self.shared.lock().expect("ui state").clone();
+        self.sync_list(&view);
+        let items: Vec<RailItem> = self
+            .servers
+            .iter()
+            .map(|s| {
+                let st = s.shared.lock().expect("ui state");
+                RailItem {
+                    name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
+                    unread: st.unread.values().sum(),
+                    failed: st.failed,
+                }
+            })
+            .collect();
+        let rail = server_rail(&items, self.active, view.muted, view.deafened, cx);
 
         // A live message scrolls to the end once. Opening a channel or loading
         // older messages does not, because neither bumps `appended`.
         if view.appended > self.scrolled_at {
             self.scrolled_at = view.appended;
-            if let Some(last) = view.messages.len().checked_sub(1) {
-                self.messages_scroll
-                    .scroll_to_item(last, gpui::ScrollStrategy::Bottom);
-            }
+            self.messages.scroll_to_end();
         }
 
+        let panel = panels::pane(self, &view, cx);
+        let chat = chat::pane(&view, &self.composer.clone(), self.messages.clone(), cx);
+        // `mainApp.tsx`: `flex gap-4 p-4`. The gutters are what make Gryt read
+        // as panels on a page rather than as flush columns.
         div()
+            .key_context("Gryt")
+            .on_action(cx.listener(|this, _: &ChannelUp, _, cx| {
+                this.step_channel(-1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ChannelDown, _, cx| {
+                this.step_channel(1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ServerNext, _, cx| {
+                this.step_server(1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ServerPrev, _, cx| {
+                this.step_server(-1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleMute, _, cx| {
+                let muted = this.shared.lock().expect("ui state").muted;
+                this.set_muted(!muted);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDeafen, _, cx| {
+                let deafened = this.shared.lock().expect("ui state").deafened;
+                this.set_deafened(!deafened);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &FocusSearch, _, cx| {
+                this.open_panel(Panel::Search);
+                cx.notify();
+            }))
             .flex()
             .size_full()
+            .gap_4()
+            .p_4()
+            .overflow_hidden()
             .bg(rgb(t::BG))
-            .font_family(t::FONT_BODY)
+            .font(t::font())
             .text_color(rgb(t::TEXT))
+            .child(rail)
             .child(sidebar(&view, cx))
-            .child(messages_pane(
-                &view,
-                &self.composer.clone(),
-                &self.messages_scroll.clone(),
-                cx,
-            ))
-            .child(members_pane(&view, self.voice_state(), cx))
+            .child(chat)
+            .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
+            .children(panel)
     }
 }
 
 struct Args {
-    host: String,
+    hosts: Vec<String>,
     secure: bool,
     nickname: String,
     secret: Option<String>,
@@ -929,26 +1575,37 @@ struct Args {
     /// Join this voice channel as soon as the server says we are in, so the
     /// whole chain can be driven without a click.
     join_voice: Option<String>,
+    /// Opens a line protocol on loopback for reading and driving the window.
+    debug_port: Option<u16>,
 }
 
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let host = it.next().ok_or(
-        "usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64] [--invite CODE]",
-    )?;
     let mut out =
-        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None };
+        Args { hosts: Vec::new(), secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--focus" => out.activate = true,
             "--voice" => out.voice_exe = Some(it.next().ok_or("--voice wants a path")?),
             "--join-voice" => out.join_voice = Some(it.next().ok_or("--join-voice wants a channel id")?),
+            "--debug-port" => {
+                out.debug_port = Some(
+                    it.next()
+                        .ok_or("--debug-port wants a port")?
+                        .parse()
+                        .map_err(|_| "--debug-port wants a number")?,
+                )
+            }
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
-            other => return Err(format!("unknown argument {other}")),
+            flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
+            host => out.hosts.push(host.to_string()),
         }
+    }
+    if out.hosts.is_empty() {
+        return Err("usage: gryt-desktop <host[:port]> [<host[:port]>...] [--secure] [--nickname N] [--secret B64] [--invite CODE]".into());
     }
     Ok(out)
 }
@@ -998,14 +1655,18 @@ fn spawn_voice_joiner(
 /// The session runs on its own thread with its own current-thread runtime and
 /// talks to the window through the mutex, so GPUI's loop stays synchronous.
 fn spawn_session(
-    args: &Args,
+    host: String,
+    secure: bool,
+    nickname: String,
+    invite: Option<String>,
+    key: Option<String>,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
     auto_voice: Option<String>,
     auto_tx: UnboundedSender<Command>,
 ) {
-    let identity = match &args.secret {
+    let identity = match &key {
         Some(s) => {
             use base64::Engine as _;
             let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -1015,18 +1676,17 @@ fn spawn_session(
         }
         None => Identity::generate(),
     };
-    println!("subject  {}", identity.subject());
-    if args.secret.is_none() {
+    println!("subject  {}  on {host}", identity.subject());
+    if key.is_none() {
         println!("secret   {}", b64url(&identity.secret_bytes()));
     }
 
-    let (host, secure, nickname, invite) = (
-        args.host.clone(),
-        args.secure,
-        args.nickname.clone(),
-        args.invite.clone(),
-    );
-    shared.lock().expect("ui state").status = format!("connecting to {host}");
+    {
+        let mut st = shared.lock().expect("ui state");
+        st.status = format!("connecting to {host}");
+        st.host = host.clone();
+        st.secure = secure;
+    }
 
     let secret = identity.secret_bytes();
     std::thread::spawn(move || {
@@ -1063,9 +1723,11 @@ fn spawn_session(
                                 st.server = info.name.clone();
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
-                                st.permissions = info.permissions.len();
+                                st.permissions = info.permissions.clone();
                             }
                             st.subject = s.subject().to_string();
+                            st.me = s.server_user_id().unwrap_or_default();
+                            st.file_access = s.file_access().clone();
                             if let Some(ch) = &auto_voice {
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
                                 let _ = auto_tx.send(Command::VoiceJoined(true));
@@ -1077,6 +1739,24 @@ fn spawn_session(
                                 .into_iter()
                                 .map(|c| ChannelRow { id: c.id, name: c.name, kind: c.kind })
                                 .collect();
+                            // Opens the first text channel rather than landing
+                            // on an empty pane, which is what the web client
+                            // does and what anybody expects.
+                            if st.open.is_none() {
+                                if let Some(first) =
+                                    st.channels.iter().find(|c| c.kind != "voice").cloned()
+                                {
+                                    st.open = Some(first.id.clone());
+                                    st.revision += 1;
+                                    let _ = auto_tx.send(Command::FetchHistory {
+                                        conversation_id: first.id.clone(),
+                                        limit: PAGE,
+                                    });
+                                    let _ = auto_tx.send(Command::FetchPins {
+                                        conversation_id: first.id,
+                                    });
+                                }
+                            }
                         }
                         Event::Members(ms) => {
                             st.members = ms
@@ -1088,10 +1768,40 @@ fn spawn_session(
                                     presence: m.status,
                                     level: 0.0,
                                     target: 0.0,
+                                    avatar: m.avatar_file_id,
                                 })
                                 .collect();
                         }
+                        Event::Pins(ps) => {
+                            if st.open.as_deref() == Some(ps.conversation_id.as_str()) {
+                                st.pins = ps.items;
+                            }
+                        }
+                        Event::Pinned(ps) => {
+                            // The server sends the state rather than the whole
+                            // message, so this patches the row it is about.
+                            if let Some(m) = st
+                                .messages
+                                .iter_mut()
+                                .find(|m| m.message_id == ps.message_id)
+                            {
+                                m.pinned_at = ps.pinned_at.clone().map(Into::into);
+                                st.revision += 1;
+                            }
+                            if st.panel == Panel::Pins {
+                                if let Some(conversation_id) = st.open.clone() {
+                                    let _ =
+                                        auto_tx.send(Command::FetchPins { conversation_id });
+                                }
+                            }
+                        }
+                        Event::SearchResults(r) => {
+                            st.search_query = r.query.clone();
+                            st.search_total = r.total;
+                            st.search_hits = r.items;
+                        }
                         Event::History(ms) => {
+                            st.revision += 1;
                             if st.loading_older {
                                 st.exhausted = ms.len() < PAGE as usize;
                                 st.loading_older = false;
@@ -1104,10 +1814,14 @@ fn spawn_session(
                             }
                         }
                         Event::Message(m) => {
+                            st.revision += 1;
                             if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 st.messages.push(m);
                                 st.appended += 1;
                             } else {
+                                st.first_unread
+                                    .entry(m.conversation_id.clone())
+                                    .or_insert(m.message_id.clone());
                                 *st.unread.entry(m.conversation_id).or_insert(0) += 1;
                             }
                         }
@@ -1116,6 +1830,7 @@ fn spawn_session(
                             st.failed = true;
                         }
                         Event::Edited(m) => {
+                            st.revision += 1;
                             if let Some(slot) = st
                                 .messages
                                 .iter_mut()
@@ -1125,7 +1840,9 @@ fn spawn_session(
                             }
                         }
                         Event::Deleted(d) => {
+                            st.revision += 1;
                             st.messages.retain(|m| m.message_id != d.message_id);
+                            st.pins.retain(|m| m.message_id != d.message_id);
                         }
                         Event::VoiceLeft(why) => {
                             st.in_voice = None;
@@ -1184,11 +1901,6 @@ fn main() {
         }
     };
 
-    let shared = Arc::new(Mutex::new(Shared {
-        status: "starting".into(),
-        ..Default::default()
-    }));
-    let (tx, rx) = unbounded_channel();
     let activate = args.activate;
 
     // The real engine if a path was given and it starts, the feeder otherwise.
@@ -1211,34 +1923,84 @@ fn main() {
     // engine its start line. Only wired when there is a real engine to start.
     let (grant_tx, grant_rx) = unbounded_channel();
     let voice_grants = real_voice.then(|| grant_tx.clone());
-    spawn_session(&args, shared.clone(), rx, voice_grants, args.join_voice.clone(), tx.clone());
+
+    // One session per host, each with its own state and its own channel. The
+    // identity is the same across all of them when --secret is given, which is
+    // how a Gryt account works: one keypair, many servers.
+    let mut servers: Vec<Server> = Vec::new();
+    for (ix, host) in args.hosts.iter().enumerate() {
+        let shared = Arc::new(Mutex::new(Shared {
+            status: "starting".into(),
+            ..Default::default()
+        }));
+        let (tx, rx) = unbounded_channel();
+        spawn_session(
+            host.clone(),
+            args.secure,
+            args.nickname.clone(),
+            args.invite.clone(),
+            args.secret.clone(),
+            shared.clone(),
+            rx,
+            voice_grants.clone(),
+            // There is one engine, so one server auto-joins voice.
+            if ix == 0 { args.join_voice.clone() } else { None },
+            tx.clone(),
+        );
+        servers.push(Server { host: host.clone(), shared, commands: tx });
+    }
+
+    // One socket, on the server the panes are showing. Switching servers
+    // re-points the window, and `state` follows it.
+    let debug_rx = args.debug_port.map(|port| {
+        let (tx, rx) = unbounded_channel();
+        debug::serve(port, servers[0].shared.clone(), tx);
+        rx
+    });
+
+    let shared = servers[0].shared.clone();
+    let tx = servers[0].commands.clone();
+    let target = Arc::new(Mutex::new(ActiveTarget {
+        shared: shared.clone(),
+        commands: tx.clone(),
+    }));
     if real_voice {
         spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
     }
 
-    application().run(move |cx: &mut App| {
+    application().with_assets(icons::Assets).run(move |cx: &mut App| {
         composer::bind_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1020.0), px(680.0)), cx);
+        bind_keys(cx);
+        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
             |window, cx| {
-                let composer = cx.new(|cx| {
-                    composer::Composer::new(cx, shared.clone(), tx.clone())
-                });
+                let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
                 let handle = composer.read(cx).focus_handle.clone();
                 window.focus(&handle, cx);
                 cx.new(|_cx| Client {
+                    servers,
+                    active: 0,
+                    target: target.clone(),
                     shared: shared.clone(),
                     commands: tx.clone(),
                     engine,
                     real_voice,
                     routed: false,
-                    messages_scroll: gpui::UniformListScrollHandle::new(),
+                    messages: ListState::new(0, ListAlignment::Bottom, px(400.0)),
+                    listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     composer,
+                    // The helper's own defaults, so the panel shows what the
+                    // engine is actually running rather than zeroes.
+                    effects: [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 0.0, 50.0, 0.0],
+                    output_gain: 1.0,
+                    bitrate: 48000,
+                    gains: std::collections::HashMap::new(),
+                    debug: debug_rx,
                 })
             },
         )

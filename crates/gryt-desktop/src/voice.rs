@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
 
@@ -137,8 +137,10 @@ impl Engine {
                     (1..=members).map(|i| format!("{i}:{:.1}", 20.0 + (i % 5) as f32 * 3.0)).collect();
                 let rtt: Vec<String> =
                     (1..=members).map(|i| format!("{i}:{:.1}", 18.0 + (i % 7) as f32 * 4.0)).collect();
+                // Route -1: the feeder has no socket, and claiming route 0
+                // would read as audio arriving.
                 let line = format!(
-                    "r 0 {:.1} {} l={} b={} s={} t={}",
+                    "r -1 {:.1} {} l={} b={} s={} t={}",
                     -45.0 + 30.0 * (t.sin() * 0.5 + 0.5),
                     u8::from(t.sin() > 0.2),
                     levels.join(","),
@@ -159,10 +161,6 @@ impl Engine {
     /// Dropped on the floor for a synthetic engine, which has no pipe.
     pub fn send(&self, cmd: &str) {
         let _ = self.tx.send(cmd.to_string());
-    }
-
-    pub fn start(&self, session: u32, key_b64: &str, period: u32, addrs: &[&str]) {
-        self.send(&format!("start {session} {key_b64} {period} {}", addrs.join(" ")));
     }
 
     pub fn sending(&self, on: bool) {
