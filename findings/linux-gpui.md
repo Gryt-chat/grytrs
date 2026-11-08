@@ -49,6 +49,38 @@ So `screen-capture` pulls `zed-scap`, which pulls `xcb`, which pulls `x11`,
 describes from the other side: `wayland = []` forwards nothing to scap, so scap
 arrives with its X11 backend regardless.
 
+### The control, which confirms it
+
+The same build with `screen-capture` removed and `default-features = false`
+gets **past** x11 entirely and fails later, on `fontconfig`:
+
+```
+The system library `fontconfig` required by crate `yeslogic-fontconfig-sys`
+was not found.
+```
+
+That one is mundane — anything rendering text on Linux wants fontconfig — and
+it is what a headless server with no desktop development packages is supposed
+to say. The useful part is that x11 never appeared once screen capture was off,
+which pins x11 to `screen-capture` rather than to Wayland support generally.
+That is narrower and more useful than the issue alone supports.
+
+### Still open
+
+Whether a full Wayland build then succeeds is **not** established. The box has
+no desktop development packages and no passwordless sudo, so it stopped there.
+Finishing it needs at least:
+
+```sh
+sudo apt install -y libfontconfig-dev libx11-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libasound2-dev libssl-dev \
+  libvulkan-dev pkg-config
+```
+
+That covers what both runs hit plus what Zed's own Linux script installs.
+Expect another round of missing `.pc` files; that is normal for a first GPUI
+build on a server image.
+
 ### What it means for Gryt
 
 Not fatal. `libx11-dev` works around it. But it means a Linux build of a GPUI
