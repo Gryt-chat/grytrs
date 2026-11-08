@@ -5,9 +5,10 @@
 //! so replying to a `2` is the whole of it.
 
 use futures_util::{SinkExt, StreamExt};
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::session::{Action, Event, Session};
+use crate::session::{Action, Command, Event, Session};
 use crate::socketio;
 
 #[derive(Debug)]
@@ -29,12 +30,13 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Connects, runs the handshake, and keeps going until the socket closes or
-/// `on_event` returns false.
+/// Connects, runs the handshake, then carries frames both ways until the socket
+/// closes or `on_event` returns false. `commands` lets another thread drive it.
 pub async fn run(
     host: &str,
     secure: bool,
     session: &mut Session,
+    commands: &mut UnboundedReceiver<Command>,
     mut on_event: impl FnMut(&Session, Event) -> bool,
 ) -> Result<(), Error> {
     let url = socketio::url(host, secure);
@@ -60,29 +62,38 @@ pub async fn run(
             }
         }
 
-        let msg = match read.next().await {
-            Some(Ok(m)) => m,
-            Some(Err(e)) => return Err(Error::Socket(e.to_string())),
-            None => return Err(Error::Closed),
-        };
-
-        match msg {
-            Message::Text(t) => pending = session.on_frame(&t),
-            // Gryt sends no binary frames. Saying so beats ignoring them.
-            Message::Binary(_) => {
-                if !on_event(
-                    session,
-                    Event::Undecodable("a binary frame, which Gryt does not send".into()),
-                ) {
-                    return Ok(());
+        tokio::select! {
+            incoming = read.next() => {
+                let msg = match incoming {
+                    Some(Ok(m)) => m,
+                    Some(Err(e)) => return Err(Error::Socket(e.to_string())),
+                    None => return Err(Error::Closed),
+                };
+                match msg {
+                    Message::Text(t) => pending = session.on_frame(&t),
+                    // Gryt sends no binary frames. Saying so beats ignoring them.
+                    Message::Binary(_) => {
+                        if !on_event(
+                            session,
+                            Event::Undecodable("a binary frame, which Gryt does not send".into()),
+                        ) {
+                            return Ok(());
+                        }
+                    }
+                    Message::Close(_) => return Err(Error::Closed),
+                    Message::Ping(p) => write
+                        .send(Message::Pong(p))
+                        .await
+                        .map_err(|e| Error::Socket(e.to_string()))?,
+                    Message::Pong(_) | Message::Frame(_) => {}
                 }
             }
-            Message::Close(_) => return Err(Error::Closed),
-            Message::Ping(p) => write
-                .send(Message::Pong(p))
-                .await
-                .map_err(|e| Error::Socket(e.to_string()))?,
-            Message::Pong(_) | Message::Frame(_) => {}
+            command = commands.recv() => {
+                // The sender going away is not a reason to drop the connection.
+                if let Some(c) = command {
+                    pending = session.apply(c).into_iter().collect();
+                }
+            }
         }
     }
 }

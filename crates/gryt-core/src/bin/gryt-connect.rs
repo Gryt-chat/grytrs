@@ -8,7 +8,7 @@
 //! knocks as a stranger.
 
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
-use gryt_core::session::{Event, Session};
+use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport;
 
 struct Args {
@@ -16,19 +16,34 @@ struct Args {
     secure: bool,
     nickname: String,
     secret: Option<String>,
+    invite: Option<String>,
     stay: bool,
+    say: Option<String>,
+    channel: String,
 }
 
 fn parse() -> Result<Args, String> {
     let mut args = std::env::args().skip(1);
     let host = args.next().ok_or("usage: gryt-connect <host[:port]> [--secure] [--nickname N] [--secret B64] [--stay]")?;
-    let mut out = Args { host, secure: false, nickname: "Rust client".into(), secret: None, stay: false };
+    let mut out = Args {
+        host,
+        secure: false,
+        nickname: "Rust client".into(),
+        secret: None,
+        invite: None,
+        stay: false,
+        say: None,
+        channel: "general".into(),
+    };
     while let Some(a) = args.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--stay" => out.stay = true,
             "--nickname" => out.nickname = args.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(args.next().ok_or("--secret wants a value")?),
+            "--invite" => out.invite = Some(args.next().ok_or("--invite wants a value")?),
+            "--say" => out.say = Some(args.next().ok_or("--say wants a value")?),
+            "--channel" => out.channel = args.next().ok_or("--channel wants a value")?,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -63,8 +78,14 @@ async fn main() {
     println!("connect  {}\n", gryt_core::socketio::url(&args.host, args.secure));
 
     let mut session = Session::new(identity, &args.nickname);
-    let stay = args.stay;
-    let result = transport::run(&args.host, args.secure, &mut session, |s, event| match event {
+    if let Some(code) = &args.invite {
+        session = session.with_invite(code);
+    }
+    let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    let stay = args.stay || args.say.is_some();
+    let say = args.say.clone();
+    let channel = args.channel.clone();
+    let result = transport::run(&args.host, args.secure, &mut session, &mut commands, |s, event| match event {
         Event::Ready => {
             let info = s.info().expect("ready implies info");
             println!("ready    {} ({})", info.name, info.server_id);
@@ -72,6 +93,13 @@ async fn main() {
             println!("  permissions  {}", if info.permissions.is_empty() { "none".into() } else { info.permissions.join(", ") });
             if !info.permission_catalogue.is_empty() {
                 println!("  catalogue    {} known", info.permission_catalogue.len());
+            }
+            if let Some(text) = &say {
+                println!("saying   #{channel}: {text}");
+                let _ = tx.send(Command::Send {
+                    conversation_id: channel.clone(),
+                    text: text.clone(),
+                });
             }
             stay
         }
@@ -89,10 +117,15 @@ async fn main() {
             }
             true
         }
-        Event::Message(v) => {
-            let who = v.get("senderNickname").and_then(|x| x.as_str()).unwrap_or("?");
-            let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("");
-            println!("message  <{who}> {text}");
+        Event::Message(m) => {
+            println!("message  <{}> {}", m.who(), m.body());
+            true
+        }
+        Event::History(ms) => {
+            println!("history  {} messages", ms.len());
+            for m in ms {
+                println!("  <{}> {}", m.who(), m.body());
+            }
             true
         }
         Event::Refused(why) => {

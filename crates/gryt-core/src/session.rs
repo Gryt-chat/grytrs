@@ -45,7 +45,9 @@ pub enum Event {
     Ready,
     Channels(Vec<Channel>),
     Members(Vec<Member>),
-    Message(Value),
+    Message(protocol::Message),
+    /// A channel's recent messages, oldest first, answering a fetch.
+    History(Vec<protocol::Message>),
     /// The server refused something. Fatal only during the handshake.
     Refused(String),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
@@ -53,9 +55,20 @@ pub enum Event {
     Undecodable(String),
 }
 
+/// What the app asks the session to do, so a UI thread can drive the socket
+/// without holding it. The session turns these into frames, because it is what
+/// holds the access token.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    FetchHistory { conversation_id: String, limit: u32 },
+    Send { conversation_id: String, text: String },
+    Activity(String),
+}
+
 pub struct Session {
     identity: Identity,
     nickname: String,
+    invite_code: Option<String>,
     state: State,
     access_token: Option<String>,
     refresh_token: Option<String>,
@@ -68,12 +81,20 @@ impl Session {
         Self {
             identity,
             nickname: nickname.into(),
+            invite_code: None,
             state: State::New,
             access_token: None,
             refresh_token: None,
             info: None,
             heartbeat_ms: 25_000,
         }
+    }
+
+    /// Needed by a server whose join policy is `invite`. The first identity on a
+    /// fresh server becomes its owner and needs none.
+    pub fn with_invite(mut self, code: impl Into<String>) -> Self {
+        self.invite_code = Some(code.into());
+        self
     }
 
     pub fn state(&self) -> State {
@@ -153,10 +174,42 @@ impl Session {
 
     fn send_join(&mut self) -> Vec<Action> {
         self.state = State::Joining;
-        vec![Action::Send(socketio::encode_event(
-            events::JOIN,
-            &[json!({ "nickname": self.nickname })],
-        ))]
+        let mut payload = json!({ "nickname": self.nickname });
+        if let (Some(code), Value::Object(map)) = (&self.invite_code, &mut payload) {
+            map.insert("inviteCode".into(), json!(code));
+        }
+        vec![Action::Send(socketio::encode_event(events::JOIN, &[payload]))]
+    }
+
+    /// Asks for a channel's recent messages. The answer arrives as
+    /// `Event::History`.
+    pub fn fetch_history(&self, conversation_id: &str, limit: u32) -> Option<Action> {
+        self.emit(
+            events::CHAT_FETCH,
+            json!({ "conversationId": conversation_id, "limit": limit }),
+        )
+    }
+
+    pub fn send_message(&self, conversation_id: &str, text: &str) -> Option<Action> {
+        self.emit(
+            events::CHAT_SEND,
+            json!({ "conversationId": conversation_id, "text": text }),
+        )
+    }
+
+    /// None before the tokens arrive, which is the same answer as "not yet".
+    pub fn apply(&self, command: Command) -> Option<Action> {
+        match command {
+            Command::FetchHistory { conversation_id, limit } => {
+                self.fetch_history(&conversation_id, limit)
+            }
+            Command::Send { conversation_id, text } => {
+                self.send_message(&conversation_id, &text)
+            }
+            Command::Activity(text) => {
+                self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
+            }
+        }
     }
 
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
@@ -189,7 +242,15 @@ impl Session {
                     )))],
                 }
             }
-            events::CHAT_NEW => vec![Action::Event(Event::Message(first))],
+            events::CHAT_NEW => match serde_json::from_value::<protocol::Message>(first) {
+                Ok(m) => vec![Action::Event(Event::Message(m))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "chat:new unreadable: {e}"
+                )))],
+            },
+            events::CHAT_HISTORY => {
+                vec![Action::Event(Event::History(protocol::messages_from(&first)))]
+            }
             events::SERVER_ERROR => {
                 let why = Refusal::from_value(&first).describe();
                 // Fatal before the tokens arrive, a report afterwards.

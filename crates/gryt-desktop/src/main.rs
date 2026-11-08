@@ -1,44 +1,54 @@
-//! The POC desktop client: a GPUI window showing a real Gryt server's members
-//! and channels, joined through gryt-core.
+//! The POC desktop client: a GPUI window on a real Gryt server, in Gryt's own
+//! palette.
 //!
 //!   gryt-desktop 127.0.0.1:5099 --nickname Sivert --secret <b64>
+//!   gryt-desktop chat.example.com --secure --invite <code>
 //!
-//! Voice is not wired yet, so the speaking halos run off voice.rs's synthetic
-//! feeder at its real 20Hz. The member list, the channels and the permissions
-//! are real.
+//! Channels, members, presence and message history are the server's. Voice is
+//! not wired, so the speaking halos run off voice.rs's synthetic feeder at its
+//! real 20Hz. There is no composer yet: this reads.
 
+mod theme;
 mod voice;
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, size, uniform_list, App, Bounds, Context, Window, WindowBounds,
-    WindowOptions,
+    div, prelude::*, px, rgb, rgba, size, uniform_list, App, Bounds, Context, MouseButton, Window,
+    WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
-use gryt_core::session::{Event, Session};
+use gryt_core::protocol::Message;
+use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport;
+use theme as t;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-const BG: u32 = 0x14111f;
-const PANEL: u32 = 0x1c1830;
-const ACCENT: u32 = 0xb79dff;
-const TEXT: u32 = 0xe6e2f5;
-const DIM: u32 = 0x7d7599;
-const BAD: u32 = 0xff8f8f;
-
-const AVATAR: f32 = 34.0;
-const HALO_MAX: f32 = 16.0;
+const AVATAR: f32 = 32.0;
+const HALO_MAX: f32 = 14.0;
+const ROW_H: f32 = 52.0;
+const MESSAGE_H: f32 = 44.0;
 
 #[derive(Default, Clone)]
 struct Shared {
     status: String,
     failed: bool,
     server: String,
+    role: String,
     permissions: usize,
     members: Vec<Row>,
-    channels: Vec<(String, String)>,
+    channels: Vec<ChannelRow>,
+    open: Option<String>,
+    messages: Vec<Message>,
+}
+
+#[derive(Clone)]
+struct ChannelRow {
+    id: String,
+    name: String,
+    kind: String,
 }
 
 #[derive(Clone)]
@@ -52,8 +62,8 @@ struct Row {
 
 struct Client {
     shared: Arc<Mutex<Shared>>,
+    commands: UnboundedSender<Command>,
     engine: voice::Engine,
-    frames: u64,
 }
 
 fn unit(db: f32) -> f32 {
@@ -62,9 +72,8 @@ fn unit(db: f32) -> f32 {
 
 impl Client {
     /// Levels are keyed by position, because the synthetic feeder numbers its
-    /// senders 1..n while the real member ids are opaque.
+    /// senders 1..n while real member ids are opaque. Real voice replaces this.
     fn tick(&mut self) {
-        self.frames += 1;
         let mut levels: Vec<f32> = Vec::new();
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             let n = r.levels.len() as u32;
@@ -74,12 +83,339 @@ impl Client {
         }
         let mut shared = self.shared.lock().expect("ui state");
         for (ix, row) in shared.members.iter_mut().enumerate() {
-            if let Some(t) = levels.get(ix) {
-                row.target = *t;
+            if let Some(target) = levels.get(ix) {
+                row.target = *target;
             }
             row.level += (row.target - row.level) * 0.35;
         }
     }
+
+    fn open_channel(&self, id: &str) {
+        self.shared.lock().expect("ui state").open = Some(id.to_string());
+        let _ = self.commands.send(Command::FetchHistory {
+            conversation_id: id.to_string(),
+            limit: 50,
+        });
+    }
+}
+
+fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+    let open = view.open.clone();
+    div()
+        .flex()
+        .flex_col()
+        .w(px(208.0))
+        .h_full()
+        .bg(rgb(t::SURFACE))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_3()
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .text_color(rgb(t::TEXT))
+                        .child(if view.server.is_empty() {
+                            "Gryt".to_string()
+                        } else {
+                            view.server.clone()
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(rgb(if view.failed { t::DANGER } else { t::MUTED }))
+                        .child(view.status.clone()),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .p_2()
+                .children(view.channels.iter().cloned().map(move |c| {
+                    let selected = open.as_deref() == Some(c.id.as_str());
+                    let id = c.id.clone();
+                    let voice = c.kind == "voice";
+                    div()
+                        .id(gpui::SharedString::from(c.id.clone()))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .h(px(32.0))
+                        .rounded(px(t::RADIUS_SM))
+                        .bg(if selected {
+                            rgba(0x968ff826)
+                        } else {
+                            rgba(0x00000000)
+                        })
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.open_channel(&id);
+                                cx.notify();
+                            }),
+                        )
+                        .child(
+                            div()
+                                .w(px(14.0))
+                                .text_size(px(12.0))
+                                .text_color(rgb(t::MUTED))
+                                .child(if voice { "\u{266b}" } else { "#" }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(rgb(if selected { t::ACCENT_LIGHT } else { t::TEXT }))
+                                .child(c.name.clone()),
+                        )
+                })),
+        )
+}
+
+fn messages_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+    let title = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
+        .map(|c| format!("# {}", c.name))
+        .unwrap_or_else(|| "Pick a channel".to_string());
+    let count = view.messages.len();
+    let empty = count == 0;
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .h_full()
+        .bg(rgb(t::BG))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .px_4()
+                .h(px(48.0))
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(rgb(t::TEXT))
+                        .child(title),
+                ),
+        )
+        .child(if empty {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(rgb(t::MUTED))
+                        .child("Nothing here yet"),
+                )
+                .into_any_element()
+        } else {
+            uniform_list(
+                "messages",
+                count,
+                cx.processor(|this, range: Range<usize>, _w, _cx| {
+                    let msgs = this.shared.lock().expect("ui state").messages.clone();
+                    range
+                        .filter_map(|ix| msgs.get(ix).cloned().map(|m| (ix, m)))
+                        .map(|(ix, m)| {
+                            let system = m.is_system;
+                            div()
+                                .id(ix)
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .px_4()
+                                .h(px(MESSAGE_H))
+                                .child(
+                                    div()
+                                        .text_size(px(10.0))
+                                        .text_color(rgb(if system {
+                                            t::MUTED
+                                        } else {
+                                            t::ACCENT_LIGHT
+                                        }))
+                                        .child(if system {
+                                            "system".to_string()
+                                        } else {
+                                            m.who().to_string()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
+                                        .child(m.body().to_string()),
+                                )
+                        })
+                        .collect()
+                }),
+            )
+            .flex_1()
+            .into_any_element()
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .px_4()
+                .h(px(44.0))
+                .border_t_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(t::MUTED))
+                        .child("Reading only — no composer yet"),
+                ),
+        )
+}
+
+fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+    let count = view.members.len();
+    div()
+        .flex()
+        .flex_col()
+        .w(px(200.0))
+        .h_full()
+        .bg(rgb(t::SURFACE))
+        .border_l_1()
+        .border_color(rgb(t::BORDER))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .px_3()
+                .h(px(48.0))
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(rgb(t::MUTED))
+                        .child(format!("{count} member{}", if count == 1 { "" } else { "s" })),
+                ),
+        )
+        .child(
+            uniform_list(
+                "members",
+                count,
+                cx.processor(|this, range: Range<usize>, _w, _cx| {
+                    let rows = this.shared.lock().expect("ui state").members.clone();
+                    range
+                        .filter_map(|ix| rows.get(ix).cloned().map(|m| (ix, m)))
+                        .map(|(ix, m)| {
+                            let halo = AVATAR + HALO_MAX * m.level;
+                            let loud = m.level > 0.25;
+                            div()
+                                .id(ix)
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_3()
+                                .h(px(ROW_H))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .w(px(AVATAR + HALO_MAX))
+                                        .h(px(AVATAR + HALO_MAX))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .w(px(halo))
+                                                .h(px(halo))
+                                                .rounded_full()
+                                                .bg(if loud {
+                                                    rgba(0x968ff84d)
+                                                } else {
+                                                    rgba(0x00000000)
+                                                })
+                                                .child(
+                                                    div()
+                                                        .w(px(AVATAR))
+                                                        .h(px(AVATAR))
+                                                        .rounded_full()
+                                                        .bg(rgb(t::SURFACE_RAISED)),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .child(
+                                            div()
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(if loud {
+                                                    t::ACCENT_LIGHT
+                                                } else {
+                                                    t::TEXT
+                                                }))
+                                                .child(m.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .w(px(6.0))
+                                                        .h(px(6.0))
+                                                        .rounded_full()
+                                                        .bg(rgb(t::presence_colour(&m.presence))),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(10.0))
+                                                        .text_color(rgb(t::MUTED))
+                                                        .child(format!(
+                                                            "{} · {}",
+                                                            t::presence_label(&m.presence),
+                                                            m.role
+                                                        )),
+                                                ),
+                                        ),
+                                )
+                        })
+                        .collect()
+                }),
+            )
+            .flex_1(),
+        )
+        .child(
+            div()
+                .px_3()
+                .py_2()
+                .border_t_1()
+                .border_color(rgb(t::BORDER))
+                .text_size(px(10.0))
+                .text_color(rgb(t::MUTED))
+                .child(format!(
+                    "{} · {} permissions",
+                    if view.role.is_empty() { "no role" } else { &view.role },
+                    view.permissions
+                )),
+        )
 }
 
 impl Render for Client {
@@ -89,127 +425,16 @@ impl Render for Client {
 
         // Cloned so the lock is not held while the element tree is built.
         let view = self.shared.lock().expect("ui state").clone();
-        let count = view.members.len();
-        let status_colour = if view.failed { BAD } else { DIM };
-        let title = if view.server.is_empty() {
-            "Gryt".to_string()
-        } else {
-            view.server.clone()
-        };
 
         div()
             .flex()
-            .flex_col()
             .size_full()
-            .bg(rgb(BG))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .px_4()
-                    .py_3()
-                    .gap_1()
-                    .child(div().text_size(px(15.0)).text_color(rgb(TEXT)).child(title))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(status_colour))
-                            .child(view.status.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(10.0))
-                            .text_color(rgb(DIM))
-                            .child(format!(
-                                "{} members · {} channels · {} permissions · {} frames",
-                                count,
-                                view.channels.len(),
-                                view.permissions,
-                                self.frames
-                            )),
-                    ),
-            )
-            .child(
-                uniform_list(
-                    "members",
-                    count,
-                    cx.processor(|this, range: Range<usize>, _w, _cx| {
-                        let rows = this.shared.lock().expect("ui state").members.clone();
-                        range
-                            .filter_map(|ix| rows.get(ix).cloned().map(|m| (ix, m)))
-                            .map(|(ix, m)| {
-                                let halo = AVATAR + HALO_MAX * m.level;
-                                let loud = m.level > 0.25;
-                                let ring = if loud { rgba(0xb79dff66) } else { rgba(0x00000000) };
-                                div()
-                                    .id(ix)
-                                    .flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .px_4()
-                                    .h(px(56.0))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .w(px(AVATAR + HALO_MAX))
-                                            .h(px(AVATAR + HALO_MAX))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .w(px(halo))
-                                                    .h(px(halo))
-                                                    .rounded_full()
-                                                    .bg(ring)
-                                                    .child(
-                                                        div()
-                                                            .w(px(AVATAR))
-                                                            .h(px(AVATAR))
-                                                            .rounded_full()
-                                                            .bg(rgb(PANEL)),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .child(
-                                                div()
-                                                    .text_size(px(13.0))
-                                                    .text_color(rgb(if loud { ACCENT } else { TEXT }))
-                                                    .child(m.name.clone()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(px(10.0))
-                                                    .text_color(rgb(DIM))
-                                                    .child(format!("{} · {}", m.presence, m.role)),
-                                            ),
-                                    )
-                            })
-                            .collect()
-                    }),
-                )
-                .flex_1(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .px_4()
-                    .py_2()
-                    .gap_1()
-                    .children(view.channels.iter().map(|(kind, name)| {
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(DIM))
-                            .child(format!("{kind}  {name}"))
-                    })),
-            )
+            .bg(rgb(t::BG))
+            .font_family(t::FONT_BODY)
+            .text_color(rgb(t::TEXT))
+            .child(sidebar(&view, cx))
+            .child(messages_pane(&view, cx))
+            .child(members_pane(&view, cx))
     }
 }
 
@@ -218,28 +443,35 @@ struct Args {
     secure: bool,
     nickname: String,
     secret: Option<String>,
+    invite: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let host = it
-        .next()
-        .ok_or("usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64]")?;
-    let mut out = Args { host, secure: false, nickname: "Rust client".into(), secret: None };
+    let host = it.next().ok_or(
+        "usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64] [--invite CODE]",
+    )?;
+    let mut out =
+        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
+            "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     Ok(out)
 }
 
-/// The session runs on its own thread with its own current-thread runtime, and
-/// talks to the window through the mutex. GPUI's loop stays synchronous.
-fn spawn_session(args: &Args, shared: Arc<Mutex<Shared>>) {
+/// The session runs on its own thread with its own current-thread runtime and
+/// talks to the window through the mutex, so GPUI's loop stays synchronous.
+fn spawn_session(
+    args: &Args,
+    shared: Arc<Mutex<Shared>>,
+    mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+) {
     let identity = match &args.secret {
         Some(s) => {
             use base64::Engine as _;
@@ -255,7 +487,12 @@ fn spawn_session(args: &Args, shared: Arc<Mutex<Shared>>) {
         println!("secret   {}", b64url(&identity.secret_bytes()));
     }
 
-    let (host, secure, nickname) = (args.host.clone(), args.secure, args.nickname.clone());
+    let (host, secure, nickname, invite) = (
+        args.host.clone(),
+        args.secure,
+        args.nickname.clone(),
+        args.invite.clone(),
+    );
     shared.lock().expect("ui state").status = format!("connecting to {host}");
 
     std::thread::spawn(move || {
@@ -265,41 +502,54 @@ fn spawn_session(args: &Args, shared: Arc<Mutex<Shared>>) {
             .expect("runtime");
         rt.block_on(async move {
             let mut session = Session::new(identity, &nickname);
-            let result = transport::run(&host, secure, &mut session, |s, event| {
-                let mut st = shared.lock().expect("ui state");
-                match event {
-                    Event::Ready => {
-                        if let Some(info) = s.info() {
-                            st.server = info.name.clone();
-                            st.permissions = info.permissions.len();
+            if let Some(code) = invite {
+                session = session.with_invite(code);
+            }
+            let result =
+                transport::run(&host, secure, &mut session, &mut commands, |s, event| {
+                    let mut st = shared.lock().expect("ui state");
+                    match event {
+                        Event::Ready => {
+                            if let Some(info) = s.info() {
+                                st.server = info.name.clone();
+                                st.role = info.role.clone();
+                                st.permissions = info.permissions.len();
+                            }
+                            st.status = "joined".into();
                         }
-                        st.status = "joined".into();
+                        Event::Channels(cs) => {
+                            st.channels = cs
+                                .into_iter()
+                                .map(|c| ChannelRow { id: c.id, name: c.name, kind: c.kind })
+                                .collect();
+                        }
+                        Event::Members(ms) => {
+                            st.members = ms
+                                .into_iter()
+                                .map(|m| Row {
+                                    name: m.nickname,
+                                    role: m.role,
+                                    presence: m.status,
+                                    level: 0.0,
+                                    target: 0.0,
+                                })
+                                .collect();
+                        }
+                        Event::History(ms) => st.messages = ms,
+                        Event::Message(m) => {
+                            if st.open.as_deref() == Some(m.conversation_id.as_str()) {
+                                st.messages.push(m);
+                            }
+                        }
+                        Event::Refused(why) => {
+                            st.status = format!("refused: {why}");
+                            st.failed = true;
+                        }
+                        Event::Undecodable(what) => st.status = format!("unread: {what}"),
                     }
-                    Event::Channels(cs) => {
-                        st.channels = cs.into_iter().map(|c| (c.kind, c.name)).collect();
-                    }
-                    Event::Members(ms) => {
-                        st.members = ms
-                            .into_iter()
-                            .map(|m| Row {
-                                name: m.nickname,
-                                role: m.role,
-                                presence: m.status,
-                                level: 0.0,
-                                target: 0.0,
-                            })
-                            .collect();
-                    }
-                    Event::Message(_) => {}
-                    Event::Refused(why) => {
-                        st.status = format!("refused: {why}");
-                        st.failed = true;
-                    }
-                    Event::Undecodable(what) => st.status = format!("unread: {what}"),
-                }
-                true
-            })
-            .await;
+                    true
+                })
+                .await;
             if let Err(e) = result {
                 let mut st = shared.lock().expect("ui state");
                 st.status = e.to_string();
@@ -322,10 +572,11 @@ fn main() {
         status: "starting".into(),
         ..Default::default()
     }));
-    spawn_session(&args, shared.clone());
+    let (tx, rx) = unbounded_channel();
+    spawn_session(&args, shared.clone(), rx);
 
     application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(420.0), px(640.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1020.0), px(680.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -334,8 +585,8 @@ fn main() {
             |_window, cx| {
                 cx.new(|_cx| Client {
                     shared: shared.clone(),
+                    commands: tx.clone(),
                     engine: voice::Engine::synthetic(12),
-                    frames: 0,
                 })
             },
         )

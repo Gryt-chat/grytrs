@@ -8,7 +8,10 @@ pub mod events {
     pub const VERIFY: &str = "server:verify";
     pub const TOKEN_REFRESH: &str = "token:refresh";
     pub const CHAT_FETCH: &str = "chat:fetch";
+    pub const CHAT_SEND: &str = "chat:send";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
+
+    pub const CHAT_HISTORY: &str = "chat:history";
 
     pub const CHALLENGE: &str = "server:challenge";
     pub const JOINED: &str = "server:joined";
@@ -86,6 +89,56 @@ pub struct Member {
     pub status: String,
     #[serde(rename = "avatarFileId", default)]
     pub avatar_file_id: Option<String>,
+}
+
+/// Named no wider than the bot SDK's `Message`. `text` is null on a message
+/// that is only attachments, and `isSystem` marks the "X joined" kind, which
+/// has no sender.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Message {
+    #[serde(rename = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(rename = "messageId", default)]
+    pub message_id: String,
+    #[serde(rename = "senderNickname", default)]
+    pub sender_nickname: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(rename = "isSystem", default)]
+    pub is_system: bool,
+    #[serde(rename = "threadId", default)]
+    pub thread_id: Option<String>,
+}
+
+impl Message {
+    pub fn who(&self) -> &str {
+        if self.is_system {
+            return "";
+        }
+        self.sender_nickname.as_deref().unwrap_or("someone")
+    }
+
+    pub fn body(&self) -> &str {
+        self.text.as_deref().unwrap_or("")
+    }
+}
+
+/// `chat:history` answers a fetch. The server has sent `messages` under a few
+/// names over time, so take the first array that looks right.
+pub fn messages_from(payload: &serde_json::Value) -> Vec<Message> {
+    let array = payload
+        .get("messages")
+        .or_else(|| payload.get("history"))
+        .or_else(|| payload.get("items"))
+        .filter(|v| v.is_array())
+        .or(Some(payload).filter(|v| v.is_array()));
+    let Some(serde_json::Value::Array(items)) = array else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|m| serde_json::from_value(m.clone()).ok())
+        .collect()
 }
 
 /// Why the server refused. `error` is the machine-readable half; `code` is read
