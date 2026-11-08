@@ -2023,6 +2023,7 @@ dependencies = [
  "gpui_platform",
  "gryt-core",
  "tokio",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@
 //! not wired, so the speaking halos run off voice.rs's synthetic feeder at its
 //! real 20Hz. There is no composer yet: this reads.
 
+mod composer;
 mod theme;
 mod voice;
 
@@ -32,38 +33,39 @@ const ROW_H: f32 = 52.0;
 const MESSAGE_H: f32 = 44.0;
 
 #[derive(Default, Clone)]
-struct Shared {
-    status: String,
-    failed: bool,
-    server: String,
-    role: String,
-    permissions: usize,
-    members: Vec<Row>,
-    channels: Vec<ChannelRow>,
-    open: Option<String>,
-    messages: Vec<Message>,
+pub struct Shared {
+    pub status: String,
+    pub failed: bool,
+    pub server: String,
+    pub role: String,
+    pub permissions: usize,
+    pub members: Vec<Row>,
+    pub channels: Vec<ChannelRow>,
+    pub open: Option<String>,
+    pub messages: Vec<Message>,
 }
 
 #[derive(Clone)]
-struct ChannelRow {
-    id: String,
-    name: String,
-    kind: String,
+pub struct ChannelRow {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
 }
 
 #[derive(Clone)]
-struct Row {
-    name: String,
-    role: String,
-    presence: String,
-    level: f32,
-    target: f32,
+pub struct Row {
+    pub name: String,
+    pub role: String,
+    pub presence: String,
+    pub level: f32,
+    pub target: f32,
 }
 
 struct Client {
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
+    composer: gpui::Entity<composer::Composer>,
 }
 
 fn unit(db: f32) -> f32 {
@@ -181,7 +183,11 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
         )
 }
 
-fn messages_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+fn messages_pane(
+    view: &Shared,
+    composer: &gpui::Entity<composer::Composer>,
+    cx: &mut Context<Client>,
+) -> impl IntoElement {
     let title = view
         .channels
         .iter()
@@ -271,18 +277,11 @@ fn messages_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
         })
         .child(
             div()
-                .flex()
-                .items_center()
                 .px_4()
-                .h(px(44.0))
+                .py_3()
                 .border_t_1()
                 .border_color(rgb(t::BORDER))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(rgb(t::MUTED))
-                        .child("Reading only — no composer yet"),
-                ),
+                .child(composer.clone()),
         )
 }
 
@@ -433,7 +432,7 @@ impl Render for Client {
             .font_family(t::FONT_BODY)
             .text_color(rgb(t::TEXT))
             .child(sidebar(&view, cx))
-            .child(messages_pane(&view, cx))
+            .child(messages_pane(&view, &self.composer.clone(), cx))
             .child(members_pane(&view, cx))
     }
 }
@@ -576,17 +575,24 @@ fn main() {
     spawn_session(&args, shared.clone(), rx);
 
     application().run(move |cx: &mut App| {
+        composer::bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(1020.0), px(680.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_window, cx| {
+            |window, cx| {
+                let composer = cx.new(|cx| {
+                    composer::Composer::new(cx, shared.clone(), tx.clone())
+                });
+                let handle = composer.read(cx).focus_handle.clone();
+                window.focus(&handle, cx);
                 cx.new(|_cx| Client {
                     shared: shared.clone(),
                     commands: tx.clone(),
                     engine: voice::Engine::synthetic(12),
+                    composer,
                 })
             },
         )
