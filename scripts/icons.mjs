@@ -65,6 +65,8 @@ const WANTED = [
   "SpeakerSlash:fill",
   "PhoneDisconnect:fill",
   "SignOut:fill",
+  "At:bold",
+  "CopySimple:bold",
 ];
 
 const kebab = (name) =>
