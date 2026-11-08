@@ -55,6 +55,13 @@ const WANTED = [
   "Prohibit:fill",
   "ShieldCheck:fill",
   "Folder:fill",
+  "ArrowUp:bold",
+
+  "SmileyWink:fill",
+  "Image:fill",
+  "FilePlus:fill",
+  "ChartBar:fill",
+  "CaretUp:fill",
 ];
 
 const kebab = (name) =>
