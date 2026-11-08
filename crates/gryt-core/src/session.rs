@@ -72,6 +72,12 @@ pub enum Event {
     Stale,
     /// The server refused something. Fatal only during the handshake.
     Refused(String),
+    /// A conversation's pinned messages, answering FetchPins.
+    Pins(protocol::Pins),
+    /// One message's pin state changed.
+    Pinned(protocol::Pinned),
+    /// A page of search hits, answering Search.
+    SearchResults(protocol::SearchResults),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
     /// means the server and this client disagree about the protocol.
     Undecodable(String),
@@ -85,7 +91,19 @@ pub enum Command {
     FetchHistory { conversation_id: String, limit: u32 },
     /// Older than a message id, for scrollback.
     FetchBefore { conversation_id: String, limit: u32, before: String },
-    Send { conversation_id: String, text: String },
+    Send {
+        conversation_id: String,
+        text: String,
+        /// The message being replied to, if any.
+        reply_to: Option<String>,
+    },
+    Edit { conversation_id: String, message_id: String, text: String },
+    Delete { conversation_id: String, message_id: String },
+    Pin { conversation_id: String, message_id: String, pinned: bool },
+    FetchPins { conversation_id: String },
+    /// Whole-server search. An empty query with no other narrowing comes back
+    /// empty rather than listing everything.
+    Search { query: String, conversation_id: Option<String>, limit: u32 },
     FetchMembers,
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, typing: bool },
@@ -107,6 +125,19 @@ pub enum Command {
     Ping,
 }
 
+/// One claim out of a JWT payload, without verifying it. The server signed it
+/// and we are reading our own copy, so there is nothing here to attack: a
+/// forged token would be refused by the server long before this.
+fn jwt_claim(token: &str, claim: &str) -> Option<String> {
+    use base64::Engine as _;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    Some(value.get(claim)?.as_str()?.to_string())
+}
+
 pub struct Session {
     identity: Identity,
     nickname: String,
@@ -116,6 +147,7 @@ pub struct Session {
     refresh_token: Option<String>,
     info: Option<protocol::ServerInfo>,
     heartbeat_ms: u64,
+    file_access: crate::files::Access,
 }
 
 impl Session {
@@ -128,6 +160,7 @@ impl Session {
             access_token: None,
             refresh_token: None,
             info: None,
+            file_access: crate::files::Access::None,
             heartbeat_ms: 25_000,
         }
     }
@@ -240,6 +273,41 @@ impl Session {
     }
 
     /// None before the tokens arrive, which is the same answer as "not yet".
+    /// Our own id on this server, which is what a message's sender is keyed
+    /// by. Read out of the access token: nothing else the server sends carries
+    /// it, and the client needs it to tell its own messages apart.
+    /// What reads uploads on this server: a signing key on a current one, a
+    /// token on an older one, nothing before `server:joined`.
+    pub fn file_access(&self) -> &crate::files::Access {
+        &self.file_access
+    }
+
+    fn absorb_file_access(&mut self, grant: &Value) {
+        let access = crate::files::Access::from_grant(
+            grant.get("fileKey"),
+            grant.get("fileToken").and_then(Value::as_str),
+            now_ms(),
+        );
+        if !access.is_none() {
+            self.file_access = access;
+        }
+    }
+
+    pub fn server_user_id(&self) -> Option<String> {
+        jwt_claim(self.access_token.as_deref()?, "serverUserId")
+    }
+
+    /// The whole access-token payload, for tests and for saying what the
+    /// server thinks this session is.
+    pub fn token_claims(&self) -> Option<Value> {
+        use base64::Engine as _;
+        let payload = self.access_token.as_deref()?.split('.').nth(1)?;
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload)
+            .ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
     pub fn apply(&self, command: Command) -> Option<Action> {
         match command {
             Command::FetchHistory { conversation_id, limit } => {
@@ -283,8 +351,52 @@ impl Session {
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
             ),
-            Command::Send { conversation_id, text } => {
-                self.send_message(&conversation_id, &text)
+            Command::Send { conversation_id, text, reply_to } => match reply_to {
+                None => self.send_message(&conversation_id, &text),
+                Some(id) => self.emit(
+                    events::CHAT_SEND,
+                    json!({
+                        "conversationId": conversation_id,
+                        "text": text,
+                        "replyToMessageId": id
+                    }),
+                ),
+            },
+            Command::Edit { conversation_id, message_id, text } => self.emit(
+                events::CHAT_EDIT,
+                json!({
+                    "conversationId": conversation_id,
+                    "messageId": message_id,
+                    "text": text
+                }),
+            ),
+            Command::Delete { conversation_id, message_id } => self.emit(
+                events::CHAT_DELETE,
+                json!({ "conversationId": conversation_id, "messageId": message_id }),
+            ),
+            Command::Pin { conversation_id, message_id, pinned } => self.emit(
+                events::CHAT_PIN,
+                json!({
+                    "conversationId": conversation_id,
+                    "messageId": message_id,
+                    "pinned": pinned
+                }),
+            ),
+            // Token-less, like chat:fetch: the server reads the permission off
+            // the socket rather than off a token.
+            Command::FetchPins { conversation_id } => Some(Action::Send(socketio::encode_event(
+                events::CHAT_PINS,
+                &[json!({ "conversationId": conversation_id })],
+            ))),
+            Command::Search { query, conversation_id, limit } => {
+                let mut payload = json!({ "query": query, "limit": limit, "kind": "messages" });
+                if let Some(id) = conversation_id {
+                    payload["conversationId"] = json!(id);
+                }
+                Some(Action::Send(socketio::encode_event(
+                    events::CHAT_SEARCH,
+                    &[payload],
+                )))
             }
             Command::Activity(text) => {
                 self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
@@ -297,6 +409,7 @@ impl Session {
         match name {
             events::CHALLENGE => self.answer_challenge(first),
             events::JOINED => {
+                self.absorb_file_access(&first);
                 match serde_json::from_value::<Tokens>(first) {
                     Ok(t) => {
                         self.access_token = Some(t.access_token);
@@ -311,6 +424,9 @@ impl Session {
                 if let Some(t) = first.get("accessToken").and_then(Value::as_str) {
                     self.access_token = Some(t.to_string());
                 }
+                // The key is renewed with the access token, and the old one
+                // stops working the moment either version counter moves.
+                self.absorb_file_access(&first);
                 Vec::new()
             }
             events::DETAILS => self.absorb_details(first),
@@ -354,6 +470,26 @@ impl Session {
                     "chat:deleted unreadable: {e}"
                 )))],
             },
+            events::CHAT_PINS => match serde_json::from_value::<protocol::Pins>(first) {
+                Ok(p) => vec![Action::Event(Event::Pins(p))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "chat:pins unreadable: {e}"
+                )))],
+            },
+            events::CHAT_PINNED => match serde_json::from_value::<protocol::Pinned>(first) {
+                Ok(p) => vec![Action::Event(Event::Pinned(p))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "chat:pinned unreadable: {e}"
+                )))],
+            },
+            events::CHAT_SEARCH_RESULTS => {
+                match serde_json::from_value::<protocol::SearchResults>(first) {
+                    Ok(r) => vec![Action::Event(Event::SearchResults(r))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "chat:search:results unreadable: {e}"
+                    )))],
+                }
+            }
             events::DIAGNOSTICS_PONG => {
                 let t0 = first.get("t0").and_then(Value::as_i64);
                 match t0 {

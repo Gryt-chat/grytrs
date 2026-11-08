@@ -32,6 +32,11 @@ pub mod events {
     pub const CHAT_TYPING: &str = "chat:typing";
     pub const CHAT_STOP_TYPING: &str = "chat:stop_typing";
     pub const CHAT_REACT: &str = "chat:react";
+    pub const CHAT_EDIT: &str = "chat:edit";
+    pub const CHAT_DELETE: &str = "chat:delete";
+    pub const CHAT_PIN: &str = "chat:pin";
+    pub const CHAT_PINS: &str = "chat:pins";
+    pub const CHAT_SEARCH: &str = "chat:search";
 
     pub const CHALLENGE: &str = "server:challenge";
     pub const JOINED: &str = "server:joined";
@@ -41,6 +46,8 @@ pub mod events {
     pub const CHAT_NEW: &str = "chat:new";
     pub const SERVER_ERROR: &str = "server:error";
     pub const CHAT_ERROR: &str = "chat:error";
+    pub const CHAT_PINNED: &str = "chat:pinned";
+    pub const CHAT_SEARCH_RESULTS: &str = "chat:search:results";
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -134,9 +141,16 @@ pub struct Message {
     pub is_system: bool,
     #[serde(rename = "threadId", alias = "thread_id", default)]
     pub thread_id: Option<String>,
+    /// Three spellings, and the one the server actually uses is the third.
+    /// `sender_server_id` is what `MessageRecord` carries and what every
+    /// enriched message goes out with; the other two are the bot SDK's name
+    /// for the same thing. Taking only the SDK's leaves this None on every
+    /// message, which silently turns off "this one is mine".
     #[serde(
         rename = "senderServerUserId",
         alias = "sender_server_user_id",
+        alias = "sender_server_id",
+        alias = "senderServerId",
         default
     )]
     pub sender_id: Option<String>,
@@ -149,6 +163,92 @@ pub struct Message {
     pub reactions: Option<Vec<Reaction>>,
     #[serde(rename = "editedAt", alias = "edited_at", default)]
     pub edited_at: Option<serde_json::Value>,
+    #[serde(
+        rename = "replyToMessageId",
+        alias = "reply_to_message_id",
+        default
+    )]
+    pub reply_to: Option<String>,
+    /// Set only on a pinned message, which is how the server spells it: the
+    /// field is absent rather than null on one that is not.
+    #[serde(rename = "pinnedAt", alias = "pinned_at", default)]
+    pub pinned_at: Option<serde_json::Value>,
+    #[serde(rename = "senderIsBot", alias = "sender_is_bot", default)]
+    pub sender_is_bot: bool,
+    #[serde(
+        rename = "senderAvatarFileId",
+        alias = "sender_avatar_file_id",
+        default
+    )]
+    pub sender_avatar_file_id: Option<String>,
+    /// File ids as stored. `enriched_attachments` is the same files with their
+    /// names, sizes and whether a thumbnail exists, which is what the UI wants;
+    /// a server that does not enrich leaves it absent.
+    #[serde(default)]
+    pub attachments: Option<Vec<String>>,
+    #[serde(
+        rename = "enrichedAttachments",
+        alias = "enriched_attachments",
+        default
+    )]
+    pub enriched_attachments: Option<Vec<Attachment>>,
+}
+
+/// One upload on a message, as the server enriches it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct Attachment {
+    #[serde(rename = "file_id", alias = "fileId", default)]
+    pub file_id: String,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(rename = "original_name", alias = "originalName", default)]
+    pub original_name: Option<String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(rename = "has_thumbnail", alias = "hasThumbnail", default)]
+    pub has_thumbnail: bool,
+    /// Still with the image worker, so there is nothing to fetch yet.
+    #[serde(default)]
+    pub processing: bool,
+    /// The worker refused it, so it is never served.
+    #[serde(default)]
+    pub refused: bool,
+}
+
+impl Attachment {
+    pub fn is_image(&self) -> bool {
+        self.mime
+            .as_deref()
+            .is_some_and(|m| m.starts_with("image/") && !m.contains("svg"))
+    }
+
+    pub fn name(&self) -> &str {
+        self.original_name.as_deref().unwrap_or("file")
+    }
+
+    /// Bytes as a person reads them. Decimal units, which is what the web
+    /// client shows.
+    pub fn human_size(&self) -> String {
+        let Some(n) = self.size else {
+            return String::new();
+        };
+        const UNITS: [&str; 4] = ["B", "kB", "MB", "GB"];
+        let mut value = n as f64;
+        let mut unit = 0;
+        while value >= 1000.0 && unit + 1 < UNITS.len() {
+            value /= 1000.0;
+            unit += 1;
+        }
+        if unit == 0 {
+            format!("{n} B")
+        } else {
+            format!("{value:.1} {}", UNITS[unit])
+        }
+    }
 }
 
 impl Message {
@@ -165,6 +265,21 @@ impl Message {
 
     pub fn reactions(&self) -> &[Reaction] {
         self.reactions.as_deref().unwrap_or(&[])
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        !matches!(self.pinned_at, None | Some(serde_json::Value::Null))
+    }
+
+    pub fn attachment_count(&self) -> usize {
+        match self.enriched_attachments.as_ref() {
+            Some(a) => a.len(),
+            None => self.attachments.as_ref().map_or(0, Vec::len),
+        }
+    }
+
+    pub fn files(&self) -> &[Attachment] {
+        self.enriched_attachments.as_deref().unwrap_or(&[])
     }
 
     pub fn was_edited(&self) -> bool {
@@ -495,4 +610,89 @@ mod tests {
         assert_eq!(m.nickname, "Sivert");
         assert!(m.avatar_file_id.is_none());
     }
+}
+
+/// The pinned messages of one conversation, newest pin first.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct Pins {
+    #[serde(rename = "conversation_id", alias = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub items: Vec<Message>,
+}
+
+/// One message's pin state changing. `pinned_at` null means unpinned.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct Pinned {
+    #[serde(rename = "conversation_id", alias = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(rename = "message_id", alias = "messageId", default)]
+    pub message_id: String,
+    #[serde(default)]
+    pub pinned_at: Option<String>,
+    #[serde(default)]
+    pub pinned_by: Option<String>,
+}
+
+impl Pinned {
+    pub fn is_pinned(&self) -> bool {
+        self.pinned_at.as_deref().is_some_and(|s| !s.is_empty())
+    }
+}
+
+/// A search hit. Its own shape, not a Message: the server sends a snippet with
+/// the match wrapped in U+0002 and U+0003 rather than the whole text.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct SearchHit {
+    #[serde(default)]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub message_id: String,
+    #[serde(default)]
+    pub sender_server_id: String,
+    #[serde(default)]
+    pub sender_display_name: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub snippet: String,
+}
+
+impl SearchHit {
+    /// The snippet split into runs, each flagged as a match or not. The marks
+    /// are control characters, so no message text can forge one.
+    pub fn runs(&self) -> Vec<(String, bool)> {
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        let mut hit = false;
+        for c in self.snippet.chars() {
+            match c {
+                '\u{2}' | '\u{3}' => {
+                    if !cur.is_empty() {
+                        out.push((std::mem::take(&mut cur), hit));
+                    }
+                    hit = c == '\u{2}';
+                }
+                _ => cur.push(c),
+            }
+        }
+        if !cur.is_empty() {
+            out.push((cur, hit));
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct SearchResults {
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub items: Vec<SearchHit>,
+    #[serde(default)]
+    pub total: usize,
+    #[serde(rename = "hasMore", alias = "has_more", default)]
+    pub has_more: bool,
 }

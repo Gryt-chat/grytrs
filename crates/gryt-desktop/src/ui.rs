@@ -1,0 +1,222 @@
+//! `@gryt/ui`'s primitives as GPUI builders. Ported from
+//! `packages/ui/src/components/*`, so a component here can be written the way
+//! the TSX is rather than restating its geometry every time.
+//!
+//! Every number is from the source: `Button` is `min-h-9 px-4 text-sm` at
+//! `--gryt-radius-control`, `Avatar size="large"` is `h-12 w-12`, and a ghost
+//! tone is transparent with `text-gryt-muted` until it is hovered.
+
+#![allow(dead_code)]
+
+use gpui::{div, prelude::*, px, rgb, rgba, Div, Stateful};
+
+use crate::theme as t;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Primary,
+    Secondary,
+    Neutral,
+    Danger,
+    Ghost,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    XSmall,
+    Small,
+    Medium,
+    Large,
+}
+
+impl Size {
+    /// `min-h-8 / 9 / 10 / 12`.
+    pub fn min_h(self) -> f32 {
+        match self {
+            Size::XSmall => 32.0,
+            Size::Small => 36.0,
+            Size::Medium => 40.0,
+            Size::Large => 48.0,
+        }
+    }
+
+    /// `px-3 / 4 / 5 / 6`.
+    pub fn px(self) -> f32 {
+        match self {
+            Size::XSmall => 12.0,
+            Size::Small => 16.0,
+            Size::Medium => 20.0,
+            Size::Large => 24.0,
+        }
+    }
+
+    /// `text-xs / sm / sm / base`.
+    pub fn text(self) -> f32 {
+        match self {
+            Size::XSmall => t::TEXT_XS,
+            Size::Small | Size::Medium => t::TEXT_SM,
+            Size::Large => t::TEXT_BASE,
+        }
+    }
+}
+
+/// The fill and text of a tone at rest.
+fn tone_colours(tone: Tone) -> (Option<u32>, u32) {
+    match tone {
+        Tone::Primary => (Some(t::ACCENT), t::ON_ACCENT),
+        Tone::Secondary => (Some(t::SECONDARY), t::ON_SECONDARY),
+        Tone::Neutral => (Some(t::SURFACE_RAISED), t::TEXT),
+        Tone::Danger => (Some(t::DANGER), t::ON_DANGER),
+        Tone::Ghost => (None, t::MUTED),
+    }
+}
+
+/// `hover:bg-white/8` is a white overlay, not a palette step, so a ghost
+/// control lightens whatever it is sitting on.
+const WHITE_8: u32 = 0xffffff14;
+
+fn tone_hover(tone: Tone) -> (Option<u32>, Option<u32>) {
+    match tone {
+        Tone::Primary => (Some(t::ACCENT_LIGHT), None),
+        Tone::Secondary => (Some(t::SECONDARY_10), None),
+        Tone::Neutral => (Some(t::SURFACE_HOVER), None),
+        Tone::Danger => (Some(t::DANGER_10), None),
+        Tone::Ghost => (None, Some(t::TEXT)),
+    }
+}
+
+/// `Button`: a pill, `inline-flex items-center justify-center gap-2`,
+/// `font-semibold whitespace-nowrap`.
+pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
+    let (fill, text) = tone_colours(tone);
+    let (hover_fill, hover_text) = tone_hover(tone);
+    let mut d = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .min_h(px(size.min_h()))
+        .px(px(size.px()))
+        .rounded(px(t::RADIUS_CONTROL))
+        .text_size(px(size.text()))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(text))
+        .cursor_pointer();
+    if let Some(fill) = fill {
+        d = d.bg(rgb(fill));
+    }
+    d.hover(move |s| {
+        let s = match hover_fill {
+            Some(c) => s.bg(rgb(c)),
+            None => s.bg(rgba(WHITE_8)),
+        };
+        match hover_text {
+            Some(c) => s.text_color(rgb(c)),
+            None => s,
+        }
+    })
+}
+
+/// `IconButton`: square, a pill by radius, no padding. The sizes are their own
+/// scale — `h-8 w-8` through `h-12 w-12`.
+pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Stateful<Div> {
+    let side = match size {
+        Size::XSmall => t::ICON_XS,
+        Size::Small => t::ICON_SM,
+        Size::Medium => t::ICON_MD,
+        Size::Large => t::ICON_LG,
+    };
+    let (fill, text) = match tone {
+        // An icon button's tones are tinted rather than filled: the text takes
+        // the tone's 11 step and the hover takes its 3.
+        Tone::Primary => (None, t::ACCENT_11),
+        Tone::Secondary => (None, t::SECONDARY_11),
+        Tone::Danger => (None, t::DANGER_11),
+        Tone::Neutral | Tone::Ghost => (None, t::MUTED),
+    };
+    let hover_fill = match tone {
+        Tone::Primary => Some(t::ACCENT_3),
+        Tone::Secondary => Some(t::SECONDARY_3),
+        Tone::Danger => Some(t::DANGER_3),
+        Tone::Neutral | Tone::Ghost => None,
+    };
+    let mut d = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(side))
+        .rounded(px(t::RADIUS_CONTROL))
+        .text_color(rgb(text))
+        .cursor_pointer();
+    if let Some(fill) = fill {
+        d = d.bg(rgb(fill));
+    }
+    d.hover(move |s| match hover_fill {
+        Some(c) => s.bg(rgb(c)),
+        None => s.bg(rgba(WHITE_8)).text_color(rgb(t::TEXT)),
+    })
+}
+
+/// `Surface`: `rounded-(--gryt-radius-surface) border border-gryt-border p-4
+/// text-gryt-text`, on `bg-gryt-surface` unless elevated.
+pub fn surface(elevated: bool) -> Div {
+    div()
+        .rounded(px(t::RADIUS_SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .p_4()
+        .text_color(rgb(t::TEXT))
+        .bg(rgb(if elevated { t::SURFACE_RAISED } else { t::SURFACE }))
+}
+
+/// `Avatar`: a circle on `bg-gryt-surface-raised` with `ring-1 ring-gryt-border`,
+/// `font-medium text-gryt-text`. The caller fills it with a picture or an
+/// initial.
+pub fn avatar_frame(side: f32) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .size(px(side))
+        .rounded(px(t::RADIUS_FULL))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .font_weight(gpui::FontWeight::MEDIUM)
+}
+
+/// `Badge tone="unread"`: a pill with the unread colour, `text-[11px]
+/// font-extrabold`, ringed so it reads against whatever it sits on.
+pub fn badge(count: usize, mentions: bool) -> Div {
+    let (fill, ink) = if mentions {
+        (t::ACCENT, t::ON_ACCENT)
+    } else {
+        (t::UNREAD, t::ON_UNREAD)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .min_w(px(16.0))
+        .h(px(16.0))
+        .px(px(4.0))
+        .rounded(px(8.0))
+        .bg(rgb(fill))
+        .border_2()
+        .border_color(rgb(t::NEUTRAL_1))
+        .text_size(px(10.0))
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .text_color(rgb(ink))
+        .child(if count > 99 {
+            "99+".to_string()
+        } else {
+            count.to_string()
+        })
+}

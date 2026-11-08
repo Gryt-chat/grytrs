@@ -1,0 +1,315 @@
+//! A line protocol on a loopback socket, so the window can be read and driven
+//! from a terminal instead of from the mouse.
+//!
+//!   gryt-desktop 127.0.0.1:5099 --debug-port 7777
+//!   echo state | nc 127.0.0.1 7777
+//!
+//! Off unless `--debug-port` is given, and loopback only. Reads answer from
+//! the shared state straight away; anything that changes something goes on a
+//! channel the window drains on its next frame, so every mutation still
+//! happens on the UI thread.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::Shared;
+
+/// Something for the window to do on its next frame.
+#[derive(Debug, Clone)]
+pub enum Request {
+    Open(String),
+    Send(String),
+    Panel(String),
+    Switch(usize),
+    React { message_id: String, src: String },
+    Edit { message_id: String, text: String },
+    Delete(String),
+    Pin { message_id: String, on: bool },
+    Reply(String),
+    Search(String),
+    Card(String),
+    Picker(String),
+    Older,
+    JoinVoice(String),
+    LeaveVoice,
+    Mute(bool),
+    Deafen(bool),
+    Step(i32),
+    StepServer(i32),
+    Quit,
+}
+
+const HELP: &str = "\
+state                     the whole shared state as JSON
+messages [n]              the last n messages (default 20)
+open <channel id>         open a channel
+send <text>               send to the open channel
+reply <message id>        set the composer to reply to it
+edit <message id> <text>  rewrite a message
+delete <message id>       delete a message
+pin <message id> [off]    pin or unpin
+react <message id> <src>  add a reaction
+picker <message id>       open the emoji picker on a message
+card <member id>          open a member card
+panel pins|search|settings|none
+search <query>            search this server
+older                     load an older page
+channel next|prev         move one text channel
+server next|prev          switch server
+voice join <id>|leave
+mute on|off               mute or unmute
+deafen on|off
+quit                      close the window
+";
+
+fn snapshot(st: &Shared) -> Value {
+    json!({
+        "server": st.server,
+        "serverId": st.server_id,
+        "host": st.host,
+        "status": st.status,
+        "failed": st.failed,
+        "me": st.me,
+        "subject": st.subject,
+        "role": st.role,
+        "permissions": st.permissions.len(),
+        "latencyMs": st.latency_ms,
+        "open": st.open,
+        "panel": format!("{:?}", st.panel),
+        "inVoice": st.in_voice,
+        "muted": st.muted,
+        "deafened": st.deafened,
+        "divider": st.divider,
+        "card": st.card,
+        "pickingFor": st.picking_for,
+        "editing": st.editing,
+        "replyingTo": st.replying_to.as_ref().map(|m| m.message_id.clone()),
+        "exhausted": st.exhausted,
+        "loadingOlder": st.loading_older,
+        "revision": st.revision,
+        "channels": st.channels.iter().map(|c| json!({
+            "id": c.id, "name": c.name, "kind": c.kind,
+            "unread": st.unread.get(&c.id).copied().unwrap_or(0),
+        })).collect::<Vec<_>>(),
+        "members": st.members.iter().map(|m| json!({
+            "id": m.id, "name": m.name, "role": m.role,
+            "presence": m.presence, "level": m.level,
+            "avatar": m.avatar,
+        })).collect::<Vec<_>>(),
+        "typing": st.typing.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>(),
+        "pins": st.pins.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>(),
+        "search": {
+            "query": st.search_query,
+            "total": st.search_total,
+            "hits": st.search_hits.iter().map(|h| json!({
+                "messageId": h.message_id,
+                "conversationId": h.conversation_id,
+                "snippet": h.runs().into_iter().map(|(text, _)| text).collect::<String>(),
+            })).collect::<Vec<_>>(),
+        },
+        "messageCount": st.messages.len(),
+    })
+}
+
+fn messages(st: &Shared, n: usize) -> Value {
+    let from = st.messages.len().saturating_sub(n);
+    json!(st.messages[from..]
+        .iter()
+        .map(|m| json!({
+            "id": m.message_id,
+            "who": m.who(),
+            "senderId": m.sender_id,
+            "text": m.body(),
+            "mine": m.sender_id.as_deref().is_some_and(|s| s == st.me),
+            "replyTo": m.reply_to,
+            "pinned": m.is_pinned(),
+            "edited": m.was_edited(),
+            "bot": m.sender_is_bot,
+            "attachments": m.files().iter().map(|a| json!({
+                "id": a.file_id, "name": a.name(), "mime": a.mime, "size": a.size,
+            })).collect::<Vec<_>>(),
+            "reactions": m.reactions().iter().map(|r| json!({
+                "src": r.src, "amount": r.amount,
+            })).collect::<Vec<_>>(),
+        }))
+        .collect::<Vec<_>>())
+}
+
+fn on_off(word: Option<&str>, default: bool) -> bool {
+    match word {
+        Some("off") | Some("false") | Some("0") => false,
+        Some("on") | Some("true") | Some("1") => true,
+        _ => default,
+    }
+}
+
+/// One line in, one line out. Reads answer here; anything that changes
+/// something is handed to the window.
+fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>) -> String {
+    let line = line.trim();
+    let (word, rest) = match line.split_once(' ') {
+        Some((w, r)) => (w, r.trim()),
+        None => (line, ""),
+    };
+    let send = |r: Request| match tx.send(r) {
+        Ok(()) => json!({"ok": true}).to_string(),
+        Err(_) => json!({"ok": false, "error": "the window is gone"}).to_string(),
+    };
+    match word {
+        "" => String::new(),
+        "help" => HELP.replace('\n', "\\n"),
+        "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
+        "messages" => {
+            let n = rest.parse().unwrap_or(20);
+            messages(&shared.lock().expect("ui state"), n).to_string()
+        }
+        "open" => send(Request::Open(rest.into())),
+        // The protocol is one command per line, so a multi-line message comes
+        // in with its newlines escaped. Nothing else needs unescaping.
+        "send" => send(Request::Send(rest.replace("\\n", "\n"))),
+        "reply" => send(Request::Reply(rest.into())),
+        "delete" => send(Request::Delete(rest.into())),
+        "card" => send(Request::Card(rest.into())),
+        "picker" => send(Request::Picker(rest.into())),
+        "panel" => send(Request::Panel(rest.into())),
+        "search" => send(Request::Search(rest.into())),
+        "older" => send(Request::Older),
+        "quit" => send(Request::Quit),
+        "mute" => send(Request::Mute(on_off(Some(rest), true))),
+        "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
+        "edit" => match rest.split_once(' ') {
+            Some((id, text)) => send(Request::Edit {
+                message_id: id.into(),
+                text: text.into(),
+            }),
+            None => json!({"ok": false, "error": "edit <message id> <text>"}).to_string(),
+        },
+        "react" => match rest.split_once(' ') {
+            Some((id, src)) => send(Request::React {
+                message_id: id.into(),
+                src: src.into(),
+            }),
+            None => json!({"ok": false, "error": "react <message id> <src>"}).to_string(),
+        },
+        "pin" => {
+            let mut parts = rest.split_whitespace();
+            match parts.next() {
+                Some(id) => send(Request::Pin {
+                    message_id: id.into(),
+                    on: on_off(parts.next(), true),
+                }),
+                None => json!({"ok": false, "error": "pin <message id> [off]"}).to_string(),
+            }
+        }
+        "channel" => send(Request::Step(if rest == "prev" { -1 } else { 1 })),
+        "server" => match rest.parse::<usize>() {
+            Ok(ix) => send(Request::Switch(ix)),
+            Err(_) => send(Request::StepServer(if rest == "prev" { -1 } else { 1 })),
+        },
+        "voice" => match rest.split_once(' ') {
+            Some(("join", id)) => send(Request::JoinVoice(id.into())),
+            _ if rest == "leave" => send(Request::LeaveVoice),
+            _ => json!({"ok": false, "error": "voice join <id> | voice leave"}).to_string(),
+        },
+        other => json!({"ok": false, "error": format!("unknown command {other}")}).to_string(),
+    }
+}
+
+/// Listens on loopback. Never on another interface: this drives the window and
+/// reads the session's state, so it is for this machine only.
+pub fn serve(port: u16, shared: Arc<Mutex<Shared>>, tx: UnboundedSender<Request>) {
+    std::thread::spawn(move || {
+        let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        let listener = match TcpListener::bind(addr) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("debug    cannot listen on {addr}: {e}");
+                return;
+            }
+        };
+        println!("debug    listening on {addr}");
+        for stream in listener.incoming().flatten() {
+            let shared = shared.clone();
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let Ok(mut out) = stream.try_clone() else {
+                    return;
+                };
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    let answer = handle(&line, &shared, &tx);
+                    if writeln!(out, "{answer}").is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    fn state() -> Arc<Mutex<Shared>> {
+        Arc::new(Mutex::new(Shared {
+            server: "Test".into(),
+            me: "u1".into(),
+            ..Default::default()
+        }))
+    }
+
+    #[test]
+    fn state_comes_back_as_json() {
+        let (tx, _rx) = unbounded_channel();
+        let out = handle("state", &state(), &tx);
+        let v: Value = serde_json::from_str(&out).expect("json");
+        assert_eq!(v["server"], "Test");
+        assert_eq!(v["me"], "u1");
+        assert_eq!(v["messageCount"], 0);
+    }
+
+    #[test]
+    fn an_action_reaches_the_window() {
+        let (tx, mut rx) = unbounded_channel();
+        assert_eq!(handle("open general", &state(), &tx), r#"{"ok":true}"#);
+        assert!(matches!(rx.try_recv(), Ok(Request::Open(id)) if id == "general"));
+    }
+
+    #[test]
+    fn pin_defaults_to_on_and_takes_off() {
+        let (tx, mut rx) = unbounded_channel();
+        handle("pin m1", &state(), &tx);
+        assert!(matches!(rx.try_recv(), Ok(Request::Pin { on: true, .. })));
+        handle("pin m1 off", &state(), &tx);
+        assert!(matches!(rx.try_recv(), Ok(Request::Pin { on: false, .. })));
+    }
+
+    #[test]
+    fn edit_keeps_the_spaces_in_its_text() {
+        let (tx, mut rx) = unbounded_channel();
+        handle("edit m1 two  spaces here", &state(), &tx);
+        assert!(
+            matches!(rx.try_recv(), Ok(Request::Edit { text, .. }) if text == "two  spaces here")
+        );
+    }
+
+    #[test]
+    fn a_send_turns_escaped_newlines_back_into_newlines() {
+        let (tx, mut rx) = unbounded_channel();
+        handle(r"send one\ntwo", &state(), &tx);
+        assert!(matches!(rx.try_recv(), Ok(Request::Send(t)) if t == "one\ntwo"));
+    }
+
+    #[test]
+    fn an_unknown_command_says_so_rather_than_doing_something_else() {
+        let (tx, mut rx) = unbounded_channel();
+        let out = handle("frobnicate", &state(), &tx);
+        assert!(out.contains("unknown command frobnicate"));
+        assert!(rx.try_recv().is_err());
+    }
+}

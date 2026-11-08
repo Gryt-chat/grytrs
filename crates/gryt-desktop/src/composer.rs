@@ -19,11 +19,10 @@ use gpui::{
     ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 use gryt_core::session::Command;
-use tokio::sync::mpsc::UnboundedSender;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::theme as t;
-use crate::Shared;
+
 
 actions!(
     gryt_composer,
@@ -41,6 +40,7 @@ actions!(
         Paste,
         Copy,
         Cut,
+        Cancel,
     ]
 );
 
@@ -49,6 +49,7 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Submit, None),
+        KeyBinding::new("escape", Cancel, None),
         KeyBinding::new("backspace", Backspace, None),
         KeyBinding::new("delete", Delete, None),
         KeyBinding::new("left", Left, None),
@@ -77,19 +78,17 @@ pub struct Composer {
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
-    shared: Arc<Mutex<Shared>>,
-    commands: UnboundedSender<Command>,
+    /// Read through on every use rather than captured, so switching servers
+    /// re-points the composer without rebuilding it and losing a half-typed
+    /// line.
+    target: Arc<Mutex<crate::ActiveTarget>>,
     /// The server rate-limits chat:typing, so this is announced at most once
     /// every two seconds rather than per keystroke.
     typing_sent: Option<std::time::Instant>,
 }
 
 impl Composer {
-    pub fn new(
-        cx: &mut Context<Self>,
-        shared: Arc<Mutex<Shared>>,
-        commands: UnboundedSender<Command>,
-    ) -> Self {
+    pub fn new(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             content: "".into(),
@@ -99,8 +98,7 @@ impl Composer {
             marked_range: None,
             last_layout: None,
             last_bounds: None,
-            shared,
-            commands,
+            target,
             typing_sent: None,
         }
     }
@@ -112,38 +110,117 @@ impl Composer {
         if !fresh {
             return;
         }
-        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+        let Some(conversation_id) = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone() else {
             return;
         };
-        let _ = self
-            .commands
-            .send(Command::Typing { conversation_id, typing: true });
+        let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: true });
         self.typing_sent = Some(std::time::Instant::now());
     }
 
     fn stop_typing(&mut self) {
         self.typing_sent = None;
-        if let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() {
-            let _ = self
-                .commands
-                .send(Command::Typing { conversation_id, typing: false });
+        if let Some(conversation_id) = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone() {
+            let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: false });
         }
     }
 
+    /// Enter means four different things depending on what is open: a search
+    /// while the search panel is up, an edit while a message is being
+    /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.content.trim().to_string();
         if text.is_empty() {
             return;
         }
-        let open = self.shared.lock().expect("ui state").open.clone();
-        let Some(conversation_id) = open else {
+        let command = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            if st.panel == crate::Panel::Search {
+                st.search_query = text.clone();
+                let conversation_id = None;
+                Some(Command::Search { query: text, conversation_id, limit: 25 })
+            } else {
+                match st.open.clone() {
+                    None => None,
+                    Some(conversation_id) => match st.editing.take() {
+                        Some(message_id) => {
+                            Some(Command::Edit { conversation_id, message_id, text })
+                        }
+                        None => {
+                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                            Some(Command::Send { conversation_id, text, reply_to })
+                        }
+                    },
+                }
+            }
+        };
+        let Some(command) = command else {
             return;
         };
-        let _ = self.commands.send(Command::Send { conversation_id, text });
+        let _ = self.target.lock().expect("active target").commands.send(command);
         self.content = "".into();
         self.selected_range = 0..0;
         self.marked_range = None;
         self.stop_typing();
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// Escape drops whatever is being composed. With nothing being composed it
+    /// clears the field, which is the next most likely thing somebody wants.
+    fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        let was_composing = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            let was = st.editing.is_some() || st.replying_to.is_some();
+            st.editing = None;
+            st.replying_to = None;
+            st.picking_for = None;
+            was
+        };
+        if was_composing || !self.content.is_empty() {
+            self.content = "".into();
+            self.selected_range = 0..0;
+            self.marked_range = None;
+            window.notify_text_input_changed(&self.focus_handle);
+        }
+        cx.notify();
+    }
+
+    /// Adds text at the cursor, with a space in front when there is already a
+    /// word there. What a mention from the member card does.
+    pub fn append(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor();
+        let needs_space = at > 0
+            && !self.content[..at].ends_with(' ')
+            && !self.content[..at].ends_with('\n');
+        let insert = if needs_space {
+            format!(" {text}")
+        } else {
+            text.to_string()
+        };
+        let mut next = self.content.to_string();
+        next.insert_str(at, &insert);
+        self.content = next.into();
+        let to = at + insert.len();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// Loads text into the field and puts the cursor at the end, which is what
+    /// starting an edit does.
+    pub fn set_text(
+        &mut self,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.content = text.into();
+        let end = self.content.len();
+        self.selected_range = end..end;
+        self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -650,6 +727,7 @@ impl Render for Composer {
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::submit))
+            .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::left))
