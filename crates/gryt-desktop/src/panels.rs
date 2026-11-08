@@ -1,47 +1,67 @@
-//! The right-hand panel: pins, search, or settings. One at a time, in the same
-//! 280px column, because three panes plus members does not fit a 1020px window.
+//! The right-hand panel: search, pins, or settings.
+//!
+//! Search is `SearchPanel.tsx`: a 380px `--gryt-neutral-3` card at
+//! `--gryt-radius-lg`, a header with a 1px rule under it, and hit cards on
+//! `--gryt-neutral-2` with a `--gryt-neutral-6` border, matches marked in
+//! `--gryt-accent-5`.
+//!
+//! Pins is `PinsButton.tsx`'s popover list, which in the real client hangs off
+//! the header button. Here it is a panel so it has somewhere to live; the rows
+//! are that popover's — `px-3 py-2`, name over a three-line clamp, hovering to
+//! `--gryt-neutral-4`.
+//!
+//! Settings has no counterpart: Gryt's is a modal with its own fifty-odd
+//! components. What is here drives the voice engine and says what this client
+//! cannot decode, and it is this port's own.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 
+use crate::icons;
 use crate::theme as t;
+use crate::ui;
 use crate::{clock, Client, Panel, Shared};
+
+/// `PANEL_WIDTH` in `SearchPanel.tsx`.
+const PANEL_WIDTH: f32 = 380.0;
 
 fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .w(px(280.0))
-        .h_full()
         .flex_none()
-        .bg(rgb(t::SURFACE))
-        .border_l_1()
-        .border_color(rgb(t::BORDER))
+        .w(px(PANEL_WIDTH))
+        .h_full()
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::NEUTRAL_3))
         .child(
             div()
                 .flex()
                 .items_center()
-                .px_3()
-                .h(px(48.0))
+                .gap_2()
+                .p_3()
                 .border_b_1()
-                .border_color(rgb(t::BORDER))
+                .border_color(rgb(t::NEUTRAL_6))
                 .child(
                     div()
                         .flex_1()
-                        .text_size(px(12.0))
-                        .text_color(rgb(t::TEXT))
+                        .text_size(px(t::TEXT_SM))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t::NEUTRAL_12))
                         .child(title.to_string()),
                 )
                 .child(
                     div()
                         .id("close-panel")
                         .flex()
+                        .flex_none()
                         .items_center()
-                        .justify_center()
-                        .size(px(22.0))
+                        .p_1()
                         .rounded(px(t::RADIUS_SM))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                        .child(div().text_size(px(11.0)).text_color(rgb(t::MUTED)).child("✕"))
+                        .text_color(rgb(t::NEUTRAL_11))
+                        .hover(|d| d.text_color(rgb(t::NEUTRAL_12)))
+                        .child(icons::icon(icons::X_BOLD, 14.0, t::NEUTRAL_11))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -56,68 +76,56 @@ fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement 
 }
 
 fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let body = if view.pins.is_empty() {
-        div()
-            .flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .p_3()
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(rgb(t::MUTED))
-                    .child("Nothing pinned here"),
-            )
-            .into_any_element()
-    } else {
-        div()
-            .id("pins-scroll")
-            .flex()
-            .flex_col()
-            .gap_2()
-            .flex_1()
-            .p_2()
-            .overflow_y_scroll()
-            .children(view.pins.iter().cloned().enumerate().map(|(i, m)| {
-                let body: String = m.body().chars().take(200).collect();
-                div()
-                    .id(("pin", i as u64))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded(px(t::RADIUS_SM))
-                    .bg(rgb(t::SURFACE_RAISED))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(t::ACCENT_LIGHT))
-                                    .child(m.who().to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.0))
-                                    .text_color(rgb(t::MUTED))
-                                    .child(clock(&m)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(t::TEXT))
-                            .child(body),
-                    )
-            }))
-            .into_any_element()
-    };
     let _ = cx;
-    body
+    if view.pins.is_empty() {
+        return div()
+            .px_3()
+            .py_4()
+            .text_size(px(t::TEXT_SM))
+            .text_color(rgb(t::NEUTRAL_10))
+            .child("Nothing pinned here yet.")
+            .into_any_element();
+    }
+    div()
+        .id("pins-scroll")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_y_scroll()
+        .children(view.pins.iter().cloned().enumerate().map(|(i, m)| {
+            let body: String = m.body().chars().take(300).collect();
+            div()
+                .id(("pin", i as u64))
+                .flex()
+                .flex_col()
+                .w_full()
+                .px_3()
+                .py_2()
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(t::TEXT_XS))
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(t::NEUTRAL_12))
+                                .child(m.who().to_string()),
+                        )
+                        .child(div().text_color(rgb(t::NEUTRAL_10)).child(clock(&m))),
+                )
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(t::NEUTRAL_11))
+                        .child(body),
+                )
+        }))
+        .into_any_element()
 }
 
 fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
@@ -134,86 +142,158 @@ fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .flex_1()
         .min_h(px(0.0))
         .child(
+            // The field, as the panel draws it: `--gryt-neutral-1` behind a
+            // `--gryt-accent-8` border at `--gryt-radius-md`, 34 tall. It
+            // shows the query rather than taking it, because this client has
+            // one text field and the composer is it.
             div()
-                .px_2()
-                .py_2()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
                 .child(
                     div()
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(if view.search_query.is_empty() {
-                            "Type in the composer and press enter to search".to_string()
-                        } else {
-                            format!("{} for \u{201c}{}\u{201d}", match total {
-                                0 => "no matches".to_string(),
-                                1 => "1 match".to_string(),
-                                n => format!("{n} matches"),
-                            }, view.search_query)
-                        }),
-                ),
+                        .flex()
+                        .items_center()
+                        .min_h(px(34.0))
+                        .px_2()
+                        .py_1()
+                        .rounded(px(t::RADIUS_MD))
+                        .bg(rgb(t::NEUTRAL_1))
+                        .border_1()
+                        .border_color(rgb(t::ACCENT_8))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(t::TEXT_SM))
+                                .text_color(rgb(if view.search_query.is_empty() {
+                                    t::NEUTRAL_10
+                                } else {
+                                    t::NEUTRAL_12
+                                }))
+                                .child(if view.search_query.is_empty() {
+                                    "Type in the composer and press enter".to_string()
+                                } else {
+                                    view.search_query.clone()
+                                }),
+                        ),
+                )
+                .children((!view.search_query.is_empty()).then(|| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::NEUTRAL_11))
+                        .child(match total {
+                            0 => "No matches".to_string(),
+                            1 => "1 match".to_string(),
+                            n => format!("{n} matches"),
+                        })
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .text_color(rgb(t::NEUTRAL_11))
+                                .child("Newest first"),
+                        )
+                })),
         )
         .child(
             div()
                 .id("search-scroll")
                 .flex()
                 .flex_col()
-                .gap_2()
                 .flex_1()
                 .min_h(px(0.0))
-                .p_2()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .pb_3()
                 .overflow_y_scroll()
                 .children(hits.into_iter().enumerate().map(|(i, h)| {
                     let channel = names
                         .get(&h.conversation_id)
                         .cloned()
                         .unwrap_or_else(|| h.conversation_id.clone());
-                    let who = h.sender_display_name.clone().unwrap_or_default();
+                    // `nameOf(hit)`: the server sends a display name only for
+                    // a webhook, so everyone else is looked up in the member
+                    // list and falls back to the id.
+                    let who = h
+                        .sender_display_name
+                        .clone()
+                        .filter(|n| !n.is_empty())
+                        .or_else(|| {
+                            view.members
+                                .iter()
+                                .find(|m| m.id == h.sender_server_id)
+                                .map(|m| m.name.clone())
+                        })
+                        .unwrap_or_else(|| h.sender_server_id.clone());
                     let conversation = h.conversation_id.clone();
                     let runs = h.runs();
                     div()
                         .id(("hit", i as u64))
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_2()
-                        .rounded(px(t::RADIUS_SM))
-                        .bg(rgb(t::SURFACE_RAISED))
+                        .w_full()
+                        .gap(px(10.0))
+                        .p(px(10.0))
+                        .rounded(px(t::RADIUS_MD))
+                        .bg(rgb(t::NEUTRAL_2))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_6))
+                        .text_color(rgb(t::NEUTRAL_12))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                        .hover(|d| d.border_color(rgb(t::ACCENT_8)).bg(rgb(t::NEUTRAL_4)))
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_size(px(10.0))
-                                        .text_color(rgb(t::ACCENT_LIGHT))
-                                        .child(who),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(9.0))
-                                        .text_color(rgb(t::MUTED))
-                                        .child(format!("#{channel}")),
-                                ),
+                            ui::avatar_frame(32.0)
+                                .text_size(px(t::TEXT_XS))
+                                .child(t::initial(&who)),
                         )
-                        // The match itself is marked by the server with two
-                        // control characters, so the hit is highlighted here
-                        // rather than guessed at by searching the snippet.
                         .child(
                             div()
                                 .flex()
-                                .flex_wrap()
-                                .children(runs.into_iter().map(|(text, matched)| {
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .gap(px(2.0))
+                                .child(
                                     div()
-                                        .text_size(px(11.0))
-                                        .text_color(rgb(if matched { t::ON_UNREAD } else { t::TEXT }))
-                                        .when(matched, |d| {
-                                            d.bg(rgb(t::UNREAD)).rounded(px(3.0))
-                                        })
-                                        .child(text)
-                                })),
+                                        .flex()
+                                        .items_baseline()
+                                        .gap(px(6.0))
+                                        .text_size(px(t::TEXT_XS))
+                                        .child(
+                                            div()
+                                                .text_size(px(t::TEXT_SM))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(who),
+                                        )
+                                        .child(div().flex_1())
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .text_color(rgb(t::NEUTRAL_11))
+                                                .child(format!("#{channel}")),
+                                        ),
+                                )
+                                // The server marks the match with two control
+                                // characters, so the highlight is its answer
+                                // rather than a guess at the snippet.
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .text_size(px(t::TEXT_SM))
+                                        .text_color(rgb(t::NEUTRAL_11))
+                                        .children(runs.into_iter().map(|(text, matched)| {
+                                            div()
+                                                .when(matched, |d| {
+                                                    d.bg(rgb(t::ACCENT_5))
+                                                        .text_color(rgb(t::NEUTRAL_12))
+                                                        .rounded(px(3.0))
+                                                        .px(px(1.0))
+                                                })
+                                                .child(text)
+                                        })),
+                                ),
                         )
                         .on_mouse_down(
                             MouseButton::Left,
@@ -241,13 +321,13 @@ fn setting(label: &str, value: String, control: AnyElement) -> AnyElement {
                 .child(
                     div()
                         .flex_1()
-                        .text_size(px(10.0))
+                        .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(label.to_string()),
                 )
                 .child(
                     div()
-                        .text_size(px(10.0))
+                        .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::TEXT))
                         .child(value),
                 ),
@@ -271,30 +351,22 @@ fn steps(
         .children(options.iter().enumerate().map(|(i, (label, value))| {
             let value = *value;
             let on = (current - value).abs() < 0.001;
-            div()
-                .id((id, i as u64))
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .py(px(3.0))
-                .rounded(px(t::RADIUS_SM))
-                .bg(rgb(if on { t::ACCENT } else { t::SURFACE_RAISED }))
-                .cursor_pointer()
-                .hover(|d| d.bg(rgb(if on { t::ACCENT_LIGHT } else { t::SURFACE_HOVER })))
-                .child(
-                    div()
-                        .text_size(px(9.0))
-                        .text_color(rgb(if on { t::ON_ACCENT } else { t::TEXT }))
-                        .child(*label),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        set(this, value);
-                        cx.notify();
-                    }),
-                )
+            ui::button(
+                (id, i as u64),
+                if on { ui::Tone::Primary } else { ui::Tone::Neutral },
+                ui::Size::XSmall,
+            )
+            .flex_1()
+            .px_2()
+            .text_size(px(t::TEXT_2XS))
+            .child(*label)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    set(this, value);
+                    cx.notify();
+                }),
+            )
         }))
         .into_any_element()
 }
@@ -320,19 +392,19 @@ fn toggle(
                 .w(px(28.0))
                 .h(px(16.0))
                 .flex_none()
-                .rounded(px(8.0))
-                .bg(rgb(if on { t::ACCENT } else { t::SURFACE_RAISED }))
+                .rounded(px(t::RADIUS_FULL))
+                .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_5 }))
                 .child(
                     div()
                         .size(px(12.0))
                         .ml(px(if on { 14.0 } else { 2.0 }))
-                        .rounded(px(6.0))
-                        .bg(rgb(if on { t::ON_ACCENT } else { t::MUTED })),
+                        .rounded(px(t::RADIUS_FULL))
+                        .bg(rgb(if on { t::ON_ACCENT } else { t::NEUTRAL_9 })),
                 ),
         )
         .child(
             div()
-                .text_size(px(11.0))
+                .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::TEXT))
                 .child(label),
         )
@@ -361,9 +433,9 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
     let output = this.output_gain;
     let bitrate = this.bitrate;
     let engine = match (this.real_voice, this.routed) {
-        (true, true) => ("engine carrying audio", t::SUCCESS),
-        (true, false) => ("engine running, no route yet", t::WARNING),
-        _ => ("synthetic levels", t::MUTED),
+        (true, true) => ("engine carrying audio", t::SUCCESS_9),
+        (true, false) => ("engine running, no route yet", t::WARNING_9),
+        _ => ("synthetic levels", t::NEUTRAL_11),
     };
     div()
         .id("settings-scroll")
@@ -381,7 +453,7 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                 .gap_1()
                 .child(
                     div()
-                        .text_size(px(10.0))
+                        .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child("Identity"),
                 )
@@ -390,12 +462,12 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                         .id("copy-subject")
                         .p_2()
                         .rounded(px(t::RADIUS_SM))
-                        .bg(rgb(t::SURFACE_RAISED))
+                        .bg(rgb(t::NEUTRAL_2))
                         .cursor_pointer()
-                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
                         .child(
                             div()
-                                .text_size(px(9.0))
+                                .text_size(px(t::TEXT_2XS))
                                 .text_color(rgb(t::TEXT))
                                 .child(view.subject.clone()),
                         )
@@ -413,14 +485,14 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                 )
                 .child(
                     div()
-                        .text_size(px(9.0))
+                        .text_size(px(t::TEXT_2XS))
                         .text_color(rgb(t::MUTED))
                         .child(format!(
-                            "{} · {} permissions{}",
+                            "{} \u{b7} {} permissions{}",
                             if view.role.is_empty() { "no role" } else { &view.role },
                             view.permissions.len(),
                             match view.latency_ms {
-                                Some(ms) => format!(" · {ms} ms"),
+                                Some(ms) => format!(" \u{b7} {ms} ms"),
                                 None => String::new(),
                             }
                         )),
@@ -434,7 +506,7 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                 .child(div().size(px(6.0)).rounded(px(3.0)).bg(rgb(engine.1)))
                 .child(
                     div()
-                        .text_size(px(10.0))
+                        .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(engine.0),
                 ),
@@ -448,22 +520,22 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                     .gap_1()
                     .p_2()
                     .rounded(px(t::RADIUS_SM))
-                    .bg(rgb(t::SURFACE_RAISED))
+                    .bg(rgb(t::NEUTRAL_2))
                     .child(
                         div()
-                            .text_size(px(10.0))
-                            .text_color(rgb(t::WARNING))
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::WARNING_11))
                             .child("Pictures this client cannot decode"),
                     )
                     .children(bad.into_iter().map(|(mime, n)| {
                         div()
-                            .text_size(px(9.0))
+                            .text_size(px(t::TEXT_2XS))
                             .text_color(rgb(t::MUTED))
-                            .child(format!("{n} × {mime}"))
+                            .child(format!("{n} \u{d7} {mime}"))
                     }))
                     .child(
                         div()
-                            .text_size(px(9.0))
+                            .text_size(px(t::TEXT_2XS))
                             .text_color(rgb(t::MUTED))
                             .child(
                                 "GPUI carries no AV1 decoder and Gryt re-encodes avatars to \
@@ -509,6 +581,6 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         Panel::None => None,
         Panel::Pins => Some(shell("Pinned", pins(view, cx), cx)),
         Panel::Search => Some(shell("Search", search(view, cx), cx)),
-        Panel::Settings => Some(shell("Settings", settings(this, view, cx), cx)),
+        Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
     }
 }
