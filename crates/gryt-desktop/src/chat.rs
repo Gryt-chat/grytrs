@@ -192,96 +192,274 @@ fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -
     }
 }
 
-/// An image attachment inline, a card for anything else. The image is the
-/// thumbnail, not the original: a chat page with six full-size photographs in
-/// it is a different job from showing that they are there.
-fn attachment(
+/// `FileCard.tsx`'s icon, by media type.
+fn file_glyph(mime: &str) -> &'static str {
+    if mime.starts_with("image/") {
+        icons::IMAGE_FILL
+    } else if mime.starts_with("audio/") {
+        icons::FILE_AUDIO_FILL
+    } else if mime.starts_with("video/") {
+        icons::FILE_VIDEO_FILL
+    } else if mime == "application/pdf" || mime.starts_with("text/") {
+        icons::FILE_TEXT_FILL
+    } else if ["zip", "tar", "rar", "gzip", "compress"]
+        .iter()
+        .any(|k| mime.contains(k))
+    {
+        icons::FILE_ZIP_FILL
+    } else if ["javascript", "json", "xml", "html", "css", "typescript"]
+        .iter()
+        .any(|k| mime.contains(k))
+    {
+        icons::CODE_BOLD
+    } else {
+        icons::FILE_FILL
+    }
+}
+
+/// `AttachmentGrid.tsx`: two or more pictures as 180px squares at a 4px gap,
+/// each cropped to fill, with the last one saying how many more there are
+/// past eight.
+const SQUARE: f32 = 180.0;
+const GRID_GAP: f32 = 4.0;
+const SHOWN: usize = 8;
+
+/// One tile of that grid: `--gryt-neutral-3` behind the picture, rounded to
+/// `--gryt-radius-md`, the whole square clickable.
+fn grid_tile(
+    ix: usize,
+    a: usize,
+    file: &gryt_core::protocol::Attachment,
+    more: usize,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let picture = view
+        .file_url(&file.file_id, file.has_thumbnail)
+        .and_then(|url| images::cache().get(&url));
+    let open = view.file_url(&file.file_id, false);
+    div()
+        .id(("tile", (ix * 16 + a) as u64))
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(SQUARE))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::NEUTRAL_3))
+        .cursor_pointer()
+        .children(picture.map(|image| {
+            // `object-fit: cover` on a square.
+            img(image).size_full().into_any_element()
+        }))
+        .children((more > 0).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x000000b8))
+                .text_size(px(24.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(0xffffff))
+                .child(format!("+{more}"))
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                if let Some(url) = &open {
+                    cx.open_url(url);
+                }
+            }),
+        )
+        .into_any_element()
+}
+
+/// `.chat-file-card`: `10px 14px` on `--gryt-neutral-2` behind a
+/// `--gryt-neutral-5` border at `--gryt-radius-md`, between 220 and 340 wide,
+/// a 40px icon tile in `--gryt-accent-9` on `--gryt-neutral-4`, the name at
+/// 14px medium over the size at 12px muted, and a 32px download square.
+fn file_card(
     ix: usize,
     a: usize,
     file: &gryt_core::protocol::Attachment,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    if file.refused {
-        return div()
-            .px_2()
-            .py_1()
-            .rounded(px(t::RADIUS_SM))
-            .bg(rgb(t::SURFACE_RAISED))
-            .text_size(px(10.0))
-            .text_color(rgb(t::DANGER))
-            .child(format!("{} could not be processed", file.name()))
-            .into_any_element();
-    }
-    if file.processing {
-        return div()
-            .px_2()
-            .py_1()
-            .rounded(px(t::RADIUS_SM))
-            .bg(rgb(t::SURFACE_RAISED))
-            .text_size(px(10.0))
-            .text_color(rgb(t::MUTED))
-            .child(format!("{} is still being processed", file.name()))
-            .into_any_element();
-    }
-    if file.is_image() {
-        if let Some(image) = view
-            .file_url(&file.file_id, file.has_thumbnail)
-            .and_then(|url| images::cache().get(&url))
-        {
-            // Bounded by height so a tall screenshot does not take the page,
-            // and the width follows the aspect ratio GPUI reads off the bytes.
-            return img(image)
-                .max_h(px(240.0))
-                .max_w(px(360.0))
-                .rounded(px(t::RADIUS_SM))
-                .into_any_element();
-        }
-    }
     let url = view.file_url(&file.file_id, false);
     let size = file.human_size();
-    let name = file.name().to_string();
+    let mime = file.mime.clone().unwrap_or_default();
     div()
         .id(("file", (ix * 16 + a) as u64))
         .flex()
         .items_center()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .rounded(px(t::RADIUS_SM))
-        .bg(rgb(t::SURFACE_RAISED))
-        .when(url.is_some(), |d| {
-            d.cursor_pointer().hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        })
+        .gap_3()
+        .px(px(14.0))
+        .py(px(10.0))
+        .min_w(px(220.0))
+        .max_w(px(340.0))
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
         .child(
             div()
+                .flex()
                 .flex_none()
-                .text_color(rgb(t::NEUTRAL_11))
-                .child(icons::icon(icons::PAPERCLIP_BOLD, 14.0, t::NEUTRAL_11)),
+                .items_center()
+                .justify_center()
+                .size(px(40.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(t::NEUTRAL_4))
+                .child(icons::icon(file_glyph(&mime), 24.0, t::ACCENT_9)),
         )
         .child(
             div()
-                .text_size(px(11.0))
-                .text_color(rgb(t::SECONDARY))
-                .child(name),
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(t::TEXT))
+                        .child(file.name().to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(size),
+                ),
         )
-        .children((!size.is_empty()).then(|| {
+        .child(
             div()
-                .text_size(px(9.0))
-                .text_color(rgb(t::MUTED))
-                .child(size)
-        }))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(32.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(t::NEUTRAL_4))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::ACCENT_4)))
+                .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::NEUTRAL_11)),
+        )
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |_, _, _, cx| {
-                // Opening it in the browser is what the desktop client does
-                // for anything it cannot draw.
                 if let Some(url) = &url {
                     cx.open_url(url);
                 }
             }),
         )
         .into_any_element()
+}
+
+/// `.chat-attachment-image-wrapper`: one picture, capped at 480 either way and
+/// rounded to `--gryt-radius-md`.
+fn single_image(
+    file: &gryt_core::protocol::Attachment,
+    view: &Shared,
+) -> Option<AnyElement> {
+    let image = view
+        .file_url(&file.file_id, file.has_thumbnail)
+        .and_then(|url| images::cache().get(&url))?;
+    Some(
+        img(image)
+            .max_w(px(480.0))
+            .max_h(px(480.0))
+            .rounded(px(t::RADIUS_MD))
+            .into_any_element(),
+    )
+}
+
+/// What a message's files look like: one picture on its own, two or more as
+/// the grid, and anything that is not a picture as a card.
+fn attachment_elements(
+    ix: usize,
+    m: &Message,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Vec<AnyElement> {
+    let files = m.files();
+    let mut out: Vec<AnyElement> = Vec::new();
+
+    let waiting: Vec<_> = files.iter().filter(|f| f.processing).collect();
+    for f in waiting {
+        out.push(
+            div()
+                .px_2()
+                .py_1()
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::NEUTRAL_3))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(format!("{} is still being processed", f.name()))
+                .into_any_element(),
+        );
+    }
+    for f in files.iter().filter(|f| f.refused) {
+        out.push(
+            div()
+                .px_2()
+                .py_1()
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::NEUTRAL_3))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::DANGER_11))
+                .child(format!("{} could not be processed", f.name()))
+                .into_any_element(),
+        );
+    }
+
+    let pictures: Vec<_> = files
+        .iter()
+        .filter(|f| f.is_image() && !f.processing && !f.refused)
+        .collect();
+    match pictures.len() {
+        0 => {}
+        1 => {
+            if let Some(el) = single_image(pictures[0], view) {
+                out.push(el);
+            } else {
+                // Nothing decodable: a card says what it is rather than
+                // leaving a hole. See findings/avif-avatars.md.
+                out.push(file_card(ix, 0, pictures[0], view, cx));
+            }
+        }
+        _ => {
+            let shown = pictures.len().min(SHOWN);
+            let hidden = pictures.len() - shown;
+            out.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(GRID_GAP))
+                    .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
+                    .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
+                        let more = if a + 1 == shown { hidden } else { 0 };
+                        grid_tile(ix, a, f, more, view, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
+    }
+
+    for (a, f) in files
+        .iter()
+        .filter(|f| !f.is_image() && !f.processing && !f.refused)
+        .enumerate()
+    {
+        out.push(file_card(ix, a + 8, f, view, cx));
+    }
+    out
 }
 
 /// The line above a reply, naming who is being answered and quoting the start
@@ -863,6 +1041,8 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children(reply_quote(&m, &view.messages))
         .children(body)
         .children((attachments > 0 && m.files().is_empty()).then(|| {
+            // A server that does not enrich sends ids only, so the count is
+            // all there is to say.
             div()
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::SECONDARY_11))
@@ -874,16 +1054,10 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children((!m.files().is_empty()).then(|| {
             div()
                 .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
+                .flex_col()
+                .gap_1()
                 .py(px(2.0))
-                .children(
-                    m.files()
-                        .iter()
-                        .enumerate()
-                        .map(|(a, f)| attachment(ix, a, f, view, cx)),
-                )
+                .children(attachment_elements(ix, &m, view, cx))
         }))
         .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
         .children(

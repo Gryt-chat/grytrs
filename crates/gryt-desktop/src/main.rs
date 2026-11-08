@@ -316,7 +316,12 @@ impl Client {
                     if let Some(conversation_id) = open {
                         let _ = self.commands.send(match editing {
                             Some(message_id) => Command::Edit { conversation_id, message_id, text },
-                            None => Command::Send { conversation_id, text, reply_to },
+                            None => Command::Send {
+                                conversation_id,
+                                text,
+                                reply_to,
+                                attachments: Vec::new(),
+                            },
                         });
                     }
                 }
@@ -358,6 +363,18 @@ impl Client {
                     });
                 }
                 R::Card(id) => self.toggle_card(&id),
+                R::Attach { ids, text } => {
+                    if let Some(conversation_id) =
+                        self.shared.lock().expect("ui state").open.clone()
+                    {
+                        let _ = self.commands.send(Command::Send {
+                            conversation_id,
+                            text,
+                            reply_to: None,
+                            attachments: ids,
+                        });
+                    }
+                }
                 R::Picker(id) => self.toggle_picker(&id),
                 R::Hover(id) => {
                     let mut st = self.shared.lock().expect("ui state");

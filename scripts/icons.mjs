@@ -76,6 +76,13 @@ const WANTED = [
   "Lightbulb:bold",
   "Heart:bold",
   "Flag:bold",
+  "FileAudio:fill",
+  "FileVideo:fill",
+  "FileText:fill",
+  "FileZip:fill",
+  "File:fill",
+  "Code:bold",
+  "DownloadSimple:fill",
 ];
 
 const kebab = (name) =>
