@@ -20,6 +20,10 @@ pub mod events {
     pub const CHAT_HISTORY: &str = "chat:history";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
+    pub const CHAT_REACTION: &str = "chat:reaction";
+    pub const CHAT_TYPING: &str = "chat:typing";
+    pub const CHAT_STOP_TYPING: &str = "chat:stop_typing";
+    pub const CHAT_REACT: &str = "chat:react";
 
     pub const CHALLENGE: &str = "server:challenge";
     pub const JOINED: &str = "server:joined";
@@ -122,6 +126,11 @@ pub struct Message {
     /// down. Read it through `created_at_ms` rather than matching here.
     #[serde(rename = "createdAt", default)]
     pub created_at: Option<serde_json::Value>,
+    /// Null rather than empty on a message nobody has reacted to.
+    #[serde(default)]
+    pub reactions: Option<Vec<Reaction>>,
+    #[serde(rename = "editedAt", default)]
+    pub edited_at: Option<serde_json::Value>,
 }
 
 impl Message {
@@ -134,6 +143,14 @@ impl Message {
 
     pub fn body(&self) -> &str {
         self.text.as_deref().unwrap_or("")
+    }
+
+    pub fn reactions(&self) -> &[Reaction] {
+        self.reactions.as_deref().unwrap_or(&[])
+    }
+
+    pub fn was_edited(&self) -> bool {
+        !matches!(self.edited_at, None | Some(serde_json::Value::Null))
     }
 
     /// Epoch milliseconds, whichever way the server spelled it. An ISO string
@@ -208,6 +225,29 @@ pub fn messages_from(payload: &serde_json::Value) -> Vec<Message> {
         .iter()
         .filter_map(|m| serde_json::from_value(m.clone()).ok())
         .collect()
+}
+
+/// One emoji on one message. `src` is what the server stores; `users` is who
+/// reacted, which is what decides whether this one is ours.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Reaction {
+    #[serde(default)]
+    pub src: String,
+    #[serde(default)]
+    pub amount: i64,
+    #[serde(default)]
+    pub users: Vec<String>,
+}
+
+/// Somebody typing in a channel, or stopping.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Typing {
+    #[serde(rename = "serverUserId", default)]
+    pub server_user_id: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(rename = "conversationId", default)]
+    pub conversation_id: String,
 }
 
 /// `chat:deleted` names its fields in snake_case while `chat:new` uses camel,

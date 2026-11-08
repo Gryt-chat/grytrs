@@ -121,6 +121,14 @@ async fn main() {
             println!("message  <{}> {}", m.who(), m.body());
             true
         }
+        Event::Typing(who, typing) => {
+            println!(
+                "typing   {} {}",
+                who.nickname,
+                if typing { "started" } else { "stopped" }
+            );
+            true
+        }
         Event::Edited(m) => {
             println!("edited   <{}> {}", m.who(), m.body());
             true

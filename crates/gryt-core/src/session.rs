@@ -56,9 +56,11 @@ pub enum Event {
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>),
-    /// A message whose text changed. Replace the one with this id.
+    /// A message whose text or reactions changed. Replace the one with this id.
     Edited(protocol::Message),
     Deleted(protocol::Deleted),
+    /// True for typing, false for stopping.
+    Typing(protocol::Typing, bool),
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
     /// The server does not consider us properly registered.
@@ -80,6 +82,8 @@ pub enum Command {
     FetchBefore { conversation_id: String, limit: u32, before: String },
     Send { conversation_id: String, text: String },
     FetchMembers,
+    React { conversation_id: String, message_id: String, src: String },
+    Typing { conversation_id: String, typing: bool },
     Activity(String),
     /// Asks the server to re-broadcast the member list, which is how presence
     /// stays current. Also what `presence:stale` answers if we are not properly
@@ -232,6 +236,18 @@ impl Session {
                 json!({ "conversationId": conversation_id, "limit": limit, "before": before }),
             ),
             Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({})),
+            Command::React { conversation_id, message_id, src } => self.emit(
+                events::CHAT_REACT,
+                json!({
+                    "conversationId": conversation_id,
+                    "messageId": message_id,
+                    "reactionSrc": src
+                }),
+            ),
+            Command::Typing { conversation_id, typing } => self.emit(
+                if typing { events::CHAT_TYPING } else { events::CHAT_STOP_TYPING },
+                json!({ "conversationId": conversation_id, "threadId": Value::Null }),
+            ),
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
@@ -285,12 +301,23 @@ impl Session {
             events::CHAT_HISTORY => {
                 vec![Action::Event(Event::History(protocol::messages_from(&first)))]
             }
-            events::CHAT_EDITED => match serde_json::from_value::<protocol::Message>(first) {
-                Ok(m) => vec![Action::Event(Event::Edited(m))],
-                Err(e) => vec![Action::Event(Event::Undecodable(format!(
-                    "chat:edited unreadable: {e}"
-                )))],
-            },
+            events::CHAT_TYPING | events::CHAT_STOP_TYPING => {
+                let typing = name == events::CHAT_TYPING;
+                match serde_json::from_value::<protocol::Typing>(first) {
+                    Ok(t) => vec![Action::Event(Event::Typing(t, typing))],
+                    Err(_) => Vec::new(),
+                }
+            }
+            // The server answers a react with the whole updated message, so
+            // this is an edit by another name.
+            events::CHAT_REACTION | events::CHAT_EDITED => {
+                match serde_json::from_value::<protocol::Message>(first) {
+                    Ok(m) => vec![Action::Event(Event::Edited(m))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "{name} unreadable: {e}"
+                    )))],
+                }
+            }
             events::CHAT_DELETED => match serde_json::from_value::<protocol::Deleted>(first) {
                 Ok(d) => vec![Action::Event(Event::Deleted(d))],
                 Err(e) => vec![Action::Event(Event::Undecodable(format!(

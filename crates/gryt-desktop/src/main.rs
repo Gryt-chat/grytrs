@@ -34,6 +34,41 @@ const MESSAGE_H: f32 = 44.0;
 const GROUPED_H: f32 = 22.0;
 const PAGE: u32 = 50;
 
+/// Reaction pills. Empty gives nothing rather than an empty row, so a message
+/// nobody reacted to keeps its height.
+fn reaction_row(reactions: &[gryt_core::protocol::Reaction]) -> Option<impl IntoElement> {
+    if reactions.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .children(reactions.iter().map(|r| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_1()
+                    .rounded(px(t::RADIUS_SM))
+                    .bg(rgb(t::SURFACE_RAISED))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(rgb(t::TEXT))
+                            .child(r.src.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(rgb(t::MUTED))
+                            .child(r.amount.to_string()),
+                    )
+            })),
+    )
+}
+
 /// Local wall-clock, which is what a chat line wants. The offset is the OS's,
 /// so this is a dependency rather than arithmetic: a tz database is not ours.
 fn clock(m: &Message) -> String {
@@ -65,6 +100,21 @@ pub struct Shared {
     pub loading_older: bool,
     pub exhausted: bool,
     pub latency_ms: Option<i64>,
+    /// Who is typing in the open channel, by id, with the name to show.
+    pub typing: Vec<(String, String)>,
+}
+
+impl Shared {
+    /// One name, two names, then a count. Past three the names stop being
+    /// information and start being noise.
+    pub fn typing_line(&self) -> Option<String> {
+        match self.typing.len() {
+            0 => None,
+            1 => Some(format!("{} is typing…", self.typing[0].1)),
+            2 => Some(format!("{} and {} are typing…", self.typing[0].1, self.typing[1].1)),
+            n => Some(format!("{n} people are typing…")),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -343,6 +393,8 @@ fn messages_pane(
                                         .child(m.body().to_string()),
                                 );
                             }
+                            let reactions = m.reactions().to_vec();
+                            let edited = m.was_edited();
                             row.child(
                                 div()
                                     .flex()
@@ -371,10 +423,23 @@ fn messages_pane(
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.0))
-                                    .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
-                                    .child(m.body().to_string()),
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .text_color(rgb(if system { t::MUTED } else { t::TEXT }))
+                                            .child(m.body().to_string()),
+                                    )
+                                    .children(edited.then(|| {
+                                        div()
+                                            .text_size(px(9.0))
+                                            .text_color(rgb(t::MUTED))
+                                            .child("edited")
+                                    })),
                             )
+                            .children(reaction_row(&reactions))
                         })
                         .collect()
                 }),
@@ -384,11 +449,23 @@ fn messages_pane(
         })
         .child(
             div()
+                .flex()
+                .flex_col()
+                .gap_1()
                 .px_4()
-                .py_3()
+                .py_2()
                 .border_t_1()
                 .border_color(rgb(t::BORDER))
-                .child(composer.clone()),
+                .child(composer.clone())
+                // Reserves its line always, so the composer does not jump when
+                // somebody starts typing.
+                .child(
+                    div()
+                        .h(px(13.0))
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::MUTED))
+                        .child(view.typing_line().unwrap_or_default()),
+                ),
         )
 }
 
@@ -688,6 +765,16 @@ fn spawn_session(
                         }
                         Event::Deleted(d) => {
                             st.messages.retain(|m| m.message_id != d.message_id);
+                        }
+                        Event::Typing(who, typing) => {
+                            // Only for the channel on screen; the server tells
+                            // us about every one.
+                            if st.open.as_deref() == Some(who.conversation_id.as_str()) {
+                                st.typing.retain(|(id, _)| id != &who.server_user_id);
+                                if typing {
+                                    st.typing.push((who.server_user_id, who.nickname));
+                                }
+                            }
                         }
                         Event::Latency(ms) => st.latency_ms = Some(ms),
                         Event::Stale => {

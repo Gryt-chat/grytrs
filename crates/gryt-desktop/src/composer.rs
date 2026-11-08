@@ -79,6 +79,9 @@ pub struct Composer {
     last_bounds: Option<Bounds<Pixels>>,
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
+    /// The server rate-limits chat:typing, so this is announced at most once
+    /// every two seconds rather than per keystroke.
+    typing_sent: Option<std::time::Instant>,
 }
 
 impl Composer {
@@ -98,6 +101,32 @@ impl Composer {
             last_bounds: None,
             shared,
             commands,
+            typing_sent: None,
+        }
+    }
+
+    fn announce_typing(&mut self) {
+        let fresh = self
+            .typing_sent
+            .is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2));
+        if !fresh {
+            return;
+        }
+        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self
+            .commands
+            .send(Command::Typing { conversation_id, typing: true });
+        self.typing_sent = Some(std::time::Instant::now());
+    }
+
+    fn stop_typing(&mut self) {
+        self.typing_sent = None;
+        if let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() {
+            let _ = self
+                .commands
+                .send(Command::Typing { conversation_id, typing: false });
         }
     }
 
@@ -114,6 +143,7 @@ impl Composer {
         self.content = "".into();
         self.selected_range = 0..0;
         self.marked_range = None;
+        self.stop_typing();
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -347,6 +377,11 @@ impl EntityInputHandler for Composer {
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
+        if self.content.is_empty() {
+            self.stop_typing();
+        } else if !new_text.is_empty() {
+            self.announce_typing();
+        }
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
