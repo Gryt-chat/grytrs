@@ -116,6 +116,31 @@ pub struct Member {
     pub status: String,
     #[serde(rename = "avatarFileId", default)]
     pub avatar_file_id: Option<String>,
+    /// When they joined. Absent on an older server, which is what decides the
+    /// order of the `#1`, `#2` tags on a shared name.
+    #[serde(rename = "createdAt", alias = "created_at", default)]
+    pub created_at: Option<serde_json::Value>,
+}
+
+impl Member {
+    /// Epoch milliseconds, whichever way the date came down.
+    pub fn joined_ms(&self) -> Option<i64> {
+        match self.created_at.as_ref()? {
+            serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+            serde_json::Value::String(s) => iso_to_ms(s),
+            _ => None,
+        }
+    }
+}
+
+/// Where the profanity filter matched, when the server is set to flag rather
+/// than block. Both ends inclusive, in bytes of `text`.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct ProfanityRange {
+    #[serde(rename = "startIndex", alias = "start_index", default)]
+    pub start: usize,
+    #[serde(rename = "endIndex", alias = "end_index", default)]
+    pub end: usize,
 }
 
 /// Named no wider than the bot SDK's `Message`. `text` is null on a message
@@ -127,16 +152,6 @@ pub struct Member {
 /// rows in snake_case. Taking only one spelling leaves `message_id` empty, and
 /// the first thing that fails is a reaction being refused as an invalid
 /// payload with nothing saying why.
-/// Where the profanity filter matched, when the server is set to flag rather
-/// than block. Both ends inclusive, in bytes of `text`.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
-pub struct ProfanityRange {
-    #[serde(rename = "startIndex", alias = "start_index", default)]
-    pub start: usize,
-    #[serde(rename = "endIndex", alias = "end_index", default)]
-    pub end: usize,
-}
-
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Message {
     #[serde(rename = "conversationId", alias = "conversation_id", default)]

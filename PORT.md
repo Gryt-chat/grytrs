@@ -66,7 +66,12 @@ the size of the job is written down rather than discovered.
       list to check against.
 - [x] `BotTag`, `PresenceDot` — and `memberStatus.ts`, which names and colours
       a presence in one place
-- [ ] `NameTag`, `GameIcon`, `GroupFace`
+- [x] `NameTag` — and `nameTags.ts`, the other file that is byte for byte the
+      same in client and mobile. On the member rows, the card and the message
+      header. No tooltip, because this client has none yet.
+- [ ] `GameIcon` — waits on rich presence: it draws `richActivity` on a member
+      and nothing on this client carries one yet. Its own row below.
+- [ ] `RichPresenceCard`, `gameCard.ts`, `richActivity.ts`, `gameDetectPrompt`
 - [ ] `ChatEditorBar`, `ComposerFormatBar`, `composerLexical`
 - [ ] `MentionAutocomplete`
 - [x] system rows — `MessageRow`'s joined and left lines
@@ -102,6 +107,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`
+- [ ] `GroupFace` — a group's four faces. Only a `DirectConversation` has one.
 
 ## Client — server administration
 

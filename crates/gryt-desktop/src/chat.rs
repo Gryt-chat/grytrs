@@ -1101,6 +1101,23 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .into_any_element()
 }
 
+/// `NameTag.tsx`: the `#1` after a name somebody else here also uses
+/// (GRYT-1674). Mono at 0.85em and weight 500 in `--gryt-neutral-10`, so the
+/// name still reads first.
+///
+/// The real one carries a tooltip saying what the number means. There is no
+/// tooltip in this client yet, so the number stands on its own.
+pub fn name_tag(tag: &str, em: f32) -> AnyElement {
+    div()
+        .flex_none()
+        .font_family(t::FONT_MONO)
+        .text_size(px(em * 0.85))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::NEUTRAL_10))
+        .child(tag.to_string())
+        .into_any_element()
+}
+
 /// `BotTag.tsx`: the mark that says a bot wrote this. `--gryt-neutral-6`
 /// behind a `--gryt-border` border at `--gryt-radius-sm`, 0.62rem at weight
 /// 700, uppercase. Derived by the server from the identity, so a person
@@ -1152,6 +1169,14 @@ pub fn row(
     let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
+    // The tag is the member list's, so a sender who has left this server has
+    // none — which is right: there is nobody left to tell them apart from.
+    let sender_tag = m.sender_id.as_deref().and_then(|id| {
+        view.members
+            .iter()
+            .find(|r| r.id == id)
+            .and_then(|r| r.tag.clone())
+    });
 
     let open = view.unfolded.contains(&m.message_id);
     // One element per line either way. `remarkBreaks` is in the renderer's
@@ -1361,6 +1386,7 @@ pub fn row(
                             m.who().to_string()
                         }),
                 )
+                .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
                 .children(m.sender_is_bot.then(bot_tag))
                 .child(
                     div()
