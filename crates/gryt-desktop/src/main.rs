@@ -12,6 +12,7 @@ mod chat;
 mod composer;
 mod icons;
 mod ui;
+mod voice_layout;
 mod debug;
 mod images;
 mod markdown;
@@ -19,11 +20,10 @@ mod panels;
 mod theme;
 mod voice;
 
-use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, size, uniform_list, App, Bounds, Context, ListAlignment,
+    div, prelude::*, px, rgb, rgba, size, App, Bounds, Context, ListAlignment,
     ListState, MouseButton, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
@@ -746,8 +746,6 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
     let open = view.open.clone();
     let unread = view.unread.clone();
     let in_voice = view.in_voice.clone();
-    // Built first: the channel list's closure takes cx by move.
-    let bar = voice_bar(view, cx);
     let name = if view.server.is_empty() {
         "Gryt".to_string()
     } else {
@@ -886,279 +884,20 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                     )
                 })),
         )
-        .children(bar)
 }
 
-/// Shown only while in a voice channel, under the channel list. Mute, deafen
-/// and leave, with the state coming from Shared rather than from the buttons so
-/// the server refusing to record unmuted is visible.
-fn voice_bar(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
-    let channel = view.in_voice.clone()?;
-    let name = view
-        .channels
-        .iter()
-        .find(|c| c.id == channel)
-        .map(|c| c.name.clone())
-        .unwrap_or(channel);
-    let (muted, deafened) = (view.muted, view.deafened);
-
-    let pill = |label: &'static str, on: bool, id: &'static str| {
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .justify_center()
-            .px_2()
-            .h(px(22.0))
-            .rounded(px(t::RADIUS_SM))
-            .bg(if on { rgba(0xf8717133) } else { rgba(0xffffff11) })
-            .cursor_pointer()
-            .child(
-                div()
-                    .text_size(px(10.0))
-                    .text_color(rgb(if on { t::DANGER } else { t::TEXT }))
-                    .child(label),
-            )
-    };
-
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .border_t_1()
-            .border_color(rgb(t::BORDER))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .w(px(6.0))
-                            .h(px(6.0))
-                            .rounded_full()
-                            .bg(rgb(t::SUCCESS)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(t::TEXT))
-                            .child(name),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(pill("Mute", muted, "mute").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this: &mut Client, _, _, cx: &mut Context<Client>| {
-                            this.set_muted(!muted);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(pill("Deafen", deafened, "deafen").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this: &mut Client, _, _, cx: &mut Context<Client>| {
-                            this.set_deafened(!deafened);
-                            cx.notify();
-                        }),
-                    ))
-                    .child(pill("Leave", false, "leave").on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this: &mut Client, _, _, cx: &mut Context<Client>| {
-                            this.leave_voice();
-                            cx.notify();
-                        }),
-                    )),
-            )
-            .into_any_element(),
-    )
-}
-
+/// Three states, not two. The engine being spawned is not the same as audio
+/// flowing, and calling it live before a route answers would mislead exactly
+/// like the synthetic halos did.
 #[derive(Clone, Copy, PartialEq)]
 enum VoiceState {
-    /// No real engine: the feeder is driving the halos.
+    /// No real engine: the feeder is driving the levels.
     Synthetic,
-    /// The engine is running and the pipe is open, but no address has answered.
+    /// The engine is running and the pipe is open, but no address has
+    /// answered.
     Spawned,
     /// A route answered, so the levels on screen are somebody's microphone.
     Flowing,
-}
-
-/// One member, open above the list. The identity comes first, because on Gryt
-/// that is the part that is actually theirs: a nickname is per server.
-fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
-    let id = view.card.clone()?;
-    let row = view.members.iter().find(|m| m.id == id)?.clone();
-    let mine = row.id == view.me;
-    let picture = view
-        .avatar_url(&row.id)
-        .and_then(|url| images::cache().get(&url));
-    let name_for_mention = row.name.clone();
-    let id_for_copy = row.id.clone();
-    let id_for_gain = row.id.clone();
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .border_b_1()
-            .border_color(rgb(t::BORDER))
-            .bg(rgb(t::SURFACE_RAISED))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(match picture {
-                        Some(image) => gpui::img(image)
-                            .flex_none()
-                            .size(px(44.0))
-                            .rounded(px(22.0))
-                            .into_any_element(),
-                        None => div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .flex_none()
-                            .size(px(44.0))
-                            .rounded(px(22.0))
-                            .bg(rgb(t::tile_colour(&row.id)))
-                            .child(
-                                div()
-                                    .text_size(px(17.0))
-                                    .text_color(rgb(t::ON_ACCENT))
-                                    .child(t::initial(&row.name)),
-                            )
-                            .into_any_element(),
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                div()
-                                    .text_size(px(13.0))
-                                    .text_color(rgb(t::TEXT))
-                                    .child(row.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(t::MUTED))
-                                    .child(format!(
-                                        "{} \u{b7} {}",
-                                        t::presence_label(&row.presence),
-                                        if row.role.is_empty() { "no role" } else { &row.role }
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("close-card")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(20.0))
-                            .rounded(px(t::RADIUS_SM))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(t::MUTED))
-                                    .child("x"),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    this.shared.lock().expect("ui state").card = None;
-                                    cx.notify();
-                                }),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(9.0))
-                    .text_color(rgb(t::MUTED))
-                    .child(row.id.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(card_action(
-                        "card-mention",
-                        "Mention",
-                        move |this: &mut Client, window: &mut Window, cx: &mut Context<Client>| {
-                            this.mention(&name_for_mention, window, cx);
-                        },
-                        cx,
-                    ))
-                    .child(card_action(
-                        "card-copy-id",
-                        "Copy id",
-                        move |_this: &mut Client, _w: &mut Window, cx: &mut Context<Client>| {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                id_for_copy.clone(),
-                            ));
-                        },
-                        cx,
-                    ))
-                    .children((!mine).then(|| {
-                        card_action(
-                            "card-gain",
-                            "Louder",
-                            move |this: &mut Client, _w: &mut Window, _cx: &mut Context<Client>| {
-                                this.bump_gain(&id_for_gain);
-                            },
-                            cx,
-                        )
-                    })),
-            )
-            .into_any_element(),
-    )
-}
-
-fn card_action(
-    id: &'static str,
-    label: &'static str,
-    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
-    cx: &mut Context<Client>,
-) -> gpui::AnyElement {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .py(px(3.0))
-        .rounded(px(t::RADIUS_SM))
-        .bg(rgb(t::SURFACE))
-        .cursor_pointer()
-        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .child(
-            div()
-                .text_size(px(10.0))
-                .text_color(rgb(t::TEXT))
-                .child(label),
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-                cx.notify();
-            }),
-        )
-        .into_any_element()
 }
 
 /// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
@@ -1339,6 +1078,7 @@ pub struct RailItem {
 fn server_rail(
     items: &[RailItem],
     active: usize,
+    in_call: bool,
     muted: bool,
     deafened: bool,
     cx: &mut Context<Client>,
@@ -1426,9 +1166,10 @@ fn server_rail(
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap_3()
+                // `gap: isColumn ? "5px" : "8px"`.
+                .gap(px(5.0))
                 .pb_3()
-                .children(voice_rail_controls(muted, deafened, cx)),
+                .children(voice_rail_controls(in_call, muted, deafened, cx)),
         )
         .into_any_element()
 }
@@ -1436,10 +1177,16 @@ fn server_rail(
 /// `MiniControls direction="column"`: mute and deafen, always there, because
 /// they are how you stop talking in a hurry.
 fn voice_rail_controls(
+    in_call: bool,
     muted: bool,
     deafened: bool,
     cx: &mut Context<Client>,
 ) -> Vec<gpui::AnyElement> {
+    // Nothing at all when there is no call: `MiniControls` is inside an
+    // AnimatePresence that only mounts while `voice.inCall`.
+    if !in_call {
+        return Vec::new();
+    }
     vec![
         ui::icon_button(
             "rail-mute",
@@ -1468,7 +1215,15 @@ fn voice_rail_controls(
             if deafened { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
-        .child(icons::icon(icons::HEADPHONES_FILL, 16.0, if deafened { t::DANGER_11 } else { t::MUTED }))
+        .child(icons::icon(
+            if deafened {
+                icons::SPEAKER_SLASH_FILL
+            } else {
+                icons::SPEAKER_HIGH_FILL
+            },
+            16.0,
+            if deafened { t::DANGER_11 } else { t::MUTED },
+        ))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -1477,6 +1232,16 @@ fn voice_rail_controls(
             }),
         )
         .into_any_element(),
+        ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
+            .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.leave_voice();
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
     ]
 }
 
@@ -1501,7 +1266,14 @@ impl Render for Client {
                 }
             })
             .collect();
-        let rail = server_rail(&items, self.active, view.muted, view.deafened, cx);
+        let rail = server_rail(
+            &items,
+            self.active,
+            view.in_voice.is_some(),
+            view.muted,
+            view.deafened,
+            cx,
+        );
 
         // A live message scrolls to the end once. Opening a channel or loading
         // older messages does not, because neither bumps `appended`.

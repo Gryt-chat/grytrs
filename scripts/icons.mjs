@@ -62,6 +62,9 @@ const WANTED = [
   "FilePlus:fill",
   "ChartBar:fill",
   "CaretUp:fill",
+  "SpeakerSlash:fill",
+  "PhoneDisconnect:fill",
+  "SignOut:fill",
 ];
 
 const kebab = (name) =>

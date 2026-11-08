@@ -39,15 +39,18 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/microphone-slash-fill.svg", include_bytes!("../assets/icons/microphone-slash-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
+    ("icons/phone-disconnect-fill.svg", include_bytes!("../assets/icons/phone-disconnect-fill.svg")),
     ("icons/plus-regular.svg", include_bytes!("../assets/icons/plus-regular.svg")),
     ("icons/prohibit-fill.svg", include_bytes!("../assets/icons/prohibit-fill.svg")),
     ("icons/push-pin-fill.svg", include_bytes!("../assets/icons/push-pin-fill.svg")),
     ("icons/robot-fill.svg", include_bytes!("../assets/icons/robot-fill.svg")),
     ("icons/shield-check-fill.svg", include_bytes!("../assets/icons/shield-check-fill.svg")),
     ("icons/sign-in-bold.svg", include_bytes!("../assets/icons/sign-in-bold.svg")),
+    ("icons/sign-out-fill.svg", include_bytes!("../assets/icons/sign-out-fill.svg")),
     ("icons/smiley-wink-bold.svg", include_bytes!("../assets/icons/smiley-wink-bold.svg")),
     ("icons/smiley-wink-fill.svg", include_bytes!("../assets/icons/smiley-wink-fill.svg")),
     ("icons/speaker-high-fill.svg", include_bytes!("../assets/icons/speaker-high-fill.svg")),
+    ("icons/speaker-slash-fill.svg", include_bytes!("../assets/icons/speaker-slash-fill.svg")),
     ("icons/trash-simple-bold.svg", include_bytes!("../assets/icons/trash-simple-bold.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
     ("icons/users-bold.svg", include_bytes!("../assets/icons/users-bold.svg")),
@@ -80,15 +83,18 @@ pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";
 pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
+pub const PHONE_DISCONNECT_FILL: &str = "icons/phone-disconnect-fill.svg";
 pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";
 pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";
 pub const PUSH_PIN_FILL: &str = "icons/push-pin-fill.svg";
 pub const ROBOT_FILL: &str = "icons/robot-fill.svg";
 pub const SHIELD_CHECK_FILL: &str = "icons/shield-check-fill.svg";
 pub const SIGN_IN_BOLD: &str = "icons/sign-in-bold.svg";
+pub const SIGN_OUT_FILL: &str = "icons/sign-out-fill.svg";
 pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";
 pub const SMILEY_WINK_FILL: &str = "icons/smiley-wink-fill.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
+pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
