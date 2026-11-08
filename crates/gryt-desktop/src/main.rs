@@ -900,6 +900,245 @@ enum VoiceState {
     Flowing,
 }
 
+/// `MemberIdentityCard` and `memberCard.css`. A 320px card on
+/// `--gryt-surface` at `--gryt-radius-surface`: a band with the avatar and the
+/// name, then a body holding the fingerprint and the action row. In the real
+/// client it is a popover off the member row; here it opens above the list,
+/// because that is where the click is.
+///
+/// The fingerprint is the point of this card. The note under it is the real
+/// client's own line, and it is the reason the card exists at all.
+fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
+    let id = view.card.clone()?;
+    let row = view.members.iter().find(|m| m.id == id)?.clone();
+    let mine = row.id == view.me;
+    let picture = view
+        .avatar_url(&row.id)
+        .and_then(|url| images::cache().get(&url));
+    let name_for_mention = row.name.clone();
+    let id_for_copy = row.id.clone();
+    let id_for_gain = row.id.clone();
+
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .overflow_hidden()
+            .rounded(px(t::RADIUS_SURFACE))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .text_size(px(t::TEXT_SM))
+            .child(
+                // `.gmc-band`: 14px 16px, a column at gap 10, with a rule
+                // under it.
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_4()
+                    .py(px(14.0))
+                    .border_b_1()
+                    .border_color(rgb(t::BORDER))
+                    .child(
+                        // `.gmc-av`: the ring is 3px of padding, and the
+                        // picture inside carries a 2px surface-coloured border.
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(52.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .bg(rgb(t::tile_colour(&row.id)))
+                            .p(px(3.0))
+                            .child(match picture {
+                                Some(image) => gpui::img(image)
+                                    .size_full()
+                                    .rounded(px(t::RADIUS_FULL))
+                                    .border_2()
+                                    .border_color(rgb(t::SURFACE))
+                                    .into_any_element(),
+                                None => div()
+                                    .flex()
+                                    .size_full()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(t::RADIUS_FULL))
+                                    .bg(rgb(t::SURFACE_RAISED))
+                                    .border_2()
+                                    .border_color(rgb(t::SURFACE))
+                                    .text_size(px(18.0))
+                                    .text_color(rgb(t::TEXT))
+                                    .child(t::initial(&row.name))
+                                    .into_any_element(),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(
+                                // `.gmc-nm`: 16px at weight 800.
+                                div()
+                                    .text_size(px(16.0))
+                                    .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                    .text_color(rgb(t::TEXT))
+                                    .child(row.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(t::presence_colour(&row.presence)))
+                                    .child(format!(
+                                        "{}{}",
+                                        t::presence_label(&row.presence),
+                                        if row.role.is_empty() {
+                                            String::new()
+                                        } else {
+                                            format!(" \u{b7} {}", row.role)
+                                        }
+                                    )),
+                            ),
+                    )
+                    .child(
+                        card_action("close-card", icons::X_BOLD, false, |this, _, _| {
+                            this.shared.lock().expect("ui state").card = None;
+                        }, cx),
+                    ),
+            )
+            .child(
+                // `.gmc-body`: 12px 16px 16px, a column at gap 12.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .pt_3()
+                    .px_4()
+                    .pb_4()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(t::MUTED))
+                                    .child("Fingerprint"),
+                            )
+                            .child(
+                                // `.gmc-code`: radius-sm on surface-raised
+                                // behind a border, 6px 8px, grouped in fours
+                                // so it can be read aloud.
+                                div()
+                                    .rounded(px(t::RADIUS_SM))
+                                    .bg(rgb(t::SURFACE_RAISED))
+                                    .border_1()
+                                    .border_color(rgb(t::BORDER))
+                                    .px_2()
+                                    .py(px(6.0))
+                                    .font_family(t::FONT_MONO)
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(t::TEXT))
+                                    .child(grouped(&row.id)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(t::MUTED))
+                                    .child(
+                                        "Names are not unique. Check the fingerprint if it \
+                                         matters.",
+                                    ),
+                            ),
+                    )
+                    .child(
+                        // `.gmc-acts`: a row at gap 4, with a spacer before
+                        // anything destructive.
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .children((!mine).then(|| {
+                                card_action("card-mention", icons::AT_BOLD, false, move |this, window, cx| {
+                                    this.mention(&name_for_mention, window, cx);
+                                }, cx)
+                            }))
+                            .child(card_action(
+                                "card-copy-id",
+                                icons::COPY_SIMPLE_BOLD,
+                                false,
+                                move |this, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        id_for_copy.clone(),
+                                    ));
+                                    this.shared.lock().expect("ui state").status =
+                                        "fingerprint copied".into();
+                                },
+                                cx,
+                            ))
+                            .children((!mine).then(|| {
+                                card_action("card-gain", icons::SPEAKER_HIGH_FILL, false, move |this, _, _| {
+                                    this.bump_gain(&id_for_gain);
+                                }, cx)
+                            })),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+/// The id in groups of four, which is what `.gmc-code` does to a fingerprint
+/// so two people can read it to each other.
+fn grouped(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + value.len() / 4);
+    for (i, c) in value.chars().enumerate() {
+        if i > 0 && i % 4 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `.gmc-ib.quiet`: 34px square at `--gryt-radius-sm`, transparent and muted
+/// until hovered, when it takes `--gryt-surface-hover`.
+fn card_action(
+    id: &'static str,
+    glyph: &'static str,
+    danger: bool,
+    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(34.0))
+        .rounded(px(t::RADIUS_SM))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        .child(icons::icon(
+            glyph,
+            17.0,
+            if danger { t::DANGER_9 } else { t::MUTED },
+        ))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on_click(this, window, cx);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
 /// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
 /// `SIDEBAR_WIDTH_PX` wide, `flex flex-col h-full p-3 gap-1` inside. Rows are
 /// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
@@ -1318,6 +1557,7 @@ impl Render for Client {
                 this.open_panel(Panel::Search);
                 cx.notify();
             }))
+            .relative()
             .flex()
             .size_full()
             .gap_4()
@@ -1326,6 +1566,17 @@ impl Render for Client {
             .bg(rgb(t::BG))
             .font(t::font())
             .text_color(rgb(t::TEXT))
+            // The member card is a popover in the real client, so it is drawn
+            // over the layout rather than inside the 200px column it opens
+            // from: at 320 it would wrap a name one character per line.
+            .children(member_card(&view, cx).map(|card| {
+                div()
+                    .absolute()
+                    .top(px(72.0))
+                    .right(px(SIDEBAR_WIDTH + 24.0))
+                    .w(px(320.0))
+                    .child(card)
+            }))
             .child(rail)
             .child(sidebar(&view, cx))
             .child(chat)
