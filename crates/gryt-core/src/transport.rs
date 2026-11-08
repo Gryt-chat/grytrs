@@ -1,0 +1,88 @@
+//! The WebSocket underneath the session. Thin on purpose: it writes what the
+//! session says to write and hands back what it read.
+//!
+//! No heartbeat timer. In Engine.IO v4 the server pings and the client answers,
+//! so replying to a `2` is the whole of it.
+
+use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::session::{Action, Event, Session};
+use crate::socketio;
+
+#[derive(Debug)]
+pub enum Error {
+    Connect(String),
+    Socket(String),
+    Closed,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Connect(e) => write!(f, "could not connect: {e}"),
+            Self::Socket(e) => write!(f, "socket: {e}"),
+            Self::Closed => write!(f, "server closed the connection"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Connects, runs the handshake, and keeps going until the socket closes or
+/// `on_event` returns false.
+pub async fn run(
+    host: &str,
+    secure: bool,
+    session: &mut Session,
+    mut on_event: impl FnMut(&Session, Event) -> bool,
+) -> Result<(), Error> {
+    let url = socketio::url(host, secure);
+    let (stream, _) = tokio_tungstenite::connect_async(&url)
+        .await
+        .map_err(|e| Error::Connect(e.to_string()))?;
+    let (mut write, mut read) = stream.split();
+
+    let mut pending = session.start();
+    loop {
+        for action in pending.drain(..) {
+            match action {
+                Action::Send(frame) => write
+                    .send(Message::Text(frame.into()))
+                    .await
+                    .map_err(|e| Error::Socket(e.to_string()))?,
+                Action::Event(e) => {
+                    if !on_event(session, e) {
+                        let _ = write.close().await;
+                        return Ok(());
+                    }
+                }
+            }
+        }
+
+        let msg = match read.next().await {
+            Some(Ok(m)) => m,
+            Some(Err(e)) => return Err(Error::Socket(e.to_string())),
+            None => return Err(Error::Closed),
+        };
+
+        match msg {
+            Message::Text(t) => pending = session.on_frame(&t),
+            // Gryt sends no binary frames. Saying so beats ignoring them.
+            Message::Binary(_) => {
+                if !on_event(
+                    session,
+                    Event::Undecodable("a binary frame, which Gryt does not send".into()),
+                ) {
+                    return Ok(());
+                }
+            }
+            Message::Close(_) => return Err(Error::Closed),
+            Message::Ping(p) => write
+                .send(Message::Pong(p))
+                .await
+                .map_err(|e| Error::Socket(e.to_string()))?,
+            Message::Pong(_) | Message::Frame(_) => {}
+        }
+    }
+}

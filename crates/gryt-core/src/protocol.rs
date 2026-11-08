@@ -1,0 +1,198 @@
+//! The payloads Gryt's server sends, named no wider than `@gryt/bot`'s
+//! `types.ts`. A field not named here is one the server never promised to keep.
+
+use serde::Deserialize;
+
+pub mod events {
+    pub const JOIN: &str = "server:join";
+    pub const VERIFY: &str = "server:verify";
+    pub const TOKEN_REFRESH: &str = "token:refresh";
+    pub const CHAT_FETCH: &str = "chat:fetch";
+    pub const PRESENCE_ACTIVITY: &str = "presence:activity";
+
+    pub const CHALLENGE: &str = "server:challenge";
+    pub const JOINED: &str = "server:joined";
+    pub const DETAILS: &str = "server:details";
+    pub const TOKEN_REFRESHED: &str = "token:refreshed";
+    pub const MEMBERS_LIST: &str = "members:list";
+    pub const CHAT_NEW: &str = "chat:new";
+    pub const SERVER_ERROR: &str = "server:error";
+    pub const CHAT_ERROR: &str = "chat:error";
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Challenge {
+    pub nonce: String,
+    #[serde(rename = "serverHost")]
+    pub server_host: String,
+    #[serde(rename = "identityTiers", default)]
+    pub identity_tiers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Tokens {
+    #[serde(rename = "accessToken")]
+    pub access_token: String,
+    #[serde(rename = "refreshToken", default)]
+    pub refresh_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub struct ServerInfo {
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    /// Absent on servers older than the catalogue. Empty means "unknown",
+    /// not "nothing".
+    #[serde(default)]
+    pub permission_catalogue: Vec<String>,
+    #[serde(default)]
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Channel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Details {
+    pub server_info: ServerInfo,
+    #[serde(default)]
+    pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Member {
+    #[serde(rename = "serverUserId")]
+    pub server_user_id: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(rename = "avatarFileId", default)]
+    pub avatar_file_id: Option<String>,
+}
+
+/// Why the server refused. `error` is the machine-readable half; `code` is read
+/// too, because the bot SDK reached for that name first.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct Refusal {
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub permission: Option<String>,
+}
+
+impl Refusal {
+    /// Accepts the bare string the server sometimes sends instead of an object.
+    pub fn from_value(v: &serde_json::Value) -> Self {
+        if let Some(s) = v.as_str() {
+            return Self { error: Some(s.to_string()), ..Default::default() };
+        }
+        serde_json::from_value(v.clone()).unwrap_or_default()
+    }
+
+    pub fn describe(&self) -> String {
+        let what = self
+            .error
+            .as_deref()
+            .or(self.code.as_deref())
+            .unwrap_or("unknown");
+        match (&self.message, &self.permission) {
+            (Some(m), Some(p)) => format!("{what}: {m} (needs {p})"),
+            (Some(m), None) => format!("{what}: {m}"),
+            (None, Some(p)) => format!("{what} (needs {p})"),
+            (None, None) => what.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_challenge_without_tiers_still_parses() {
+        let c: Challenge =
+            serde_json::from_value(json!({"nonce":"n","serverHost":"h"})).unwrap();
+        assert_eq!(c.nonce, "n");
+        assert_eq!(c.server_host, "h");
+        assert!(c.identity_tiers.is_empty());
+    }
+
+    #[test]
+    fn details_reads_snake_case_server_info() {
+        let d: Details = serde_json::from_value(json!({
+            "server_info": {
+                "server_id": "s1", "name": "Home", "description": "",
+                "permissions": ["read_messages"], "permission_catalogue": ["read_messages","send_messages"],
+                "role": "member"
+            },
+            "channels": [{"id":"c1","name":"general","type":"text"}]
+        }))
+        .unwrap();
+        assert_eq!(d.server_info.server_id, "s1");
+        assert_eq!(d.server_info.permissions, vec!["read_messages"]);
+        assert_eq!(d.channels[0].kind, "text");
+    }
+
+    /// A server older than the catalogue sends no `permission_catalogue`, and
+    /// that must not be a parse failure.
+    #[test]
+    fn details_without_a_catalogue_parses() {
+        let d: Details = serde_json::from_value(json!({
+            "server_info": {"server_id":"s","name":"n","role":"member"}
+        }))
+        .unwrap();
+        assert!(d.server_info.permission_catalogue.is_empty());
+        assert!(d.channels.is_empty());
+    }
+
+    #[test]
+    fn a_refusal_may_be_an_object_or_a_bare_string() {
+        assert_eq!(
+            Refusal::from_value(&json!("nope")).describe(),
+            "nope"
+        );
+        assert_eq!(
+            Refusal::from_value(&json!({"error":"forbidden","message":"not allowed","permission":"send_messages"}))
+                .describe(),
+            "forbidden: not allowed (needs send_messages)"
+        );
+        assert_eq!(
+            Refusal::from_value(&json!({"code":"rate_limited"})).describe(),
+            "rate_limited"
+        );
+    }
+
+    #[test]
+    fn members_read_camel_case() {
+        let m: Member = serde_json::from_value(
+            json!({"serverUserId":"u1","nickname":"Sivert","role":"owner","status":"online","avatarFileId":null}),
+        )
+        .unwrap();
+        assert_eq!(m.server_user_id, "u1");
+        assert_eq!(m.nickname, "Sivert");
+        assert!(m.avatar_file_id.is_none());
+    }
+}

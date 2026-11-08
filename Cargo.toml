@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/gryt-core"]
+resolver = "3"
