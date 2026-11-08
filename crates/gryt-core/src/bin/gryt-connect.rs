@@ -22,6 +22,7 @@ struct Args {
     channel: String,
     history: bool,
     react: Option<String>,
+    voice_channel: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -38,6 +39,7 @@ fn parse() -> Result<Args, String> {
         channel: "general".into(),
         history: false,
         react: None,
+        voice_channel: None,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -50,6 +52,7 @@ fn parse() -> Result<Args, String> {
             "--channel" => out.channel = args.next().ok_or("--channel wants a value")?,
             "--history" => out.history = true,
             "--react" => out.react = Some(args.next().ok_or("--react wants an emoji")?),
+            "--voice-channel" => out.voice_channel = Some(args.next().ok_or("--voice-channel wants an id")?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -88,7 +91,9 @@ async fn main() {
         session = session.with_invite(code);
     }
     let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
-    let stay = args.stay || args.say.is_some() || args.react.is_some();
+    let stay = args.stay || args.say.is_some() || args.react.is_some() || args.voice_channel.is_some();
+    let voice_channel = args.voice_channel.clone();
+    let tx_voice = tx.clone();
     let say = args.say.clone();
     let channel = args.channel.clone();
     let want_history = args.history || args.react.is_some();
@@ -110,6 +115,10 @@ async fn main() {
                     conversation_id: channel.clone(),
                     text: text.clone(),
                 });
+            }
+            if let Some(ch) = &voice_channel {
+                println!("joining  voice #{ch}");
+                let _ = tx_voice.send(Command::JoinVoice(ch.clone()));
             }
             if want_history {
                 let _ = tx_hist.send(Command::FetchHistory {
@@ -135,6 +144,24 @@ async fn main() {
         }
         Event::Message(m) => {
             println!("message  <{}> {}", m.who(), m.body());
+            true
+        }
+        Event::VoiceGranted(g) => {
+            println!("voice    room {} at {}", g.room_id, g.sfu_url);
+            // The join is async and this callback is not, so it goes to the
+            // runtime this is already running on.
+            tokio::spawn(async move {
+                match gryt_core::sfu::join(&g).await {
+                    Ok((udp, link)) => {
+                        println!("sfu      joined, udp session {}", udp.session);
+                        println!("  addrs  {}", udp.addrs.join(", "));
+                        println!("  start  {}", udp.start_line(gryt_core::sfu::PERIOD_FRAMES));
+                        link.keep_alive().await;
+                        println!("sfu      signalling closed");
+                    }
+                    Err(e) => println!("sfu      {e}"),
+                }
+            });
             true
         }
         Event::Typing(who, typing) => {

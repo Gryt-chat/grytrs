@@ -11,7 +11,12 @@ pub mod events {
     pub const CHAT_SEND: &str = "chat:send";
     pub const MEMBERS_FETCH: &str = "members:fetch";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
+    pub const VOICE_ROOM_REQUEST: &str = "voice:room:request";
+    pub const VOICE_CHANNEL_JOINED: &str = "voice:channel:joined";
     pub const PRESENCE_HEARTBEAT: &str = "presence:heartbeat";
+
+    pub const VOICE_ROOM_GRANTED: &str = "voice:room:granted";
+    pub const VOICE_ROOM_ERROR: &str = "voice:room:error";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 
     pub const PRESENCE_STALE: &str = "presence:stale";
@@ -258,6 +263,25 @@ pub struct Typing {
     pub nickname: String,
     #[serde(rename = "conversationId", default)]
     pub conversation_id: String,
+}
+
+/// What the Gryt server hands back for a voice channel: where the SFU is and a
+/// one-time token to join it with. `room_id` is already namespaced by server,
+/// so it is not the channel id that was asked for.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct VoiceGrant {
+    #[serde(default)]
+    pub room_id: String,
+    /// Not a string: the server hands over the whole client_join payload,
+    /// including its own SFU password, which a client could not supply.
+    #[serde(default)]
+    pub join_token: crate::sfu::ClientJoin,
+    #[serde(default)]
+    pub sfu_url: String,
+    /// Several when the operator published more than one address. `sfu_url` is
+    /// the first of these.
+    #[serde(default)]
+    pub sfu_urls: Vec<String>,
 }
 
 /// `chat:deleted` names its fields in snake_case while `chat:new` uses camel,

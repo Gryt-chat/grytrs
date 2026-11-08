@@ -68,7 +68,9 @@ pub fn parse(line: &str) -> Option<Line> {
 
 pub struct Engine {
     child: Option<Child>,
-    stdin: Option<ChildStdin>,
+    /// Lines to write, so a thread that does not own the engine can still
+    /// drive it. The writer thread owns the pipe.
+    tx: std::sync::mpsc::Sender<String>,
     pub rx: Receiver<Line>,
 }
 
@@ -81,7 +83,7 @@ impl Engine {
             .stdout(Stdio::piped())
             .spawn()?;
         let stdout = child.stdout.take().expect("piped");
-        let stdin = child.stdin.take().expect("piped");
+        let mut stdin = child.stdin.take().expect("piped");
         let (tx, rx) = channel();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -92,12 +94,29 @@ impl Engine {
                 }
             }
         });
-        Ok(Self { child: Some(child), stdin: Some(stdin), rx })
+
+        let (cmd_tx, cmd_rx) = channel::<String>();
+        thread::spawn(move || {
+            for line in cmd_rx {
+                if writeln!(stdin, "{line}").is_err() || stdin.flush().is_err() {
+                    return;
+                }
+            }
+        });
+        Ok(Self { child: Some(child), tx: cmd_tx, rx })
+    }
+
+    /// A handle another thread can write commands through.
+    pub fn commands(&self) -> std::sync::mpsc::Sender<String> {
+        self.tx.clone()
     }
 
     /// Emits the helper's own line format at its own 20Hz, so the render path is
     /// measured on real parsing and real state churn without any signalling.
     pub fn synthetic(members: u32) -> Self {
+        // A sink, so Engine has one shape whichever half is running. Nothing
+        // reads it: the feeder takes no commands.
+        let (cmd_tx, _cmd_rx) = channel::<String>();
         let (tx, rx) = channel();
         thread::spawn(move || {
             let mut t = 0f32;
@@ -134,31 +153,26 @@ impl Engine {
                 thread::sleep(std::time::Duration::from_millis(50));
             }
         });
-        Self { child: None, stdin: None, rx }
+        Self { child: None, tx: cmd_tx, rx }
     }
 
-    pub fn send(&mut self, cmd: &str) -> std::io::Result<()> {
-        match self.stdin.as_mut() {
-            Some(w) => {
-                writeln!(w, "{cmd}")?;
-                w.flush()
-            }
-            None => Ok(()),
-        }
+    /// Dropped on the floor for a synthetic engine, which has no pipe.
+    pub fn send(&self, cmd: &str) {
+        let _ = self.tx.send(cmd.to_string());
     }
 
-    pub fn start(&mut self, session: u32, key_b64: &str, period: u32, addrs: &[&str]) -> std::io::Result<()> {
-        self.send(&format!("start {session} {key_b64} {period} {}", addrs.join(" ")))
+    pub fn start(&self, session: u32, key_b64: &str, period: u32, addrs: &[&str]) {
+        self.send(&format!("start {session} {key_b64} {period} {}", addrs.join(" ")));
     }
 
-    pub fn sending(&mut self, on: bool) -> std::io::Result<()> {
-        self.send(&format!("sending {}", u8::from(on)))
+    pub fn sending(&self, on: bool) {
+        self.send(&format!("sending {}", u8::from(on)));
     }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        let _ = self.send("quit");
+        self.send("quit");
         if let Some(c) = self.child.as_mut() {
             let _ = c.wait();
         }

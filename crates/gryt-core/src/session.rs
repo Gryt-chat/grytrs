@@ -61,6 +61,8 @@ pub enum Event {
     Deleted(protocol::Deleted),
     /// True for typing, false for stopping.
     Typing(protocol::Typing, bool),
+    /// A seat in a voice channel, with where the SFU is and a one-time token.
+    VoiceGranted(protocol::VoiceGrant),
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
     /// The server does not consider us properly registered.
@@ -84,6 +86,12 @@ pub enum Command {
     FetchMembers,
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, typing: bool },
+    /// Asks the server for a seat in a voice channel. The answer is
+    /// Event::VoiceGranted, carrying where the SFU is and a token.
+    JoinVoice(String),
+    /// Tells the server whether we actually got into the channel, which is
+    /// what moves presence to in_voice.
+    VoiceJoined(bool),
     Activity(String),
     /// Asks the server to re-broadcast the member list, which is how presence
     /// stays current. Also what `presence:stale` answers if we are not properly
@@ -248,6 +256,16 @@ impl Session {
                 if typing { events::CHAT_TYPING } else { events::CHAT_STOP_TYPING },
                 json!({ "conversationId": conversation_id, "threadId": Value::Null }),
             ),
+            // These two take a bare value rather than an object, so they
+            // cannot carry the access token and do not go through emit.
+            Command::JoinVoice(channel_id) => Some(Action::Send(socketio::encode_event(
+                events::VOICE_ROOM_REQUEST,
+                &[json!(channel_id)],
+            ))),
+            Command::VoiceJoined(joined) => Some(Action::Send(socketio::encode_event(
+                events::VOICE_CHANNEL_JOINED,
+                &[json!(joined)],
+            ))),
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
@@ -332,6 +350,18 @@ impl Session {
                 }
             }
             events::PRESENCE_STALE => vec![Action::Event(Event::Stale)],
+            events::VOICE_ROOM_GRANTED => {
+                match serde_json::from_value::<protocol::VoiceGrant>(first) {
+                    Ok(g) => vec![Action::Event(Event::VoiceGranted(g))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "voice:room:granted unreadable: {e}"
+                    )))],
+                }
+            }
+            // Sometimes an object, sometimes a bare string, like server:error.
+            events::VOICE_ROOM_ERROR => vec![Action::Event(Event::Refused(
+                Refusal::from_value(&first).describe(),
+            ))],
             events::SERVER_ERROR => {
                 let why = Refusal::from_value(&first).describe();
                 // Fatal before the tokens arrive, a report afterwards.

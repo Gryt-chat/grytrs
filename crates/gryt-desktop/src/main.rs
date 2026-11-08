@@ -108,6 +108,10 @@ pub struct Shared {
     /// the same behaviour the TypeScript client has, including resetting on
     /// restart.
     pub unread: std::collections::HashMap<String, usize>,
+    /// Needed by the SFU's client_join, which wants both and neither is in
+    /// the grant.
+    pub server_id: String,
+    pub subject: String,
 }
 
 impl Shared {
@@ -207,6 +211,12 @@ impl Client {
         });
     }
 
+    fn join_voice(&self, channel_id: &str) {
+        self.shared.lock().expect("ui state").status = "asking for a voice seat".into();
+        let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
+        let _ = self.commands.send(Command::VoiceJoined(true));
+    }
+
     fn load_older(&self) {
         let (open, oldest) = {
             let mut st = self.shared.lock().expect("ui state");
@@ -278,6 +288,7 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                     let selected = open.as_deref() == Some(c.id.as_str());
                     let id = c.id.clone();
                     let voice = c.kind == "voice";
+                    let is_voice = voice;
                     let unread = unread.get(&c.id).copied().unwrap_or(0);
                     div()
                         .id(gpui::SharedString::from(c.id.clone()))
@@ -296,7 +307,13 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
-                                this.open_channel(&id);
+                                // A voice channel asks the server for a seat
+                                // instead of fetching messages.
+                                if is_voice {
+                                    this.join_voice(&id);
+                                } else {
+                                    this.open_channel(&id);
+                                }
                                 cx.notify();
                             }),
                         )
@@ -749,12 +766,50 @@ fn parse() -> Result<Args, String> {
     Ok(out)
 }
 
+/// Turns a voice grant into a running session: connect to the SFU, join the
+/// room, hand the engine its start line, then hold the signalling socket open
+/// because the SFU sweeps a session whose signalling has gone.
+fn spawn_voice_joiner(
+    mut grants: tokio::sync::mpsc::UnboundedReceiver<gryt_core::protocol::VoiceGrant>,
+    engine: std::sync::mpsc::Sender<String>,
+    shared: Arc<Mutex<Shared>>,
+) {
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        rt.block_on(async move {
+            while let Some(grant) = grants.recv().await {
+                match gryt_core::sfu::join(&grant).await {
+                    Ok((udp, link)) => {
+                        let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
+                        shared.lock().expect("ui state").status =
+                            format!("voice on {}", udp.addrs.join(", "));
+                        let _ = engine.send(line);
+                        let _ = engine.send("sending 1".into());
+                        // Holds the socket until it closes, then loops for the
+                        // next grant rather than ending the thread.
+                        link.keep_alive().await;
+                        shared.lock().expect("ui state").status = "voice signalling closed".into();
+                    }
+                    Err(e) => {
+                        let mut st = shared.lock().expect("ui state");
+                        st.status = e.to_string();
+                    }
+                }
+            }
+        });
+    });
+}
+
 /// The session runs on its own thread with its own current-thread runtime and
 /// talks to the window through the mutex, so GPUI's loop stays synchronous.
 fn spawn_session(
     args: &Args,
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+    voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
 ) {
     let identity = match &args.secret {
         Some(s) => {
@@ -802,6 +857,7 @@ fn spawn_session(
                 st.latency_ms = None;
             }
             let shared = shared.clone();
+            let voice_grants = voice_grants.clone();
             let result =
                 transport::run(&host, secure, &mut session, &mut commands, |s, event| {
                     let mut st = shared.lock().expect("ui state");
@@ -809,9 +865,11 @@ fn spawn_session(
                         Event::Ready => {
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
+                                st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.len();
                             }
+                            st.subject = s.subject().to_string();
                             st.status = "joined".into();
                         }
                         Event::Channels(cs) => {
@@ -867,6 +925,12 @@ fn spawn_session(
                         }
                         Event::Deleted(d) => {
                             st.messages.retain(|m| m.message_id != d.message_id);
+                        }
+                        Event::VoiceGranted(g) => {
+                            st.status = format!("voice seat in {}", g.room_id);
+                            if let Some(tx) = voice_grants.as_ref() {
+                                let _ = tx.send(g);
+                            }
                         }
                         Event::Typing(who, typing) => {
                             // Only for the channel on screen; the server tells
@@ -938,7 +1002,14 @@ fn main() {
         None => (voice::Engine::synthetic(12), false),
     };
 
-    spawn_session(&args, shared.clone(), rx);
+    // Voice grants go to their own task, which joins the SFU and hands the
+    // engine its start line. Only wired when there is a real engine to start.
+    let (grant_tx, grant_rx) = unbounded_channel();
+    let voice_grants = real_voice.then(|| grant_tx.clone());
+    spawn_session(&args, shared.clone(), rx, voice_grants);
+    if real_voice {
+        spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
+    }
 
     application().run(move |cx: &mut App| {
         composer::bind_keys(cx);
