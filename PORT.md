@@ -51,7 +51,8 @@ the size of the job is written down rather than discovered.
 - [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players. Blocked:
       GPUI draws no video and plays no audio, so this needs a decoder and an
       output device before any of its geometry matters.
-- [ ] `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
+- [x] `ImageLightbox` — the backdrop, the toolbar and the carets
+- [ ] `GlobalLightbox`, `MediaContextMenu` — the app-wide one and right-click
 - [ ] `LinkEmbed`, `LinkPreviewCard`, `EmbedRenderers`, `EmbedConsent`
 - [ ] `MessageCards` — webhook cards
 - [ ] `PollCard`, `PollDialog`
@@ -200,6 +201,9 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       drives the voice engine.
 - [ ] No custom titlebar, so the window wears the OS one.
 - [ ] Tables, images and `hr` are not in this port's Markdown parser.
+
+Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
+and every one of them is silent rather than an error.
 
 ## How to work on it
 

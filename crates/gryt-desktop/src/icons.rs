@@ -20,12 +20,16 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
     ("icons/caret-down-fill.svg", include_bytes!("../assets/icons/caret-down-fill.svg")),
+    ("icons/caret-left-bold.svg", include_bytes!("../assets/icons/caret-left-bold.svg")),
+    ("icons/caret-right-bold.svg", include_bytes!("../assets/icons/caret-right-bold.svg")),
     ("icons/caret-right-fill.svg", include_bytes!("../assets/icons/caret-right-fill.svg")),
     ("icons/caret-up-fill.svg", include_bytes!("../assets/icons/caret-up-fill.svg")),
     ("icons/chart-bar-fill.svg", include_bytes!("../assets/icons/chart-bar-fill.svg")),
     ("icons/chat-teardrop-dots-fill.svg", include_bytes!("../assets/icons/chat-teardrop-dots-fill.svg")),
     ("icons/chat-teardrop-text-fill.svg", include_bytes!("../assets/icons/chat-teardrop-text-fill.svg")),
     ("icons/chats-teardrop-fill.svg", include_bytes!("../assets/icons/chats-teardrop-fill.svg")),
+    ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
+    ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
@@ -82,12 +86,16 @@ pub const ARROW_UP_BOLD: &str = "icons/arrow-up-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
+pub const CARET_LEFT_BOLD: &str = "icons/caret-left-bold.svg";
+pub const CARET_RIGHT_BOLD: &str = "icons/caret-right-bold.svg";
 pub const CARET_RIGHT_FILL: &str = "icons/caret-right-fill.svg";
 pub const CARET_UP_FILL: &str = "icons/caret-up-fill.svg";
 pub const CHART_BAR_FILL: &str = "icons/chart-bar-fill.svg";
 pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";
 pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
+pub const CHECK_BOLD: &str = "icons/check-bold.svg";
+pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";

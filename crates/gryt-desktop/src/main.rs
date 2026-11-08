@@ -126,6 +126,10 @@ pub struct Shared {
     pub picker_group: usize,
     /// Messages somebody has expanded past the twenty-line fold.
     pub unfolded: std::collections::HashSet<String>,
+    /// The pictures the lightbox is showing and which one is in front: the
+    /// file ids of the message that was clicked, in its own order.
+    pub lightbox: Vec<String>,
+    pub lightbox_at: usize,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
@@ -377,6 +381,13 @@ impl Client {
                         });
                     }
                 }
+                R::Lightbox(id) => {
+                    if id.is_empty() {
+                        self.close_lightbox();
+                    } else {
+                        self.open_lightbox(vec![id], 0);
+                    }
+                }
                 R::Picker(id) => self.toggle_picker(&id),
                 R::Hover(id) => {
                     let mut st = self.shared.lock().expect("ui state");
@@ -561,6 +572,30 @@ impl Client {
             st.unfolded.insert(id);
         }
         st.revision += 1;
+    }
+
+    /// `ImageLightbox`: opens on one picture, with the rest of the message's
+    /// pictures either side of it.
+    fn open_lightbox(&self, files: Vec<String>, at: usize) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.lightbox = files;
+        st.lightbox_at = at;
+    }
+
+    fn close_lightbox(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.lightbox.clear();
+        st.lightbox_at = 0;
+    }
+
+    /// Wraps, the way the lightbox's own arrows do.
+    fn step_lightbox(&self, by: i32) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.lightbox.is_empty() {
+            return;
+        }
+        let n = st.lightbox.len() as i32;
+        st.lightbox_at = (st.lightbox_at as i32 + by).rem_euclid(n) as usize;
     }
 
     fn react(&self, message_id: &str, src: &str) {
@@ -1653,6 +1688,9 @@ impl Render for Client {
             .child(chat)
             .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
             .children(panel)
+            // Last, because a later child paints over an earlier one: the
+            // lightbox covers the whole window including the rail.
+            .children(chat::lightbox(&view, cx))
     }
 }
 

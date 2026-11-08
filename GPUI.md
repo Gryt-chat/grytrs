@@ -1,0 +1,96 @@
+# What GPUI does that cost time to find
+
+Every one of these was found by something looking wrong on screen rather than
+by an error. None of them reports a failure anywhere, which is the reason they
+are written down.
+
+## An SVG with no colour of its own draws nothing
+
+`Svg::paint` reads `style.text.color` off **the element's own** refinement, not
+off the cascade:
+
+```rust
+if let Some(color) = style.text.color { window.paint_svg(..) }
+```
+
+So an icon under a coloured parent is invisible. `icons::icon` takes the colour
+as an argument for that reason — it is not a convenience.
+
+## resvg drops a path whose fill it cannot resolve
+
+`fill="currentColor"` parses, renders nothing, and reports no error.
+`scripts/icons.mjs` writes `fill="#000"` instead; GPUI renders an SVG into an
+alpha mask and tints it, so the colour in the file never shows.
+
+## A font weight cannot pick a face that is its own family
+
+The Atkinson TTFs in `packages/mobile/assets/fonts` export one family per
+weight: `AtkinsonHyperlegibleNext-Bold` is a **different family** from
+`AtkinsonHyperlegibleNext-Regula`, not weight 700 of it. So `font_weight` alone
+resolves to nothing and bold renders at the same weight as the text around it.
+
+Every weight in this client is paired with `t::FONT_BODY_*`, and
+`markdown.rs` carries a face per span through
+`StyledText::with_font_family_overrides`.
+
+The family names are truncated because the files are: the name table's family
+entry caps at 31 characters, which is why `Regular` lost its `r`.
+
+## The font is not installed
+
+Atkinson Hyperlegible is not on a normal machine, so without
+`icons::load_fonts` the whole client renders in a system fallback and looks
+close enough to miss.
+
+## `uniform_list` wants one height for every row
+
+A message row's height depends on how long it is, whether it quotes another
+and how many reactions it has. `gpui::list` with a `ListState` is the one that
+measures. It also means **a row cannot draw outside its own box**: Gryt hangs
+reaction chips off a row's bottom edge with `translateY`, and here they have to
+sit in the flow or they overlap the next row.
+
+The same applies to `CollapsibleText`: the real one measures rendered height,
+and this port counts lines, because the list asks for a height before layout.
+
+## `cx.entity().read(cx)` panics inside `render`
+
+"cannot read while it is already being updated". Pass the state in as an
+argument instead.
+
+## `compute_runs` wants sorted, non-overlapping highlights
+
+`StyledText::with_highlights` walks the ranges forward. The Markdown parser
+emits one span per leaf so they never overlap, which is why nesting works.
+
+## The default `HttpClient` refuses everything
+
+`gpui::img()` can load a URI, but only through the `HttpClient` the app
+installs, and the default is `NullHttpClient`. `images.rs` fetches with
+`gryt_core::http` instead and hands GPUI the bytes.
+
+## A Rust rebuild relinks the exe
+
+There is no hot reload wired here, so the running window has to go first or the
+link fails with "Access is denied". `scripts/restart.sh` does that.
+
+# How to check the work without the mouse
+
+- `scripts/restart.sh` — rebuild and relaunch, with the debug socket on 7777.
+- `node scripts/gq.mjs help` — read and drive the window from a terminal.
+- `node scripts/gq.mjs hover <message id>` — hold a hover open, because a
+  hover state cannot be captured otherwise.
+- `powershell -ExecutionPolicy Bypass -File scripts/shot.ps1 shots/x.png` —
+  capture that one window through `PrintWindow` with `PW_RENDERFULLCONTENT`,
+  touching nothing else on the desktop. Without that flag a GPU-drawn window
+  captures black.
+
+# Where the generated code comes from
+
+- `scripts/icons.mjs` — Phosphor SVGs, out of `@phosphor-icons/react`'s defs.
+- `scripts/emoji.mjs` — the emoji catalogue and the shortcode map, out of
+  `gemoji`, the same dataset `@gryt/ui` imports.
+
+Both write into the crate. Re-run them when a component needs something new
+rather than adding an entry by hand, or the generated file and the real one
+drift at the next update.

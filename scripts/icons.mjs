@@ -83,6 +83,10 @@ const WANTED = [
   "File:fill",
   "Code:bold",
   "DownloadSimple:fill",
+  "CloudArrowDown:fill",
+  "CaretLeft:bold",
+  "CaretRight:bold",
+  "Check:bold",
 ];
 
 const kebab = (name) =>

@@ -35,6 +35,7 @@ pub enum Request {
     Card(String),
     Picker(String),
     Hover(String),
+    Lightbox(String),
     Older,
     JoinVoice(String),
     LeaveVoice,
@@ -58,6 +59,7 @@ pin <message id> [off]    pin or unpin
 react <message id> <src>  add a reaction
 picker <message id>       open the emoji picker on a message
 hover <message id>        hold a row's hover open (empty id clears it)
+lightbox <file id>        open the lightbox on a file (empty id closes it)
 card <member id>          open a member card
 panel pins|search|settings|none
 search <query>            search this server
@@ -91,6 +93,7 @@ fn snapshot(st: &Shared) -> Value {
         "card": st.card,
         "pickingFor": st.picking_for,
         "hovering": st.hovering,
+        "lightbox": st.lightbox,
         "editing": st.editing,
         "replyingTo": st.replying_to.as_ref().map(|m| m.message_id.clone()),
         "exhausted": st.exhausted,
@@ -188,6 +191,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "card" => send(Request::Card(rest.into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
+        "lightbox" => send(Request::Lightbox(rest.into())),
         "panel" => send(Request::Panel(rest.into())),
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
