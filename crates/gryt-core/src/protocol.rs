@@ -18,6 +18,8 @@ pub mod events {
     pub const DIAGNOSTICS_PONG: &str = "diagnostics:pong";
 
     pub const CHAT_HISTORY: &str = "chat:history";
+    pub const CHAT_EDITED: &str = "chat:edited";
+    pub const CHAT_DELETED: &str = "chat:deleted";
 
     pub const CHALLENGE: &str = "server:challenge";
     pub const JOINED: &str = "server:joined";
@@ -208,6 +210,16 @@ pub fn messages_from(payload: &serde_json::Value) -> Vec<Message> {
         .collect()
 }
 
+/// `chat:deleted` names its fields in snake_case while `chat:new` uses camel,
+/// so both spellings are accepted rather than one of them silently missing.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Deleted {
+    #[serde(rename = "conversation_id", alias = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(rename = "message_id", alias = "messageId", default)]
+    pub message_id: String,
+}
+
 /// Why the server refused. `error` is the machine-readable half; `code` is read
 /// too, because the bot SDK reached for that name first.
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
@@ -286,6 +298,18 @@ mod tests {
         .unwrap();
         assert!(d.server_info.permission_catalogue.is_empty());
         assert!(d.channels.is_empty());
+    }
+
+    /// chat:deleted sends snake_case and chat:new sends camel, so both have to
+    /// land. A miss here silently leaves a deleted message on screen.
+    #[test]
+    fn a_deletion_reads_either_spelling() {
+        let snake: Deleted =
+            serde_json::from_value(json!({"conversation_id": "c1", "message_id": "m1"})).unwrap();
+        let camel: Deleted =
+            serde_json::from_value(json!({"conversationId": "c1", "messageId": "m1"})).unwrap();
+        assert_eq!(snake, camel);
+        assert_eq!(snake.message_id, "m1");
     }
 
     #[test]

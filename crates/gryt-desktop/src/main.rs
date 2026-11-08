@@ -664,6 +664,18 @@ fn spawn_session(
                             st.status = format!("refused: {why}");
                             st.failed = true;
                         }
+                        Event::Edited(m) => {
+                            if let Some(slot) = st
+                                .messages
+                                .iter_mut()
+                                .find(|old| old.message_id == m.message_id)
+                            {
+                                *slot = m;
+                            }
+                        }
+                        Event::Deleted(d) => {
+                            st.messages.retain(|m| m.message_id != d.message_id);
+                        }
                         Event::Latency(ms) => st.latency_ms = Some(ms),
                         Event::Stale => {
                             st.status = "the server does not recognise this session".into();

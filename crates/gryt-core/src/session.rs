@@ -56,6 +56,9 @@ pub enum Event {
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>),
+    /// A message whose text changed. Replace the one with this id.
+    Edited(protocol::Message),
+    Deleted(protocol::Deleted),
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
     /// The server does not consider us properly registered.
@@ -282,6 +285,18 @@ impl Session {
             events::CHAT_HISTORY => {
                 vec![Action::Event(Event::History(protocol::messages_from(&first)))]
             }
+            events::CHAT_EDITED => match serde_json::from_value::<protocol::Message>(first) {
+                Ok(m) => vec![Action::Event(Event::Edited(m))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "chat:edited unreadable: {e}"
+                )))],
+            },
+            events::CHAT_DELETED => match serde_json::from_value::<protocol::Deleted>(first) {
+                Ok(d) => vec![Action::Event(Event::Deleted(d))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "chat:deleted unreadable: {e}"
+                )))],
+            },
             events::DIAGNOSTICS_PONG => {
                 let t0 = first.get("t0").and_then(Value::as_i64);
                 match t0 {

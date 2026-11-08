@@ -121,6 +121,14 @@ async fn main() {
             println!("message  <{}> {}", m.who(), m.body());
             true
         }
+        Event::Edited(m) => {
+            println!("edited   <{}> {}", m.who(), m.body());
+            true
+        }
+        Event::Deleted(d) => {
+            println!("deleted  {}", d.message_id);
+            true
+        }
         Event::Latency(ms) => {
             println!("latency  {ms} ms");
             true
