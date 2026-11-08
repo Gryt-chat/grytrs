@@ -890,7 +890,7 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                             .when(unread > 0 && !selected, |d| {
                                 d.text_color(rgb(t::TEXT))
                             })
-                            .child(c.name.clone()),
+                            .child(emoji::shortcodes(&c.name).into_owned()),
                     )
                     .children((unread > 0 && !selected).then(|| ui::badge(unread, false)))
                     .on_mouse_down(

@@ -41,7 +41,9 @@ the size of the job is written down rather than discovered.
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
-- [ ] `EmojiText`, `EmojiList`, `EmojiAutocomplete` — custom and server emoji
+- [x] `EmojiText` — a shortcode becomes its glyph, through gemoji's own alias map
+- [ ] `EmojiList`, `EmojiAutocomplete`, and custom and server emoji, which are
+      images rather than glyphs and need the emoji protocol first
 - [ ] the picker's own search box: this client has one text field and the
       composer is it, so the box shows the query rather than taking it
 - [ ] `AttachmentGrid`, `ImageAttachment`, `MessageAttachment`, `FileCard`
