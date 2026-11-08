@@ -170,8 +170,11 @@ impl Client {
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
-            if r.route >= 0 {
+            if r.route >= 0 && !self.routed {
                 self.routed = true;
+                // Said once, on stdout, because this is the moment the whole
+                // chain is proven and a window cannot be read from a script.
+                println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
             let n = r.levels.len() as u32;
             levels = (1..=n)
@@ -743,6 +746,9 @@ struct Args {
     /// Path to the real gryt-voice binary. Without it the halos run off the
     /// synthetic feeder, and the member pane says so.
     voice_exe: Option<String>,
+    /// Join this voice channel as soon as the server says we are in, so the
+    /// whole chain can be driven without a click.
+    join_voice: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -751,12 +757,13 @@ fn parse() -> Result<Args, String> {
         "usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64] [--invite CODE]",
     )?;
     let mut out =
-        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None };
+        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--focus" => out.activate = true,
             "--voice" => out.voice_exe = Some(it.next().ok_or("--voice wants a path")?),
+            "--join-voice" => out.join_voice = Some(it.next().ok_or("--join-voice wants a channel id")?),
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
@@ -784,6 +791,11 @@ fn spawn_voice_joiner(
                 match gryt_core::sfu::join(&grant).await {
                     Ok((udp, link)) => {
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
+                        println!(
+                            "engine   session {} to {}",
+                            udp.session,
+                            udp.addrs.join(", ")
+                        );
                         shared.lock().expect("ui state").status =
                             format!("voice on {}", udp.addrs.join(", "));
                         let _ = engine.send(line);
@@ -810,6 +822,8 @@ fn spawn_session(
     shared: Arc<Mutex<Shared>>,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
+    auto_voice: Option<String>,
+    auto_tx: UnboundedSender<Command>,
 ) {
     let identity = match &args.secret {
         Some(s) => {
@@ -858,6 +872,8 @@ fn spawn_session(
             }
             let shared = shared.clone();
             let voice_grants = voice_grants.clone();
+            let auto_voice = auto_voice.clone();
+            let auto_tx = auto_tx.clone();
             let result =
                 transport::run(&host, secure, &mut session, &mut commands, |s, event| {
                     let mut st = shared.lock().expect("ui state");
@@ -870,6 +886,10 @@ fn spawn_session(
                                 st.permissions = info.permissions.len();
                             }
                             st.subject = s.subject().to_string();
+                            if let Some(ch) = &auto_voice {
+                                let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
+                                let _ = auto_tx.send(Command::VoiceJoined(true));
+                            }
                             st.status = "joined".into();
                         }
                         Event::Channels(cs) => {
@@ -1006,7 +1026,7 @@ fn main() {
     // engine its start line. Only wired when there is a real engine to start.
     let (grant_tx, grant_rx) = unbounded_channel();
     let voice_grants = real_voice.then(|| grant_tx.clone());
-    spawn_session(&args, shared.clone(), rx, voice_grants);
+    spawn_session(&args, shared.clone(), rx, voice_grants, args.join_voice.clone(), tx.clone());
     if real_voice {
         spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
     }
