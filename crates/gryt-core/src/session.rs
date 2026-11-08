@@ -96,6 +96,9 @@ pub enum Command {
         text: String,
         /// The message being replied to, if any.
         reply_to: Option<String>,
+        /// File ids from `POST /api/uploads`. The server stores the message
+        /// with them attached and sends them back enriched.
+        attachments: Vec<String>,
     },
     Edit { conversation_id: String, message_id: String, text: String },
     Delete { conversation_id: String, message_id: String },
@@ -351,17 +354,16 @@ impl Session {
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
             ),
-            Command::Send { conversation_id, text, reply_to } => match reply_to {
-                None => self.send_message(&conversation_id, &text),
-                Some(id) => self.emit(
-                    events::CHAT_SEND,
-                    json!({
-                        "conversationId": conversation_id,
-                        "text": text,
-                        "replyToMessageId": id
-                    }),
-                ),
-            },
+            Command::Send { conversation_id, text, reply_to, attachments } => {
+                let mut payload = json!({ "conversationId": conversation_id, "text": text });
+                if let Some(id) = reply_to {
+                    payload["replyToMessageId"] = json!(id);
+                }
+                if !attachments.is_empty() {
+                    payload["attachments"] = json!(attachments);
+                }
+                self.emit(events::CHAT_SEND, payload)
+            }
             Command::Edit { conversation_id, message_id, text } => self.emit(
                 events::CHAT_EDIT,
                 json!({

@@ -23,6 +23,7 @@ use crate::Shared;
 pub enum Request {
     Open(String),
     Send(String),
+    Attach { ids: Vec<String>, text: String },
     Panel(String),
     Switch(usize),
     React { message_id: String, src: String },
@@ -49,6 +50,7 @@ state                     the whole shared state as JSON
 messages [n]              the last n messages (default 20)
 open <channel id>         open a channel
 send <text>               send to the open channel
+attach <id,id> <text>     send with those uploaded files
 reply <message id>        set the composer to reply to it
 edit <message id> <text>  rewrite a message
 delete <message id>       delete a message
@@ -174,6 +176,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // The protocol is one command per line, so a multi-line message comes
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
+        "attach" => match rest.split_once(' ') {
+            Some((ids, text)) => send(Request::Attach {
+                ids: ids.split(',').map(str::to_string).collect(),
+                text: text.into(),
+            }),
+            None => json!({"ok": false, "error": "attach <id,id> <text>"}).to_string(),
+        },
         "reply" => send(Request::Reply(rest.into())),
         "delete" => send(Request::Delete(rest.into())),
         "card" => send(Request::Card(rest.into())),

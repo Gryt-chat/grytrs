@@ -25,6 +25,20 @@ http://127.0.0.1:5099/api/uploads/files/5ae6580c-…?u=…&k=…&e=…&s=…
 
 The upload was a 64×64 PNG. The server handed back AVIF.
 
+## How far it reaches
+
+Narrower than it first looked, and the difference matters.
+
+**Avatars are always AVIF**, because `avatarImage.ts` re-encodes them in the
+server process whether or not the image worker runs.
+
+**A chat attachment is only AVIF once the worker runs.** On a server without
+one, `POST /api/uploads` stores what it was given, so a PNG stays a PNG and
+this client draws it. Measured: a 265-byte PNG uploaded to a local server came
+back `image/png` and rendered. With the worker running, `packages/image-worker`
+writes `image/avif` for a still and `image/webp` for an animated one — so the
+animated ones would keep working and the stills would not.
+
 ## What the client does about it
 
 `crates/gryt-desktop/src/images.rs` counts the media types that arrive and

@@ -148,7 +148,12 @@ impl Composer {
                         }
                         None => {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
-                            Some(Command::Send { conversation_id, text, reply_to })
+                            Some(Command::Send {
+                                conversation_id,
+                                text,
+                                reply_to,
+                                attachments: Vec::new(),
+                            })
                         }
                     },
                 }

@@ -170,6 +170,7 @@ async fn main() {
                     conversation_id: channel.clone(),
                     text: text.clone(),
                     reply_to: None,
+                    attachments: Vec::new(),
                 });
             }
             if let Some(ch) = &voice_channel {
@@ -336,6 +337,7 @@ async fn main() {
                         conversation_id: conversation_id.clone(),
                         text: text.clone(),
                         reply_to: Some(message_id.clone()),
+                        attachments: Vec::new(),
                     });
                 }
                 if delete_last {

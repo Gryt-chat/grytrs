@@ -46,8 +46,10 @@ the size of the job is written down rather than discovered.
       images rather than glyphs and need the emoji protocol first
 - [ ] the picker's own search box: this client has one text field and the
       composer is it, so the box shows the query rather than taking it
-- [ ] `AttachmentGrid`, `ImageAttachment`, `MessageAttachment`, `FileCard`
-- [ ] `ChatMediaPlayer`, `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
+- [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
+      480px single picture, and the 220-340 card with its icon by media type
+- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players
+- [ ] `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
 - [ ] `LinkEmbed`, `LinkPreviewCard`, `EmbedRenderers`, `EmbedConsent`
 - [ ] `MessageCards` — webhook cards
 - [ ] `PollCard`, `PollDialog`

@@ -26,10 +26,17 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/chat-teardrop-dots-fill.svg", include_bytes!("../assets/icons/chat-teardrop-dots-fill.svg")),
     ("icons/chat-teardrop-text-fill.svg", include_bytes!("../assets/icons/chat-teardrop-text-fill.svg")),
     ("icons/chats-teardrop-fill.svg", include_bytes!("../assets/icons/chats-teardrop-fill.svg")),
+    ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
+    ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
+    ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
+    ("icons/file-fill.svg", include_bytes!("../assets/icons/file-fill.svg")),
     ("icons/file-plus-fill.svg", include_bytes!("../assets/icons/file-plus-fill.svg")),
+    ("icons/file-text-fill.svg", include_bytes!("../assets/icons/file-text-fill.svg")),
+    ("icons/file-video-fill.svg", include_bytes!("../assets/icons/file-video-fill.svg")),
+    ("icons/file-zip-fill.svg", include_bytes!("../assets/icons/file-zip-fill.svg")),
     ("icons/flag-bold.svg", include_bytes!("../assets/icons/flag-bold.svg")),
     ("icons/folder-fill.svg", include_bytes!("../assets/icons/folder-fill.svg")),
     ("icons/fork-knife-bold.svg", include_bytes!("../assets/icons/fork-knife-bold.svg")),
@@ -81,10 +88,17 @@ pub const CHART_BAR_FILL: &str = "icons/chart-bar-fill.svg";
 pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";
 pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
+pub const CODE_BOLD: &str = "icons/code-bold.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
+pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
+pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";
+pub const FILE_FILL: &str = "icons/file-fill.svg";
 pub const FILE_PLUS_FILL: &str = "icons/file-plus-fill.svg";
+pub const FILE_TEXT_FILL: &str = "icons/file-text-fill.svg";
+pub const FILE_VIDEO_FILL: &str = "icons/file-video-fill.svg";
+pub const FILE_ZIP_FILL: &str = "icons/file-zip-fill.svg";
 pub const FLAG_BOLD: &str = "icons/flag-bold.svg";
 pub const FOLDER_FILL: &str = "icons/folder-fill.svg";
 pub const FORK_KNIFE_BOLD: &str = "icons/fork-knife-bold.svg";
