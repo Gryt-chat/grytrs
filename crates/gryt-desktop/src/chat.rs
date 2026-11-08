@@ -646,26 +646,6 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .then(|| picker(&m.message_id, cx)),
         );
 
-    // The divider above the first message that arrived while the channel was
-    // closed. In memory for this session only, like the counts: the server has
-    // no read position, and GRYT-2047 is that decision.
-    let divider = (view.divider.as_deref() == Some(m.message_id.as_str())).then(|| {
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .py_2()
-            .child(div().flex_1().h(px(1.0)).bg(rgb(t::UNREAD)))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(t::TEXT_XS))
-                    .text_color(rgb(t::UNREAD))
-                    .child("New"),
-            )
-            .child(div().flex_1().h(px(1.0)).bg(rgb(t::UNREAD)))
-    });
-
     let hovered = div()
         .relative()
         .flex()
@@ -701,9 +681,76 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .w_full()
         .pr(px(14.0))
         .mt(px(if first_in_group { 12.0 } else { 0.0 }))
-        .children(divider)
         .child(hovered)
         .into_any_element()
+}
+
+/// `ChatView.tsx`'s "Jump to present": a pill floating over the last messages
+/// on a zero-height anchor, so it does not push them up. `rounded-full border
+/// px-3.5 py-1.5 text-xs shadow-lg` on `--gryt-neutral-3`, with the count in
+/// `--gryt-accent-11` at weight 600 and a `\u{b7}` between.
+///
+/// There is no "New messages" line in the list. This port had one; the real
+/// client marks unread with this pill and the channel row's badge instead.
+fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if new_below == 0 {
+        return None;
+    }
+    Some(
+        div()
+            .relative()
+            .h(px(0.0))
+            .child(
+                div()
+                    .id("jump-to-present")
+                    .absolute()
+                    .bottom(px(8.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .px(px(14.0))
+                            .py(px(6.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .bg(rgb(t::NEUTRAL_3))
+                            .border_1()
+                            .border_color(rgb(t::NEUTRAL_6))
+                            .shadow_lg()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t::ACCENT_11))
+                                    .child(format!(
+                                        "{} new",
+                                        if new_below > 99 {
+                                            "99+".to_string()
+                                        } else {
+                                            new_below.to_string()
+                                        }
+                                    )),
+                            )
+                            .child(div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}"))
+                            .child(div().child("Jump to present"))
+                            .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.jump_to_present();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element(),
+    )
 }
 
 /// `WelcomeMessage` in `ChatMessage.tsx`: an 11px tinted square with the
@@ -1069,6 +1116,7 @@ pub fn pane(
     view: &Shared,
     composer: &gpui::Entity<crate::composer::Composer>,
     list: gpui::ListState,
+    new_below: u64,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
@@ -1092,12 +1140,14 @@ pub fn pane(
                 .justify_center()
                 .h(px(26.0))
                 .cursor_pointer()
+                // `ChatView.tsx` draws this as `text-xs text-gryt-muted` in
+                // a `py-2` row, with its own copy.
                 .child(
                     div()
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::ACCENT))
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
                         .child(if view.loading_older {
-                            "Loading…"
+                            "Loading older messages..."
                         } else {
                             "Load older messages"
                         }),
@@ -1133,6 +1183,7 @@ pub fn pane(
             .flex_1()
             .into_any_element()
         })
+        .children(jump_to_present(new_below, cx))
         .child(
             div()
                 .flex()

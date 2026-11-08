@@ -34,9 +34,11 @@ the size of the job is written down rather than discovered.
 
 ## Client — chat, next
 
-- [ ] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
-- [ ] `UnreadIndicator`, `UnreadScroller` — the real divider and the jump button
-- [ ] `ChatView`'s loading rows — `text-xs text-gryt-muted`, both directions
+- [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
+- [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
+      in-list divider in the real client; this port had invented one.
+- [ ] `UnreadScroller` — the sidebar's jump-to-next-unread
+- [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [ ] `MarkdownRenderer` — the real one, against this port's parser
 - [ ] `EmojiText`, `EmojiList`, `EmojiPicker`, `EmojiAutocomplete`
 - [ ] `AttachmentGrid`, `ImageAttachment`, `MessageAttachment`, `FileCard`
