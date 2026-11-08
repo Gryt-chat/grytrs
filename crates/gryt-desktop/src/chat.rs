@@ -231,13 +231,14 @@ fn grid_tile(
     a: usize,
     file: &gryt_core::protocol::Attachment,
     more: usize,
+    gallery: &[String],
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let picture = view
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url));
-    let open = view.file_url(&file.file_id, false);
+    let gallery = gallery.to_vec();
     div()
         .id(("tile", (ix * 16 + a) as u64))
         .relative()
@@ -270,10 +271,9 @@ fn grid_tile(
         }))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |_, _, _, cx| {
-                if let Some(url) = &open {
-                    cx.open_url(url);
-                }
+            cx.listener(move |this, _, _, cx| {
+                this.open_lightbox(gallery.clone(), a);
+                cx.notify();
             }),
         )
         .into_any_element()
@@ -365,17 +365,32 @@ fn file_card(
 /// `.chat-attachment-image-wrapper`: one picture, capped at 480 either way and
 /// rounded to `--gryt-radius-md`.
 fn single_image(
+    ix: usize,
     file: &gryt_core::protocol::Attachment,
     view: &Shared,
+    cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     let image = view
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url))?;
+    let id = file.file_id.clone();
     Some(
-        img(image)
-            .max_w(px(480.0))
-            .max_h(px(480.0))
-            .rounded(px(t::RADIUS_MD))
+        div()
+            .id(("single", ix as u64))
+            .cursor_pointer()
+            .child(
+                img(image)
+                    .max_w(px(480.0))
+                    .max_h(px(480.0))
+                    .rounded(px(t::RADIUS_MD)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.open_lightbox(vec![id.clone()], 0);
+                    cx.notify();
+                }),
+            )
             .into_any_element(),
     )
 }
@@ -423,10 +438,12 @@ fn attachment_elements(
         .iter()
         .filter(|f| f.is_image() && !f.processing && !f.refused)
         .collect();
+    // What the lightbox pages through: this message's pictures, in order.
+    let gallery: Vec<String> = pictures.iter().map(|f| f.file_id.clone()).collect();
     match pictures.len() {
         0 => {}
         1 => {
-            if let Some(el) = single_image(pictures[0], view) {
+            if let Some(el) = single_image(ix, pictures[0], view, cx) {
                 out.push(el);
             } else {
                 // Nothing decodable: a card says what it is rather than
@@ -445,7 +462,7 @@ fn attachment_elements(
                     .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
                     .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
                         let more = if a + 1 == shown { hidden } else { 0 };
-                        grid_tile(ix, a, f, more, view, cx)
+                        grid_tile(ix, a, f, more, &gallery, view, cx)
                     }))
                     .into_any_element(),
             );
@@ -820,6 +837,144 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+/// `ImageLightbox.tsx` and `.rml.gryt-lightbox`: the picture over a
+/// `rgba(6, 7, 10, 0.94)` backdrop, a toolbar of 18px buttons at the top, and
+/// 24px carets either side when there is more than one.
+///
+/// The real one is `react-medium-lightbox` with Gryt's variables on it, so
+/// what is ported is those variables and the controls it is given: copy, save,
+/// close, previous, next.
+pub fn lightbox(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.lightbox.is_empty() {
+        return None;
+    }
+    let at = view.lightbox_at.min(view.lightbox.len() - 1);
+    let file = view.lightbox[at].clone();
+    let many = view.lightbox.len() > 1;
+    let url = view.file_url(&file, false);
+    let picture = url.clone().and_then(|u| images::cache().get(&u));
+
+    Some(
+        div()
+            .id("lightbox")
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            // --rml-backdrop.
+            .bg(rgba(0x06070af0))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.close_lightbox();
+                    cx.notify();
+                }),
+            )
+            .child(
+                // --rml-padding: 1rem top, clamp(1rem, 4vw, 3rem) either side.
+                div()
+                    .absolute()
+                    .top_4()
+                    .left_4()
+                    .right_4()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgba(0xffffff8c))
+                            .child(if many {
+                                format!("{} of {}", at + 1, view.lightbox.len())
+                            } else {
+                                String::new()
+                            }),
+                    )
+                    .children(url.map(|u| {
+                        rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                cx.open_url(&u);
+                                cx.stop_propagation();
+                            }),
+                        )
+                    }))
+                    .child(rml_button("lightbox-close", icons::X_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.close_lightbox();
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .children(many.then(|| {
+                div()
+                    .absolute()
+                    .left_4()
+                    .child(rml_button("lightbox-prev", icons::CARET_LEFT_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.step_lightbox(-1);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ))
+            }))
+            .children(many.then(|| {
+                div()
+                    .absolute()
+                    .right_4()
+                    .child(rml_button("lightbox-next", icons::CARET_RIGHT_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.step_lightbox(1);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ))
+            }))
+            .child(match picture {
+                Some(image) => img(image)
+                    .max_w(px(1100.0))
+                    .max_h(px(700.0))
+                    .rounded(px(t::RADIUS_SM))
+                    .into_any_element(),
+                None => div()
+                    .text_size(px(t::TEXT_SM))
+                    .text_color(rgba(0xffffff8c))
+                    .child("This picture could not be decoded.")
+                    .into_any_element(),
+            })
+            .into_any_element(),
+    )
+}
+
+/// `.rml-button`: a round, bordered control on the backdrop, 18px icon.
+fn rml_button(
+    id: &'static str,
+    glyph: &'static str,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let _ = cx;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(36.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        // --rml-border.
+        .border_color(rgba(0xffffff33))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgba(0xffffff1a)))
+        .child(icons::icon(glyph, 18.0, 0xf2f2f5))
 }
 
 /// `CollapsibleText.tsx`: a message past twenty lines is clipped, with a
