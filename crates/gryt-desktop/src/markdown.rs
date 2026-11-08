@@ -236,7 +236,11 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
 
 /// One block per source line, so a newline is a hard break. That is what Gryt's
 /// composer sends and what the web client draws.
+///
+/// `remarkEmoji` runs first, as it does in `MarkdownRenderer`'s plugin list,
+/// so `:tada:` is a glyph before anything is marked up.
 pub fn parse(text: &str) -> Vec<Block> {
+    let text: &str = &crate::emoji::shortcodes(text);
     let mut out = Vec::new();
     let mut lines = text.lines().peekable();
     while let Some(raw) = lines.next() {
@@ -301,6 +305,11 @@ pub fn parse(text: &str) -> Vec<Block> {
 /// characters anywhere: `-` and `#` are ordinary in prose, and treating every
 /// message with a hyphen in it as Markdown would parse most of them.
 pub fn is_plain(text: &str) -> bool {
+    // A shortcode is not plain either: it has to go through the parser to
+    // come out as a glyph.
+    if text.contains(':') && crate::emoji::shortcodes(text) != text {
+        return false;
+    }
     if text.contains(['*', '_', '~', '`', '|', '['])
         || text.contains("http://")
         || text.contains("https://")
@@ -400,6 +409,12 @@ mod tests {
         assert_eq!(l.text, "bold and thin");
         // The outer run, then the inner one on top of it.
         assert_eq!(l.highlights.len(), 2);
+    }
+
+    #[test]
+    fn a_shortcode_goes_through_the_parser() {
+        assert!(!is_plain("nice :tada:"));
+        assert_eq!(one("nice :tada:").text, "nice \u{1f389}");
     }
 
     #[test]

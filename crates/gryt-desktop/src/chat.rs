@@ -1007,7 +1007,7 @@ fn welcome(view: &Shared) -> AnyElement {
         .iter()
         .find(|c| Some(c.id.as_str()) == view.open.as_deref());
     let name = channel
-        .map(|c| c.name.clone())
+        .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
     div()
@@ -1089,7 +1089,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .iter()
         .find(|c| Some(c.id.as_str()) == view.open.as_deref());
     let title = channel
-        .map(|c| c.name.clone())
+        .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "Pick a channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
     div()
