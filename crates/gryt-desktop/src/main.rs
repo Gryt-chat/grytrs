@@ -124,6 +124,8 @@ pub struct Shared {
     pub hovering: Option<String>,
     /// Which category the emoji picker is showing.
     pub picker_group: usize,
+    /// Messages somebody has expanded past the twenty-line fold.
+    pub unfolded: std::collections::HashSet<String>,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
@@ -546,6 +548,19 @@ impl Client {
     fn jump_to_present(&mut self) {
         self.messages.scroll_to_end();
         self.new_below = 0;
+    }
+
+    /// `CollapsibleText`'s toggle, by row rather than by id: the row is what
+    /// the click knows about.
+    fn toggle_fold(&self, ix: usize) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(id) = st.messages.get(ix).map(|m| m.message_id.clone()) else {
+            return;
+        };
+        if !st.unfolded.remove(&id) {
+            st.unfolded.insert(id);
+        }
+        st.revision += 1;
     }
 
     fn react(&self, message_id: &str, src: &str) {

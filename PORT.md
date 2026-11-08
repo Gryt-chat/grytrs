@@ -48,13 +48,18 @@ the size of the job is written down rather than discovered.
       composer is it, so the box shows the query rather than taking it
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
       480px single picture, and the 220-340 card with its icon by media type
-- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players
+- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players. Blocked:
+      GPUI draws no video and plays no audio, so this needs a decoder and an
+      output device before any of its geometry matters.
 - [ ] `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
 - [ ] `LinkEmbed`, `LinkPreviewCard`, `EmbedRenderers`, `EmbedConsent`
 - [ ] `MessageCards` — webhook cards
 - [ ] `PollCard`, `PollDialog`
-- [ ] `CollapsibleText`, `ProfanityBlur`, `ReplyPreviewText`, `MentionView`
-- [ ] `NameTag`, `BotTag`, `PresenceDot`, `GameIcon`, `GroupFace`
+- [x] `CollapsibleText` — the twenty-line fold and its toggle
+- [ ] `ProfanityBlur`, `ReplyPreviewText`, `MentionView`
+- [x] `BotTag`, `PresenceDot` — and `memberStatus.ts`, which names and colours
+      a presence in one place
+- [ ] `NameTag`, `GameIcon`, `GroupFace`
 - [ ] `ChatEditorBar`, `ComposerFormatBar`, `composerLexical`
 - [ ] `MentionAutocomplete`
 - [x] system rows — `MessageRow`'s joined and left lines
