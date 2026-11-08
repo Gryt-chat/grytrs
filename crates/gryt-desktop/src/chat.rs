@@ -403,6 +403,59 @@ fn bar_button(
         .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
 }
 
+/// A joined or left row, from `MessageRow.tsx`'s system branch: `flex gap-3
+/// items-baseline`, `3px 6px` with 4 above, a 13px glyph centred in a 51px
+/// column so it lines up with where an avatar would be, and the text at 14px
+/// in `--gryt-neutral-11` with the time beside it at 0.75 opacity.
+fn system_row(ix: usize, m: &Message) -> AnyElement {
+    // The server writes "X joined" and "X left"; the glyph follows the verb.
+    let left = m.body().contains(" left");
+    div()
+        .id(ix)
+        .flex()
+        .items_baseline()
+        .gap_3()
+        .w_full()
+        .px(px(6.0))
+        .py(px(3.0))
+        .mt_1()
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(51.0))
+                .child(icons::icon(
+                    if left {
+                        icons::DOOR_OPEN_BOLD
+                    } else {
+                        icons::SIGN_IN_BOLD
+                    },
+                    13.0,
+                    t::NEUTRAL_9,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_2()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(div().min_w(px(0.0)).child(m.body().to_string()))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .opacity(0.75)
+                        .child(clock(m)),
+                ),
+        )
+        .into_any_element()
+}
+
 /// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
 /// gap to the column, 12px above a first-in-group row, 63px of indent on a
 /// continuation (the avatar plus the gap), 8px of padding on the hovered part
@@ -412,6 +465,10 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let Some(m) = view.messages.get(ix).cloned() else {
         return div().into_any_element();
     };
+    // A system line has its own row: no avatar, no name, no toolbar.
+    if m.is_system {
+        return system_row(ix, &m);
+    }
     let first_in_group = !ix
         .checked_sub(1)
         .and_then(|p| view.messages.get(p))
