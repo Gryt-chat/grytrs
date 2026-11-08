@@ -65,21 +65,30 @@ to say. The useful part is that x11 never appeared once screen capture was off,
 which pins x11 to `screen-capture` rather than to Wayland support generally.
 That is narrower and more useful than the issue alone supports.
 
-### Still open
+### Settled, with the desktop packages installed
 
-Whether a full Wayland build then succeeds is **not** established. The box has
-no desktop development packages and no passwordless sudo, so it stopped there.
-Finishing it needs at least:
+After `libfontconfig-dev libx11-dev libxkbcommon-dev libxkbcommon-x11-dev
+libwayland-dev libasound2-dev libssl-dev libvulkan-dev pkg-config`:
 
-```sh
-sudo apt install -y libfontconfig-dev libx11-dev libxkbcommon-dev \
-  libxkbcommon-x11-dev libwayland-dev libasound2-dev libssl-dev \
-  libvulkan-dev pkg-config
+| Build | Result |
+|---|---|
+| `wayland` alone | **Finished in 57.41s** |
+| `wayland` + `screen-capture` | **fails at link** |
+
+The second one now gets all the way to linking and dies there:
+
+```
+rust-lld: error: unable to find library -lX11-xcb
 ```
 
-That covers what both runs hit plus what Zed's own Linux script installs.
-Expect another round of missing `.pc` files; that is normal for a first GPUI
-build on a server image.
+So the answer is the good version. **GPUI's Wayland support is fine** — it
+compiles and links in under a minute. Screen capture is the only thing that
+breaks it, and it breaks by dragging the X11 stack into a Wayland build, which
+then wants `libX11-xcb` on top of everything else.
+
+That is a build-dependency problem, not GPUI being unable to draw on Wayland.
+It is fixable by installing more X11 development libraries, which is exactly
+what a Wayland-only machine should not have to do.
 
 ### What it means for Gryt
 
