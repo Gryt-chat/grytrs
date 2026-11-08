@@ -391,41 +391,178 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement
         .into_any_element()
 }
 
-fn picker(message_id: &str, cx: &mut Context<Client>) -> AnyElement {
+/// `EmojiPicker` in `@gryt/ui`, at its own numbers: a 440x520 popup surface,
+/// a 34px category rail down the left, eight 44px cells to a row, 28px
+/// glyphs, and a 56px footer that names whatever you point at.
+///
+/// The catalogue is `emoji.rs`, generated from the same `gemoji` dataset the
+/// TypeScript imports, so this offers the same 1870 in the same nine groups
+/// rather than a hand-picked few.
+fn picker(message_id: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let id = message_id.to_string();
+    let active = view.picker_group.min(crate::emoji::GROUPS.len().saturating_sub(1));
+    let group = &crate::emoji::GROUPS[active];
+
     div()
         .flex()
-        .flex_wrap()
-        .gap_1()
+        .flex_col()
         .mt_1()
-        .p_2()
-        .w(px(300.0))
-        .rounded(px(t::RADIUS_MD))
-        .bg(rgb(t::SURFACE_RAISED))
+        .w(px(440.0))
+        .h(px(520.0))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_POPUP))
+        .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
-        .children(EMOJI.iter().enumerate().map(|(i, src)| {
-            let src = src.to_string();
-            let on = id.clone();
+        .text_color(rgb(t::TEXT))
+        // The search field: `p-3` around a `h-10 pl-9 pr-3 text-[15px]`
+        // control on `--gryt-surface-raised` at `--gryt-radius-field`. It
+        // shows the query rather than taking it: this client has one text
+        // field and the composer is it.
+        .child(
             div()
-                .id(("emoji", i as u64))
+                .flex_none()
+                .p_3()
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .h(px(40.0))
+                        .pl(px(10.0))
+                        .pr_3()
+                        .w_full()
+                        .rounded(px(t::RADIUS_FIELD))
+                        .bg(rgb(t::SURFACE_RAISED))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 17.0, t::MUTED))
+                        .child(
+                            div()
+                                .text_size(px(15.0))
+                                .text_color(rgb(t::MUTED))
+                                .child("Search emoji"),
+                        ),
+                ),
+        )
+        .child(
+            div()
                 .flex()
-                .items_center()
-                .justify_center()
-                .size(px(26.0))
-                .rounded(px(t::RADIUS_SM))
-                .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                .child(div().text_size(px(14.0)).child(src.clone()))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.react(&on, &src);
-                        this.toggle_picker("");
-                        cx.notify();
-                    }),
+                .flex_1()
+                .min_h(px(0.0))
+                // The category rail.
+                .child(
+                    div()
+                        .id("emoji-rail")
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .gap(px(2.0))
+                        .px(px(6.0))
+                        .py_2()
+                        .border_r_1()
+                        .border_color(rgb(t::BORDER))
+                        .overflow_y_scroll()
+                        .children(crate::emoji::GROUPS.iter().enumerate().map(|(i, g)| {
+                            let on = i == active;
+                            div()
+                                .id(("emoji-cat", i as u64))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(34.0))
+                                .rounded(px(t::RADIUS_CONTROL))
+                                .when(on, |d| d.bg(rgb(t::ACCENT_3)))
+                                .cursor_pointer()
+                                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                                .child(icons::icon(
+                                    g.icon,
+                                    20.0,
+                                    if on { t::ACCENT_11 } else { t::MUTED },
+                                ))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.shared.lock().expect("ui state").picker_group = i;
+                                        cx.notify();
+                                    }),
+                                )
+                        })),
                 )
-        }))
+                // The grid, eight to a row.
+                .child(
+                    div()
+                        .id("emoji-grid")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .px_2()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .flex()
+                                .items_end()
+                                .h_8()
+                                .px_1()
+                                .pb(px(6.0))
+                                .text_size(px(t::TEXT_XS))
+                                .font_family(t::FONT_BODY_BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(t::MUTED))
+                                .child(group.label.to_uppercase()),
+                        )
+                        .children(group.items.chunks(8).enumerate().map(|(row, chunk)| {
+                            div()
+                                .flex()
+                                .h(px(44.0))
+                                .children(chunk.iter().enumerate().map(|(col, item)| {
+                                    let src = item.emoji.to_string();
+                                    let on = id.clone();
+                                    div()
+                                        .id(("emoji", (row * 8 + col) as u64))
+                                        .flex()
+                                        .flex_none()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(44.0))
+                                        .rounded(px(t::RADIUS_CONTROL))
+                                        .cursor_pointer()
+                                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                                        .child(div().text_size(px(28.0)).child(src.clone()))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.react(&on, &src);
+                                                this.toggle_picker("");
+                                                cx.notify();
+                                            }),
+                                        )
+                                }))
+                        })),
+                ),
+        )
+        // "Names whatever you point at, or counts what is there."
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .h(px(56.0))
+                .px(px(14.0))
+                .border_t_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(format!("{} emoji", crate::emoji::total())),
+                ),
+        )
         .into_any_element()
 }
 
@@ -751,7 +888,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
         .children(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
-                .then(|| picker(&m.message_id, cx)),
+                .then(|| picker(&m.message_id, view, cx)),
         );
 
     let hovered = div()

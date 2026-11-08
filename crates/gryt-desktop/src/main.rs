@@ -14,6 +14,7 @@ mod icons;
 mod ui;
 mod voice_layout;
 mod debug;
+mod emoji;
 mod images;
 mod markdown;
 mod panels;
@@ -121,6 +122,8 @@ pub struct Shared {
     /// A message whose hover state is held open from the debug socket, so a
     /// hover can be captured without taking over the mouse.
     pub hovering: Option<String>,
+    /// Which category the emoji picker is showing.
+    pub picker_group: usize,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
