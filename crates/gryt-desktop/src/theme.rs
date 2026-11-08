@@ -29,6 +29,24 @@ pub const RADIUS_LG: f32 = 20.0;
 /// family is not installed, so this is a request rather than a guarantee.
 pub const FONT_BODY: &str = "Atkinson Hyperlegible Next";
 
+/// A stable colour per member, so the same person is the same colour every
+/// session. Not the owl's palette: `@gryt/owl` draws from TILE_HUES and is a
+/// TypeScript package, so these are the theme's own hues until it is ported.
+pub fn tile_colour(seed: &str) -> u32 {
+    const HUES: [u32; 6] = [ACCENT, SECONDARY, SUCCESS, WARNING, DANGER, UNREAD];
+    let sum = seed.bytes().fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+    HUES[(sum as usize) % HUES.len()]
+}
+
+/// The first character of a name, upper-cased. Takes a grapheme's worth rather
+/// than a byte, so a name starting with an emoji or æ does not split.
+pub fn initial(name: &str) -> String {
+    name.chars()
+        .find(|c| !c.is_whitespace())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".into())
+}
+
 /// Presence, as the server spells it in `members:list`.
 pub fn presence_colour(status: &str) -> u32 {
     match status {

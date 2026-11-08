@@ -126,6 +126,7 @@ pub struct ChannelRow {
 
 #[derive(Clone)]
 pub struct Row {
+    pub id: String,
     pub name: String,
     pub role: String,
     pub presence: String,
@@ -534,10 +535,23 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                                 })
                                                 .child(
                                                     div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
                                                         .w(px(AVATAR))
                                                         .h(px(AVATAR))
                                                         .rounded_full()
-                                                        .bg(rgb(t::SURFACE_RAISED)),
+                                                        .bg(rgb(t::SURFACE_RAISED))
+                                                        .border_2()
+                                                        .border_color(rgb(t::tile_colour(&m.id)))
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(13.0))
+                                                                .text_color(rgb(t::tile_colour(
+                                                                    &m.id,
+                                                                )))
+                                                                .child(t::initial(&m.name)),
+                                                        ),
                                                 ),
                                         ),
                                 )
@@ -725,6 +739,7 @@ fn spawn_session(
                             st.members = ms
                                 .into_iter()
                                 .map(|m| Row {
+                                    id: m.server_user_id,
                                     name: m.nickname,
                                     role: m.role,
                                     presence: m.status,
