@@ -614,6 +614,88 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// `WelcomeMessage` in `ChatMessage.tsx`: an 11px tinted square with the
+/// channel's glyph, a 30px bold line, the muted line under it, then a rule and
+/// a small monospace note.
+fn welcome(view: &Shared) -> AnyElement {
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let name = channel
+        .map(|c| c.name.clone())
+        .unwrap_or_else(|| "channel".to_string());
+    let voice = channel.is_some_and(|c| c.kind == "voice");
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .max_w(px(576.0))
+        .px_6()
+        .py(px(48.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_6()
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(44.0))
+                        .rounded(px(t::RADIUS_MD))
+                        .bg(rgb(t::ACCENT_3))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_7))
+                        .child(icons::icon(
+                            if voice {
+                                icons::SPEAKER_HIGH_FILL
+                            } else {
+                                icons::CHAT_TEARDROP_TEXT_FILL
+                            },
+                            22.0,
+                            t::ACCENT_9,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .text_size(px(30.0))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(t::NEUTRAL_12))
+                                .child(format!(
+                                    "{}{name} is open.",
+                                    if voice { "" } else { "#" }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .mt_2()
+                                .text_size(px(t::TEXT_LG))
+                                .text_color(rgb(t::MUTED))
+                                .child("There\u{2019}s nothing to catch up on. Start wherever you like."),
+                        ),
+                ),
+        )
+        .child(div().mt_6().h(px(1.0)).w_full().bg(rgb(t::NEUTRAL_6)))
+        .child(
+            div()
+                .mt_4()
+                .ml(px(64.0))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .font_family(t::FONT_MONO)
+                .child("The first message begins the history."),
+        )
+        .into_any_element()
+}
+
 /// `ChatView.tsx`'s header: `flex min-w-0 items-center gap-2`, 16px of margin
 /// under it, 12px of padding above that, and a 1px `--gryt-neutral-6` rule.
 /// The title is `text-lg font-bold` in `--gryt-neutral-12`.
@@ -945,12 +1027,8 @@ pub fn pane(
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(rgb(t::MUTED))
-                        .child("Nothing here yet"),
-                )
+                .pb_4()
+                .child(welcome(view))
                 .into_any_element()
         } else {
             gpui::list(
