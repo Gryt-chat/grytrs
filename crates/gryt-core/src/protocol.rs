@@ -106,30 +106,40 @@ pub struct Member {
 /// Named no wider than the bot SDK's `Message`. `text` is null on a message
 /// that is only attachments, and `isSystem` marks the "X joined" kind, which
 /// has no sender.
+///
+/// **Every field is accepted in both spellings.** `chat:new` and `chat:edited`
+/// send enriched camelCase; `chat:history` and `chat:deleted` send the database
+/// rows in snake_case. Taking only one spelling leaves `message_id` empty, and
+/// the first thing that fails is a reaction being refused as an invalid
+/// payload with nothing saying why.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Message {
-    #[serde(rename = "conversationId", default)]
+    #[serde(rename = "conversationId", alias = "conversation_id", default)]
     pub conversation_id: String,
-    #[serde(rename = "messageId", default)]
+    #[serde(rename = "messageId", alias = "message_id", default)]
     pub message_id: String,
-    #[serde(rename = "senderNickname", default)]
+    #[serde(rename = "senderNickname", alias = "sender_nickname", default)]
     pub sender_nickname: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
-    #[serde(rename = "isSystem", default)]
+    #[serde(rename = "isSystem", alias = "is_system", default)]
     pub is_system: bool,
-    #[serde(rename = "threadId", default)]
+    #[serde(rename = "threadId", alias = "thread_id", default)]
     pub thread_id: Option<String>,
-    #[serde(rename = "senderServerUserId", default)]
+    #[serde(
+        rename = "senderServerUserId",
+        alias = "sender_server_user_id",
+        default
+    )]
     pub sender_id: Option<String>,
     /// Epoch milliseconds or an ISO string, depending on the path it came
     /// down. Read it through `created_at_ms` rather than matching here.
-    #[serde(rename = "createdAt", default)]
+    #[serde(rename = "createdAt", alias = "created_at", default)]
     pub created_at: Option<serde_json::Value>,
     /// Null rather than empty on a message nobody has reacted to.
     #[serde(default)]
     pub reactions: Option<Vec<Reaction>>,
-    #[serde(rename = "editedAt", default)]
+    #[serde(rename = "editedAt", alias = "edited_at", default)]
     pub edited_at: Option<serde_json::Value>,
 }
 
@@ -338,6 +348,38 @@ mod tests {
         .unwrap();
         assert!(d.server_info.permission_catalogue.is_empty());
         assert!(d.channels.is_empty());
+    }
+
+    /// chat:history sends the database rows in snake_case while chat:new sends
+    /// enriched camelCase. Taking one spelling left message_id empty, and the
+    /// symptom was a reaction refused as an invalid payload.
+    #[test]
+    fn a_message_reads_either_spelling() {
+        let camel: Message = serde_json::from_value(json!({
+            "conversationId": "c1", "messageId": "m1", "senderNickname": "Sivert",
+            "senderServerUserId": "u1", "isSystem": false, "createdAt": 1000, "text": "hi"
+        }))
+        .unwrap();
+        let snake: Message = serde_json::from_value(json!({
+            "conversation_id": "c1", "message_id": "m1", "sender_nickname": "Sivert",
+            "sender_server_user_id": "u1", "is_system": false, "created_at": 1000, "text": "hi"
+        }))
+        .unwrap();
+        assert_eq!(camel, snake);
+        assert_eq!(snake.message_id, "m1");
+        assert_eq!(snake.who(), "Sivert");
+    }
+
+    #[test]
+    fn reactions_are_absent_rather_than_empty() {
+        let none: Message = serde_json::from_value(json!({"reactions": null})).unwrap();
+        assert!(none.reactions().is_empty());
+        let some: Message = serde_json::from_value(
+            json!({"reactions": [{"src": "thumbsup", "amount": 2, "users": ["u1", "u2"]}]}),
+        )
+        .unwrap();
+        assert_eq!(some.reactions()[0].amount, 2);
+        assert_eq!(some.reactions()[0].users.len(), 2);
     }
 
     /// chat:deleted sends snake_case and chat:new sends camel, so both have to

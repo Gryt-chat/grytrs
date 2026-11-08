@@ -20,6 +20,8 @@ struct Args {
     stay: bool,
     say: Option<String>,
     channel: String,
+    history: bool,
+    react: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -34,6 +36,8 @@ fn parse() -> Result<Args, String> {
         stay: false,
         say: None,
         channel: "general".into(),
+        history: false,
+        react: None,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -44,6 +48,8 @@ fn parse() -> Result<Args, String> {
             "--invite" => out.invite = Some(args.next().ok_or("--invite wants a value")?),
             "--say" => out.say = Some(args.next().ok_or("--say wants a value")?),
             "--channel" => out.channel = args.next().ok_or("--channel wants a value")?,
+            "--history" => out.history = true,
+            "--react" => out.react = Some(args.next().ok_or("--react wants an emoji")?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -82,9 +88,13 @@ async fn main() {
         session = session.with_invite(code);
     }
     let (tx, mut commands) = tokio::sync::mpsc::unbounded_channel();
-    let stay = args.stay || args.say.is_some();
+    let stay = args.stay || args.say.is_some() || args.react.is_some();
     let say = args.say.clone();
     let channel = args.channel.clone();
+    let want_history = args.history || args.react.is_some();
+    let react = args.react.clone();
+    let tx_hist = tx.clone();
+    let tx_react = tx.clone();
     let result = transport::run(&args.host, args.secure, &mut session, &mut commands, |s, event| match event {
         Event::Ready => {
             let info = s.info().expect("ready implies info");
@@ -99,6 +109,12 @@ async fn main() {
                 let _ = tx.send(Command::Send {
                     conversation_id: channel.clone(),
                     text: text.clone(),
+                });
+            }
+            if want_history {
+                let _ = tx_hist.send(Command::FetchHistory {
+                    conversation_id: channel.clone(),
+                    limit: 20,
                 });
             }
             stay
@@ -147,8 +163,23 @@ async fn main() {
         }
         Event::History(ms) => {
             println!("history  {} messages", ms.len());
-            for m in ms {
-                println!("  <{}> {}", m.who(), m.body());
+            for m in &ms {
+                let marks: String = m
+                    .reactions()
+                    .iter()
+                    .map(|r| format!(" {}{}", r.src, r.amount))
+                    .collect();
+                println!("  {:<24} <{}> {}{marks}", m.message_id, m.who(), m.body());
+            }
+            if let Some(src) = &react {
+                if let Some(last) = ms.last() {
+                    println!("react    {src} on {}", last.message_id);
+                    let _ = tx_react.send(Command::React {
+                        conversation_id: channel.clone(),
+                        message_id: last.message_id.clone(),
+                        src: src.clone(),
+                    });
+                }
             }
             true
         }
