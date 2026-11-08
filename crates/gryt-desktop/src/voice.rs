@@ -186,13 +186,32 @@ mod tests {
     }
 
     #[test]
-    fn parses_empty_sections() {
+    /// Verbatim from the real `gryt-voice`, built with gcc 12.2 on Debian and
+    /// given a start it accepts but no peer to hear:
+    ///
+    /// ```text
+    /// $ printf "start 42 <key> 20 127.0.0.1:5005\nquit\n" | ./gryt-voice
+    /// started 1
+    /// r -1 -120.0 0 l= b= s= t=
+    /// ```
+    ///
+    /// Route -1 means nothing has answered yet, and -120 is the floor
+    /// `finite_db` substitutes for a silent mic. Pinned rather than
+    /// paraphrased, because this is the only place the parser meets the real
+    /// writer.
+    fn parses_what_the_real_binary_emits() {
+        assert_eq!(parse("started 1"), Some(Line::Started(true)));
+
         let Some(Line::Report(r)) = parse("r -1 -120.0 0 l= b= s= t=") else {
             panic!("not a report");
         };
         assert_eq!(r.route, -1);
+        assert_eq!(r.mic_db, -120.0);
+        assert!(!r.mic_speaking);
         assert!(r.levels.is_empty());
+        assert!(r.buffered.is_empty());
         assert!(r.speaking.is_empty());
+        assert!(r.rtt.is_empty());
     }
 
     #[test]
