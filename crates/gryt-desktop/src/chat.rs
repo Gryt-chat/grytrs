@@ -822,6 +822,81 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
         .into_any_element()
 }
 
+/// `CollapsibleText.tsx`: a message past twenty lines is clipped, with a
+/// toggle under it saying how many are hidden.
+///
+/// The real one measures the rendered height and fades the last line out with
+/// a gradient. Here the count is the line count, because `gpui::list` asks for
+/// a row's height before it is laid out and a measured fold would change that
+/// height after the fact.
+const COLLAPSED_MAX_LINES: usize = 20;
+
+fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(("fold", ix as u64))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(5.0))
+        .mt_1()
+        .pl_2()
+        .pr(px(9.0))
+        .py(px(3.0))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::NEUTRAL_3))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::NEUTRAL_12)))
+        .text_size(px(12.0))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(icons::icon(
+            if open { icons::CARET_UP_FILL } else { icons::CARET_DOWN_FILL },
+            10.0,
+            t::NEUTRAL_11,
+        ))
+        .child(if open {
+            "Show less".to_string()
+        } else {
+            format!(
+                "Show {hidden} more {}",
+                if hidden == 1 { "line" } else { "lines" }
+            )
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.toggle_fold(ix);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `BotTag.tsx`: the mark that says a bot wrote this. `--gryt-neutral-6`
+/// behind a `--gryt-border` border at `--gryt-radius-sm`, 0.62rem at weight
+/// 700, uppercase. Derived by the server from the identity, so a person
+/// cannot spell their way into it and a bot cannot spell its way out.
+fn bot_tag() -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        // 0.16em 0.36em of a 9.92px font.
+        .px(px(3.6))
+        .py(px(1.6))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::NEUTRAL_6))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_size(px(9.92))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(rgb(t::TEXT))
+        .child("BOT")
+        .into_any_element()
+}
+
 /// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
 /// gap to the column, 12px above a first-in-group row, 63px of indent on a
 /// continuation (the avatar plus the gap), 8px of padding on the hovered part
@@ -845,18 +920,33 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
 
-    let body: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
-        vec![div()
-            .text_size(px(MD_BODY))
-            .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
-            .child(m.body().to_string())
-            .into_any_element()]
+    let open = view.unfolded.contains(&m.message_id);
+    // One element per line either way. `remarkBreaks` is in the renderer's
+    // plugin list, so a newline is a hard break — and the fold counts lines,
+    // which it cannot do if the whole body is one element.
+    let lines: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
+        m.body()
+            .lines()
+            .map(|line| {
+                div()
+                    .text_size(px(MD_BODY))
+                    .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
+                    .child(line.to_string())
+                    .into_any_element()
+            })
+            .collect()
     } else {
         markdown::parse(m.body())
             .iter()
             .enumerate()
             .map(|(b, blk)| block(ix, b, blk, cx))
             .collect()
+    };
+    let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
+    let body: Vec<AnyElement> = if open || hidden == 0 {
+        lines
+    } else {
+        lines.into_iter().take(COLLAPSED_MAX_LINES).collect()
     };
 
     let id_reply = m.message_id.clone();
@@ -1015,16 +1105,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             m.who().to_string()
                         }),
                 )
-                .children(m.sender_is_bot.then(|| {
-                    div()
-                        .px(px(5.0))
-                        .rounded(px(t::RADIUS_SM))
-                        .bg(rgb(t::SECONDARY_9))
-                        .text_size(px(10.0))
-                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(t::ON_SECONDARY))
-                        .child("BOT")
-                }))
+                .children(m.sender_is_bot.then(bot_tag))
                 .child(
                     div()
                         .text_size(px(11.0))
@@ -1040,6 +1121,11 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         }))
         .children(reply_quote(&m, &view.messages))
         .children(body)
+        // A row around it, because the toggle is `inline-flex` and the column
+        // it sits in would otherwise stretch it the full width.
+        .children((hidden > 0).then(|| {
+            div().flex().child(fold_toggle(ix, hidden, open, cx))
+        }))
         .children((attachments > 0 && m.files().is_empty()).then(|| {
             // A server that does not enrich sends ids only, so the count is
             // all there is to say.

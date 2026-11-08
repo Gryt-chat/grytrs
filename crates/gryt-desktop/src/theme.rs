@@ -226,22 +226,35 @@ pub fn initial(name: &str) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
-/// Presence, as the server spells it in `members:list`.
+/// `statusConfig` in `components/memberStatus.ts`, which is the one place the
+/// real client names and colours a presence. Offline is `neutral-9`, a step
+/// darker than `muted`, and the away label is "AFK" rather than "Away".
 pub fn presence_colour(status: &str) -> u32 {
     match status {
-        "online" => SUCCESS,
-        "in_voice" => ACCENT,
-        "afk" => WARNING,
-        _ => MUTED,
+        "in_voice" => ACCENT_9,
+        "online" => SUCCESS_9,
+        "afk" => WARNING_9,
+        _ => NEUTRAL_9,
     }
 }
 
 pub fn presence_label(status: &str) -> &str {
     match status {
+        "in_voice" => "In Voice",
         "online" => "Online",
-        "in_voice" => "In voice",
-        "afk" => "Away",
+        "afk" => "AFK",
         "offline" => "Offline",
         other => other,
+    }
+}
+
+/// `statusPriority`: in voice, then online, then away, then offline. What the
+/// member list sorts on inside a group.
+pub fn presence_priority(status: &str) -> u8 {
+    match status {
+        "in_voice" => 0,
+        "online" => 1,
+        "afk" => 2,
+        _ => 3,
     }
 }
