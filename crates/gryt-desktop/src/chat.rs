@@ -13,6 +13,7 @@ use gpui::{
 use gryt_core::protocol::Message;
 
 use crate::icons;
+use crate::voice_layout;
 use crate::images;
 use crate::markdown::{self, Kind};
 use crate::theme as t;
@@ -189,7 +190,6 @@ fn attachment(
     let url = view.file_url(&file.file_id, false);
     let size = file.human_size();
     let name = file.name().to_string();
-    let image = file.is_image();
     div()
         .id(("file", (ix * 16 + a) as u64))
         .flex()
@@ -690,125 +690,158 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The tiles for a voice channel: one per person in it, with the halo growing
-/// on the level the engine reports. Drawn above the messages, because a voice
-/// channel in Gryt has text in it too.
+/// `VoiceParticipantCard.tsx` and `VoiceView.tsx`. The grid arithmetic is
+/// `voice_layout`, ported from `lib/voiceLayout.ts`; a tile is a black box at
+/// `tileRadius(height)` with the avatar centred and the name at `bottom: 9,
+/// left: 12`, and whoever is speaking gets a 2.5px `--gryt-accent-9` ring
+/// drawn inside the tile rather than outside it.
 fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.open.as_deref()?;
     let channel = view.channels.iter().find(|c| c.id == open)?;
     if channel.kind != "voice" {
         return None;
     }
-    let here: Vec<_> = view
+    let here: Vec<crate::Row> = view
         .members
         .iter()
         .filter(|m| m.presence == "in_voice")
         .cloned()
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
-    let body: AnyElement = if here.is_empty() {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .h(px(96.0))
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(rgb(t::MUTED))
-                    .child(if connected {
-                        "You are the only one here"
-                    } else {
-                        "Nobody is in this channel"
-                    }),
-            )
-            .into_any_element()
-    } else {
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_3()
-            .p_3()
-            .children(here.iter().map(|m| {
-                let ring = 64.0 + 16.0 * m.level;
-                let loud = m.level > 0.25;
-                let me = m.id == view.me;
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap_1()
-                    .w(px(96.0))
-                    .child(
+    let _ = cx;
+
+    if here.is_empty() {
+        return Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .h(px(160.0))
+                .mb_3()
+                .rounded(px(voice_layout::tile_radius(160.0)))
+                .bg(rgb(0x000000))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgba(0xffffff99))
+                        .child(if connected {
+                            "You are the only one here"
+                        } else {
+                            "Nobody is in this channel"
+                        }),
+                )
+                .into_any_element(),
+        );
+    }
+
+    // The pane's own height is not known while the tree is built, so the grid
+    // is laid out against the band this view takes: wide, and 260 tall, which
+    // is where `tileRadius` and the avatar steps both land on their middle
+    // bucket the way they do in the real client's sidebar.
+    const BAND_W: f32 = 860.0;
+    const BAND_H: f32 = 260.0;
+    let layout = voice_layout::compute_grid_layout(BAND_W, BAND_H, here.len());
+
+    let mut tiles = here.into_iter();
+    let rows: Vec<AnyElement> = layout
+        .rows
+        .iter()
+        .map(|row| {
+            let radius = voice_layout::tile_radius(row.height);
+            let avatar = voice_layout::avatar_size_for_height(row.height);
+            div()
+                .flex()
+                .justify_center()
+                .gap(px(voice_layout::GRID_GAP))
+                .children((0..row.count).filter_map(|_| {
+                    let m = tiles.next()?;
+                    let speaking = m.level > 0.25;
+                    let me = m.id == view.me;
+                    Some(
                         div()
+                            .relative()
                             .flex()
+                            .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(px(80.0))
+                            .w(px(row.width))
+                            .h(px(row.height))
+                            .overflow_hidden()
+                            .rounded(px(radius))
+                            .bg(rgb(0x000000))
+                            // Inward, because the tile fills its cell: an
+                            // outline drawn outside lands in the gap.
+                            .border(px(voice_layout::SPEAKING_RING))
+                            .border_color(if speaking {
+                                rgb(t::ACCENT_9).into()
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .child(
+                                match view
+                                    .avatar_url(&m.id)
+                                    .and_then(|url| images::cache().get(&url))
+                                {
+                                    Some(image) => img(image)
+                                        .flex_none()
+                                        .size(px(avatar))
+                                        .rounded(px(avatar / 2.0))
+                                        .into_any_element(),
+                                    None => div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .flex_none()
+                                        .size(px(avatar))
+                                        .rounded(px(avatar / 2.0))
+                                        .bg(rgb(t::tile_colour(&m.id)))
+                                        .text_size(px(avatar * 0.4))
+                                        .text_color(rgb(t::ON_ACCENT))
+                                        .child(t::initial(&m.name))
+                                        .into_any_element(),
+                                },
+                            )
                             .child(
                                 div()
+                                    .absolute()
+                                    .bottom(px(9.0))
+                                    .left(px(12.0))
+                                    .right(px(12.0))
                                     .flex()
                                     .items_center()
-                                    .justify_center()
-                                    .size(px(ring))
-                                    .rounded(px(ring / 2.0))
-                                    .bg(rgba(
-                                        (t::ACCENT << 8) | if loud { 0x55 } else { 0x00 },
-                                    ))
+                                    .gap_1()
                                     .child(
-                                        match view
-                                            .avatar_url(&m.id)
-                                            .and_then(|url| images::cache().get(&url))
-                                        {
-                                            Some(image) => img(image)
-                                                .flex_none()
-                                                .size(px(56.0))
-                                                .rounded(px(28.0))
-                                                .into_any_element(),
-                                            None => div()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .size(px(56.0))
-                                                .rounded(px(28.0))
-                                                .bg(rgb(t::tile_colour(&m.id)))
-                                                .child(
-                                                    div()
-                                                        .text_size(px(20.0))
-                                                        .text_color(rgb(t::ON_ACCENT))
-                                                        .child(t::initial(&m.name)),
-                                                )
-                                                .into_any_element(),
-                                        },
-                                    ),
+                                        div()
+                                            .text_size(px(16.0))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(rgb(0xffffff))
+                                            .child(m.name.clone()),
+                                    )
+                                    .children((me && (view.muted || view.deafened)).then(|| {
+                                        icons::icon(
+                                            icons::MICROPHONE_SLASH_FILL,
+                                            14.0,
+                                            t::DANGER_9,
+                                        )
+                                    })),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(rgb(if loud { t::TEXT } else { t::MUTED }))
-                            .child(m.name.clone()),
-                    )
-                    .children((me && (view.muted || view.deafened)).then(|| {
-                        div()
-                            .text_size(px(9.0))
-                            .text_color(rgb(t::DANGER))
-                            .child(if view.deafened { "deafened" } else { "muted" })
-                    }))
-            }))
-            .into_any_element()
-    };
-    let _ = cx;
+                }))
+                .into_any_element()
+        })
+        .collect();
+
     Some(
         div()
             .flex()
             .flex_col()
             .flex_none()
             .w_full()
-            .bg(rgb(t::SURFACE))
-            .border_b_1()
-            .border_color(rgb(t::BORDER))
-            .child(body)
+            .mb_3()
+            .gap(px(voice_layout::GRID_GAP))
+            .children(rows)
             .into_any_element(),
     )
 }
