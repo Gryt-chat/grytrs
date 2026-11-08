@@ -13,10 +13,13 @@ pub mod events {
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
     pub const VOICE_ROOM_REQUEST: &str = "voice:room:request";
     pub const VOICE_CHANNEL_JOINED: &str = "voice:channel:joined";
+    pub const VOICE_STATE_UPDATE: &str = "voice:state:update";
     pub const PRESENCE_HEARTBEAT: &str = "presence:heartbeat";
 
     pub const VOICE_ROOM_GRANTED: &str = "voice:room:granted";
     pub const VOICE_ROOM_ERROR: &str = "voice:room:error";
+    pub const VOICE_ROOM_LEAVE: &str = "voice:room:leave";
+    pub const VOICE_KICKED: &str = "voice:kicked";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 
     pub const PRESENCE_STALE: &str = "presence:stale";

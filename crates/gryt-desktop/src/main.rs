@@ -112,6 +112,10 @@ pub struct Shared {
     /// the grant.
     pub server_id: String,
     pub subject: String,
+    /// The voice channel we are in, which is not the text channel on screen.
+    pub in_voice: Option<String>,
+    pub muted: bool,
+    pub deafened: bool,
 }
 
 impl Shared {
@@ -215,9 +219,63 @@ impl Client {
     }
 
     fn join_voice(&self, channel_id: &str) {
-        self.shared.lock().expect("ui state").status = "asking for a voice seat".into();
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.status = "asking for a voice seat".into();
+            st.in_voice = Some(channel_id.to_string());
+        }
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
         let _ = self.commands.send(Command::VoiceJoined(true));
+    }
+
+    fn leave_voice(&mut self) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.in_voice = None;
+            st.status = "left voice".into();
+        }
+        self.routed = false;
+        // The engine stops regardless of what the server does with it, so the
+        // microphone closes even if the socket is already gone.
+        self.engine.send("stop");
+        let _ = self.commands.send(Command::VoiceJoined(false));
+    }
+
+    /// Mute is the engine's business as well as the server's: `sending 0` stops
+    /// the packets, and telling only the server would leave the microphone on.
+    fn set_muted(&mut self, muted: bool) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.muted = muted;
+        }
+        self.engine.sending(!muted);
+        self.push_voice_state();
+    }
+
+    /// Deafen mutes the speakers by taking output gain to zero, and mutes the
+    /// microphone too, which is what every client does and what people expect.
+    fn set_deafened(&mut self, deafened: bool) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.deafened = deafened;
+            if deafened {
+                st.muted = true;
+            }
+        }
+        self.engine.send(if deafened { "output 0" } else { "output 1" });
+        let muted = self.shared.lock().expect("ui state").muted;
+        self.engine.sending(!muted);
+        self.push_voice_state();
+    }
+
+    fn push_voice_state(&self) {
+        let (muted, deafened) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.muted, st.deafened)
+        };
+        let _ = self
+            .commands
+            .send(Command::VoiceState { muted, deafened, afk: false });
     }
 
     fn load_older(&self) {
@@ -246,6 +304,9 @@ impl Client {
 fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
     let open = view.open.clone();
     let unread = view.unread.clone();
+    let in_voice = view.in_voice.clone();
+    // Built first: the channel list's closure takes cx by move.
+    let bar = voice_bar(view, cx);
     div()
         .flex()
         .flex_col()
@@ -293,6 +354,7 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                     let voice = c.kind == "voice";
                     let is_voice = voice;
                     let unread = unread.get(&c.id).copied().unwrap_or(0);
+                    let connected = in_voice.as_deref() == Some(c.id.as_str());
                     div()
                         .id(gpui::SharedString::from(c.id.clone()))
                         .flex()
@@ -331,7 +393,9 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                             div()
                                 .flex_1()
                                 .text_size(px(12.0))
-                                .text_color(rgb(if selected {
+                                .text_color(rgb(if connected {
+                                    t::SUCCESS
+                                } else if selected {
                                     t::ACCENT_LIGHT
                                 } else if unread > 0 {
                                     t::TEXT
@@ -359,6 +423,97 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         }))
                 })),
         )
+        .children(bar)
+}
+
+/// Shown only while in a voice channel, under the channel list. Mute, deafen
+/// and leave, with the state coming from Shared rather than from the buttons so
+/// the server refusing to record unmuted is visible.
+fn voice_bar(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
+    let channel = view.in_voice.clone()?;
+    let name = view
+        .channels
+        .iter()
+        .find(|c| c.id == channel)
+        .map(|c| c.name.clone())
+        .unwrap_or(channel);
+    let (muted, deafened) = (view.muted, view.deafened);
+
+    let pill = |label: &'static str, on: bool, id: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .px_2()
+            .h(px(22.0))
+            .rounded(px(t::RADIUS_SM))
+            .bg(if on { rgba(0xf8717133) } else { rgba(0xffffff11) })
+            .cursor_pointer()
+            .child(
+                div()
+                    .text_size(px(10.0))
+                    .text_color(rgb(if on { t::DANGER } else { t::TEXT }))
+                    .child(label),
+            )
+    };
+
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(rgb(t::BORDER))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .w(px(6.0))
+                            .h(px(6.0))
+                            .rounded_full()
+                            .bg(rgb(t::SUCCESS)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(rgb(t::TEXT))
+                            .child(name),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .child(pill("Mute", muted, "mute").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this: &mut Client, _, _, cx: &mut Context<Client>| {
+                            this.set_muted(!muted);
+                            cx.notify();
+                        }),
+                    ))
+                    .child(pill("Deafen", deafened, "deafen").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this: &mut Client, _, _, cx: &mut Context<Client>| {
+                            this.set_deafened(!deafened);
+                            cx.notify();
+                        }),
+                    ))
+                    .child(pill("Leave", false, "leave").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this: &mut Client, _, _, cx: &mut Context<Client>| {
+                            this.leave_voice();
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .into_any_element(),
+    )
 }
 
 fn messages_pane(
@@ -945,6 +1100,10 @@ fn spawn_session(
                         }
                         Event::Deleted(d) => {
                             st.messages.retain(|m| m.message_id != d.message_id);
+                        }
+                        Event::VoiceLeft(why) => {
+                            st.in_voice = None;
+                            st.status = format!("out of voice: {why}");
                         }
                         Event::VoiceGranted(g) => {
                             st.status = format!("voice seat in {}", g.room_id);

@@ -63,6 +63,9 @@ pub enum Event {
     Typing(protocol::Typing, bool),
     /// A seat in a voice channel, with where the SFU is and a one-time token.
     VoiceGranted(protocol::VoiceGrant),
+    /// The server put us out of the channel: another device took over, an
+    /// admin disconnected us, or the channel went away.
+    VoiceLeft(String),
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
     /// The server does not consider us properly registered.
@@ -92,6 +95,9 @@ pub enum Command {
     /// Tells the server whether we actually got into the channel, which is
     /// what moves presence to in_voice.
     VoiceJoined(bool),
+    /// Mute, deafen and away. The server refuses to record unmuted without
+    /// `speak`, so it may come back muted whatever was asked for.
+    VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
     /// Asks the server to re-broadcast the member list, which is how presence
     /// stays current. Also what `presence:stale` answers if we are not properly
@@ -266,6 +272,12 @@ impl Session {
                 events::VOICE_CHANNEL_JOINED,
                 &[json!(joined)],
             ))),
+            Command::VoiceState { muted, deafened, afk } => {
+                Some(Action::Send(socketio::encode_event(
+                    events::VOICE_STATE_UPDATE,
+                    &[json!({ "isMuted": muted, "isDeafened": deafened, "isAFK": afk })],
+                )))
+            }
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
@@ -360,6 +372,12 @@ impl Session {
             }
             // Sometimes an object, sometimes a bare string, like server:error.
             events::VOICE_ROOM_ERROR => vec![Action::Event(Event::Refused(
+                Refusal::from_value(&first).describe(),
+            ))],
+            events::VOICE_ROOM_LEAVE => {
+                vec![Action::Event(Event::VoiceLeft("the server ended it".into()))]
+            }
+            events::VOICE_KICKED => vec![Action::Event(Event::VoiceLeft(
                 Refusal::from_value(&first).describe(),
             ))],
             events::SERVER_ERROR => {

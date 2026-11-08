@@ -146,6 +146,10 @@ async fn main() {
             println!("message  <{}> {}", m.who(), m.body());
             true
         }
+        Event::VoiceLeft(why) => {
+            println!("voice    out: {why}");
+            true
+        }
         Event::VoiceGranted(g) => {
             println!("voice    room {} at {}", g.room_id, g.sfu_url);
             // The join is async and this callback is not, so it goes to the
