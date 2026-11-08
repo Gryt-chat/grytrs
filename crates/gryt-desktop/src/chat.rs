@@ -935,10 +935,7 @@ pub fn pane(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .px_4()
-                .py_2()
-                .border_t_1()
-                .border_color(rgb(t::BORDER))
+                .pt_2()
                 .children(composing_banner(view, cx))
                 .child(composer.clone())
                 // Keeps its line always, so the composer does not jump when

@@ -719,40 +719,124 @@ impl Element for Line {
 }
 
 impl Render for Composer {
+    /// `ChatEditor.tsx` and its CSS: a 44px round plus button, then a
+    /// `--gryt-neutral-2` field at 22px radius with a 1px `--gryt-neutral-6`
+    /// border that turns `--gryt-accent-8` on focus, and a 34px round send
+    /// button inside it at the end.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus_handle.clone();
         let has_focus = self.focus_handle.is_focused(window);
+        let empty = self.content.trim().is_empty();
         div()
-            .key_context("GrytComposer")
-            .track_focus(&self.focus_handle)
-            .cursor(CursorStyle::IBeam)
-            .on_action(cx.listener(Self::submit))
-            .on_action(cx.listener(Self::cancel))
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::delete))
-            .on_action(cx.listener(Self::left))
-            .on_action(cx.listener(Self::right))
-            .on_action(cx.listener(Self::select_left))
-            .on_action(cx.listener(Self::select_right))
-            .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::home))
-            .on_action(cx.listener(Self::end))
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::paste))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
-            )
             .flex()
-            .items_center()
+            .items_end()
+            .gap(px(10.0))
             .w_full()
-            .px_3()
-            .py_2()
-            .rounded(px(t::RADIUS_SM))
-            .bg(rgb(t::SURFACE_RAISED))
-            .border_1()
-            .border_color(rgb(if has_focus { t::ACCENT } else { t::BORDER }))
-            .child(Line { composer: cx.entity() })
+            .child(
+                div()
+                    .id("composer-plus")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(44.0))
+                    .rounded(px(t::RADIUS_FULL))
+                    .border_1()
+                    .border_color(rgb(t::NEUTRAL_6))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                    .child(crate::icons::icon(
+                        crate::icons::PLUS_REGULAR,
+                        18.0,
+                        t::NEUTRAL_11,
+                    )),
+            )
+            .child(
+                div()
+                    .key_context("GrytComposer")
+                    .track_focus(&self.focus_handle)
+                    .cursor(CursorStyle::IBeam)
+                    .on_action(cx.listener(Self::submit))
+                    .on_action(cx.listener(Self::cancel))
+                    .on_action(cx.listener(Self::backspace))
+                    .on_action(cx.listener(Self::delete))
+                    .on_action(cx.listener(Self::left))
+                    .on_action(cx.listener(Self::right))
+                    .on_action(cx.listener(Self::select_left))
+                    .on_action(cx.listener(Self::select_right))
+                    .on_action(cx.listener(Self::select_all))
+                    .on_action(cx.listener(Self::home))
+                    .on_action(cx.listener(Self::end))
+                    .on_action(cx.listener(Self::copy))
+                    .on_action(cx.listener(Self::cut))
+                    .on_action(cx.listener(Self::paste))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
+                    )
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .items_end()
+                    .rounded(px(22.0))
+                    .bg(rgb(t::NEUTRAL_2))
+                    .border_1()
+                    .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .pl(px(18.0))
+                            .pr(px(6.0))
+                            .py(px(10.0))
+                            .child(Line { composer: cx.entity() }),
+                    )
+                    .child(
+                        div()
+                            .id("composer-emoji")
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .my(px(4.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                            .child(crate::icons::icon(
+                                crate::icons::SMILEY_WINK_FILL,
+                                18.0,
+                                t::NEUTRAL_9,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("composer-send")
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .my(px(4.0))
+                            .mr(px(4.0))
+                            .ml(px(2.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .bg(rgb(t::ACCENT_9))
+                            .when(empty, |d| d.opacity(0.4))
+                            .cursor_pointer()
+                            .child(crate::icons::icon(
+                                crate::icons::ARROW_UP_BOLD,
+                                16.0,
+                                t::ON_ACCENT,
+                            ))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.submit(&Submit, window, cx);
+                                }),
+                            ),
+                    ),
+            )
     }
 }
