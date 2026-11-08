@@ -144,6 +144,13 @@ struct Client {
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
+    /// Whether `engine` is the real binary or the feeder. Shown on screen,
+    /// because a halo that looks like voice and is not misleads whoever
+    /// watches the demo.
+    real_voice: bool,
+    /// Set once a report carries a route, which is the engine saying an
+    /// address answered. Until then the real engine is running but silent.
+    routed: bool,
     composer: gpui::Entity<composer::Composer>,
 }
 
@@ -157,6 +164,11 @@ impl Client {
     fn tick(&mut self) {
         let mut levels: Vec<f32> = Vec::new();
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
+            // Route >= 0 is the engine saying one of the offered addresses
+            // answered, which is the only honest signal that this is audio.
+            if r.route >= 0 {
+                self.routed = true;
+            }
             let n = r.levels.len() as u32;
             levels = (1..=n)
                 .map(|i| r.levels.get(&i).copied().map(unit).unwrap_or(0.0))
@@ -168,6 +180,14 @@ impl Client {
                 row.target = *target;
             }
             row.level += (row.target - row.level) * 0.35;
+        }
+    }
+
+    fn voice_state(&self) -> VoiceState {
+        match (self.real_voice, self.routed) {
+            (true, true) => VoiceState::Flowing,
+            (true, false) => VoiceState::Spawned,
+            _ => VoiceState::Synthetic,
         }
     }
 
@@ -504,7 +524,17 @@ fn messages_pane(
         )
 }
 
-fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+#[derive(Clone, Copy, PartialEq)]
+enum VoiceState {
+    /// No real engine: the feeder is driving the halos.
+    Synthetic,
+    /// The engine is running and the pipe is open, but no address has answered.
+    Spawned,
+    /// A route answered, so the levels on screen are somebody's microphone.
+    Flowing,
+}
+
+fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>) -> impl IntoElement {
     let count = view.members.len();
     div()
         .flex()
@@ -528,13 +558,22 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         .text_color(rgb(t::MUTED))
                         .child(format!("{count} member{}", if count == 1 { "" } else { "s" })),
                 )
-                // Says so on screen, because a halo that looks like voice and
-                // is not is the kind of demo that misleads whoever watches it.
+                // Three states, not two. The engine being spawned is not the
+                // same as audio flowing, and calling it live before a route
+                // answers would mislead exactly like the synthetic halos did.
                 .child(
                     div()
                         .text_size(px(9.0))
-                        .text_color(rgb(t::WARNING))
-                        .child("halos simulated"),
+                        .text_color(rgb(match voice_state {
+                            VoiceState::Flowing => t::SUCCESS,
+                            VoiceState::Spawned => t::SECONDARY,
+                            VoiceState::Synthetic => t::WARNING,
+                        }))
+                        .child(match voice_state {
+                            VoiceState::Flowing => "voice engine live",
+                            VoiceState::Spawned => "voice engine idle, no route",
+                            VoiceState::Synthetic => "halos simulated",
+                        }),
                 ),
         )
         .child(
@@ -673,7 +712,7 @@ impl Render for Client {
             .text_color(rgb(t::TEXT))
             .child(sidebar(&view, cx))
             .child(messages_pane(&view, &self.composer.clone(), cx))
-            .child(members_pane(&view, cx))
+            .child(members_pane(&view, self.voice_state(), cx))
     }
 }
 
@@ -684,6 +723,9 @@ struct Args {
     secret: Option<String>,
     invite: Option<String>,
     activate: bool,
+    /// Path to the real gryt-voice binary. Without it the halos run off the
+    /// synthetic feeder, and the member pane says so.
+    voice_exe: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -692,11 +734,12 @@ fn parse() -> Result<Args, String> {
         "usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64] [--invite CODE]",
     )?;
     let mut out =
-        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false };
+        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
             "--focus" => out.activate = true,
+            "--voice" => out.voice_exe = Some(it.next().ok_or("--voice wants a path")?),
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
@@ -878,6 +921,23 @@ fn main() {
     }));
     let (tx, rx) = unbounded_channel();
     let activate = args.activate;
+
+    // The real engine if a path was given and it starts, the feeder otherwise.
+    // Falling back silently would be worse than saying which one is running.
+    let (engine, real_voice) = match &args.voice_exe {
+        Some(path) => match voice::Engine::spawn(path) {
+            Ok(engine) => {
+                println!("voice    {path}");
+                (engine, true)
+            }
+            Err(e) => {
+                eprintln!("voice    {path} would not start: {e} — falling back to synthetic");
+                (voice::Engine::synthetic(12), false)
+            }
+        },
+        None => (voice::Engine::synthetic(12), false),
+    };
+
     spawn_session(&args, shared.clone(), rx);
 
     application().run(move |cx: &mut App| {
@@ -897,7 +957,9 @@ fn main() {
                 cx.new(|_cx| Client {
                     shared: shared.clone(),
                     commands: tx.clone(),
-                    engine: voice::Engine::synthetic(12),
+                    engine,
+                    real_voice,
+                    routed: false,
                     composer,
                 })
             },
