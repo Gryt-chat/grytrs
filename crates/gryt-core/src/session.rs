@@ -14,6 +14,14 @@
 use serde_json::{json, Value};
 
 use crate::identity::Identity;
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 use crate::protocol::{self, events, Challenge, Channel, Details, Member, Refusal, Tokens};
 use crate::socketio::{self, Packet};
 
@@ -48,6 +56,10 @@ pub enum Event {
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>),
+    /// Round-trip time in milliseconds, from our own t0 coming back.
+    Latency(i64),
+    /// The server does not consider us properly registered.
+    Stale,
     /// The server refused something. Fatal only during the handshake.
     Refused(String),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
@@ -66,6 +78,12 @@ pub enum Command {
     Send { conversation_id: String, text: String },
     FetchMembers,
     Activity(String),
+    /// Asks the server to re-broadcast the member list, which is how presence
+    /// stays current. Also what `presence:stale` answers if we are not properly
+    /// registered.
+    Heartbeat,
+    /// Round trip, answered by `diagnostics:pong` carrying our own t0 back.
+    Ping,
 }
 
 pub struct Session {
@@ -211,6 +229,11 @@ impl Session {
                 json!({ "conversationId": conversation_id, "limit": limit, "before": before }),
             ),
             Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({})),
+            Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
+            Command::Ping => self.emit(
+                events::DIAGNOSTICS_PING,
+                json!({ "t0": now_ms() }),
+            ),
             Command::Send { conversation_id, text } => {
                 self.send_message(&conversation_id, &text)
             }
@@ -259,6 +282,14 @@ impl Session {
             events::CHAT_HISTORY => {
                 vec![Action::Event(Event::History(protocol::messages_from(&first)))]
             }
+            events::DIAGNOSTICS_PONG => {
+                let t0 = first.get("t0").and_then(Value::as_i64);
+                match t0 {
+                    Some(t0) => vec![Action::Event(Event::Latency(now_ms() - t0))],
+                    None => Vec::new(),
+                }
+            }
+            events::PRESENCE_STALE => vec![Action::Event(Event::Stale)],
             events::SERVER_ERROR => {
                 let why = Refusal::from_value(&first).describe();
                 // Fatal before the tokens arrive, a report afterwards.

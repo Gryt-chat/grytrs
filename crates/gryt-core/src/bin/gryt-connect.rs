@@ -121,6 +121,14 @@ async fn main() {
             println!("message  <{}> {}", m.who(), m.body());
             true
         }
+        Event::Latency(ms) => {
+            println!("latency  {ms} ms");
+            true
+        }
+        Event::Stale => {
+            println!("stale    the server does not recognise this session");
+            true
+        }
         Event::History(ms) => {
             println!("history  {} messages", ms.len());
             for m in ms {

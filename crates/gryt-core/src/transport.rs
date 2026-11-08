@@ -45,6 +45,13 @@ pub async fn run(
         .map_err(|e| Error::Connect(e.to_string()))?;
     let (mut write, mut read) = stream.split();
 
+    // Asking for a member-list broadcast is what keeps presence current, and
+    // the round trip gives the status line something true to say. The first
+    // tick fires immediately, which is harmless before the tokens arrive
+    // because `emit` answers None until then.
+    let mut beat = tokio::time::interval(std::time::Duration::from_secs(25));
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
     let mut pending = session.start();
     loop {
         for action in pending.drain(..) {
@@ -93,6 +100,12 @@ pub async fn run(
                 if let Some(c) = command {
                     pending = session.apply(c).into_iter().collect();
                 }
+            }
+            _ = beat.tick() => {
+                pending = [Command::Heartbeat, Command::Ping]
+                    .into_iter()
+                    .filter_map(|c| session.apply(c))
+                    .collect();
             }
         }
     }

@@ -64,6 +64,7 @@ pub struct Shared {
     /// means there is nothing older to ask for.
     pub loading_older: bool,
     pub exhausted: bool,
+    pub latency_ms: Option<i64>,
 }
 
 #[derive(Clone)]
@@ -181,7 +182,10 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                     div()
                         .text_size(px(10.0))
                         .text_color(rgb(if view.failed { t::DANGER } else { t::MUTED }))
-                        .child(view.status.clone()),
+                        .child(match view.latency_ms {
+                            Some(ms) if !view.failed => format!("{} · {ms} ms", view.status),
+                            _ => view.status.clone(),
+                        }),
                 ),
         )
         .child(
@@ -546,6 +550,7 @@ struct Args {
     nickname: String,
     secret: Option<String>,
     invite: Option<String>,
+    activate: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -554,10 +559,11 @@ fn parse() -> Result<Args, String> {
         "usage: gryt-desktop <host[:port]> [--secure] [--nickname N] [--secret B64] [--invite CODE]",
     )?;
     let mut out =
-        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None };
+        Args { host, secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
+            "--focus" => out.activate = true,
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
@@ -658,6 +664,11 @@ fn spawn_session(
                             st.status = format!("refused: {why}");
                             st.failed = true;
                         }
+                        Event::Latency(ms) => st.latency_ms = Some(ms),
+                        Event::Stale => {
+                            st.status = "the server does not recognise this session".into();
+                            st.failed = true;
+                        }
                         Event::Undecodable(what) => st.status = format!("unread: {what}"),
                     }
                     true
@@ -686,6 +697,7 @@ fn main() {
         ..Default::default()
     }));
     let (tx, rx) = unbounded_channel();
+    let activate = args.activate;
     spawn_session(&args, shared.clone(), rx);
 
     application().run(move |cx: &mut App| {
@@ -711,6 +723,10 @@ fn main() {
             },
         )
         .unwrap();
-        cx.activate(true);
+        // Only steal focus when asked. A window that activates itself while
+        // somebody is in a game is worse than one they have to click.
+        if activate {
+            cx.activate(true);
+        }
     });
 }

@@ -11,6 +11,11 @@ pub mod events {
     pub const CHAT_SEND: &str = "chat:send";
     pub const MEMBERS_FETCH: &str = "members:fetch";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
+    pub const PRESENCE_HEARTBEAT: &str = "presence:heartbeat";
+    pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
+
+    pub const PRESENCE_STALE: &str = "presence:stale";
+    pub const DIAGNOSTICS_PONG: &str = "diagnostics:pong";
 
     pub const CHAT_HISTORY: &str = "chat:history";
 
