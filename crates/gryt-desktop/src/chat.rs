@@ -16,6 +16,12 @@ use crate::icons;
 use crate::voice_layout;
 use crate::images;
 use crate::markdown::{self, Kind};
+
+/// `--chat-font-size`, which the slider moves and which defaults to 16. Every
+/// gap in a message is a multiple of it, so the rhythm follows the size rather
+/// than staying 8px at 10px text and at 24px text.
+const MD_BODY: f32 = 16.0;
+const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
 use crate::{clock, Client, Panel, Shared, AVATAR};
 
@@ -81,19 +87,30 @@ fn initial_tile(m: &Message, size: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// One Markdown block. Code and quotes get their own shape; everything else is
-/// a line of text with the highlights the parser worked out.
+/// One Markdown block, at `MarkdownRenderer`'s own numbers.
+///
+/// `--chat-font-size` defaults to 16 and `--md-unit` follows it, so every gap
+/// here is a multiple of 16: a block takes `0.5` above and below, a paragraph
+/// after a paragraph takes `1.5`, and a heading takes `1.25`, `1` or `0.75`
+/// above with `0.25` below. Headings are ems of the body size.
 fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -> AnyElement {
     let line = blk.line.clone();
     let size = match blk.kind {
-        Kind::Heading(1) => 17.0,
-        Kind::Heading(2) => 15.0,
-        Kind::Heading(_) => 13.0,
-        Kind::Code => 11.0,
-        _ => 12.0,
+        // 1.4em, 1.2em, 1.1em of 16.
+        Kind::Heading(1) => 22.4,
+        Kind::Heading(2) => 19.2,
+        Kind::Heading(_) => 17.6,
+        // 0.85em.
+        Kind::Code => 13.6,
+        _ => MD_BODY,
     };
-    let weight = matches!(blk.kind, Kind::Heading(_));
-    let text = StyledText::new(line.text.clone()).with_highlights(line.highlights.clone());
+    let text = StyledText::new(line.text.clone())
+        .with_highlights(line.highlights.clone())
+        .with_font_family_overrides(
+            line.faces
+                .iter()
+                .map(|(r, f)| (r.clone(), gpui::SharedString::from(*f))),
+        );
     let body: AnyElement = if line.links.is_empty() {
         text.into_any_element()
     } else {
@@ -111,33 +128,67 @@ fn block(ix: usize, b: usize, blk: &markdown::Block, cx: &mut Context<Client>) -
     };
     let _ = cx;
 
-    let mut row = div().text_size(px(size)).text_color(rgb(t::TEXT));
-    if weight {
-        row = row.font_weight(gpui::FontWeight::BOLD);
-    }
+    let mut row = div().text_size(px(size)).text_color(rgb(t::NEUTRAL_12));
+    row = match blk.kind {
+        Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD),
+        Kind::Heading(_) => row.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD),
+        _ => row,
+    };
+
     match blk.kind {
+        // `CodeBlockPre`: `--gryt-neutral-2` behind a `--gryt-neutral-5`
+        // border at `--gryt-radius-md`, `10px 12px`.
         Kind::Code => div()
             .w_full()
-            .px_2()
-            .py_1()
-            .rounded(px(t::RADIUS_SM))
-            .bg(rgb(t::SURFACE))
-            .font_family("Consolas")
+            .my(px(MD_UNIT * 0.5))
+            .px(px(12.0))
+            .py(px(10.0))
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_5))
+            .font_family(t::FONT_MONO)
             .child(row.child(body))
             .into_any_element(),
+        // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
         Kind::Quote => div()
             .flex()
-            .gap_2()
-            .child(div().w(px(2.0)).flex_none().bg(rgb(t::BORDER)))
-            .child(row.text_color(rgb(t::MUTED)).child(body))
+            .my(px(MD_UNIT * 0.5))
+            .child(div().w(px(3.0)).flex_none().bg(rgb(t::ACCENT_9)))
+            .child(
+                div()
+                    .pl_3()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(row.text_color(rgb(t::NEUTRAL_11)).child(body)),
+            )
             .into_any_element(),
+        // `padding-left: 20px` with a disc outside it.
         Kind::Bullet => div()
             .flex()
-            .gap_2()
-            .child(div().flex_none().text_size(px(12.0)).text_color(rgb(t::MUTED)).child("•"))
-            .child(row.child(body))
+            .pl(px(20.0))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(12.0))
+                    .ml(px(-12.0))
+                    .text_size(px(MD_BODY))
+                    .text_color(rgb(t::NEUTRAL_12))
+                    .child("\u{2022}"),
+            )
+            .child(row.flex_1().min_w(px(0.0)).child(body))
             .into_any_element(),
-        _ => row.child(body).into_any_element(),
+        Kind::Heading(level) => row
+            .mt(px(MD_UNIT
+                * match level {
+                    1 => 1.25,
+                    2 => 1.0,
+                    _ => 0.75,
+                }))
+            .mb(px(MD_UNIT * 0.25))
+            .child(body)
+            .into_any_element(),
+        Kind::Body => row.child(body).into_any_element(),
     }
 }
 
@@ -481,7 +532,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let body: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
         vec![div()
-            .text_size(px(t::TEXT_SM))
+            .text_size(px(MD_BODY))
             .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
             .child(m.body().to_string())
             .into_any_element()]
@@ -635,7 +686,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(if system {
                             t::NEUTRAL_11
                         } else if mine {
@@ -655,7 +706,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .rounded(px(t::RADIUS_SM))
                         .bg(rgb(t::SECONDARY_9))
                         .text_size(px(10.0))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::ON_SECONDARY))
                         .child("BOT")
                 }))
@@ -783,7 +834,7 @@ fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElemen
                             .cursor_pointer()
                             .child(
                                 div()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(t::ACCENT_11))
                                     .child(format!(
                                         "{} new",
@@ -863,7 +914,7 @@ fn welcome(view: &Shared) -> AnyElement {
                         .child(
                             div()
                                 .text_size(px(30.0))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
                                 .child(format!(
                                     "{}{name} is open.",
@@ -933,7 +984,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_LG))
-                .font_weight(gpui::FontWeight::BOLD)
+                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(title),
         )
@@ -1093,7 +1144,7 @@ fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .child(
                                         div()
                                             .text_size(px(16.0))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
                                             .text_color(rgb(0xffffff))
                                             .child(m.name.clone()),
                                     )

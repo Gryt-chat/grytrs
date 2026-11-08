@@ -158,10 +158,36 @@ pub const ICON_MD: f32 = 40.0;
 pub const ICON_LG: f32 = 48.0;
 
 /// `@gryt/theme` ships Atkinson Hyperlegible Next for body and display, and
-/// Atkinson Hyperlegible Mono. GPUI falls back to the system stack when the
-/// family is not installed, so this is a request rather than a guarantee.
-pub const FONT_BODY: &str = "Atkinson Hyperlegible Next";
-pub const FONT_MONO: &str = "Atkinson Hyperlegible Mono";
+/// Atkinson Hyperlegible Mono.
+///
+/// The static TTFs each export as their **own family** rather than as weights
+/// of one — `AtkinsonHyperlegibleNext-Bold` is not weight 700 of
+/// `AtkinsonHyperlegibleNext-Regula`, it is a different family. So asking for
+/// bold by weight finds nothing and the text comes out at one weight with the
+/// highlight silently doing nothing. Each face is named here instead, and a
+/// bold or italic run picks its family rather than its weight.
+///
+/// The names are truncated because that is what the files carry: the name
+/// table's family entry is capped at 31 characters, so "Regular" lost its "r".
+pub const FONT_BODY: &str = "AtkinsonHyperlegibleNext-Regula";
+pub const FONT_BODY_MEDIUM: &str = "AtkinsonHyperlegibleNext-Medium";
+pub const FONT_BODY_SEMIBOLD: &str = "AtkinsonHyperlegibleNext-SemiBo";
+pub const FONT_BODY_BOLD: &str = "AtkinsonHyperlegibleNext-Bold";
+pub const FONT_BODY_EXTRABOLD: &str = "AtkinsonHyperlegibleNext-ExtraB";
+pub const FONT_BODY_ITALIC: &str = "AtkinsonHyperlegibleNext-Italic";
+pub const FONT_BODY_BOLD_ITALIC: &str = "AtkinsonHyperlegibleNext-BoldIt";
+pub const FONT_MONO: &str = "AtkinsonHyperlegibleMono-Regula";
+pub const FONT_MONO_SEMIBOLD: &str = "AtkinsonHyperlegibleMono-SemiBo";
+
+/// The face for a weight and slant, since the weight alone cannot pick one.
+pub fn face(bold: bool, italic: bool) -> &'static str {
+    match (bold, italic) {
+        (true, true) => FONT_BODY_BOLD_ITALIC,
+        (true, false) => FONT_BODY_BOLD,
+        (false, true) => FONT_BODY_ITALIC,
+        (false, false) => FONT_BODY,
+    }
+}
 
 /// The body font with an emoji fallback. Without the fallback every reaction
 /// pill and every emoji in a message renders as a box: Atkinson Hyperlegible

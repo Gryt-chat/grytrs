@@ -32,6 +32,10 @@ pub struct Line {
     pub text: String,
     pub highlights: Vec<(Range<usize>, HighlightStyle)>,
     pub links: Vec<(Range<usize>, String)>,
+    /// The face each run needs, because the shipped TTFs are one family per
+    /// weight and a `font_weight` on its own picks nothing. Sorted and
+    /// non-overlapping, which is what `with_font_family_overrides` wants.
+    pub faces: Vec<(Range<usize>, &'static str)>,
 }
 
 #[derive(Debug, Clone)]
@@ -75,11 +79,14 @@ impl Marks {
             });
         }
         if self.code {
-            s.background_color = Some(rgba(t::SURFACE_RAISED, 1.0));
-            s.color = Some(rgba(t::SECONDARY, 1.0));
+            // `--gryt-neutral-4` behind the text it inherits, which is what
+            // `MarkdownRenderer`'s inline `code` draws.
+            s.background_color = Some(rgba(t::NEUTRAL_4, 1.0));
         }
         if self.link {
-            s.color = Some(rgba(t::ACCENT_LIGHT, 1.0));
+            // `--gryt-accent-11`, underlined. The underline is at rest, not on
+            // hover: that is the interface rule for links in prose.
+            s.color = Some(rgba(t::ACCENT_11, 1.0));
             // Underlined at rest, which is the interface rule for prose links.
             s.underline = Some(UnderlineStyle {
                 thickness: gpui::px(1.0),
@@ -90,8 +97,8 @@ impl Marks {
         if self.spoiler {
             // Not a real spoiler: there is nothing to click yet, so it reads as
             // covered rather than hidden.
-            s.background_color = Some(rgba(t::SURFACE_HOVER, 1.0));
-            s.color = Some(rgba(t::SURFACE_HOVER, 1.0));
+            s.background_color = Some(rgba(t::NEUTRAL_7, 1.0));
+            s.color = Some(rgba(t::NEUTRAL_7, 1.0));
         }
         Some(s)
     }
@@ -129,6 +136,7 @@ struct Out {
     text: String,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<(Range<usize>, String)>,
+    faces: Vec<(Range<usize>, &'static str)>,
 }
 
 impl Out {
@@ -142,6 +150,15 @@ impl Out {
         if let Some(style) = marks.style() {
             self.highlights.push((range.clone(), style));
         }
+        // Inline code is the mono face; everything else picks by weight and
+        // slant. A plain run takes the body face, which it would inherit
+        // anyway — naming it keeps the overrides contiguous.
+        let face = if marks.code {
+            t::FONT_MONO
+        } else {
+            t::face(marks.bold, marks.italic)
+        };
+        self.faces.push((range.clone(), face));
         if let Some(href) = href {
             self.links.push((range, href.to_string()));
         }
@@ -257,11 +274,21 @@ pub fn parse(text: &str) -> Vec<Block> {
         } else {
             (Kind::Body, line)
         };
-        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new() };
+        let mut o = Out {
+            text: String::new(),
+            highlights: Vec::new(),
+            links: Vec::new(),
+            faces: Vec::new(),
+        };
         inline(body, Marks::default(), &mut o);
         out.push(Block {
             kind,
-            line: Line { text: o.text, highlights: o.highlights, links: o.links },
+            line: Line {
+                text: o.text,
+                highlights: o.highlights,
+                links: o.links,
+                faces: o.faces,
+            },
         });
     }
     out
@@ -298,6 +325,20 @@ mod tests {
         let blocks = parse(src);
         assert_eq!(blocks.len(), 1, "{src:?} -> {} blocks", blocks.len());
         blocks.into_iter().next().unwrap().line
+    }
+
+    #[test]
+    fn every_run_names_a_face() {
+        // A weight on its own picks nothing, so every run has to say which
+        // file it wants. The ranges have to be sorted and not overlap.
+        let l = one("plain **bold** `code`");
+        assert!(!l.faces.is_empty());
+        let mut last = 0;
+        for (range, _) in &l.faces {
+            assert!(range.start >= last, "{:?} out of order", l.faces);
+            last = range.end;
+        }
+        assert_eq!(l.faces.last().map(|(_, f)| *f), Some(t::FONT_MONO));
     }
 
     #[test]

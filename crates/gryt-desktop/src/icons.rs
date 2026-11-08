@@ -104,6 +104,37 @@ pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
 pub const X_BOLD: &str = "icons/x-bold.svg";
 
+/// Atkinson Hyperlegible Next and Mono, the faces `@gryt/theme` names. The
+/// client has to carry them: they are not installed on a normal machine, and
+/// without them GPUI falls back to a family with one weight, so `**bold**`
+/// and `*thin*` come out looking exactly like the text around them. The
+/// highlights are applied and the shaper has nothing to apply them with.
+///
+/// Copied from `packages/mobile/assets/fonts`, which ships the same faces.
+/// Atkinson Hyperlegible is SIL OFL 1.1.
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Italic.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Medium.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Bold.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-ExtraBold.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/AtkinsonHyperlegibleMono-SemiBold.ttf"),
+];
+
+/// Registers them with the window's text system. Called once at startup; a
+/// failure is said out loud rather than swallowed, because the symptom is
+/// subtle and looks like a styling bug.
+pub fn load_fonts(cx: &gpui::App) {
+    let faces: Vec<std::borrow::Cow<'static, [u8]>> =
+        FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect();
+    if let Err(e) = cx.text_system().add_fonts(faces) {
+        eprintln!("fonts    Atkinson Hyperlegible would not load: {e}");
+    }
+}
+
 /// Hands GPUI the embedded bytes. `list` answers for completeness; nothing
 /// in this client enumerates assets.
 pub struct Assets;

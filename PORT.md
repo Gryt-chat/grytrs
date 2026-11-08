@@ -39,7 +39,7 @@ the size of the job is written down rather than discovered.
       in-list divider in the real client; this port had invented one.
 - [ ] `UnreadScroller` — the sidebar's jump-to-next-unread
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
-- [ ] `MarkdownRenderer` — the real one, against this port's parser
+- [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [ ] `EmojiText`, `EmojiList`, `EmojiPicker`, `EmojiAutocomplete`
 - [ ] `AttachmentGrid`, `ImageAttachment`, `MessageAttachment`, `FileCard`
 - [ ] `ChatMediaPlayer`, `ImageLightbox`, `GlobalLightbox`, `MediaContextMenu`
@@ -187,6 +187,7 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [ ] No custom titlebar, so the window wears the OS one.
+- [ ] Tables, images and `hr` are not in this port's Markdown parser.
 
 ## How to work on it
 
