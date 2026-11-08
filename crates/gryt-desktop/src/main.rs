@@ -116,6 +116,10 @@ pub struct Shared {
     pub in_voice: Option<String>,
     pub muted: bool,
     pub deafened: bool,
+    /// Bumped only when a live message is appended, never when history
+    /// replaces the list. Scrolling to the bottom on a history load would
+    /// fight somebody who just asked for older messages.
+    pub appended: u64,
 }
 
 impl Shared {
@@ -159,6 +163,10 @@ struct Client {
     /// Set once a report carries a route, which is the engine saying an
     /// address answered. Until then the real engine is running but silent.
     routed: bool,
+    messages_scroll: gpui::UniformListScrollHandle,
+    /// The `appended` value already scrolled for, so one new message scrolls
+    /// once rather than on every frame after it.
+    scrolled_at: u64,
     composer: gpui::Entity<composer::Composer>,
 }
 
@@ -519,6 +527,7 @@ fn voice_bar(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement
 fn messages_pane(
     view: &Shared,
     composer: &gpui::Entity<composer::Composer>,
+    scroll: &gpui::UniformListScrollHandle,
     cx: &mut Context<Client>,
 ) -> impl IntoElement {
     let title = view
@@ -674,6 +683,7 @@ fn messages_pane(
                         .collect()
                 }),
             )
+            .track_scroll(scroll)
             .flex_1()
             .into_any_element()
         })
@@ -879,6 +889,16 @@ impl Render for Client {
         // Cloned so the lock is not held while the element tree is built.
         let view = self.shared.lock().expect("ui state").clone();
 
+        // A live message scrolls to the end once. Opening a channel or loading
+        // older messages does not, because neither bumps `appended`.
+        if view.appended > self.scrolled_at {
+            self.scrolled_at = view.appended;
+            if let Some(last) = view.messages.len().checked_sub(1) {
+                self.messages_scroll
+                    .scroll_to_item(last, gpui::ScrollStrategy::Bottom);
+            }
+        }
+
         div()
             .flex()
             .size_full()
@@ -886,7 +906,12 @@ impl Render for Client {
             .font_family(t::FONT_BODY)
             .text_color(rgb(t::TEXT))
             .child(sidebar(&view, cx))
-            .child(messages_pane(&view, &self.composer.clone(), cx))
+            .child(messages_pane(
+                &view,
+                &self.composer.clone(),
+                &self.messages_scroll.clone(),
+                cx,
+            ))
             .child(members_pane(&view, self.voice_state(), cx))
     }
 }
@@ -1081,6 +1106,7 @@ fn spawn_session(
                         Event::Message(m) => {
                             if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 st.messages.push(m);
+                                st.appended += 1;
                             } else {
                                 *st.unread.entry(m.conversation_id).or_insert(0) += 1;
                             }
@@ -1210,6 +1236,8 @@ fn main() {
                     engine,
                     real_voice,
                     routed: false,
+                    messages_scroll: gpui::UniformListScrollHandle::new(),
+                    scrolled_at: 0,
                     composer,
                 })
             },
