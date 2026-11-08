@@ -19,6 +19,7 @@ pub const ON_ACCENT: u32 = 0x0c0a20;
 /// Its own colour rather than a step of a family: coral at the accent's
 /// lightness, so unread reads as unread and not as an error.
 pub const UNREAD: u32 = 0xed756e;
+pub const ON_UNREAD: u32 = 0x2a0c0a;
 
 pub const RADIUS_SM: f32 = 8.0;
 pub const RADIUS_MD: f32 = 12.0;

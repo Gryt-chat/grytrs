@@ -102,6 +102,12 @@ pub struct Shared {
     pub latency_ms: Option<i64>,
     /// Who is typing in the open channel, by id, with the name to show.
     pub typing: Vec<(String, String)>,
+    /// Counted here, in memory, for this session only. The server has no
+    /// read position: @gryt/core's useUnreadTracker is an in-memory Map too,
+    /// and GRYT-2047 is the decision about making it server-side. So this is
+    /// the same behaviour the TypeScript client has, including resetting on
+    /// restart.
+    pub unread: std::collections::HashMap<String, usize>,
 }
 
 impl Shared {
@@ -170,8 +176,10 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.open = Some(id.to_string());
             st.messages.clear();
+            st.typing.clear();
             st.loading_older = false;
             st.exhausted = false;
+            st.unread.remove(id);
         }
         let _ = self.commands.send(Command::FetchHistory {
             conversation_id: id.to_string(),
@@ -204,6 +212,7 @@ impl Client {
 
 fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
     let open = view.open.clone();
+    let unread = view.unread.clone();
     div()
         .flex()
         .flex_col()
@@ -249,6 +258,7 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                     let selected = open.as_deref() == Some(c.id.as_str());
                     let id = c.id.clone();
                     let voice = c.kind == "voice";
+                    let unread = unread.get(&c.id).copied().unwrap_or(0);
                     div()
                         .id(gpui::SharedString::from(c.id.clone()))
                         .flex()
@@ -279,10 +289,34 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         )
                         .child(
                             div()
+                                .flex_1()
                                 .text_size(px(12.0))
-                                .text_color(rgb(if selected { t::ACCENT_LIGHT } else { t::TEXT }))
+                                .text_color(rgb(if selected {
+                                    t::ACCENT_LIGHT
+                                } else if unread > 0 {
+                                    t::TEXT
+                                } else {
+                                    t::MUTED
+                                }))
                                 .child(c.name.clone()),
                         )
+                        .children((unread > 0).then(|| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .min_w(px(16.0))
+                                .h(px(16.0))
+                                .px_1()
+                                .rounded_full()
+                                .bg(rgb(t::UNREAD))
+                                .child(
+                                    div()
+                                        .text_size(px(9.0))
+                                        .text_color(rgb(t::ON_UNREAD))
+                                        .child(unread.to_string()),
+                                )
+                        }))
                 })),
         )
 }
@@ -493,6 +527,14 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         .text_size(px(11.0))
                         .text_color(rgb(t::MUTED))
                         .child(format!("{count} member{}", if count == 1 { "" } else { "s" })),
+                )
+                // Says so on screen, because a halo that looks like voice and
+                // is not is the kind of demo that misleads whoever watches it.
+                .child(
+                    div()
+                        .text_size(px(9.0))
+                        .text_color(rgb(t::WARNING))
+                        .child("halos simulated"),
                 ),
         )
         .child(
@@ -763,6 +805,8 @@ fn spawn_session(
                         Event::Message(m) => {
                             if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 st.messages.push(m);
+                            } else {
+                                *st.unread.entry(m.conversation_id).or_insert(0) += 1;
                             }
                         }
                         Event::Refused(why) => {
