@@ -127,6 +127,16 @@ pub struct Member {
 /// rows in snake_case. Taking only one spelling leaves `message_id` empty, and
 /// the first thing that fails is a reaction being refused as an invalid
 /// payload with nothing saying why.
+/// Where the profanity filter matched, when the server is set to flag rather
+/// than block. Both ends inclusive, in bytes of `text`.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+pub struct ProfanityRange {
+    #[serde(rename = "startIndex", alias = "start_index", default)]
+    pub start: usize,
+    #[serde(rename = "endIndex", alias = "end_index", default)]
+    pub end: usize,
+}
+
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Message {
     #[serde(rename = "conversationId", alias = "conversation_id", default)]
@@ -175,6 +185,10 @@ pub struct Message {
     pub pinned_at: Option<serde_json::Value>,
     #[serde(rename = "senderIsBot", alias = "sender_is_bot", default)]
     pub sender_is_bot: bool,
+    /// Where the server's profanity filter matched, when it is set to flag
+    /// rather than block. Both ends inclusive, in bytes of `text`.
+    #[serde(rename = "profanityMatches", alias = "profanity_matches", default)]
+    pub profanity_matches: Option<Vec<ProfanityRange>>,
     #[serde(
         rename = "senderAvatarFileId",
         alias = "sender_avatar_file_id",

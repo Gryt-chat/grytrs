@@ -57,7 +57,13 @@ the size of the job is written down rather than discovered.
 - [ ] `MessageCards` — webhook cards
 - [ ] `PollCard`, `PollDialog`
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
-- [ ] `ProfanityBlur`, `ReplyPreviewText`, `MentionView`
+- [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
+      `mentionTokens.ts`, which is byte for byte the same in client and mobile.
+      Three gaps GPUI forces: a highlight range cannot be rounded or padded, so
+      a mention pill is colours only; there is no blur filter on a text run, so
+      a flagged word is covered in its own background rather than smeared; and
+      a role mention draws as somebody else's because this client has no role
+      list to check against.
 - [x] `BotTag`, `PresenceDot` — and `memberStatus.ts`, which names and colours
       a presence in one place
 - [ ] `NameTag`, `GameIcon`, `GroupFace`

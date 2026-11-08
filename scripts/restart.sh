@@ -12,7 +12,14 @@ export PATH="$PATH:$HOME/.cargo/bin"
 
 HOSTS=${GRYT_HOSTS:-"127.0.0.1:5099 127.0.0.1:5098"}
 PORT=${GRYT_DEBUG_PORT:-7777}
+# One identity across restarts, so the server keeps seeing the same member.
+# Without it every run is a new keypair and a server that is not open to join
+# refuses the second one.
 SECRET=${GRYT_SECRET:-}
+if [ -z "$SECRET" ] && [ -f scripts/.secret ]; then
+  SECRET=$(tr -d '
+' < scripts/.secret)
+fi
 VOICE=${GRYT_VOICE:-"../voice-src/native/build/gryt-voice.exe"}
 LOG=${GRYT_LOG:-"$PWD/target/gui.log"}
 

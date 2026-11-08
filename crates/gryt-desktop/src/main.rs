@@ -126,6 +126,9 @@ pub struct Shared {
     pub picker_group: usize,
     /// Messages somebody has expanded past the twenty-line fold.
     pub unfolded: std::collections::HashSet<String>,
+    /// `BlurredWord`'s reveal, per message: which of its flagged words have
+    /// been clicked open, by their order in the text.
+    pub revealed: std::collections::HashMap<String, Vec<usize>>,
     /// The pictures the lightbox is showing and which one is in front: the
     /// file ids of the message that was clicked, in its own order.
     pub lightbox: Vec<String>,
@@ -290,7 +293,11 @@ struct Client {
     gains: std::collections::HashMap<u32, f32>,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
-    debug: Option<tokio::sync::mpsc::UnboundedReceiver<debug::Request>>,
+    debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
+    /// The same channel from the other end, so a click in the message list can
+    /// ask for something that needs `&mut Client` — switching channel, or
+    /// uncovering a flagged word — on the next frame.
+    actions: tokio::sync::mpsc::UnboundedSender<debug::Request>,
     /// Messages that arrived while the list was not at the end. What the
     /// "N new" on `ChatView`'s pill counts.
     new_below: u64,
@@ -304,10 +311,8 @@ impl Client {
     /// Everything the debug socket asked for since the last frame.
     fn drain_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut queued = Vec::new();
-        if let Some(rx) = self.debug.as_mut() {
-            while let Ok(request) = rx.try_recv() {
-                queued.push(request);
-            }
+        while let Ok(request) = self.debug.try_recv() {
+            queued.push(request);
         }
         for request in queued {
             use debug::Request as R;
@@ -386,6 +391,16 @@ impl Client {
                         self.close_lightbox();
                     } else {
                         self.open_lightbox(vec![id], 0);
+                    }
+                }
+                R::Reveal { message, at } => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    let open = st.revealed.entry(message).or_default();
+                    match open.iter().position(|n| *n == at) {
+                        Some(i) => {
+                            open.remove(i);
+                        }
+                        None => open.push(at),
                     }
                 }
                 R::Picker(id) => self.toggle_picker(&id),
@@ -2084,11 +2099,12 @@ fn main() {
 
     // One socket, on the server the panes are showing. Switching servers
     // re-points the window, and `state` follows it.
-    let debug_rx = args.debug_port.map(|port| {
-        let (tx, rx) = unbounded_channel();
-        debug::serve(port, servers[0].shared.clone(), tx);
-        rx
-    });
+    // Always made, because the message list posts its own clicks through it.
+    // The socket is what `--debug-port` adds.
+    let (debug_tx, debug_rx) = unbounded_channel();
+    if let Some(port) = args.debug_port {
+        debug::serve(port, servers[0].shared.clone(), debug_tx.clone());
+    }
 
     let shared = servers[0].shared.clone();
     let tx = servers[0].commands.clone();
@@ -2134,6 +2150,7 @@ fn main() {
                     bitrate: 48000,
                     gains: std::collections::HashMap::new(),
                     debug: debug_rx,
+                    actions: debug_tx,
                     new_below: 0,
                 })
             },

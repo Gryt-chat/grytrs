@@ -24,6 +24,7 @@ pub enum Request {
     Open(String),
     Send(String),
     Attach { ids: Vec<String>, text: String },
+    Reveal { message: String, at: usize },
     Panel(String),
     Switch(usize),
     React { message_id: String, src: String },
@@ -51,7 +52,7 @@ state                     the whole shared state as JSON
 messages [n]              the last n messages (default 20)
 open <channel id>         open a channel
 send <text>               send to the open channel
-attach <id,id> <text>     send with those uploaded files
+attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
 reply <message id>        set the composer to reply to it
 edit <message id> <text>  rewrite a message
 delete <message id>       delete a message
@@ -140,6 +141,13 @@ fn messages(st: &Shared, n: usize) -> Value {
             "attachments": m.files().iter().map(|a| json!({
                 "id": a.file_id, "name": a.name(), "mime": a.mime, "size": a.size,
             })).collect::<Vec<_>>(),
+            "profanity": m
+                .profanity_matches
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(|r| json!([r.start, r.end]))
+                .collect::<Vec<_>>(),
             "reactions": m.reactions().iter().map(|r| json!({
                 "src": r.src, "amount": r.amount,
             })).collect::<Vec<_>>(),
@@ -179,6 +187,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // The protocol is one command per line, so a multi-line message comes
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
+        "reveal" => match rest.split_once(' ') {
+            Some((id, n)) => send(Request::Reveal {
+                message: id.into(),
+                at: n.trim().parse().unwrap_or(0),
+            }),
+            None => json!({"ok": false, "error": "reveal <message id> <n>"}).to_string(),
+        },
         "attach" => match rest.split_once(' ') {
             Some((ids, text)) => send(Request::Attach {
                 ids: ids.split(',').map(str::to_string).collect(),

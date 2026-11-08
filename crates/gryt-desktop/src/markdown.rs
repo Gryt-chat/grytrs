@@ -44,6 +44,17 @@ pub struct Block {
     pub line: Line,
 }
 
+/// `MentionView`'s three pills: one that named this reader, one that named
+/// somebody else, and a channel they cannot see.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Pill {
+    #[default]
+    No,
+    Hit,
+    Plain,
+    Private,
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 struct Marks {
     bold: bool,
@@ -52,6 +63,65 @@ struct Marks {
     code: bool,
     spoiler: bool,
     link: bool,
+    mention: Pill,
+    /// A word the server flagged. Covered until it is clicked.
+    blurred: bool,
+    revealed: bool,
+}
+
+/// What a mention needs to know about who is reading. `MentionViewer` in
+/// `mentionViewerContext.ts`, minus the role registry: the server writes the
+/// role's name into the link's label, so a port with no role list still draws
+/// the right word.
+pub struct Ctx<'a> {
+    /// Our own id on this server. A user mention of it is a hit.
+    pub me: &'a str,
+    /// The channels this reader can see, as `(id, name)`. One that is not
+    /// here draws as `#private-channel`, so its name never reaches them.
+    pub channels: &'a [(String, String)],
+    /// The per-server "Suppress @everyone and @here" setting.
+    pub suppress_everyone: bool,
+    /// Which blurred words have been clicked open, by their order in the
+    /// message.
+    pub revealed: &'a [usize],
+}
+
+impl Default for Ctx<'_> {
+    fn default() -> Self {
+        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[] }
+    }
+}
+
+/// `MarkdownRenderer`'s private-use markers. The server hands back byte ranges
+/// and the renderer puts them into the text before parsing, so a flagged word
+/// survives emphasis and links around it.
+pub const BLUR_START: char = '\u{e000}';
+pub const BLUR_END: char = '\u{e001}';
+
+/// `insertProfanityMarkers`: the ranges are inclusive at both ends, and one
+/// that starts inside an earlier one is dropped rather than nested.
+pub fn with_profanity(text: &str, matches: &[(usize, usize)]) -> String {
+    if matches.is_empty() {
+        return text.to_string();
+    }
+    let mut sorted: Vec<(usize, usize)> = matches.to_vec();
+    sorted.sort_by_key(|(start, _)| *start);
+    let mut out = String::new();
+    let mut cursor = 0;
+    for (start, end) in sorted {
+        let start = start.min(text.len());
+        let end = (end + 1).min(text.len());
+        if start < cursor || end <= start || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            continue;
+        }
+        out.push_str(&text[cursor..start]);
+        out.push(BLUR_START);
+        out.push_str(&text[start..end]);
+        out.push(BLUR_END);
+        cursor = end;
+    }
+    out.push_str(&text[cursor..]);
+    out
 }
 
 fn rgba(hex: u32, alpha: f32) -> Hsla {
@@ -91,6 +161,51 @@ impl Marks {
             s.underline = Some(UnderlineStyle {
                 thickness: gpui::px(1.0),
                 color: None,
+                wavy: false,
+            });
+        }
+        match self.mention {
+            // `pillStyle`: `--gryt-accent-11` on `--gryt-accent-a5` when it
+            // named this reader and `--gryt-accent-a3` when it named somebody
+            // else, at weight 600.
+            //
+            // The real pill also carries `--gryt-radius-sm` and 2px of side
+            // padding. A highlight range cannot be rounded or padded in GPUI,
+            // so the colours are the whole of it here.
+            Pill::No => {}
+            Pill::Hit => {
+                s.color = Some(rgba(t::ACCENT_11, 1.0));
+                s.background_color = Some(rgba(0x9083ff, 0.260));
+                s.font_weight = Some(FontWeight::SEMIBOLD);
+            }
+            Pill::Plain => {
+                s.color = Some(rgba(t::ACCENT_11, 1.0));
+                s.background_color = Some(rgba(0x968aff, 0.143));
+                s.font_weight = Some(FontWeight::SEMIBOLD);
+            }
+            // `--gryt-neutral-9` on `--gryt-neutral-a3`.
+            Pill::Private => {
+                s.color = Some(rgba(t::NEUTRAL_9, 1.0));
+                s.background_color = Some(rgba(0xcdcfff, 0.069));
+                s.font_weight = Some(FontWeight::SEMIBOLD);
+            }
+        }
+        if self.blurred {
+            // `BlurredWord`: `blur(4px)` over `--gryt-neutral-5`. GPUI has no
+            // filter on a text run, so the word is covered in its own
+            // background colour rather than smeared. Still unreadable, still
+            // the same shape, and it reveals on click the way the real one
+            // does.
+            s.background_color = Some(rgba(t::NEUTRAL_5, 1.0));
+            s.color = Some(rgba(t::NEUTRAL_5, 1.0));
+        }
+        if self.revealed {
+            // `--gryt-danger-11` under a dotted `--gryt-danger-8` rule. The
+            // dots are not available, so the rule is solid.
+            s.color = Some(rgba(t::DANGER_11, 1.0));
+            s.underline = Some(UnderlineStyle {
+                thickness: gpui::px(1.0),
+                color: Some(rgba(t::DANGER_8, 1.0)),
                 wavy: false,
             });
         }
@@ -165,7 +280,43 @@ impl Out {
     }
 }
 
-fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
+/// Which pill a mention draws as, and the word it shows.
+fn pill_for<'a>(
+    target: &gryt_core::mentions::Target,
+    label: &'a str,
+    ctx: &Ctx,
+) -> (Pill, std::borrow::Cow<'a, str>) {
+    use gryt_core::mentions::Target;
+    match target {
+        Target::User(id) => (
+            if !ctx.me.is_empty() && ctx.me == id { Pill::Hit } else { Pill::Plain },
+            label.into(),
+        ),
+        // Mass mentions are allowed everywhere here: `massAllowed` is false
+        // only in a DM, and this client has none yet.
+        Target::Everyone | Target::Here => (
+            if ctx.suppress_everyone { Pill::Plain } else { Pill::Hit },
+            label.into(),
+        ),
+        // A role mention hits whoever holds the role. There is no role list
+        // on this client, so it draws as somebody else's.
+        Target::Role(_) => (Pill::Plain, label.into()),
+        Target::Channel { id, host } => {
+            // Another server's channel is never in this list, which is right:
+            // its name is not ours to show.
+            let name = host
+                .is_none()
+                .then(|| ctx.channels.iter().find(|(c, _)| c == id))
+                .flatten();
+            match name {
+                Some((_, name)) => (Pill::Plain, format!("#{name}").into()),
+                None => (Pill::Private, gryt_core::mentions::PRIVATE_CHANNEL.into()),
+            }
+        }
+    }
+}
+
+fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut usize) {
     let mut plain = String::new();
     macro_rules! flush {
         () => {
@@ -176,6 +327,19 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
         };
     }
     while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix(BLUR_START) {
+            if let Some(end) = after.find(BLUR_END) {
+                flush!();
+                let n = *blurs;
+                *blurs += 1;
+                let revealed = ctx.revealed.contains(&n);
+                let word = Marks { blurred: !revealed, revealed, ..marks };
+                // A click target either way: revealing is a toggle.
+                out.push(&after[..end], word, Some(&format!("blur:{n}")));
+                rest = &after[end + BLUR_END.len_utf8()..];
+                continue;
+            }
+        }
         // Code takes no nesting, which is the whole point of it.
         if let Some((inner, tail)) = fenced(rest, "`") {
             flush!();
@@ -194,7 +358,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
         for (delim, add) in pairs {
             if let Some((inner, tail)) = fenced(rest, delim) {
                 flush!();
-                inline(inner, add(marks), out);
+                inline(inner, add(marks), out, ctx, blurs);
                 rest = tail;
                 matched = true;
                 break;
@@ -211,7 +375,22 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
                 if let Some(end) = tail.find(')') {
                     flush!();
                     let href = &tail[..end];
-                    out.push(label, Marks { link: true, ..marks }, Some(href));
+                    match gryt_core::mentions::target(href) {
+                        // A user or role pill has `cursor: default` and goes
+                        // nowhere. A channel pill is a link, and `channel:`
+                        // is what the click handler routes on.
+                        Some(target) => {
+                            let (pill, word) = pill_for(&target, label, ctx);
+                            let click = matches!(pill, Pill::Plain)
+                                && matches!(target, gryt_core::mentions::Target::Channel { .. });
+                            out.push(
+                                &word,
+                                Marks { mention: pill, ..marks },
+                                click.then_some(href),
+                            );
+                        }
+                        None => out.push(label, Marks { link: true, ..marks }, Some(href)),
+                    }
                     rest = &tail[end + 1..];
                     continue;
                 }
@@ -240,8 +419,15 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out) {
 /// `remarkEmoji` runs first, as it does in `MarkdownRenderer`'s plugin list,
 /// so `:tada:` is a glyph before anything is marked up.
 pub fn parse(text: &str) -> Vec<Block> {
+    parse_with(text, &Ctx::default())
+}
+
+pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     let text: &str = &crate::emoji::shortcodes(text);
     let mut out = Vec::new();
+    // Counted across the whole message, so the second flagged word keeps its
+    // number when the first one is revealed.
+    let mut blurs = 0usize;
     let mut lines = text.lines().peekable();
     while let Some(raw) = lines.next() {
         if let Some(_lang) = raw.trim_start().strip_prefix("```") {
@@ -284,7 +470,7 @@ pub fn parse(text: &str) -> Vec<Block> {
             links: Vec::new(),
             faces: Vec::new(),
         };
-        inline(body, Marks::default(), &mut o);
+        inline(body, Marks::default(), &mut o, ctx, &mut blurs);
         out.push(Block {
             kind,
             line: Line {
@@ -308,6 +494,9 @@ pub fn is_plain(text: &str) -> bool {
     // A shortcode is not plain either: it has to go through the parser to
     // come out as a glyph.
     if text.contains(':') && crate::emoji::shortcodes(text) != text {
+        return false;
+    }
+    if text.contains([BLUR_START, BLUR_END]) {
         return false;
     }
     if text.contains(['*', '_', '~', '`', '|', '['])
@@ -433,5 +622,85 @@ mod tests {
 - then a bullet"));
         // The common case: a hyphen or a hash in the middle of a sentence.
         assert!(is_plain("the well-known case, issue #4, a - b"));
+    }
+
+    #[test]
+    fn a_mention_of_me_is_drawn_apart_from_one_of_somebody_else() {
+        let ctx = Ctx { me: "abc", ..Ctx::default() };
+        let mine = parse_with("[@me](mention:abc)", &ctx)[0].line.clone();
+        let theirs = parse_with("[@you](mention:xyz)", &ctx)[0].line.clone();
+        assert_eq!(mine.text, "@me");
+        assert_eq!(theirs.text, "@you");
+        assert_ne!(
+            mine.highlights[0].1.background_color,
+            theirs.highlights[0].1.background_color,
+            "accent-a5 when it named you, accent-a3 when it did not"
+        );
+        assert!(mine.links.is_empty(), "a user pill goes nowhere");
+    }
+
+    #[test]
+    fn a_channel_this_reader_cannot_see_keeps_its_name_back() {
+        let channels = vec![("general".to_string(), "general".to_string())];
+        let ctx = Ctx { channels: &channels, ..Ctx::default() };
+        let seen = parse_with("[#x](channel:general)", &ctx)[0].line.clone();
+        assert_eq!(seen.text, "#general");
+        assert_eq!(seen.links.len(), 1, "a channel pill is a link");
+        let hidden = parse_with("[#x](channel:secret)", &ctx)[0].line.clone();
+        assert_eq!(hidden.text, "#private-channel");
+        assert!(hidden.links.is_empty());
+    }
+
+    #[test]
+    fn a_link_that_is_not_a_mention_is_still_a_link() {
+        let l = parse("[docs](https://docs.gryt.chat)")[0].line.clone();
+        assert_eq!(l.links.len(), 1);
+        assert_eq!(l.links[0].1, "https://docs.gryt.chat");
+    }
+
+    #[test]
+    fn flagged_ranges_become_markers_and_the_words_cover() {
+        let marked = with_profanity("damn it", &[(0, 3)]);
+        assert_eq!(marked, format!("{BLUR_START}damn{BLUR_END} it"));
+        assert!(!is_plain(&marked));
+        let line = parse(&marked)[0].line.clone();
+        assert_eq!(line.text, "damn it");
+        assert_eq!(line.links, vec![(0..4, "blur:0".to_string())]);
+        let covered = line.highlights[0].1;
+        assert_eq!(
+            covered.color, covered.background_color,
+            "a covered word is drawn in its own background"
+        );
+    }
+
+    #[test]
+    fn a_revealed_word_is_drawn_rather_than_covered() {
+        let open = [0usize];
+        let ctx = Ctx { revealed: &open, ..Ctx::default() };
+        let line = parse_with(&with_profanity("damn it", &[(0, 3)]), &ctx)[0].line.clone();
+        let shown = line.highlights[0].1;
+        assert_ne!(shown.color, shown.background_color);
+        assert!(shown.underline.is_some());
+        assert_eq!(
+            line.links,
+            vec![(0..4, "blur:0".to_string())],
+            "clicking again covers it"
+        );
+    }
+
+    #[test]
+    fn the_second_flagged_word_keeps_its_number_across_lines() {
+        let marked = with_profanity("damn\nhell", &[(0, 3), (5, 8)]);
+        let blocks = parse(&marked);
+        assert_eq!(blocks[0].line.links[0].1, "blur:0");
+        assert_eq!(blocks[1].line.links[0].1, "blur:1");
+    }
+
+    #[test]
+    fn an_overlapping_range_is_dropped_rather_than_nested() {
+        assert_eq!(
+            with_profanity("damn", &[(0, 3), (1, 2)]),
+            format!("{BLUR_START}damn{BLUR_END}")
+        );
     }
 }
