@@ -6,6 +6,7 @@ pub mod files;
 pub mod http;
 pub mod identity;
 pub mod mentions;
+pub mod name_tags;
 pub mod protocol;
 pub mod session;
 pub mod sfu;

@@ -236,6 +236,9 @@ pub enum Panel {
 pub struct Row {
     pub id: String,
     pub name: String,
+    /// `#1`, `#2`… when somebody else here uses this name too. Worked out
+    /// over the whole list, so it is on the row rather than looked up.
+    pub tag: Option<String>,
     pub role: String,
     pub presence: String,
     pub level: f32,
@@ -1088,10 +1091,14 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                             .child(
                                 // `.gmc-nm`: 16px at weight 800.
                                 div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(3.0))
                                     .text_size(px(16.0))
                                     .font_family(t::FONT_BODY_EXTRABOLD).font_weight(gpui::FontWeight::EXTRA_BOLD)
                                     .text_color(rgb(t::TEXT))
-                                    .child(row.name.clone()),
+                                    .child(row.name.clone())
+                                    .children(row.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0))),
                             )
                             .child(
                                 div()
@@ -1384,9 +1391,13 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                 .gap(px(1.0))
                 .child(
                     div()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(2.0))
                         .text_size(px(t::TEXT_SM))
                         .text_color(rgb(if halo { t::ACCENT_11 } else { t::TEXT }))
-                        .child(m.name.clone()),
+                        .child(m.name.clone())
+                        .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, t::TEXT_SM))),
                 )
                 .child(
                     div()
@@ -1906,9 +1917,21 @@ fn spawn_session(
                             }
                         }
                         Event::Members(ms) => {
+                            // One pass per member-list update, which is what
+                            // `nameTagsFor`'s cache buys in the web client.
+                            let taggable: Vec<gryt_core::name_tags::Taggable> = ms
+                                .iter()
+                                .map(|m| gryt_core::name_tags::Taggable {
+                                    server_user_id: m.server_user_id.clone(),
+                                    nickname: m.nickname.clone(),
+                                    joined_ms: m.joined_ms(),
+                                })
+                                .collect();
+                            let tags = gryt_core::name_tags::name_tags(&taggable);
                             st.members = ms
                                 .into_iter()
                                 .map(|m| Row {
+                                    tag: tags.get(&m.server_user_id).cloned(),
                                     id: m.server_user_id,
                                     name: m.nickname,
                                     role: m.role,
