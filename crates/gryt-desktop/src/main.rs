@@ -193,9 +193,12 @@ impl Shared {
     pub fn typing_line(&self) -> Option<String> {
         match self.typing.len() {
             0 => None,
-            1 => Some(format!("{} is typing…", self.typing[0].1)),
-            2 => Some(format!("{} and {} are typing…", self.typing[0].1, self.typing[1].1)),
-            n => Some(format!("{n} people are typing…")),
+            1 => Some(format!("{} is typing...", self.typing[0].1)),
+            2 => Some(format!(
+                "{} and {} are typing...",
+                self.typing[0].1, self.typing[1].1
+            )),
+            _ => Some("Several people are typing...".to_string()),
         }
     }
 }
@@ -279,6 +282,9 @@ struct Client {
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: Option<tokio::sync::mpsc::UnboundedReceiver<debug::Request>>,
+    /// Messages that arrived while the list was not at the end. What the
+    /// "N new" on `ChatView`'s pill counts.
+    new_below: u64,
 }
 
 fn unit(db: f32) -> f32 {
@@ -516,6 +522,12 @@ impl Client {
             format!("{member_id} at {:.0}%", next * 100.0);
     }
 
+    /// What the pill does: back to the end, and the count goes with it.
+    fn jump_to_present(&mut self) {
+        self.messages.scroll_to_end();
+        self.new_below = 0;
+    }
+
     fn react(&self, message_id: &str, src: &str) {
         let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
             return;
@@ -646,7 +658,7 @@ impl Client {
             st.loading_older = false;
             st.exhausted = false;
             st.unread.remove(id);
-            st.divider = st.first_unread.remove(id);
+            st.first_unread.remove(id);
             st.pins.clear();
             st.replying_to = None;
             st.editing = None;
@@ -1521,15 +1533,32 @@ impl Render for Client {
             cx,
         );
 
-        // A live message scrolls to the end once. Opening a channel or loading
-        // older messages does not, because neither bumps `appended`.
+        // A live message scrolls to the end only if the end is where you
+        // already were. Scrolling somebody back down while they are reading
+        // is the behaviour `ChatView` has a whole pill to avoid.
         if view.appended > self.scrolled_at {
+            let landed = view.appended - self.scrolled_at;
             self.scrolled_at = view.appended;
-            self.messages.scroll_to_end();
+            if self.messages.is_scrolled_to_end().unwrap_or(true) {
+                self.messages.scroll_to_end();
+            } else {
+                self.new_below += landed;
+            }
+        }
+        // Reaching the end clears the count, which is what pressing the pill
+        // does and what scrolling there by hand does too.
+        if self.messages.is_scrolled_to_end().unwrap_or(false) {
+            self.new_below = 0;
         }
 
         let panel = panels::pane(self, &view, cx);
-        let chat = chat::pane(&view, &self.composer.clone(), self.messages.clone(), cx);
+        let chat = chat::pane(
+            &view,
+            &self.composer.clone(),
+            self.messages.clone(),
+            self.new_below,
+            cx,
+        );
         // `mainApp.tsx`: `flex gap-4 p-4`. The gutters are what make Gryt read
         // as panels on a page rather than as flush columns.
         div()
@@ -2031,6 +2060,7 @@ fn main() {
                     bitrate: 48000,
                     gains: std::collections::HashMap::new(),
                     debug: debug_rx,
+                    new_below: 0,
                 })
             },
         )

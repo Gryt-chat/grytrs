@@ -191,32 +191,42 @@ pub fn avatar_frame(side: f32) -> Div {
         .font_weight(gpui::FontWeight::MEDIUM)
 }
 
-/// `Badge tone="unread"`: a pill with the unread colour, `text-[11px]
-/// font-extrabold`, ringed so it reads against whatever it sits on.
+/// `Badge`: `min-w-5 rounded-full px-1.5 py-0.5 text-[0.65rem] leading-none
+/// font-semibold tabular-nums`, `bg-gryt-unread text-gryt-on-unread` for
+/// anything waiting and the accent for a message that named you. `ring-2
+/// ring-gryt-bg` when it is anchored to a corner, so it reads as sitting on
+/// top of what it overlaps.
 pub fn badge(count: usize, mentions: bool) -> Div {
+    badge_with_ring(count, mentions, true)
+}
+
+pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
     let (fill, ink) = if mentions {
         (t::ACCENT, t::ON_ACCENT)
     } else {
         (t::UNREAD, t::ON_UNREAD)
     };
-    div()
+    let mut d = div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .min_w(px(16.0))
-        .h(px(16.0))
-        .px(px(4.0))
-        .rounded(px(8.0))
+        .min_w(px(20.0))
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded(px(t::RADIUS_FULL))
         .bg(rgb(fill))
-        .border_2()
-        .border_color(rgb(t::NEUTRAL_1))
-        .text_size(px(10.0))
-        .font_weight(gpui::FontWeight::EXTRA_BOLD)
-        .text_color(rgb(ink))
-        .child(if count > 99 {
-            "99+".to_string()
-        } else {
-            count.to_string()
-        })
+        // 0.65rem at a 16px root.
+        .text_size(px(10.4))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(ink));
+    if ring {
+        d = d.border_2().border_color(rgb(t::BG));
+    }
+    // `max = 99`.
+    d.child(if count > 99 {
+        "99+".to_string()
+    } else {
+        count.to_string()
+    })
 }
