@@ -289,34 +289,46 @@ fn action(
         .into_any_element()
 }
 
-fn reaction_pills(m: &Message, cx: &mut Context<Client>) -> AnyElement {
+/// The chips under a message, from `MessageRow.tsx`: `3px 8px` at a 28px
+/// minimum, 14px text, `--gryt-radius-md`, and a different fill and border
+/// when the reaction is yours. The row sits at gap 4.
+///
+/// The real client hangs these off the row's bottom edge with `translateY`
+/// and gives the row `marginBottom: 30` to make room. Here they are in the
+/// flow, because `gpui::list` measures a row's real height and a chip hanging
+/// outside it would overlap the next one.
+fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = m.message_id.clone();
-    let picking = m.message_id.clone();
     div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_1()
         .children(m.reactions().iter().enumerate().map(|(i, r)| {
+            let mine = r.users.iter().any(|u| u == me);
             let src = r.src.clone();
             let on = id.clone();
             div()
                 .id(("react", (i + 1) as u64))
                 .flex()
                 .items_center()
-                .gap_1()
-                .px_1()
-                .rounded(px(t::RADIUS_SM))
-                .bg(rgb(t::SURFACE_RAISED))
+                .gap(px(5.0))
+                .px_2()
+                .py(px(3.0))
+                .min_h(px(28.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(if mine { t::ACCENT_3 } else { t::NEUTRAL_3 }))
+                .border_1()
+                .border_color(rgb(if mine { t::ACCENT_7 } else { t::NEUTRAL_5 }))
+                .text_size(px(14.0))
+                .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
                 .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                .child(div().text_size(px(11.0)).text_color(rgb(t::TEXT)).child(src.clone()))
-                .child(
-                    div()
-                        .text_size(px(9.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(r.amount.to_string()),
-                )
+                .hover(move |d| {
+                    d.bg(rgb(if mine { t::ACCENT_4 } else { t::NEUTRAL_4 }))
+                        .border_color(rgb(if mine { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+                })
+                .child(div().child(src.clone()))
+                .child(div().child(r.amount.to_string()))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -325,13 +337,6 @@ fn reaction_pills(m: &Message, cx: &mut Context<Client>) -> AnyElement {
                     }),
                 )
         }))
-        .child(action(
-            "add-reaction",
-            icons::SMILEY_WINK_BOLD,
-            t::MUTED,
-            move |this, _, _| this.toggle_picker(&picking),
-            cx,
-        ))
         .into_any_element()
 }
 
@@ -373,6 +378,31 @@ fn picker(message_id: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// `DEFAULT_REACTIONS` in `utils/recentReactions.ts`. The real client pads a
+/// person's four most-used with these; nothing here records use yet, so these
+/// are what the bar offers.
+const QUICK_REACTIONS: [&str; 4] = ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}"];
+
+/// `BAR_BUTTON`: 36px square at radius 8, no fill until hovered, when it takes
+/// `--gryt-neutral-5`.
+fn bar_button(
+    id: impl Into<gpui::ElementId>,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let _ = cx;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(36.0))
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .text_color(rgb(t::NEUTRAL_11))
+        .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+}
+
 /// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
 /// gap to the column, 12px above a first-in-group row, 63px of indent on a
 /// continuation (the avatar plus the gap), 8px of padding on the hovered part
@@ -390,6 +420,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
+    let held = view.hovering.as_deref() == Some(m.message_id.as_str());
 
     let body: Vec<AnyElement> = if system || markdown::is_plain(m.body()) {
         vec![div()
@@ -410,66 +441,126 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let id_delete = m.message_id.clone();
     let id_pin = m.message_id.clone();
     let id_react = m.message_id.clone();
+    let id_picker = m.message_id.clone();
     let pinned = m.is_pinned();
     let attachments = m.attachment_count();
     let edited = m.was_edited();
 
-    // `MessageHoverToolbar`, floated at the row's top-right rather than in the
-    // flow, so showing it does not move the text.
+    // `MessageHoverToolbar` in `ChatMessage.tsx`: `--gryt-neutral-3` behind a
+    // `--gryt-neutral-6` border at radius 12, `3px 5px`, gap 2, with a drop
+    // shadow. Reactions first, then a 1px divider, then reply and the rest -
+    // the Teams order, which GRYT-1722 settled.
     let mut toolbar = div()
         .absolute()
-        .top(px(-14.0))
+        .top(px(-18.0))
         .right(px(8.0))
         .flex()
         .items_center()
         .gap(px(2.0))
-        .p(px(2.0))
-        .rounded(px(t::RADIUS_SM))
+        .px(px(5.0))
+        .py(px(3.0))
+        .rounded(px(12.0))
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
-        .invisible()
-        .group_hover(group.clone(), |s| s.visible())
-        .child(action(
-            "quick-react",
-            icons::SMILEY_WINK_BOLD,
-            t::NEUTRAL_11,
-            move |this, _, _| this.toggle_picker(&id_react),
-            cx,
-        ))
-        .child(action(
-            "reply",
-            icons::ARROW_BEND_UP_LEFT_BOLD,
-            t::NEUTRAL_11,
-            move |this, _, _| this.reply_to(&id_reply),
-            cx,
-        ));
+        .shadow_lg()
+        .when(!held, |d| {
+            d.invisible().group_hover(group.clone(), |s| s.visible())
+        })
+        .children(QUICK_REACTIONS.iter().enumerate().map(|(i, src)| {
+            let src = src.to_string();
+            let on = id_react.clone();
+            bar_button(("quick", i as u64), cx)
+                // 21px, from the GRYT-1722 drafts.
+                .child(div().text_size(px(21.0)).child(src.clone()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.react(&on, &src);
+                        cx.notify();
+                    }),
+                )
+        }))
+        .child({
+            let on = id_picker.clone();
+            bar_button("open-picker", cx)
+                .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toggle_picker(&on);
+                        cx.notify();
+                    }),
+                )
+        })
+        .child(
+            div()
+                .w(px(1.0))
+                .h(px(22.0))
+                .mx(px(4.0))
+                .bg(rgb(t::NEUTRAL_6)),
+        )
+        .child({
+            let on = id_reply.clone();
+            bar_button("reply", cx)
+                .child(icons::icon(
+                    icons::ARROW_BEND_UP_LEFT_BOLD,
+                    20.0,
+                    t::NEUTRAL_11,
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.reply_to(&on);
+                        cx.notify();
+                    }),
+                )
+        });
     if mine {
-        toolbar = toolbar.child(action(
-            "edit",
-            icons::PENCIL_SIMPLE_BOLD,
-            t::NEUTRAL_11,
-            move |this, window, cx| this.start_edit(&id_edit, window, cx),
-            cx,
-        ));
+        let on = id_edit.clone();
+        toolbar = toolbar.child(
+            bar_button("edit", cx)
+                .child(icons::icon(icons::PENCIL_SIMPLE_BOLD, 20.0, t::NEUTRAL_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.start_edit(&on, window, cx);
+                        cx.notify();
+                    }),
+                ),
+        );
     }
     if may_moderate {
-        toolbar = toolbar.child(action(
-            "pin",
-            icons::PUSH_PIN_FILL,
-            if pinned { t::ACCENT_11 } else { t::NEUTRAL_11 },
-            move |this, _, _| this.pin(&id_pin, !pinned),
-            cx,
-        ));
+        let on = id_pin.clone();
+        toolbar = toolbar.child(
+            bar_button("pin", cx)
+                .child(icons::icon(
+                    icons::PUSH_PIN_FILL,
+                    20.0,
+                    if pinned { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.pin(&on, !pinned);
+                        cx.notify();
+                    }),
+                ),
+        );
     }
     if mine || may_moderate {
-        toolbar = toolbar.child(action(
-            "delete",
-            icons::TRASH_SIMPLE_BOLD,
-            t::DANGER_11,
-            move |this, _, _| this.delete(&id_delete),
-            cx,
-        ));
+        let on = id_delete.clone();
+        toolbar = toolbar.child(
+            bar_button("delete", cx)
+                .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 20.0, t::DANGER_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.delete(&on);
+                        cx.notify();
+                    }),
+                ),
+        );
     }
 
     // The column beside the avatar, or the whole row on a continuation.
@@ -549,7 +640,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .map(|(a, f)| attachment(ix, a, f, view, cx)),
                 )
         }))
-        .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, cx)))
+        .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
         .children(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
                 .then(|| picker(&m.message_id, cx)),
@@ -583,6 +674,7 @@ pub fn row(ix: usize, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .p_2()
         .my(px(-2.0))
         .rounded(px(t::RADIUS_MD + 8.0))
+        .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
         .child(toolbar)
         .child(

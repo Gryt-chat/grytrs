@@ -118,6 +118,9 @@ pub struct Shared {
     pub search_total: usize,
     /// The one message showing an emoji picker.
     pub picking_for: Option<String>,
+    /// A message whose hover state is held open from the debug socket, so a
+    /// hover can be captured without taking over the mouse.
+    pub hovering: Option<String>,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
@@ -347,6 +350,10 @@ impl Client {
                 }
                 R::Card(id) => self.toggle_card(&id),
                 R::Picker(id) => self.toggle_picker(&id),
+                R::Hover(id) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.hovering = (!id.is_empty()).then_some(id);
+                }
                 R::Older => self.load_older(),
                 R::JoinVoice(id) => self.join_voice(&id),
                 R::LeaveVoice => self.leave_voice(),
