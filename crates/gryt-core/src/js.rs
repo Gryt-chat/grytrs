@@ -197,6 +197,120 @@ pub fn iso_string(ms: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{rem:03}Z")
 }
 
+/// `Date.parse` for the ISO form `toISOString()` writes and the shorter ones V8
+/// reads the same way. Its legacy forms are NaN here, and a time with no offset reads as UTC.
+pub fn date_parse(s: &str) -> f64 {
+    parse_iso(s).unwrap_or(f64::NAN)
+}
+
+fn parse_iso(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let digits = |i: &mut usize, n: usize| -> Option<i64> {
+        let part = b.get(*i..*i + n)?;
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        *i += n;
+        Some(part.iter().fold(0, |acc, d| acc * 10 + i64::from(d - b'0')))
+    };
+    let year = match b.first()? {
+        sign @ (b'+' | b'-') => {
+            i = 1;
+            let y = digits(&mut i, 6)?;
+            match sign {
+                b'-' if y == 0 => return None,
+                b'-' => -y,
+                _ => y,
+            }
+        }
+        _ => digits(&mut i, 4)?,
+    };
+    let (mut month, mut day) = (1, 1);
+    if b.get(i) == Some(&b'-') {
+        i += 1;
+        month = digits(&mut i, 2)?;
+        if b.get(i) == Some(&b'-') {
+            i += 1;
+            day = digits(&mut i, 2)?;
+        }
+    }
+    let (mut h, mut mi, mut sec, mut ms, mut offset) = (0, 0, 0, 0, 0);
+    if matches!(b.get(i), Some(b'T' | b't')) {
+        i += 1;
+        h = digits(&mut i, 2)?;
+        if b.get(i) != Some(&b':') {
+            return None;
+        }
+        i += 1;
+        mi = digits(&mut i, 2)?;
+        if b.get(i) == Some(&b':') {
+            i += 1;
+            sec = digits(&mut i, 2)?;
+            if b.get(i) == Some(&b'.') {
+                i += 1;
+                let start = i;
+                while b.get(i).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                }
+                if i == start {
+                    return None;
+                }
+                // Past the third digit is ignored.
+                let kept = &s[start..i.min(start + 3)];
+                ms = kept.parse::<i64>().ok()? * 10i64.pow(3 - kept.len() as u32);
+            }
+        }
+        match b.get(i) {
+            Some(b'Z' | b'z') => i += 1,
+            Some(&sign @ (b'+' | b'-')) => {
+                i += 1;
+                let oh = digits(&mut i, 2)?;
+                if b.get(i) != Some(&b':') {
+                    return None;
+                }
+                i += 1;
+                let om = digits(&mut i, 2)?;
+                if oh > 23 || om > 59 {
+                    return None;
+                }
+                offset = (oh * 60 + om) * if sign == b'-' { -1 } else { 1 };
+            }
+            _ => {}
+        }
+    }
+    if i != b.len() || !(1..=12).contains(&month) || !(1..=31).contains(&day) || h > 24 || mi > 59 || sec > 59 {
+        return None;
+    }
+    if h == 24 && (mi, sec, ms) != (0, 0, 0) {
+        return None;
+    }
+    // A day past the month's end rolls into the next, as `MakeDay` does.
+    let days = days_from_civil(year, month) + day - 1;
+    let t = (((days * 24 + h) * 60 + mi - offset) * 60_000 + sec * 1000 + ms) as f64;
+    (t.abs() <= 8.64e15).then_some(t)
+}
+
+/// Days from 1970-01-01 to the first of the month. Howard Hinnant's algorithm.
+fn days_from_civil(year: i64, month: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// JS truthiness for a JSON value: `null`, `false`, `0`, `NaN` and `""` are false.
+pub fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

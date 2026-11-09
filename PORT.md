@@ -76,6 +76,22 @@ here, ahead of everything else, against the TSX.
       `chat:attachments` puts a message's settled attachments in place, so
       a picture that finished processing shows without a reload. Text and
       edit time stay as they were. Built and tested, not run yet.
+- [ ] Server mutes and deafens, as `useSocketEvents` and `textMute.ts`
+      have them. `server:muted` and `server:deafened` used to be ignored, so
+      the call bar's server mute only moved from the debug socket. Now both
+      set it and show Gryt's toast. The spam filter's mute says when it
+      lifts. A mute stops text too. Core's `text_mute.rs` keeps it per
+      server. The composer shows "You're muted on this server until 3:45
+      PM." with the read-only placeholder until it lifts. 46
+      `parseMuteExpiry` rows and 323 steps from Gryt's own file match. They
+      run under node, so dates parse the way V8 parses them. A member muted
+      before signing in learns it from their own `server:clients` entry,
+      found by socket id, as in Gryt. Kicking, banning, muting and
+      deafening someone get Gryt's quiet "Kicked." style toasts now. Not
+      done: a send the server refuses as muted doesn't set the mute yet,
+      since the port has no `chat:error` handling. And the composer still
+      takes typing while muted, the same as it does without permission to
+      post. Built and tested, not run yet.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets

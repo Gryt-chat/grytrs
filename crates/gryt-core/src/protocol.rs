@@ -42,6 +42,13 @@ pub mod events {
     /// Answers an unban on its own rather than with a fresh list, so
     /// the tab asks for one when it arrives.
     pub const SERVER_UNBAN_SUCCESS: &str = "server:unban:success";
+    pub const SERVER_KICK_SUCCESS: &str = "server:kick:success";
+    pub const SERVER_BAN_SUCCESS: &str = "server:ban:success";
+    pub const SERVER_MUTE_SUCCESS: &str = "server:mute:success";
+    pub const SERVER_DEAFEN_SUCCESS: &str = "server:deafen:success";
+    /// An admin's mute, or the spam filter's, on this member.
+    pub const SERVER_MUTED: &str = "server:muted";
+    pub const SERVER_DEAFENED: &str = "server:deafened";
     pub const SERVER_AUDIT_LIST: &str = "server:audit:list";
     pub const SERVER_AUDIT: &str = "server:audit";
     pub const SERVER_JOIN_REQUESTS_LIST: &str = "server:joinRequests:list";
@@ -1151,6 +1158,10 @@ pub struct PublicClient {
     pub voice_channel_id: String,
     #[serde(rename = "hasJoinedChannel", default)]
     pub has_joined_channel: bool,
+    #[serde(rename = "isServerMuted", default)]
+    pub is_server_muted: bool,
+    #[serde(rename = "isServerDeafened", default)]
+    pub is_server_deafened: bool,
 }
 
 /// One member's roles, as `server:roles` and `server:role:updated` carry
