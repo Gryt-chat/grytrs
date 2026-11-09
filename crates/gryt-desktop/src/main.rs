@@ -566,6 +566,8 @@ pub struct Shared {
     pub invite: Option<invite_accept::Invite>,
     /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
+    /// `approvalRequestedAt`: asked to join, and a moderator hasn't let us in.
+    pub awaiting_approval: bool,
     pub add_server: Option<add_server::AddServer>,
     /// `showDiscovery`, with when it opened, which the empty state counts from.
     pub discovery_opened: Option<i64>,
@@ -2765,6 +2767,17 @@ impl Client {
     /// Levels are keyed by position, because the synthetic feeder numbers its
     /// senders 1..n while real member ids are opaque. Real voice replaces this.
     fn tick(&mut self) {
+        // Gryt has one toaster for every server, so a background server's
+        // toasts move to the one on screen.
+        for server in self.servers.iter().filter(|s| !Arc::ptr_eq(&s.shared, &self.shared)) {
+            let moved = std::mem::take(&mut server.shared.lock().expect("ui state").toasts);
+            if !moved.is_empty() {
+                let mut st = self.shared.lock().expect("ui state");
+                for toast in moved {
+                    toasts::push(&mut st, toast);
+                }
+            }
+        }
         // Dropped on a frame rather than on a timer. The window redraws while
         // a toast is up, so the only frames this misses are ones where there
         // is nothing on screen to be stale.
@@ -3877,6 +3890,8 @@ impl Client {
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
             "role-editor" => send(self, Command::ListRoleDefinitions),
+            // `ServerRolesTab` asks on mount. It needs manage_roles, so not on join.
+            "roles" => send(self, Command::ListMemberRoles),
             "reports" => self.fetch_reports(),
             "permission-templates" => {
                 send(self, Command::ListTemplates);
@@ -8717,6 +8732,7 @@ pub struct RailItem {
     pub unread: usize,
     pub mentions: usize,
     pub failed: bool,
+    pub awaiting: bool,
     pub link: gryt_core::server_ring::Link,
 }
 
@@ -8821,11 +8837,20 @@ fn server_rail(
                             // Avatar size="small" with the radius overridden to
                             // --gryt-radius-md, which is what makes a server a
                             // rounded square rather than a circle.
-                            // `iconOpacity`: the one you're on at full strength,
-                            // one that gave up greyed at 0.45, one reconnecting
-                            // at full, the rest at 0.5.
+                            // `iconOpacity`, and grey for gone, reconnecting or waiting.
                             let reconnecting = item.link == gryt_core::server_ring::Link::Reconnecting;
-                            let opacity = if selected || reconnecting { 1.0 } else if item.failed { 0.45 } else { 0.5 };
+                            let opacity = if selected {
+                                1.0
+                            } else if item.failed {
+                                0.45
+                            } else if item.awaiting {
+                                0.4
+                            } else if reconnecting {
+                                1.0
+                            } else {
+                                0.5
+                            };
+                            let grey = item.failed || reconnecting || item.awaiting;
                             div()
                                 .id(ix)
                                 .relative()
@@ -8843,7 +8868,7 @@ fn server_rail(
                                             gpui::img(crate::owls::for_server(&item.name))
                                                 .size_full()
                                                 .rounded(px(t::RADIUS_MD))
-                                                .grayscale(item.failed),
+                                                .grayscale(grey),
                                         ),
                                 )
                                 .children(server_ring(gryt_core::server_ring::ring(item.link)))
@@ -9060,6 +9085,7 @@ impl Render for Client {
                     unread: notify_prefs::visible_sum(&st, &st.unread),
                     mentions: notify_prefs::visible_sum(&st, &st.mentions),
                     failed: st.link == gryt_core::server_ring::Link::Down,
+                    awaiting: st.awaiting_approval,
                     link: st.link,
                 }
             })
@@ -9563,6 +9589,15 @@ fn spawn_session(
                             st.link = gryt_core::server_ring::Link::Up;
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
+                            }
+                            // Said out loud: the dialog that asked closed long ago.
+                            if std::mem::take(&mut st.awaiting_approval) {
+                                let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+                                let mut toast = toasts::line(&format!("let-in-{}", st.host), gryt_core::add_server::let_in(&name), toasts::Tone::Good, now_ms());
+                                toast.until = now_ms() + 8000;
+                                toasts::push(&mut st, toast);
+                            }
+                            if let Some(info) = s.info() {
                                 // The Messages column names any server, not
                                 // just the one on screen.
                                 dm_feeds::store()
@@ -9572,7 +9607,6 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListFriends);
                                 let _ = auto_tx.send(Command::ListRead);
                                 let _ = auto_tx.send(Command::ListMentions);
-                                let _ = auto_tx.send(Command::ListMemberRoles);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
@@ -9921,6 +9955,12 @@ fn spawn_session(
                                 );
                             }
                             st.status = format!("refused: {why}");
+                            // The waiting state already says it; the rail is greyed.
+                            if st.awaiting_approval && refusal.error.as_deref() == Some("approval_pending") {
+                                // Reachable and answering, so no ring.
+                                st.link = gryt_core::server_ring::Link::Up;
+                                return true;
+                            }
                             let fatal = s.state() == gryt_core::session::State::Failed;
                             if fatal {
                                 st.failed = true;
