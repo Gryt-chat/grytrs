@@ -20,6 +20,7 @@ mod images;
 mod poll_dialog;
 mod previews;
 mod markdown;
+mod mention_bar;
 mod panels;
 mod theme;
 mod voice;

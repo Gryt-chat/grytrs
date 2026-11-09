@@ -2970,6 +2970,140 @@ fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
+/// `MentionAutocomplete.tsx`: the `@` and `#` lists over the composer.
+///
+/// The same card as the shortcode list \u2014 `--gryt-neutral-2` behind a
+/// `--gryt-neutral-6` border at `--gryt-radius-lg`, 4px of padding, 280px
+/// tall at most \u2014 with a `6px 10px` row at `--gryt-radius-md` and
+/// `--gryt-neutral-4` under the highlighted one. The 24px disc in front is
+/// `--gryt-accent-5` under `--gryt-accent-11`, carrying the avatar where
+/// there is one and the first letter where there is not.
+///
+/// Two gaps. A role never appears, because this client reads one role per
+/// member off the member list rather than a role registry, so there is
+/// nothing to offer that is not already a member or a channel. And a member
+/// with no avatar gets the letter rather than their generated face, which is
+/// the same `fallbackAvatarUrl` gap the rest of this port has.
+fn mention_suggestions(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let (hits, at, sigil, query) = {
+        let c = composer.read(cx);
+        let (sigil, query) = match c.mention_query() {
+            Some((sigil, query, _)) => (sigil, query),
+            None => return None,
+        };
+        (c.mentions(), c.highlighted(), sigil, query)
+    };
+    if hits.is_empty() {
+        return None;
+    }
+    let composer = composer.clone();
+    let title = if sigil == '#' { "Channels" } else { "Members" };
+
+    Some(
+        div()
+            .id("mention-autocomplete")
+            .absolute()
+            .bottom_full()
+            .left_0()
+            .right_0()
+            .mb(px(4.0))
+            .p(px(4.0))
+            .max_h(px(280.0))
+            .overflow_y_scroll()
+            .rounded(px(t::RADIUS_LG))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_6))
+            .shadow_lg()
+            // The heading shows before anything is typed, and goes once the
+            // list is a set of hits rather than the whole thing.
+            .children(query.is_empty().then(|| {
+                div()
+                    .pt_1()
+                    .px(px(10.0))
+                    .pb(px(2.0))
+                    .text_size(px(11.0))
+                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(t::NEUTRAL_9))
+                    .child(title.to_uppercase())
+            }))
+            .children(hits.iter().enumerate().map(|(ix, hit)| {
+                let composer = composer.clone();
+                let picture = (hit.kind == crate::mention_bar::Kind::Member)
+                    .then(|| view.avatar_url(&hit.id))
+                    .flatten()
+                    .and_then(|url| images::cache().get(&url));
+                div()
+                    .id(("mention-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .rounded(px(12.0))
+                            .overflow_hidden()
+                            .bg(rgb(t::ACCENT_5))
+                            .text_size(px(12.0))
+                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(t::ACCENT_11))
+                            .child(match picture {
+                                Some(image) => gpui::img(image)
+                                    .size_full()
+                                    .object_fit(gpui::ObjectFit::Cover)
+                                    .into_any_element(),
+                                None => hit.glyph().into_any_element(),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(2.0))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(hit.label())
+                            .children(hit.tag.as_deref().map(|tag| name_tag(tag, MD_BODY))),
+                    )
+                    .children(hit.hint.clone().map(|hint| {
+                        div()
+                            .flex_none()
+                            .text_size(px(12.0))
+                            .text_color(rgb(t::NEUTRAL_9))
+                            .child(hint)
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_mention(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
 /// `EmojiAutocomplete.tsx`: the shortcode list over the composer.
 /// `--gryt-neutral-2` behind a `--gryt-neutral-6` border at
 /// `--gryt-radius-lg`, 4px of padding, 280px tall at most, with a row of
@@ -3340,6 +3474,10 @@ pub fn pane(
                         .w_full()
                         .child(composer.clone())
                         .children(emoji_suggestions(composer, cx))
+                        // One list at a time: a `#` or an `@` at the caret
+                        // closes the shortcode one, which is what
+                        // `updateQueries` does by asking in that order.
+                        .children(mention_suggestions(composer, view, cx))
                         // `ComposerFormatBar` anchors to the box's top left,
                         // so it goes in the same relative wrapper.
                         .children(format_bar(composer, cx)),

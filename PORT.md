@@ -154,7 +154,14 @@ the size of the job is written down rather than discovered.
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
       `*` ambiguity it never has to think about had to be solved.
-- [ ] `MentionAutocomplete`
+- [x] `MentionAutocomplete` — the `@` and `#` lists over the composer, with
+      `ChatEditor`'s own `QUERY` rules: the sigil starts a word, a mention
+      takes spaces and a channel takes hyphens, and nothing opens in the
+      middle of a word. A pick writes `[@name](mention:id)`, which is the
+      format `mentionTokens.ts` already defined. Two gaps: a role never
+      appears, because this client reads one role per member rather than a
+      role registry; and a member with no avatar gets their initial rather
+      than a generated face.
 - [x] system rows — `MessageRow`'s joined and left lines
 - [ ] `MlsNoticeLine`, `NotEncryptedPopover`, `SecurityNoticeBanner`
 - [ ] `LocalHistoryProblem`, `UnreachableServer`, `ServerLoadingStates`
