@@ -435,7 +435,42 @@ the size of the job is written down rather than discovered.
 
 ## Client — voice and video
 
-- [ ] `VoiceView` — the whole thing, not only the tile grid
+- [x] `VoiceView` — the panel, with `voice_call.rs`, `voice_grip.rs` and
+      `fake_participants.rs` in Core.
+      This port drew the tiles as a band above the chat. The real one is a
+      panel beside it, so the band is gone and the panel is a pane of its own:
+      `--gryt-neutral-3` at `--gryt-radius-lg` with `p-3`, a header carrying
+      the channel name at 17px weight 800 and the count beside it, the grid
+      under that, and the call bar floating over the bottom 12px wider than
+      the panel on each side — at preset 1 it needs 334 of its 352.
+      `useAloneInCall` is in: the warning bar comes up at 30 seconds, Stay in
+      the call sets the count back to zero rather than to the warning, and
+      the call ends on the frame after "0s" is drawn.
+      `voiceGrip.ts` is ported whole, so the panel's width is the real
+      arithmetic: preset 1, the golden cut, full, hidden, with the chat's
+      200px floor under it. The drag handle itself is the `VoiceGrip` row;
+      the header button takes the grip's click for now.
+      `gridCapacity` and the "+N" tile are in, including the detail that the
+      tile costs a real person a slot.
+      Checked on the dev server: joined, then 4, 9 and 13 participants with
+      `fake`, the countdown at an SFU timeout of 25 seconds, and the grip
+      walked round its four stops.
+      `fakeParticipants.ts` came with it, because the grid changes shape at
+      counts a two-person test server never reaches. Dev only there and here.
+      The big one it turned up is in `findings/voice-view.md`: the default
+      tile layout is bento, so every branch this row ported is behind a
+      setting nobody has changed. That is the row under this one.
+- [ ] `lib/bentoLayout.ts` and `VoiceView`'s bento branch — the default tile
+      layout, 190 lines of shape-cost packing that gives a screen share six
+      times an avatar's weight. `voiceLayout.ts` was ported first and this was
+      never on the list, so the grid this client draws is the one somebody
+      sees after changing a setting. See `findings/voice-view.md`.
+- [ ] `VoiceView`'s screen-share half — `computeShareLayout`, `screenItems`,
+      the pinned share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`.
+      Needs a video surface, so it waits on the same thing as
+      `MessageAttachment`.
+- [ ] `VoiceView`'s dnd-kit reordering — dragging a tile to a new slot,
+      `rectSortingStrategy` and the drag preview.
 - [ ] `CallBubbles`, `CallPopout`, `IncomingCallCard`, `CallCapsuleFace`
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`

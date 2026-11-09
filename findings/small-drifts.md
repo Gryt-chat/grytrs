@@ -102,3 +102,18 @@ back, and visible everywhere else, since the phone and the web client share it.
 
 The emit is in now. The seeding belongs with `useUnreadTracker`, which has its
 own row.
+
+## The voice band was the grid with the panel taken off
+
+`chat::voice_view` drew the tiles as a strip above the message list, 260px
+tall, inside the chat pane. `VoiceView` is not that. It is a panel beside the
+chat with its own header, its own controls and a width the grip sets, and the
+tiles are the one part of it that was here.
+
+Nothing read wrong on screen, which is why it lasted: a row of avatars above
+a channel looks like a voice channel. What it could not do was tell you how
+many people were in the call, give you anything to press, or get out of the
+way of the chat.
+
+The band is gone and the panel is a pane now. The grid arithmetic inside it
+did not change.

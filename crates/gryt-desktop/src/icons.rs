@@ -42,6 +42,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/code-regular.svg", include_bytes!("../assets/icons/code-regular.svg")),
     ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
+    ("icons/corners-in-fill.svg", include_bytes!("../assets/icons/corners-in-fill.svg")),
+    ("icons/corners-out-fill.svg", include_bytes!("../assets/icons/corners-out-fill.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-six-vertical-fill.svg", include_bytes!("../assets/icons/dots-six-vertical-fill.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
@@ -148,6 +150,8 @@ pub const CODE_BOLD: &str = "icons/code-bold.svg";
 pub const CODE_REGULAR: &str = "icons/code-regular.svg";
 pub const COPY_FILL: &str = "icons/copy-fill.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
+pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";
+pub const CORNERS_OUT_FILL: &str = "icons/corners-out-fill.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";

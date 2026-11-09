@@ -207,9 +207,126 @@ pub fn compute_grid_layout(width: f32, height: f32, count: usize) -> GridLayout 
     }
 }
 
+/// The panel's own chrome: the controls float over the bottom of the grid,
+/// and a tile running full height would put a name behind the mute button.
+pub const CONTROLS_HEIGHT: f32 = 80.0;
+
+/// A pinned share caps the participant strip at six rather than asking the
+/// grid how many fit.
+pub const SHARE_STRIP_MAX_SLOTS: usize = 6;
+
+/// The picture-in-picture tile is an absolute size, not a fraction.
+pub const PIP_WIDTH: f32 = 235.0;
+pub const PIP_HEIGHT: f32 = 132.0;
+pub const PIP_INSET: f32 = 16.0;
+pub const PIP_RADIUS: f32 = 12.0;
+
+/// `gridCapacity`: how many tiles fit before they stop being readable. The
+/// search runs upward and keeps the last count whose tiles cleared
+/// `MIN_READABLE_TILE_HEIGHT`, which is not the same as the first that failed
+/// — a taller row can appear again when the column count changes.
+pub fn grid_capacity(width: f32, height: f32, count: usize) -> usize {
+    if width <= 0.0 || height <= 0.0 {
+        return count;
+    }
+    let mut capacity = 1;
+    for k in 1..=count.min(49) {
+        if compute_grid_layout(width, height, k).tile_height >= MIN_READABLE_TILE_HEIGHT {
+            capacity = k;
+        }
+    }
+    capacity
+}
+
+/// What ends up in the grid once everybody does not fit: the last slot
+/// becomes the "+N" tile, so one real person makes way for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slots {
+    /// How many people are drawn as themselves.
+    pub visible: usize,
+    /// How many the "+N" tile stands for. Zero means no overflow tile.
+    pub hidden: usize,
+    /// Tiles laid out, the overflow one included.
+    pub laid_out: usize,
+}
+
+/// `overflows` / `visiblePeople` / `hiddenCount` / `laidOutItems` in one.
+/// `in_popout` lays everyone out instead, as the Popout board does.
+pub fn plan_slots(count: usize, capacity: usize, in_popout: bool) -> Slots {
+    if in_popout || count <= capacity {
+        return Slots { visible: count, hidden: 0, laid_out: count };
+    }
+    // `Math.max(1, capacity - 1)`: one person is always drawn, even where the
+    // "+N" tile would otherwise take the only slot.
+    let visible = capacity.saturating_sub(1).max(1);
+    Slots { visible, hidden: count - visible, laid_out: visible + 1 }
+}
+
+/// The grid's own box, once the panel's padding and the floating controls are
+/// taken off. `in_popout` has no bar under the tiles and sits 8px from its
+/// window's edge.
+pub fn grid_area(width: f32, height: f32, in_popout: bool) -> (f32, f32, f32, f32) {
+    let padding = if in_popout { 8.0 } else { GRID_PADDING };
+    let controls = if in_popout { padding } else { CONTROLS_HEIGHT };
+    (
+        (width - 2.0 * padding).max(0.0),
+        (height - controls - padding).max(0.0),
+        padding,
+        controls,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capacity_is_the_last_count_that_stayed_readable() {
+        // A 352-wide panel, preset 1, with the grid area it leaves.
+        let (w, h, _, _) = grid_area(352.0, 700.0, false);
+        let fits = grid_capacity(w, h, 20);
+        assert!(fits >= 1 && fits <= 20, "{fits}");
+        // Every count up to it clears the floor.
+        assert!(compute_grid_layout(w, h, fits).tile_height >= MIN_READABLE_TILE_HEIGHT);
+    }
+
+    #[test]
+    fn a_box_with_no_room_takes_everyone_rather_than_nobody() {
+        assert_eq!(grid_capacity(0.0, 400.0, 9), 9);
+        assert_eq!(grid_capacity(400.0, 0.0, 9), 9);
+    }
+
+    #[test]
+    fn the_overflow_tile_takes_a_real_slot() {
+        assert_eq!(plan_slots(4, 9, false), Slots { visible: 4, hidden: 0, laid_out: 4 });
+        // Ten people into nine slots: eight faces and a "+2".
+        assert_eq!(plan_slots(10, 9, false), Slots { visible: 8, hidden: 2, laid_out: 9 });
+        // One slot still draws one person, with the tile beside it.
+        assert_eq!(plan_slots(5, 1, false), Slots { visible: 1, hidden: 4, laid_out: 2 });
+    }
+
+    #[test]
+    fn the_popout_lays_everyone_out() {
+        assert_eq!(plan_slots(30, 4, true), Slots { visible: 30, hidden: 0, laid_out: 30 });
+    }
+
+    #[test]
+    fn the_grid_area_leaves_room_for_the_bar() {
+        let (w, h, pad, controls) = grid_area(352.0, 700.0, false);
+        assert_eq!((pad, controls), (GRID_PADDING, CONTROLS_HEIGHT));
+        assert_eq!(w, 352.0 - 32.0);
+        assert_eq!(h, 700.0 - 80.0 - 16.0);
+        // The popout drops the bar and tightens the padding.
+        let (_, h, pad, controls) = grid_area(352.0, 700.0, true);
+        assert_eq!((pad, controls), (8.0, 8.0));
+        assert_eq!(h, 700.0 - 16.0);
+    }
+
+    #[test]
+    fn a_box_smaller_than_its_own_chrome_is_empty_rather_than_negative() {
+        let (w, h, _, _) = grid_area(10.0, 10.0, false);
+        assert_eq!((w, h), (0.0, 0.0));
+    }
 
     #[test]
     fn the_short_row_is_at_the_top() {

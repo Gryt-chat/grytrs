@@ -92,6 +92,14 @@ emits one span per leaf so they never overlap, which is why nesting works.
 installs, and the default is `NullHttpClient`. `images.rs` fetches with
 `gryt_core::http` instead and hands GPUI the bytes.
 
+## `json!` has a 128-step recursion limit
+
+`serde_json::json!` expands recursively, so one big object literal runs out
+before it is obviously big. `debug.rs` builds the whole shared state as a
+single literal and hit it at around thirty keys, with an error naming a nested
+`map` five keys earlier rather than the literal itself.
+`#![recursion_limit = "256"]` on the crate is the fix.
+
 ## A Rust rebuild relinks the exe
 
 There is no hot reload wired here, so the running window has to go first or the
