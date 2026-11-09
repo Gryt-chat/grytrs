@@ -1839,8 +1839,26 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Phosphor's. They're Gryt's own from `lib/brandIcons.tsx`, copied into
       `assets/icons/brand-*.svg` and listed in `icons::BRANDS`. Checked the
       page with `usersettings support`.
+- [x] `hotkeySettings`, with `lib/hotkeys.ts`'s combo grammar as
+      `hotkeys.rs` in Core and the bindings in the desktop crate's
+      `hotkeys.rs`. Gryt ships with every hotkey unset, so the port does
+      too: its own Ctrl+Shift+M and Ctrl+Shift+D are gone. The page shows
+      Toggle mute, Toggle deafen and Disconnect, each with its combo in a
+      mono chip ("Not set", or "Ctrl + K"), Edit and Clear. Edit listens and
+      the next key press becomes the combo, while Escape cancels. A combo
+      turns into a window key binding, rebuilt with the composer's on every
+      change. Disconnect is a new action that leaves the voice channel. 3
+      tests. `node scripts/gq.mjs hotkey listen|set|clear <action>`, and
+      `press <keystroke>` sends a key through the window. Checked it end to
+      end: Ctrl+K caught as the mute combo, then mute and unmute, and the
+      old Ctrl+Shift+M doing nothing.
+      Blocked in part. GPUI has no global shortcut, so the hotkeys only work
+      while the window has focus, where Gryt's work in the background. Mouse
+      buttons can't be bound, and a modifier on its own isn't caught. Push
+      to Talk Key isn't there, since the port has no push-to-talk mode. The
+      bindings live in memory and go when the window closes.
 - [ ] the rest: `securitySettings`,
-      `hotkeySettings`, `desktopSettings`, `advancedSettings`,
+      `desktopSettings`, `advancedSettings`,
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
       `watchedPrograms`, `aboutSettings`, `howItWorks`. `gameDetectPrompt`
       was ported with its own row.
