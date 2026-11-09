@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod display;
 mod notify_prefs;
 mod user_menu;
 mod confirm_dialog;
@@ -1332,6 +1333,13 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Display(rest) => {
+                    if let [font, emoji] = rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        display::set_chat_font(font.parse().unwrap_or(16));
+                        display::set_emoji_size(emoji.parse().unwrap_or(64));
+                        self.shared.lock().expect("ui state").revision += 1;
+                    }
+                }
                 R::Notify(rest) => {
                     use gryt_core::notification_prefs::{Level, Scope};
                     let host = self.shared.lock().expect("ui state").host.clone();

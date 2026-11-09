@@ -73,14 +73,14 @@ fn block(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let line = blk.line.clone();
+    // `--chat-font-size`, which the headings and code are ems of.
+    let em = crate::display::chat_font();
     let size = match blk.kind {
-        // 1.4em, 1.2em, 1.1em of 16.
-        Kind::Heading(1) => 22.4,
-        Kind::Heading(2) => 19.2,
-        Kind::Heading(_) => 17.6,
-        // 0.85em.
-        Kind::Code => 13.6,
-        _ => MD_BODY,
+        Kind::Heading(1) => em * 1.4,
+        Kind::Heading(2) => em * 1.2,
+        Kind::Heading(_) => em * 1.1,
+        Kind::Code => em * 0.85,
+        _ => em,
     };
     let text = StyledText::new(line.text.clone())
         .with_highlights(line.highlights.clone())
@@ -142,7 +142,7 @@ fn block(
         // border at `--gryt-radius-md`, `10px 12px`.
         Kind::Code => div()
             .w_full()
-            .my(px(MD_UNIT * 0.5))
+            .my(px(em * 0.5))
             .px(px(12.0))
             .py(px(10.0))
             .rounded(px(t::RADIUS_MD))
@@ -155,7 +155,7 @@ fn block(
         // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
         Kind::Quote => div()
             .flex()
-            .my(px(MD_UNIT * 0.5))
+            .my(px(em * 0.5))
             .child(div().w(px(3.0)).flex_none().bg(rgb(t::ACCENT_9)))
             .child(
                 div()
@@ -174,20 +174,20 @@ fn block(
                     .flex_none()
                     .w(px(12.0))
                     .ml(px(-12.0))
-                    .text_size(px(MD_BODY))
+                    .text_size(px(em))
                     .text_color(rgb(t::NEUTRAL_12))
                     .child("\u{2022}"),
             )
             .child(row.flex_1().min_w(px(0.0)).child(body))
             .into_any_element(),
         Kind::Heading(level) => row
-            .mt(px(MD_UNIT
+            .mt(px(em
                 * match level {
                     1 => 1.25,
                     2 => 1.0,
                     _ => 0.75,
                 }))
-            .mb(px(MD_UNIT * 0.25))
+            .mb(px(em * 0.25))
             .child(body)
             .into_any_element(),
         Kind::Body => row.child(body).into_any_element(),
@@ -2423,12 +2423,20 @@ fn row_inner(
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let lines: Vec<AnyElement> = if !draws_text {
         Vec::new()
+    } else if crate::emoji::is_emoji_only(m.body()) {
+        // `.emoji-only`: the whole message at the standalone emoji size.
+        let size = crate::display::emoji_size();
+        vec![div()
+            .text_size(px(size))
+            .line_height(px(size * 1.25))
+            .child(crate::emoji::shortcodes(m.body().trim()).into_owned())
+            .into_any_element()]
     } else if markdown::is_plain(&marked) {
         marked
             .lines()
             .map(|line| {
                 div()
-                    .text_size(px(MD_BODY))
+                    .text_size(px(crate::display::chat_font()))
                     .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
                     .child(line.to_string())
                     .into_any_element()
