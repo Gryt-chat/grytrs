@@ -113,8 +113,8 @@ that answers with something unexpected doesn't read as open.
 
 ## What the port left out
 
-The copy button writes nothing to the clipboard here. The name field draws
-its text rather than taking the caret, so the debug socket types into it.
+The name field draws its text rather than taking the caret, so the debug
+socket types into it.
 
 ## One thing the port changed
 

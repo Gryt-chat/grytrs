@@ -1088,6 +1088,7 @@ impl Client {
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
+                R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Hook(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
@@ -3158,6 +3159,20 @@ impl Client {
         toasts::push(
             &mut st,
             toasts::line("webhook-copied", gryt_core::webhooks::COPIED, toasts::Tone::Good, now_ms()),
+        );
+    }
+
+    /// The claim token, which the server never sends again.
+    pub fn copy_bot_token(&self, cx: &mut Context<Self>) {
+        let token = self.shared.lock().expect("ui state").bot_token.clone();
+        let Some((_, token)) = token else {
+            return;
+        };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(token));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(
+            &mut st,
+            toasts::line("bot-copied", gryt_core::bots::COPIED, toasts::Tone::Good, now_ms()),
         );
     }
 

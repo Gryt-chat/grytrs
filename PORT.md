@@ -1223,8 +1223,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       granted pair ticked and dead, Welcomebot's three, the claim token
       card, and the answered list with its truncated ids and "waiting to be
       deployed". See `findings/bots.md`.
-      Two gaps. The copy button writes nothing to the clipboard, and the
-      name field draws its text rather than taking the caret.
+      One gap. The name field draws its text rather than taking the caret.
+      The copy button writes the token to the clipboard, which came with
+      the webhooks row.
 - [x] `ServerWebhooksTab` as `webhooks.rs` in Core and in the client.
       The one settings tab on HTTP. It calls `GET`, `POST`, `PATCH` and
       `DELETE` on `/api/webhooks`. A REST answer is the webhook itself, so

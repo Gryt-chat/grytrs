@@ -4,8 +4,7 @@
 //! claim token when there is one, then three sections: what is waiting, the
 //! register form, and what has been answered.
 //!
-//! Two gaps. The copy button writes nothing to the clipboard here, and the
-//! name field draws its text rather than taking the caret.
+//! One gap. The name field draws its text rather than taking the caret.
 
 use std::collections::BTreeSet;
 
@@ -180,7 +179,14 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                                 .rounded(px(t::RADIUS_CONTROL))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                                .child(icons::icon(icons::COPY_BOLD, 14.0, t::TEXT)),
+                                .child(icons::icon(icons::COPY_BOLD, 14.0, t::TEXT))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.copy_bot_token(cx);
+                                        cx.notify();
+                                    }),
+                                ),
                         )
                         .child(
                             ui::button("bot-token-ok", ui::Tone::Ghost, ui::Size::XSmall)
