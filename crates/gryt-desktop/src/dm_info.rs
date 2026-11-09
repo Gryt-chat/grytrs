@@ -185,7 +185,7 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
         .rounded(px(20.0))
         // GPUI has no gradient on a div, so this is the 135° ramp's middle.
         .bg(rgb(t::mix(t::ACCENT_9, t::NEUTRAL_3, 0.22)))
-        .child(disc(view, &who.server_user_id, name, 48.0))
+        .child(disc(view, &who.server_user_id, name, who.avatar_worn.as_deref(), 48.0))
         .child(
             div()
                 .flex()
@@ -302,7 +302,7 @@ fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
         .relative()
         .flex()
         .flex_none()
-        .child(disc(view, &m.id, &m.name, CARD_FACE))
+        .child(disc(view, &m.id, &m.name, m.worn.as_deref(), CARD_FACE))
         .child(
             div()
                 .absolute()
@@ -324,8 +324,8 @@ fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
 /// `resolveAvatarSrc` draws an owl when there is no file. `@gryt/owl` is a
 /// TypeScript package this crate does not carry, so a letter on the member's
 /// own colour stands in — the same stand-in the list's rows use.
-fn disc(view: &Shared, id: &str, name: &str, size: f32) -> AnyElement {
-    match view.avatar_url(id).and_then(|url| images::cache().get(&url)) {
+fn disc(view: &Shared, id: &str, name: &str, worn: Option<&str>, size: f32) -> AnyElement {
+    match crate::owls::designed_for(name, worn).or_else(|| view.avatar_url(id).and_then(|url| images::cache().get(&url))) {
         Some(image) => img(image)
             .flex_none()
             .size(px(size))
@@ -663,7 +663,7 @@ fn member_row(view: &Shared, p: &Participant) -> AnyElement {
                 .relative()
                 .flex()
                 .flex_none()
-                .child(disc(view, &p.server_user_id, &name, 32.0))
+                .child(disc(view, &p.server_user_id, &name, p.avatar_worn.as_deref(), 32.0))
                 .children(presence.clone().map(|s| {
                     div()
                         .absolute()

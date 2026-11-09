@@ -50,9 +50,8 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .gap_3()
                     .child(
-                        match view
-                            .avatar_url(&call.from_id)
-                            .and_then(|url| images::cache().get(&url))
+                        match crate::owls::designed_for(&call.from_nickname, view.worn_of(&call.from_id))
+                            .or_else(|| view.avatar_url(&call.from_id).and_then(|url| images::cache().get(&url)))
                         {
                             Some(image) => img(image)
                                 .flex_none()

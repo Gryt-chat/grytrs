@@ -212,9 +212,8 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
         return crate::group_face::face(view, c, FACE);
     }
 
-    let disc = match view
-        .avatar_url(&who.server_user_id)
-        .and_then(|url| images::cache().get(&url))
+    let disc = match crate::owls::designed_for(&who.nickname, who.avatar_worn.as_deref())
+        .or_else(|| view.avatar_url(&who.server_user_id).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()
