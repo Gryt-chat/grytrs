@@ -52,6 +52,10 @@ pub enum Action {
 pub enum Event {
     Ready,
     Channels(Vec<Channel>),
+    /// `sidebar_items`: the folders, separators and spacers the channel
+    /// column is drawn from. A server that sends none has the channel list
+    /// for a sidebar, which is what the port did until now.
+    Sidebar(Vec<crate::sidebar::Item>),
     Members(Vec<Member>),
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
@@ -682,6 +686,9 @@ impl Session {
         };
 
         let mut out = Vec::new();
+        if !details.sidebar_items.is_empty() {
+            out.push(Action::Event(Event::Sidebar(details.sidebar_items)));
+        }
         if !details.channels.is_empty() {
             out.push(Action::Event(Event::Channels(details.channels)));
         }

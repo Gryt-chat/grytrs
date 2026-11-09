@@ -121,6 +121,11 @@ pub struct Details {
     pub sfu_host: Option<String>,
     #[serde(default)]
     pub channels: Vec<Channel>,
+    /// The sidebar as it is stored: flat, with folders, separators and
+    /// spacers beside the channels. Absent on a server old enough not to
+    /// have any, where the channel list is the sidebar.
+    #[serde(default)]
+    pub sidebar_items: Vec<crate::sidebar::Item>,
     #[serde(default)]
     pub error: Option<String>,
 }
