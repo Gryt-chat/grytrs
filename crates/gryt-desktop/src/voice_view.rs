@@ -5,6 +5,7 @@
 //! controls floating over the grid. The band was the grid with nothing around
 //! it, so the panel is this row and the band is gone.
 //!
+//!
 //! Geometry. The panel is `--gryt-neutral-3` at `--gryt-radius-lg` with
 //! `p-3`. The header is `h-10 shrink-0 items-baseline gap-2.5 px-2 pt-2`,
 //! with the channel name at 17px weight 800 and the count at 13px on
@@ -16,13 +17,15 @@
 //! button. The bar itself reaches 12px past the panel's padding on each side,
 //! since at preset 1 it needs 334 of its 352.
 //!
-//! Four things are not here, each with a row of its own. The bento rule is
-//! the default tile layout and `lib/bentoLayout.ts` has not been ported, so
-//! this draws the `meet` grid the port already had — `findings/voice-view.md`
-//! has what that means. `FocusedVideoView`, screen shares and the dnd-kit
-//! reordering are their own rows. And `Controls` is `packages/webRTC`'s, so
-//! the bar here carries the three buttons this client already has rather than
-//! the camera and share controls.
+//! Both tile rules are here. `voiceTileLayout` is `"bento"` out of the box, so
+//! that is what the panel draws unless `tiles meet` says otherwise on the
+//! debug socket, and the `meet` grid stays for the setting that picks it.
+//!
+//! Three things are not here, each with a row of its own.
+//! `FocusedVideoView`, screen shares and the dnd-kit reordering. And
+//! `Controls` is `packages/webRTC`'s, so the bar here carries the three
+//! buttons this client already has rather than the camera and share
+//! controls.
 
 use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
 
@@ -231,11 +234,19 @@ fn grid(view: &Shared, here: &[Tile], width: f32, cx: &mut Context<Client>) -> A
     let box_h = (WINDOW_HEIGHT - CHROME_ABOVE).max(0.0);
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(width - 24.0, box_h, false);
+    // `gridCapacity` is asked even under bento, which is the one place the
+    // two rules meet: how many tiles fit is decided by the grid search and
+    // then handed to the packer.
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len());
     let slots = voice_layout::plan_slots(here.len(), capacity, false);
 
+    if view.tile_layout == TileLayout::Bento {
+        return bento(view, here, &slots, usable_w, area_h, padding, controls, cx);
+    }
+
     // `isHeroPip`: two people, nothing shared, so the one you are talking to
-    // gets the stage and you get the corner.
+    // gets the stage and you get the corner. Not under bento, which packs
+    // them itself.
     if slots.laid_out == 2 && here.len() == 2 {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
@@ -274,6 +285,87 @@ fn grid(view: &Shared, here: &[Tile], width: f32, cx: &mut Context<Client>) -> A
         .children(rows)
         .into_any_element()
 }
+
+/// `voiceTileLayout`. Bento out of the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TileLayout {
+    #[default]
+    Bento,
+    Meet,
+}
+
+/// `computeBentoLayout` over the same slots the grid would take. Every tile
+/// here is an avatar: a camera needs a live video track and a share needs a
+/// picture, and neither is wired in this client yet, so the kinds that carry
+/// weight never appear. What the rule still decides is the packing — rows of
+/// different sizes rather than one box per row.
+#[allow(clippy::too_many_arguments)]
+fn bento(
+    view: &Shared,
+    here: &[Tile],
+    slots: &voice_layout::Slots,
+    usable_w: f32,
+    area_h: f32,
+    padding: f32,
+    controls: f32,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    use gryt_core::bento_layout as bento;
+    let mut items: Vec<bento::Item> = here
+        .iter()
+        .take(slots.visible)
+        .map(|m| bento::Item {
+            id: m.id.clone(),
+            kind: bento::Kind::Avatar,
+            ratio: None,
+        })
+        .collect();
+    if slots.hidden > 0 {
+        // `OVERFLOW_ITEM_ID`: no client behind it, so it falls through to an
+        // avatar tile there too.
+        items.push(bento::Item {
+            id: OVERFLOW_ITEM_ID.to_string(),
+            kind: bento::Kind::Avatar,
+            ratio: None,
+        });
+    }
+    let rects = bento::compute(
+        &items,
+        usable_w as f64,
+        area_h as f64,
+        voice_layout::GRID_GAP as f64,
+    );
+
+    div()
+        .relative()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_hidden()
+        .pt(px(padding))
+        .px(px(padding))
+        .pb(px(controls))
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .children(rects.into_iter().map(|r| {
+                    let (w, h) = (r.width as f32, r.height as f32);
+                    let inner = match here.iter().find(|m| m.id == r.id) {
+                        Some(m) => tile(view, m, w, h, None, cx),
+                        None => overflow(slots.hidden, w, h),
+                    };
+                    div()
+                        .absolute()
+                        .left(px(r.x as f32))
+                        .top(px(r.y as f32))
+                        .child(inner)
+                })),
+        )
+        .into_any_element()
+}
+
+/// Not a client id — the "+N" tile standing in for everyone past the cap.
+const OVERFLOW_ITEM_ID: &str = "overflow:more";
 
 /// The hero takes a one-tile grid so its shape is the ordinary one, and the
 /// PiP anchors to the box rather than to the hero's own corner.

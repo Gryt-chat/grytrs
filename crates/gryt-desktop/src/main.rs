@@ -200,6 +200,8 @@ pub struct Shared {
     /// field rather than `menu`'s, because the two draw different items and a
     /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
+    /// `voiceTileLayout`, which is `"bento"` out of the box.
+    pub tile_layout: voice_view::TileLayout,
     /// `voiceGrip`: where the call panel's grip has put it.
     pub voice_stop: gryt_core::voice_grip::Stop,
     /// How long this window has been the only one in the call, in whole
@@ -750,6 +752,13 @@ impl Client {
                     self.set_fake_participants(count, muted);
                 }
                 R::Grip => self.cycle_voice_stop(voice_view::ROOM),
+                R::Tiles(which) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.tile_layout = match which.trim() {
+                        "meet" => voice_view::TileLayout::Meet,
+                        _ => voice_view::TileLayout::Bento,
+                    };
+                }
                 R::Alone(rest) => {
                     let secs: Option<i64> = rest.trim().parse().ok();
                     let mut st = self.shared.lock().expect("ui state");

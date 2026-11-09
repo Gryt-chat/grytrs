@@ -80,3 +80,44 @@ is full or hidden, nothing between.
 So a window narrow enough never shows the two side by side, and the preset the
 person picked is remembered rather than discarded — it comes back when the
 window widens.
+
+## The bento rule and the grid rule disagree about how many tiles fit
+
+`capacity` is `gridCapacity(usableWidth, gridAreaHeight, ...)` whatever
+`voiceTileLayout` says. Under bento that number comes from a search over
+`computeGridLayout`'s equal-row grid, and is then handed to a packer that
+lays tiles out by a different rule.
+
+So the bento layout draws exactly as many tiles as the meet grid would have
+had room for, not as many as it has room for itself. The two rules only touch
+at this one number, and nothing checks that they agree.
+
+## A lone tile is not clamped unless the box is an unusable shape
+
+`clampShapes` only shrinks past 16:9 or 9:16. One person in an 800x600 panel
+gets the whole 800x600, which is 4:3 — inside both limits, so the tile stays
+full bleed rather than being pulled to a camera's shape.
+
+The shape a kind "wants" is only used to divide a line between tiles. With one
+tile there is nothing to divide, so `shapeOf` never comes into it. A phone
+camera on its own comes out 4:3, not tall.
+
+## A zero ratio falls through to the kind's own shape
+
+`shapeOf` is `item.ratio || TARGET[item.kind]`. A camera that reports
+`width: 0` from `getSettings()` — which happens before the first frame —
+gets 16:9 rather than a division by zero. Modelling `ratio` as an optional
+number in a language without falsy zero loses that, so the port checks for it
+explicitly.
+
+## How this port is checked against the real rule
+
+`computeBentoLayout` searches a few hundred candidate splits and scores each
+by summed logarithms, so which one wins can turn on the last few bits. Hand
+assertions would only say the output is plausible.
+
+`scripts/bento-fixture.ts` runs the real TypeScript under Node — version 24
+strips the types itself, and the file imports nothing — and prints every rect
+for 24 cases. `crates/gryt-core/tests/fixtures/bento.json` is that output, and
+the Rust is asserted against it to six decimals. Two of the hand-written tests
+written first were wrong; the fixture was right.

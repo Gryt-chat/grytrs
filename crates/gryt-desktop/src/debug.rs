@@ -39,6 +39,7 @@ pub enum Request {
     Fake(String),
     Alone(String),
     Grip,
+    Tiles(String),
     Hide(String),
     NewChannel(String),
     Create(String),
@@ -160,6 +161,7 @@ fn snapshot(st: &Shared) -> Value {
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
         "voiceStop": format!("{:?}", st.voice_stop),
+        "tileLayout": format!("{:?}", st.tile_layout),
         "aloneCountdown": st.alone_countdown,
         "rowMenu": st.row_menu.as_ref().map(|m| json!({
             "itemId": m.item_id, "channelId": m.channel_id,
@@ -332,6 +334,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "alone" => send(Request::Alone(rest.trim().into())),
         // grip: the call panel's next stop
         "grip" => send(Request::Grip),
+        // tiles bento|meet: voiceTileLayout, which is bento out of the box
+        "tiles" => send(Request::Tiles(rest.trim().into())),
         // hide <conversation id> [name]: hide it with the Undo toast
         "hide" => send(Request::Hide(rest.trim().into())),
         // newchannel [chat|voice|forum|automated] [folder id]

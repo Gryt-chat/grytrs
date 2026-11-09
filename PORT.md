@@ -460,11 +460,32 @@ the size of the job is written down rather than discovered.
       The big one it turned up is in `findings/voice-view.md`: the default
       tile layout is bento, so every branch this row ported is behind a
       setting nobody has changed. That is the row under this one.
-- [ ] `lib/bentoLayout.ts` and `VoiceView`'s bento branch — the default tile
-      layout, 190 lines of shape-cost packing that gives a screen share six
-      times an avatar's weight. `voiceLayout.ts` was ported first and this was
-      never on the list, so the grid this client draws is the one somebody
-      sees after changing a setting. See `findings/voice-view.md`.
+- [x] `lib/bentoLayout.ts` and `VoiceView`'s bento branch, as
+      `bento_layout.rs` in Core. The default tile layout: 190 lines that
+      search a few hundred candidate splits and score each one by how far
+      every tile lands from the shape it wants, so a share gets six times an
+      avatar's weight and a camera three.
+      Ported line for line, in `f64` where the rest of the layout code is
+      `f32`, because the winner is often a near-tie decided by summed
+      logarithms.
+      Checked against the real thing rather than by hand.
+      `scripts/bento-fixture.ts` runs Gryt's own TypeScript under Node — 24
+      strips the types itself and the file imports nothing — and prints
+      every rect for 24 cases into
+      `crates/gryt-core/tests/fixtures/bento.json`, which the Rust is
+      asserted against to six decimals. Two hand-written tests written first
+      were wrong and the fixture was right, which is the argument for doing
+      it this way.
+      `voiceTileLayout` is a field now, bento by default as it is there, with
+      `tiles bento|meet` on the debug socket. Checked on the dev server at 9
+      and 13 participants: the bento pack puts nine in four pairs and a wider
+      last tile where the meet grid puts the short row on top.
+      Every tile is an avatar for now — a camera needs a live video track
+      and a share needs a picture, so the kinds that carry weight cannot
+      appear until those rows land. The packing is the part that is live.
+      One more in `findings/voice-view.md`: `capacity` comes from
+      `gridCapacity` whatever the setting says, so the bento layout draws as
+      many tiles as the *meet* grid had room for.
 - [ ] `VoiceView`'s screen-share half — `computeShareLayout`, `screenItems`,
       the pinned share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`.
       Needs a video surface, so it waits on the same thing as
