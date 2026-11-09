@@ -278,6 +278,9 @@ struct Client {
     routed: bool,
     /// Variable row heights, so this is `list` rather than `uniform_list`.
     messages: ListState,
+    /// `UnreadScroller` measures where its rows sit. This is what it measures
+    /// against: the channel list's own scroller.
+    channels: gpui::ScrollHandle,
     /// What `messages` has been told about, so the splice each frame is the
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
@@ -737,6 +740,28 @@ impl Client {
         }
     }
 
+    /// `goToNext`: the first channel with something waiting on that side, or
+    /// the nearest one. The real one scrolls it into view; this opens it,
+    /// because a sidebar of three rows has nowhere to scroll to.
+    fn jump_to_unread(&self, above: bool) {
+        let target = {
+            let st = self.shared.lock().expect("ui state");
+            let mut waiting: Vec<String> = st
+                .channels
+                .iter()
+                .filter(|c| st.unread.get(&c.id).copied().unwrap_or(0) > 0)
+                .map(|c| c.id.clone())
+                .collect();
+            if above {
+                waiting.reverse();
+            }
+            waiting.into_iter().next()
+        };
+        if let Some(id) = target {
+            self.open_channel(&id);
+        }
+    }
+
     fn open_channel(&self, id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
@@ -849,7 +874,107 @@ impl Client {
 /// `SIDEBAR_WIDTH_PX` is 200, the column is `flex flex-col h-full w-full
 /// items-center gap-4`, the header is a `Surface`, and the scroller inside is
 /// `padding: 2px 6px` so a row growing on hover is not clipped.
-fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+/// `UnreadScroller.tsx`: a pill on each side where a channel with something
+/// waiting is out of view. Measured the way `rowsOn` measures: a row is off
+/// the top when its middle is above the scroller's top edge, and off the
+/// bottom when its middle is below the bottom edge.
+///
+/// `data-activity` on a row is its mention count, set when the channel has
+/// unread or mentions. Nothing counts mentions per channel on this client
+/// yet, so every row is zero and the pill reads "New activity" in
+/// `--gryt-unread` — which is the real one's own case for an unread channel
+/// with no mention in it.
+///
+/// The fade over each end is a `mask-image` there. GPUI paints no mask, so
+/// the pill is all of it here.
+fn waiting(scroll: &gpui::ScrollHandle, view: &Shared, above: bool) -> Option<usize> {
+    let viewport = scroll.bounds();
+    let mut found: Option<usize> = None;
+    for (ix, c) in view.channels.iter().enumerate() {
+        if view.unread.get(&c.id).copied().unwrap_or(0) == 0 {
+            continue;
+        }
+        let Some(row) = scroll.bounds_for_item(ix) else { continue };
+        if row.size.height <= px(0.0) {
+            continue;
+        }
+        let middle = row.origin.y + row.size.height / 2.0;
+        let off = if above {
+            middle < viewport.origin.y
+        } else {
+            middle > viewport.bottom()
+        };
+        if !off {
+            continue;
+        }
+        // `mentionsIn(row)`. Zero for every row here, so the sum is zero and
+        // the pill says "New activity".
+        let mentions = 0usize;
+        *found.get_or_insert(0) += mentions;
+    }
+    found
+}
+
+/// `Pill`: `--gryt-neutral-3` behind a `--gryt-neutral-6` border at the pill
+/// radius, `px-3.5 py-1.5`, 12px, with a 12px arrow on the side it points to.
+fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::AnyElement {
+    let label = if mentions > 0 {
+        format!("{mentions} {}", if mentions == 1 { "mention" } else { "mentions" })
+    } else {
+        "New activity".to_string()
+    };
+    let colour = if mentions > 0 { t::ACCENT_11 } else { t::UNREAD };
+    let arrow = icons::icon(
+        if above { icons::ARROW_UP_BOLD } else { icons::ARROW_DOWN_BOLD },
+        12.0,
+        t::NEUTRAL_12,
+    );
+    let body = div()
+        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(colour))
+        .child(label);
+    let pill = div()
+        .id(if above { "unread-above" } else { "unread-below" })
+        .absolute()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .px(px(14.0))
+        .py(px(6.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .bg(rgb(t::NEUTRAL_3))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::NEUTRAL_12))
+        .shadow_lg()
+        .cursor_pointer();
+    let pill = if above { pill.top(px(8.0)) } else { pill.bottom(px(8.0)) };
+    let pill = if above {
+        pill.child(arrow).child(body)
+    } else {
+        pill.child(body).child(arrow)
+    };
+    pill.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _, _, cx| {
+            this.jump_to_unread(above);
+            cx.notify();
+        }),
+    )
+    .into_any_element()
+}
+
+fn sidebar(
+    view: &Shared,
+    scroll: gpui::ScrollHandle,
+    cx: &mut Context<Client>,
+) -> impl IntoElement {
+    // Before the list, because the row closure takes `cx` with it.
+    let pill_above = waiting(&scroll, view, true).map(|n| unread_pill(true, n, cx));
+    let pill_below = waiting(&scroll, view, false).map(|n| unread_pill(false, n, cx));
     let open = view.open.clone();
     let unread = view.unread.clone();
     let in_voice = view.in_voice.clone();
@@ -926,8 +1051,19 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                 ),
         )
         .child(
+            // The scroller, with its pills over it. They are children of the
+            // wrapper rather than of the list, so scrolling does not move
+            // them, and they come after it so they paint on top.
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .child(
             div()
                 .id("channels")
+                .track_scroll(&scroll)
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -990,6 +1126,9 @@ fn sidebar(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                         }),
                     )
                 })),
+                )
+                .children(pill_above)
+                .children(pill_below),
         )
 }
 
@@ -1710,7 +1849,7 @@ impl Render for Client {
                     .child(card)
             }))
             .child(rail)
-            .child(sidebar(&view, cx))
+            .child(sidebar(&view, self.channels.clone(), cx))
             .child(chat)
             .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
             .children(panel)
@@ -2163,6 +2302,7 @@ fn main() {
                     real_voice,
                     routed: false,
                     messages: ListState::new(0, ListAlignment::Bottom, px(400.0)),
+                    channels: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     composer,
