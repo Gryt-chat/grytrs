@@ -86,6 +86,7 @@ pub enum Request {
     Notify(String),
     Display(String),
     Volume(String),
+    Animate(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -180,6 +181,7 @@ fn snapshot(st: &Shared) -> Value {
         "subject": st.subject,
         "role": st.role,
         "permissions": st.permissions.len(),
+        "frames": crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed),
         "unreadCounts": st.unread.clone(),
         "mentionCounts": st.mentions.clone(),
         "mayHere": json!({
@@ -627,6 +629,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "display" => send(Request::Display(rest.trim().into())),
         // volume <member id> <0..200>
         "volume" => send(Request::Volume(rest.trim().into())),
+        // animate <ms>: redraw every frame for that long, to measure the rate
+        "animate" => send(Request::Animate(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
