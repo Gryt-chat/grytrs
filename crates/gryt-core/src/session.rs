@@ -482,6 +482,9 @@ pub enum Command {
     Heartbeat,
     /// `server:join` again, for a server waiting on a moderator.
     Rejoin,
+    /// An event the app hands itself, as if the server had sent it. The dev
+    /// fakes use it so the real handler runs; nothing goes out.
+    Deliver(Box<Event>),
     /// Round trip, answered by `diagnostics:pong` carrying our own t0 back.
     Ping,
 }
@@ -738,6 +741,7 @@ impl Session {
                 )))
             }
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
+            Command::Deliver(event) => Some(Action::Event(*event)),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
