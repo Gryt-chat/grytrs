@@ -60,6 +60,7 @@ mod sidebar_menu;
 mod skeletons;
 mod markdown;
 mod messages_home;
+mod moderation;
 mod mobile_sheet;
 mod new_message;
 mod mention_bar;
@@ -349,6 +350,18 @@ pub struct Shared {
     pub roles_query: String,
     /// `ServerRoleEditorTab`: which role the right-hand panel is showing.
     pub role_editing: Option<String>,
+    /// `ServerBansTab`. `loaded` is its own flag rather than an empty
+    /// list, because "nobody is banned" and "the list has not come yet"
+    /// are different lines.
+    pub bans: Vec<gryt_core::protocol::Ban>,
+    pub bans_loaded: bool,
+    /// `ServerAuditTab`, which keeps no such flag: an empty list there
+    /// reads as no entries while the first answer is still coming.
+    pub audit: Vec<gryt_core::protocol::AuditEntry>,
+    /// `ServerJoinRequestsTab`, and the one row being decided.
+    pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
+    pub join_requests_loaded: bool,
+    pub deciding: Option<String>,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
@@ -998,6 +1011,7 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Role(rest) => {
                     let which = rest.trim();
                     let mut st = self.shared.lock().expect("ui state");
@@ -2684,6 +2698,179 @@ impl Client {
     /// `refresh`: the roles list and the member list, together.
     pub fn refresh_roles(&self) {
         let _ = self.commands.send(Command::ListMemberRoles);
+    }
+
+    /// The Refresh button on all three moderation tabs. The guard is
+    /// theirs: it toasts rather than emitting into a dead socket.
+    pub fn refresh_moderation(&self, which: &str) {
+        let refused = {
+            let mut st = self.shared.lock().expect("ui state");
+            let token = st.token.clone();
+            match gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
+                None => None,
+                Some(refused) => {
+                    toasts::push(
+                        &mut st,
+                        toasts::line(
+                            "moderation-refused",
+                            refused.text(),
+                            toasts::Tone::Bad,
+                            now_ms(),
+                        ),
+                    );
+                    Some(refused)
+                }
+            }
+        };
+        if refused.is_some() {
+            return;
+        }
+        let _ = self.commands.send(match which {
+            "bans" => Command::ListBans,
+            "audit" => Command::ListAudit,
+            _ => Command::ListJoinRequests,
+        });
+    }
+
+    /// Approving somebody does not pull them in. The server records the
+    /// decision and they get in the next time they try.
+    pub fn decide_join_request(&self, gryt_user_id: &str, approved: bool) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.failed || st.token.is_empty() {
+                toasts::push(
+                    &mut st,
+                    toasts::line(
+                        "moderation-refused",
+                        gryt_core::moderation::NOT_CONNECTED,
+                        toasts::Tone::Bad,
+                        now_ms(),
+                    ),
+                );
+                return;
+            }
+            st.deciding = Some(gryt_user_id.to_string());
+        }
+        let _ = self.commands.send(Command::DecideJoinRequest {
+            gryt_user_id: gryt_user_id.to_string(),
+            decision: if approved {
+                gryt_core::moderation::Decision::Approved
+            } else {
+                gryt_core::moderation::Decision::Denied
+            },
+        });
+    }
+
+    /// `onUnban`. The shell owns that emit there, and this POC has no
+    /// unban command, so the button says so rather than looking as if it
+    /// took.
+    pub fn unban(&self, gryt_user_id: &str) {
+        self.say_not_ported(&format!("Unbanning {gryt_user_id}"));
+    }
+
+    /// `mod …`: the three moderation tabs filled from the debug socket, so
+    /// a shot can be taken without banning anybody on the dev server.
+    fn fake_moderation(&self, rest: &str) {
+        use gryt_core::protocol::{AuditEntry, Ban, JoinRequest};
+        use serde_json::json;
+
+        let mut st = self.shared.lock().expect("ui state");
+        let mut words = rest.split_whitespace();
+        match words.next().unwrap_or_default() {
+            "bans" => {
+                st.bans = vec![
+                    Ban {
+                        gryt_user_id: "u-spam".into(),
+                        banned_by_server_user_id: "u-sivert".into(),
+                        reason: Some("Posting invite links in every channel.".into()),
+                        created_at: Some(json!("2026-11-02T18:12:00Z")),
+                        expires_at: None,
+                        nickname: Some("linkbot".into()),
+                        banned_by_nickname: Some("Sivert".into()),
+                    },
+                    Ban {
+                        gryt_user_id: "u-shout".into(),
+                        banned_by_server_user_id: "plugin:automod".into(),
+                        reason: Some("Flood: 40 messages in 12 seconds.".into()),
+                        created_at: Some(json!("2026-11-08T21:40:00Z")),
+                        expires_at: Some(json!("2026-11-15T21:40:00Z")),
+                        nickname: Some("allcaps".into()),
+                        banned_by_nickname: None,
+                    },
+                    Ban {
+                        gryt_user_id: "u-7f3a9c21".into(),
+                        banned_by_server_user_id: String::new(),
+                        reason: None,
+                        created_at: Some(json!("2026-10-19T09:03:00Z")),
+                        expires_at: None,
+                        nickname: None,
+                        banned_by_nickname: None,
+                    },
+                ];
+                st.bans_loaded = true;
+            }
+            "audit" => {
+                st.audit = vec![
+                    AuditEntry {
+                        created_at: Some(json!("2026-11-09T08:55:00Z")),
+                        event_id: "e-1".into(),
+                        actor_server_user_id: Some("u-sivert".into()),
+                        action: "role.update".into(),
+                        target: Some("moderator".into()),
+                        meta: Some(json!({ "added": ["manage_messages"], "rank": 60 })),
+                    },
+                    AuditEntry {
+                        created_at: Some(json!("2026-11-09T08:41:00Z")),
+                        event_id: "e-2".into(),
+                        actor_server_user_id: Some("plugin:automod".into()),
+                        action: "member.ban".into(),
+                        target: Some("allcaps".into()),
+                        meta: Some(json!("Flood: 40 messages in 12 seconds.")),
+                    },
+                    AuditEntry {
+                        created_at: Some(json!("2026-11-09T06:00:00Z")),
+                        event_id: "e-3".into(),
+                        actor_server_user_id: None,
+                        action: "server.backup".into(),
+                        target: None,
+                        meta: None,
+                    },
+                ];
+            }
+            "requests" => {
+                st.join_requests = vec![
+                    JoinRequest {
+                        gryt_user_id: "u-ask1".into(),
+                        nickname: "Kari".into(),
+                        note: Some("Henrik sent me, we play on Thursdays.".into()),
+                        created_at: Some(json!("2026-11-09T07:12:00Z")),
+                    },
+                    JoinRequest {
+                        gryt_user_id: "u-ask2".into(),
+                        nickname: "nobodyinparticular".into(),
+                        note: None,
+                        created_at: Some(json!("2026-11-08T23:58:00Z")),
+                    },
+                ];
+                st.join_requests_loaded = true;
+                st.deciding = None;
+            }
+            "empty" => match words.next().unwrap_or_default() {
+                "bans" => {
+                    st.bans.clear();
+                    st.bans_loaded = true;
+                }
+                _ => {
+                    st.join_requests.clear();
+                    st.join_requests_loaded = true;
+                }
+            },
+            "deciding" => {
+                let which = words.next().unwrap_or_default();
+                st.deciding = (which != "none" && !which.is_empty()).then(|| which.to_string());
+            }
+            other => println!("mod unknown: {other}"),
+        }
     }
 
     pub fn set_roles_query(&self, query: &str) {
@@ -7089,6 +7276,37 @@ fn spawn_session(
                         }
                         Event::Clients(clients) => {
                             st.clients = clients;
+                        }
+                        Event::Bans(bans) => {
+                            st.bans = bans;
+                            st.bans_loaded = true;
+                        }
+                        Event::Unbanned => {
+                            // Answered on its own rather than with a
+                            // fresh list, so ask for one.
+                            let _ = auto_tx.send(Command::ListBans);
+                        }
+                        Event::Audit(items) => {
+                            st.audit = items;
+                        }
+                        Event::JoinRequests(requests) => {
+                            st.join_requests = requests;
+                            st.join_requests_loaded = true;
+                            st.deciding = None;
+                        }
+                        Event::JoinRequestDecided { decision, .. } => {
+                            toasts::push(
+                                &mut st,
+                                toasts::line(
+                                    "join-decided",
+                                    decision.toast(),
+                                    toasts::Tone::Good,
+                                    now_ms(),
+                                ),
+                            );
+                            // Two moderators can be in the same queue,
+                            // so ask again rather than dropping the row.
+                            let _ = auto_tx.send(Command::ListJoinRequests);
                         }
                         Event::Friends(list) => {
                             // Reconciled into the book rather than taken as

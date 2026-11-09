@@ -262,6 +262,15 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
         }
+        Some("bans") => {
+            return page.child(crate::moderation::bans(view, cx)).into_any_element()
+        }
+        Some("audit") => {
+            return page.child(crate::moderation::audit(view, cx)).into_any_element()
+        }
+        Some("requests") => {
+            return page.child(crate::moderation::requests(view, cx)).into_any_element()
+        }
         _ => {}
     }
     // Every other page is its own row. The shell says which one it would
