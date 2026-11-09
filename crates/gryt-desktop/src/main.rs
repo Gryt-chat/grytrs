@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod titlebar;
 mod call_capsule;
 mod bots;
 mod bug_report;
@@ -99,7 +100,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     div, prelude::*, px, rgb, rgba, size, App, Bounds, Context, ListAlignment,
-    ListState, MouseButton, Window, WindowBounds, WindowOptions,
+    ListState, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
@@ -8826,7 +8827,7 @@ impl Render for Client {
         };
         // `mainApp.tsx`: `flex gap-4 p-4`. The gutters are what make Gryt read
         // as panels on a page rather than as flush columns.
-        div()
+        let app = div()
             .key_context("Gryt")
             // `onPointerMove` and `onPointerUp` on the grip itself there,
             // which has the pointer captured. GPUI routes a drag's moves to
@@ -8889,7 +8890,9 @@ impl Render for Client {
             }))
             .relative()
             .flex()
-            .size_full()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
             .gap_4()
             .p_4()
             // `ServiceStatusBanner` is a strip above the app, so the panels
@@ -9019,7 +9022,7 @@ impl Render for Client {
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
             .children({
-                let h = f32::from(window.viewport_size().height);
+                let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 user_settings::dialog(&view, &self.settings_search.clone(), h, cx)
             })
             .children(whats_new::dialog(&view, cx))
@@ -9038,9 +9041,12 @@ impl Render for Client {
             // `--gryt-z-splash`: over everything, toasts and calls included.
             .children({
                 let size = window.viewport_size();
-                tour::overlay(&view, (f32::from(size.width), f32::from(size.height)), cx)
+                tour::overlay(&view, (f32::from(size.width), f32::from(size.height) - titlebar::HEIGHT), cx)
             })
-            .children(first_run::splash(&view))
+            .children(first_run::splash(&view));
+        // Everything sits under the bar, dialogs and the splash included, the
+        // way `--titlebar-inset` keeps Gryt's overlays off the drag region.
+        div().flex().flex_col().size_full().child(titlebar::bar(window)).child(app)
     }
 }
 
@@ -10091,14 +10097,14 @@ fn main() {
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         hotkeys::intercept(cx);
-        // Gryt's `BrowserWindow` is 1600x900 with its own 36px titlebar inside
-        // that, and a 300x300 floor. This port keeps the OS titlebar, so it opens
-        // with the same 1600x864 underneath it.
-        let bounds = Bounds::centered(None, size(px(1600.0), px(864.0)), cx);
+        // Gryt's `BrowserWindow`: 1600x900 with a 300x300 floor, and the
+        // OS titlebar hidden for its own.
+        let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(300.0), px(264.0))),
+                window_min_size: Some(size(px(300.0), px(300.0))),
+                titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
                 ..Default::default()
             },
             |window, cx| {
