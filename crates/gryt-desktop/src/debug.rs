@@ -73,6 +73,7 @@ pub enum Request {
     FirstRun(String),
     Tour(String),
     Terms(String),
+    WhatsNew(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -572,6 +573,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "tour" => send(Request::Tour(rest.trim().into())),
         // terms [off]: TermsPrompt over a waiting "hello". Agree really sends it.
         "terms" => send(Request::Terms(rest.trim().into())),
+        // whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off
+        "whatsnew" => send(Request::WhatsNew(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

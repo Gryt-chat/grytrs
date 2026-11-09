@@ -32,6 +32,18 @@ fn feed() -> &'static Held {
     FEED.get_or_init(|| Arc::new(Mutex::new(None)))
 }
 
+type Releases = (Vec<gryt_core::whats_new::Release>, Vec<gryt_core::whats_new::Release>);
+
+fn releases_held() -> &'static Mutex<Option<Releases>> {
+    static RELEASES: OnceLock<Mutex<Option<Releases>>> = OnceLock::new();
+    RELEASES.get_or_init(|| Mutex::new(None))
+}
+
+/// The feed's `app` and `server` release lines, once it has answered.
+pub fn releases() -> Option<Releases> {
+    releases_held().lock().expect("releases").clone()
+}
+
 /// Fetched once, in the background, and only when somebody here manages the
 /// server: `useChangelog(manages)` does the same.
 pub fn load() {
@@ -63,6 +75,11 @@ pub fn load() {
                     let raw: Vec<gryt_core::security_notices::RawNotice> =
                         serde_json::from_value(raw).unwrap_or_default();
                     let notices = gryt_core::security_notices::parse_notices(&raw);
+                    let list = |key: &str| -> Vec<gryt_core::whats_new::Release> {
+                        log.get(key).cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+                    };
+                    *releases_held().lock().expect("releases") = Some((list("app"), list("server")));
+                    crate::wake();
                     *into.lock().expect("changelog") = Some(notices);
                 }
                 Err(e) => eprintln!("notices  changelog unreadable: {e}"),
