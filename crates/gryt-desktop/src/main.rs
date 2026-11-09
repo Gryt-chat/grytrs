@@ -9836,10 +9836,14 @@ fn main() {
         icons::load_fonts(cx);
         composer::bind_keys(cx);
         bind_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+        // Gryt's `BrowserWindow` is 1600x900 with its own 36px titlebar inside
+        // that, and a 300x300 floor. This port keeps the OS titlebar, so it opens
+        // with the same 1600x864 underneath it.
+        let bounds = Bounds::centered(None, size(px(1600.0), px(864.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(300.0), px(264.0))),
                 ..Default::default()
             },
             |window, cx| {
