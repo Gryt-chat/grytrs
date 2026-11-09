@@ -50,6 +50,16 @@ pub mod events {
     /// Hands a membership to another identity. Needs `replace_identity`.
     /// A role and everything about it, every time. One tick is a whole save.
     /// The queue: asked for and answered under the same name.
+    pub const USER_REPORT: &str = "user:report";
+    pub const REPORT_USER_SUBMITTED: &str = "report:user_submitted";
+    pub const REPORT_USER_ALREADY: &str = "report:user_already_reported";
+    /// Blocks: the list is asked for again after either answer, because the
+    /// server only sends back the id it acted on.
+    pub const USER_BLOCKS_LIST: &str = "user:blocks:list";
+    pub const USER_BLOCKS: &str = "user:blocks";
+    pub const USER_BLOCK: &str = "user:block";
+    pub const USER_BLOCKED: &str = "user:blocked";
+    pub const USER_UNBLOCKED: &str = "user:unblocked";
     pub const REPORTS_LIST: &str = "reports:list";
     pub const REPORTS_RESOLVE: &str = "reports:resolve";
     pub const REPORTS_RESOLVED: &str = "reports:resolved";

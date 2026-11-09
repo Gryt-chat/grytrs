@@ -520,6 +520,14 @@ async fn main() {
             println!("roles    {} definitions", defs.len());
             true
         }
+        Event::Blocks(list) => {
+            println!("blocks   {}", list.len());
+            true
+        }
+        Event::UserReportSubmitted(id) | Event::UserReportAlready(id) => {
+            println!("report   about {id} answered");
+            true
+        }
         Event::Reports { reports, user_reports } => {
             println!("reports  {} messages, {} people", reports.len(), user_reports.len());
             true

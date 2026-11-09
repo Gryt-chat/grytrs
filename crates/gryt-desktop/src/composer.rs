@@ -124,6 +124,9 @@ pub struct Composer {
     /// box in `EmojiList` binds both; the picker's search box binds neither,
     /// and a field with none falls back to doing nothing and to clearing.
     pub keys: Option<(Keyed, Keyed)>,
+    /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
+    /// pasting past it is cut off.
+    pub max_utf16: Option<usize>,
 }
 
 /// A key a field's owner handles, given what is in the field.
@@ -248,6 +251,7 @@ impl Composer {
             bare: false,
             dismissed: None,
             keys: None,
+            max_utf16: None,
         }
     }
 
@@ -906,6 +910,27 @@ impl EntityInputHandler for Composer {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let new_text = match self.max_utf16 {
+            Some(max) => {
+                let kept = self.content[..range.start].encode_utf16().count()
+                    + self.content[range.end..].encode_utf16().count();
+                let mut room = max.saturating_sub(kept);
+                let end = new_text
+                    .char_indices()
+                    .find(|(_, ch)| {
+                        let n = ch.len_utf16();
+                        if n > room {
+                            true
+                        } else {
+                            room -= n;
+                            false
+                        }
+                    })
+                    .map_or(new_text.len(), |(i, _)| i);
+                &new_text[..end]
+            }
+            None => new_text,
+        };
 
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();

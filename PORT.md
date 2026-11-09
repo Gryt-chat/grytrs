@@ -1383,7 +1383,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       loses kick and ban, and the message card keeps all three, as Gryt does.
       See `findings/reports.md`.
       One gap. Clicking an image doesn't open the lightbox.
-- [ ] `ReportUserDialog` — reporting a person rather than a message. 91 lines.
+- [x] `ReportUserDialog` as `report_user.rs` in Core and in the desktop
+      crate, with `useReportUser` and the `useBlocks` list behind it. The
+      reason is required and capped at 1000 UTF-16 units, the same count JS
+      uses. The block offer starts ticked and is left out for somebody
+      already blocked. Reporting sends the block as well, without waiting,
+      and hides a DM with them.
+      9 tests. `Composer` gained `max_utf16` for `maxLength`.
+      `node scripts/gq.mjs reportuser open|fill|tick|block|submit|close`
+      drives it.
+      Checked against the dev server with a made-up id: it refused with
+      `User not found`, and six seconds later the toast said the server was
+      too old. Gryt does the same, because the hook only listens for its
+      two answers. See `findings/report-user.md`.
+      Two gaps. The field is one line where Gryt's wraps over three rows, and
+      nothing opens the dialog until the member card's Report button is
+      ported.
 - [ ] `reportDialog` — the in-app bug report and feedback form, which posts to
       `packages/reports`. 249 lines.
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
