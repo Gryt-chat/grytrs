@@ -29,6 +29,7 @@ mod emoji_upload;
 mod emote_import;
 mod embeds;
 mod debug;
+mod dm_list;
 mod device_switch;
 mod doctor;
 mod emoji;
@@ -135,6 +136,11 @@ fn clock(m: &Message) -> String {
 /// footer shows rather than the bare clock a chat line does.
 pub fn clock_at(ms: i64) -> String {
     at(ms, "%-d %b %Y, %H:%M")
+}
+
+/// The same formatter `clock_at` uses, for a caller that wants its own shape.
+pub fn at_format(ms: i64, format: &str) -> String {
+    at(ms, format)
 }
 
 fn at(ms: i64, format: &str) -> String {
@@ -244,6 +250,14 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// Which direct conversation is open, if any.
+    pub dm_open: Option<String>,
+    /// `dmPins`: conversations pinned to the top of this device's list.
+    pub dm_pins: gryt_core::dm_rows::Pins,
+    /// `useConversationPreviews`: the last line each row shows, keyed by
+    /// `preview_key`. Read from this device's archive there; here the fakes
+    /// are the only source, since nothing writes an archive yet.
+    pub dm_previews: std::collections::HashMap<String, String>,
     /// `dmDirectory`: every direct conversation across every connected
     /// server. One per `Shared`, because a `Shared` is one server; the space
     /// that needs all of them at once reads every server's.
@@ -498,6 +512,9 @@ pub enum Panel {
     #[default]
     None,
     Pins,
+    /// The Messages space's list. `DmSpaceSidebar` is the column it
+    /// belongs in; this is the list on its own until that row lands.
+    Messages,
     Search,
     Settings,
     Emoji,
@@ -682,6 +699,7 @@ impl Client {
                 R::Panel(name) => {
                     let panel = match name.as_str() {
                         "pins" => Panel::Pins,
+                        "messages" => Panel::Messages,
                         "search" => Panel::Search,
                         "settings" => Panel::Settings,
                         "emoji" => Panel::Emoji,
@@ -847,7 +865,22 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::FakeDms(rest) => self.set_fake_dms(rest.trim() != "off"),
                 R::Dm(rest) => match rest.split_once(' ') {
+                    // `select` is the row being the open one; `open` asks
+                    // the server for a conversation with somebody.
+                    Some(("select", id)) => self.open_dm(id.trim()),
+                    Some(("pin", id)) => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        let (host, me) = (st.host.clone(), st.me.clone());
+                        let pin = gryt_core::dm_rows::Pin {
+                            host,
+                            server_user_id: me,
+                            conversation_id: id.trim().to_string(),
+                        };
+                        let on = st.dm_pins.is_pinned(&pin);
+                        st.dm_pins.set(&pin, !on);
+                    }
                     Some(("open", who)) => {
                         let _ = self.commands.send(Command::OpenDirectMessage {
                             target_server_user_id: who.trim().to_string(),
@@ -1834,6 +1867,36 @@ impl Client {
             return;
         }
         self.set_deafened(!deafened);
+    }
+
+    pub fn open_dm(&self, conversation_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.dm_open = Some(conversation_id.to_string());
+        st.unread.remove(conversation_id);
+    }
+
+    /// `?fakedms`: the boards' conversations beside the real ones
+    /// (GRYT-1741). A fresh server refuses every `dm:open`, so this is how
+    /// the list has rows at all on a dev box.
+    pub fn set_fake_dms(&self, on: bool) {
+        use gryt_core::fake_participants::dms;
+        let mut st = self.shared.lock().expect("ui state");
+        let host = st.host.clone();
+        if !on {
+            st.dms.forget_host(&host);
+            st.dm_previews.clear();
+            return;
+        }
+        let conversations = dms::conversations(now_ms());
+        for c in &conversations {
+            if let Some(line) = dms::preview(&c.conversation_id) {
+                st.dm_previews.insert(
+                    gryt_core::dm_rows::preview_key(&host, &c.conversation_id),
+                    line.to_string(),
+                );
+            }
+        }
+        st.dms.set_host(&host, conversations);
     }
 
     pub fn open_voice_sheet(&self) {
@@ -4945,7 +5008,14 @@ fn server_rail(
                 // Above the servers, because a conversation is not one of them.
                 .child(
                     ui::icon_button("dms", ui::Tone::Ghost, ui::Size::Medium)
-                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED)),
+                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.open_panel(Panel::Messages);
+                                cx.notify();
+                            }),
+                        ),
                 )
                 .child(div().w(px(26.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)))
                 .child(

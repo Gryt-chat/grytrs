@@ -160,3 +160,139 @@ mod tests {
         assert_eq!(o.muted, MAX_PARTICIPANTS);
     }
 }
+
+/// `dev/fakeDms.ts`: fake conversations for looking at the messages space
+/// without nine real accounts (GRYT-1741). Dev only there and here.
+///
+/// A fresh server refuses every `dm:open` — contact preferences default to
+/// friends — so this is how the list gets rows at all on a dev box.
+pub mod dms {
+    use crate::dm::{Conversation, Participant};
+
+    fn id(name: &str) -> String {
+        format!("fake-{}", name.to_lowercase())
+    }
+
+    fn participant(name: &str) -> Participant {
+        Participant {
+            server_user_id: id(name),
+            nickname: name.to_string(),
+            avatar_file_id: None,
+            avatar_worn: None,
+        }
+    }
+
+    fn minutes_ago(now_ms: i64, minutes: i64) -> String {
+        iso(now_ms - minutes * 60_000)
+    }
+
+    /// A plain UTC stamp, which is what the server sends.
+    fn iso(ms: i64) -> String {
+        let (secs, rem) = (ms.div_euclid(1000), ms.rem_euclid(1000));
+        let (days, time) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+        let (h, m, s) = (time / 3600, (time % 3600) / 60, time % 60);
+        let (y, mo, d) = civil(days);
+        format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{rem:03}Z")
+    }
+
+    /// Civil-from-days, Howard Hinnant's algorithm.
+    fn civil(days: i64) -> (i64, i64, i64) {
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+        (if mo <= 2 { y + 1 } else { y }, mo, d)
+    }
+
+    fn dm(name: &str, minutes: i64, now_ms: i64) -> Conversation {
+        Conversation {
+            conversation_id: format!("fake-dm-{}", name.to_lowercase()),
+            kind: "dm".into(),
+            name: None,
+            icon_file_id: None,
+            created_at: minutes_ago(now_ms, 60 * 24 * 30),
+            last_message_at: Some(minutes_ago(now_ms, minutes)),
+            members: vec![participant(name)],
+            other: Some(participant(name)),
+        }
+    }
+
+    /// The people on the boards, in the order and the ages the boards draw.
+    pub fn conversations(now_ms: i64) -> Vec<Conversation> {
+        let group = Conversation {
+            conversation_id: "fake-group-saturday-raid".into(),
+            kind: "group".into(),
+            name: Some("Saturday raid".into()),
+            icon_file_id: None,
+            created_at: minutes_ago(now_ms, 60 * 24 * 10),
+            last_message_at: Some(minutes_ago(now_ms, 47)),
+            members: vec![participant("Al"), participant("Justin"), participant("Carlo")],
+            other: Some(participant("Al")),
+        };
+        vec![
+            dm("Al", 3, now_ms),
+            dm("Carlo", 2, now_ms),
+            group,
+            dm("Mira", 60 * 24 * 2, now_ms),
+            dm("Ole", 60 * 24 * 7, now_ms),
+        ]
+    }
+
+    /// What each fake conversation's last line was.
+    pub fn preview(conversation_id: &str) -> Option<&'static str> {
+        Some(match conversation_id {
+            "fake-dm-al" => "You: deal, Haz 5 at 20:00 then",
+            "fake-dm-carlo" => {
+                "Did you see the Flathub reply? I think we just need the metainfo fix"
+            }
+            "fake-group-saturday-raid" => "Justin: tomorrow at 20? I can bring the second mic",
+            "fake-dm-mira" => "Thanks for the invite!",
+            "fake-dm-ole" => "the server icon looks great now",
+            _ => return None,
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_board_order_is_newest_first_once_sorted() {
+            let now = crate::protocol::iso_to_ms("2026-11-09T12:00:00.000Z").expect("now");
+            let mut rows: Vec<crate::dm::Entry> = conversations(now)
+                .into_iter()
+                .map(|c| crate::dm::Entry { host: "a.chat".into(), conversation: c })
+                .collect();
+            rows.sort_by(crate::dm::newest_first);
+            let ids: Vec<&str> = rows
+                .iter()
+                .map(|e| e.conversation.conversation_id.as_str())
+                .collect();
+            assert_eq!(ids[0], "fake-dm-carlo");
+            assert_eq!(ids[1], "fake-dm-al");
+            assert_eq!(ids[2], "fake-group-saturday-raid");
+        }
+
+        #[test]
+        fn every_fake_conversation_has_a_line() {
+            let now = crate::protocol::iso_to_ms("2026-11-09T12:00:00.000Z").expect("now");
+            for c in conversations(now) {
+                assert!(preview(&c.conversation_id).is_some(), "{}", c.conversation_id);
+            }
+        }
+
+        #[test]
+        fn the_stamps_round_trip_through_the_parser() {
+            let now = crate::protocol::iso_to_ms("2026-11-09T12:00:00.000Z").expect("now");
+            for c in conversations(now) {
+                let at = c.last_message_at.expect("a stamp");
+                assert!(crate::protocol::iso_to_ms(&at).is_some(), "{at}");
+            }
+        }
+    }
+}
