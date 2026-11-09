@@ -52,6 +52,7 @@ mod poll_dialog;
 mod previews;
 mod scope_picker;
 mod server_overview;
+mod server_roles;
 mod server_settings;
 mod sidebar_edit;
 mod sidebar_menu;
@@ -340,6 +341,11 @@ pub struct Shared {
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
     pub overview: Overview,
+    /// `server:roles`: every member's roles, which is a different answer
+    /// from the one role the member list carries.
+    pub member_roles: std::collections::HashMap<String, Vec<String>>,
+    /// `ServerRolesTab`'s search.
+    pub roles_query: String,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
@@ -666,6 +672,9 @@ pub struct Row {
     /// The line under their name, and the Rich Presence behind it.
     pub activity: Option<String>,
     pub game: Option<gryt_core::activity::RichActivity>,
+    /// `identityTier`: an account, a key on one device, or a program.
+    /// Empty where the server does not say, which draws no chip.
+    pub tier: String,
 }
 
 /// One connected server. Each has its own session, its own state, and its own
@@ -1951,6 +1960,7 @@ impl Client {
                 avatar: None,
                 activity: None,
                 game: None,
+                tier: String::new(),
             });
         }
     }
@@ -2662,6 +2672,16 @@ impl Client {
         }
     }
 
+    /// `refresh`: the roles list and the member list, together.
+    pub fn refresh_roles(&self) {
+        let _ = self.commands.send(Command::ListMemberRoles);
+    }
+
+    pub fn set_roles_query(&self, query: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.roles_query = query.to_string();
+    }
+
     pub fn toggle_filtered(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.filtered_expanded = !st.filtered_expanded;
@@ -2746,6 +2766,8 @@ impl Client {
                 avatar: None,
                 activity: (name == "Carlo").then(|| "Factorio".to_string()),
                 game: None,
+                // The fakes say nothing, which draws no chip.
+                tier: String::new(),
             });
         }
         let conversations = dms::conversations(now_ms());
@@ -6631,6 +6653,7 @@ fn spawn_session(
                                 // `useAllFriends` asks each socket as it
                                 // comes up.
                                 let _ = auto_tx.send(Command::ListFriends);
+                                let _ = auto_tx.send(Command::ListMemberRoles);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions_known = info.permissions.is_some();
@@ -6834,6 +6857,7 @@ fn spawn_session(
                                     avatar: m.avatar_file_id,
                                     activity: m.activity,
                                     game: m.rich_activity,
+                                    tier: m.identity_tier.unwrap_or_default(),
                                 })
                                 .collect();
                         }
@@ -7029,6 +7053,19 @@ fn spawn_session(
                             }
                             dm_feeds::store().set_host(&host, held);
                             settle_new_message(&mut st);
+                        }
+                        Event::MemberRoles(list) => {
+                            // A whole list replaces; one member patches.
+                            if list.len() == 1 {
+                                let one = &list[0];
+                                st.member_roles
+                                    .insert(one.server_user_id.clone(), one.held());
+                            } else {
+                                st.member_roles = list
+                                    .iter()
+                                    .map(|r| (r.server_user_id.clone(), r.held()))
+                                    .collect();
+                            }
                         }
                         Event::Clients(clients) => {
                             st.clients = clients;
