@@ -2,6 +2,7 @@
 //! style and the words on their card, checked again on the way in, and the
 //! style codes people share. The tests are `scripts/check-member-card.ts`'s.
 
+use crate::js::{form_decode, form_encode, is_space as js_space, number as js_number};
 use crate::card_patterns_data::TILES;
 use serde_json::{json, Map, Value};
 
@@ -96,39 +97,6 @@ pub fn pattern_id(value: &Value) -> String {
     match value.as_str() {
         Some(id) if BUILTIN_PATTERNS.contains(&id) || TILES.iter().any(|t| t.0 == id) => id.to_string(),
         _ => "none".into(),
-    }
-}
-
-/// `Number(value)`, for the shapes a server or a pasted code can send.
-fn js_number(value: &Value) -> f64 {
-    match value {
-        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
-        Value::Bool(b) => f64::from(u8::from(*b)),
-        Value::Null => 0.0,
-        Value::String(s) => {
-            let t = s.trim();
-            if t.is_empty() {
-                return 0.0;
-            }
-            let (sign, body) = match t.strip_prefix('-') {
-                Some(rest) => (-1.0, rest),
-                None => (1.0, t.strip_prefix('+').unwrap_or(t)),
-            };
-            if body == "Infinity" {
-                return sign * f64::INFINITY;
-            }
-            for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
-                if let Some(digits) = t.strip_prefix(prefix) {
-                    return u64::from_str_radix(digits, radix).map(|n| n as f64).unwrap_or(f64::NAN);
-                }
-            }
-            if body.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
-                body.parse::<f64>().map(|n| sign * n).unwrap_or(f64::NAN)
-            } else {
-                f64::NAN
-            }
-        }
-        _ => f64::NAN,
     }
 }
 
@@ -336,41 +304,6 @@ pub fn same(a: &CardStyle, b: &CardStyle) -> bool {
     for_wire(a) == for_wire(b)
 }
 
-/// `URLSearchParams`' serializer: `*-._` and alphanumerics as they are,
-/// space as `+`, the rest as percent-encoded UTF-8.
-fn form_encode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => out.push(b as char),
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-fn form_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
-                Ok(v) => {
-                    out.push(v);
-                    i += 2;
-                }
-                Err(_) => out.push(b'%'),
-            },
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// `encodeCardStyle`: only what differs, bare hex, never a banner, bio or
 /// pronouns.
 pub fn encode(style: &CardStyle) -> String {
@@ -514,10 +447,6 @@ pub fn decode(input: &str) -> Option<CardStyle> {
 /// name beside it.
 fn unsafe_char(c: char) -> bool {
     matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
-}
-
-fn js_space(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
 }
 
 /// `cardText`: one line, trimmed, cut to `max` characters. Empty is None.
