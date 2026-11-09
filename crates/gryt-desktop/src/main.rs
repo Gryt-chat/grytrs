@@ -30,6 +30,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_list;
+mod dm_space;
 mod device_switch;
 mod doctor;
 mod emoji;
@@ -250,6 +251,13 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// The Messages column's search box.
+    pub dm_query: String,
+    /// Which of its two tabs is on.
+    pub dm_friends_tab: bool,
+    /// Whether the Hidden group is open. One answer for the device rather
+    /// than one per server: it is a row in a list that spans every server.
+    pub dm_hidden_expanded: bool,
     /// Which direct conversation is open, if any.
     pub dm_open: Option<String>,
     /// `dmPins`: conversations pinned to the top of this device's list.
@@ -870,6 +878,9 @@ impl Client {
                     // `select` is the row being the open one; `open` asks
                     // the server for a conversation with somebody.
                     Some(("select", id)) => self.open_dm(id.trim()),
+                    Some(("find", q)) => self.set_dm_query(q.trim()),
+                    Some(("hide", id)) => self.hide_dm(id.trim()),
+                    Some(("tab", which)) => self.set_dm_tab(which.trim() == "friends"),
                     Some(("pin", id)) => {
                         let mut st = self.shared.lock().expect("ui state");
                         let (host, me) = (st.host.clone(), st.me.clone());
@@ -886,9 +897,12 @@ impl Client {
                             target_server_user_id: who.trim().to_string(),
                         });
                     }
-                    _ => {
-                        let _ = self.commands.send(Command::ListDirectMessages);
-                    }
+                    _ => match rest.trim() {
+                        "hidden" => self.toggle_dm_hidden(),
+                        _ => {
+                            let _ = self.commands.send(Command::ListDirectMessages);
+                        }
+                    },
                 },
                 R::VoiceState(which) => {
                     use gryt_core::voice_lifecycle::Connection;
@@ -1867,6 +1881,47 @@ impl Client {
             return;
         }
         self.set_deafened(!deafened);
+    }
+
+    pub fn set_dm_tab(&self, friends: bool) {
+        self.shared.lock().expect("ui state").dm_friends_tab = friends;
+    }
+
+    pub fn set_dm_query(&self, query: &str) {
+        self.shared.lock().expect("ui state").dm_query = query.to_string();
+    }
+
+    pub fn toggle_dm_hidden(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.dm_hidden_expanded = !st.dm_hidden_expanded;
+    }
+
+    /// A control whose own row has not landed. Said rather than drawn dead.
+    pub fn say_not_ported(&self, what: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(
+            &mut st,
+            toasts::line(
+                "not-ported",
+                format!("{what} is its own row, not ported yet."),
+                toasts::Tone::Plain,
+                now_ms(),
+            ),
+        );
+    }
+
+    /// `hideConversationWithUndo` from the row's menu.
+    pub fn hide_dm(&self, conversation_id: &str) {
+        let title = {
+            let st = self.shared.lock().expect("ui state");
+            st.dms
+                .all()
+                .iter()
+                .find(|e| e.conversation.conversation_id == conversation_id)
+                .map(|e| gryt_core::dm::conversation_title(&e.conversation))
+                .unwrap_or_else(|| conversation_id.to_string())
+        };
+        self.hide_conversation(conversation_id, &title);
     }
 
     pub fn open_dm(&self, conversation_id: &str) {

@@ -744,9 +744,32 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       row; a group takes a person's disc for now. And the pinned group is a
       `Reorder.Group` there — `Pins::reorder` is ready and no row is
       draggable yet.
-- [ ] `DmFeeds`, `DmSpaceSidebar`, `DmInfoPanel` — the column the list sits
-      in, with the pinned, listed and hidden groups, and the panel beside it.
-      About 740 lines of TSX between them.
+- [x] `DmSpaceSidebar`'s column, with its arithmetic in `dm_rows.rs`. 320px
+      of `--gryt-neutral-2`: the Messages header with New, the Chats and
+      Friends tabs, the search, then up to three groups — Pinned with its
+      "Drag to reorder" note, Messages, and Hidden behind a toggle carrying a
+      rule, a count and a caret. The footer says previews come from this
+      device's history.
+      `sidebar_panel`'s four states are in, and the friends tab wins over
+      all of them because it is a tab rather than a state of the list. The
+      search matches the server as well as the name, since the server is what
+      tells two rows carrying one name apart.
+      This is where `hideConversation` finally gets a caller: hiding a row
+      from the debug socket puts up the Undo toast the earlier row built and
+      moves it into the Hidden group.
+      Checked on the dev server with `fakedms`: pinning moved a row into the
+      Pinned group, hiding one moved it under the toggle and left the count
+      at 1, and searching narrowed to one row and took the Pinned group with
+      it — which falls out of the search running before the pinned split.
+      Three gaps, each its own component there. `FriendsPanel` fills the
+      friends tab, `FilteredContacts` is the strip a contact rule dropped,
+      and New opens `NewMessageDialog`; the button says so rather than doing
+      nothing. The search box draws its text but does not take the caret yet
+      — a real field is a `composer::Composer` entity.
+- [ ] `DmFeeds`, `DmInfoPanel` — the feed over a conversation and the panel
+      beside it.
+- [ ] `FriendsPanel`, `FilteredContacts`, `NewMessageDialog` — the three the
+      Messages column leaves holes for.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`

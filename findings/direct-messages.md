@@ -95,3 +95,41 @@ pins behind it, so a drag in one account cannot reshuffle another's.
 `setPinned` filters the pin out first and then appends, so "pin" on an
 already-pinned row sends it to the bottom of the pinned group — which is
 where a drag can then move it. A naive `push` would have left two.
+
+## The Hidden group is absent, not empty
+
+```tsx
+{matching.shownHidden.length > 0 && ( … )}
+```
+
+With its own reason: an empty group would be a permanent reminder of a
+feature most people never use. The same instinct is in `dmDirectory` listing
+an empty one-to-one only while it is open.
+
+## Search runs before the pinned split, so pinning does not pin a row out of a search
+
+`matching.shown` is filtered first, and `pinned`/`unpinned` are derived from
+it. Typing a name that the pinned row does not match makes the Pinned group
+disappear entirely rather than showing a pinned row the search excluded.
+
+That falls out of the order rather than being decided anywhere, and it is the
+right way round: a search is about what you are looking for, not about how the
+list is arranged.
+
+## The friends tab wins over every state of the list
+
+`sidebarPanel` checks `friends` first, so an empty conversation list still
+shows the friends tab when you are on it. The other three — empty, no-match,
+list — are states of the chats tab alone.
+
+## A row on another server moves the view rather than switching to it
+
+```ts
+/* Not switchToServer: that is somebody choosing a destination, and it leaves
+   the space. This moves the server underneath and stays here. */
+```
+
+The Messages column crosses servers, so opening a row on a different one has
+to keep you in the column. `requestConversation` plus
+`viewServerBehindDmSpace` swaps what is rendered beside it without the rail
+treating it as a navigation.

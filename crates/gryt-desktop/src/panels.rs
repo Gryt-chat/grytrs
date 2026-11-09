@@ -583,16 +583,9 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         // `listedConversations`: an empty one shows only while it is open,
         // and then on top. The split into pinned, listed and hidden is
         // `DmSpaceSidebar`'s, which is its own row.
-        Panel::Messages => Some(shell(
-            "Messages",
-            crate::dm_list::list(
-                view,
-                &gryt_core::dm::listed(view.dms.all(), view.dm_open.as_deref()),
-                false,
-                cx,
-            ),
-            cx,
-        )),
+        // `DmSpaceSidebar` draws its own chrome, so it is the pane rather
+        // than something inside the panel shell.
+        Panel::Messages => Some(crate::dm_space::column(view, cx)),
         Panel::Search => Some(shell("Search", search(view, cx), cx)),
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(
