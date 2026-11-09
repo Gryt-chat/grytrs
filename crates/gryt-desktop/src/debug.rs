@@ -59,6 +59,7 @@ pub enum Request {
     Invite(String),
     Replace(String),
     Templates(String),
+    Grid(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -488,6 +489,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | group leave | group close
         "group" => send(Request::Group(rest.trim().into())),
         // settings [tab] | settings close | settings perms <names...>
+        // | settings scroll <px>
         "settings" => send(Request::Settings(rest.trim().into())),
         // overview media <checked> <video> | overview emoji on|off|absent
         // | overview join invite|request|open | overview profanity <mode>
@@ -517,6 +519,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // tpl fake | tpl load | tpl select <id> | tpl new | tpl cancel
         // | tpl name <text> | tpl cell <role> <permission> | tpl saving
         "tpl" => send(Request::Templates(rest.trim().into())),
+        // grid fake | grid query <text> | grid compare on|off
+        // | grid pair <left> <right> | grid tick <role> <permission> (local only)
+        "grid" => send(Request::Grid(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

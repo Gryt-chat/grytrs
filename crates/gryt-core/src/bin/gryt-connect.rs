@@ -516,8 +516,12 @@ async fn main() {
             println!("invite   {code} revoked={revoked}");
             true
         }
-        Event::RoleDefinitions(defs) => {
+        Event::RoleDefinitions { roles: defs, .. } => {
             println!("roles    {} definitions", defs.len());
+            true
+        }
+        Event::RoleSaved => {
+            println!("role     saved");
             true
         }
         Event::Bots { bots, policy } => {

@@ -118,7 +118,14 @@ pub enum Event {
     InviteRevoked { code: String, revoked: bool },
     /// `server:roles:definitions`: what the invite form's role picker
     /// offers, once the ones an invite may not hand out are dropped.
-    RoleDefinitions(Vec<crate::invites::Definition>),
+    RoleDefinitions {
+        roles: Vec<crate::invites::Definition>,
+        /// The permissions this server knows, in its own order. The grid
+        /// draws a row for each.
+        permissions: Vec<String>,
+    },
+    /// `server:roles:definition:updated`: a save landed.
+    RoleSaved,
     /// `server:bots`: every registration, and whether bots may ask at all.
     Bots {
         bots: Vec<crate::protocol::BotEntry>,
@@ -313,6 +320,8 @@ pub enum Command {
     CreateInvite(serde_json::Value),
     RevokeInvite(String),
     ListRoleDefinitions,
+    /// `server:roles:definitions:save`, with the whole role in it.
+    SaveRole(serde_json::Value),
     /// `server:bots:policy:set`: whether a bot may knock at all.
     BotPolicy(crate::bots::Policy),
     /// `server:bots:decide`, keyed by the bot rather than by the
@@ -798,6 +807,12 @@ impl Session {
                 events::SERVER_INVITES_REVOKE,
                 json!({ "accessToken": self.access_token, "code": code }),
             ),
+            Command::SaveRole(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::SERVER_ROLE_DEFINITION_SAVE, payload)
+            }
             Command::ListRoleDefinitions => self.emit(
                 events::SERVER_ROLE_DEFINITIONS_LIST,
                 json!({ "accessToken": self.access_token }),
@@ -1387,8 +1402,13 @@ impl Session {
                     .get("roles")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                vec![Action::Event(Event::RoleDefinitions(defs))]
+                let permissions = first
+                    .get("permissions")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::RoleDefinitions { roles: defs, permissions })]
             }
+            events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_BOTS => {
                 let bots = first
                     .get("bots")

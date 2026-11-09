@@ -1326,7 +1326,33 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       list, "Staff only" opened with its matrix, a cell cycled to allow, and
       the warning showed above Save. See `findings/permission-templates.md`.
       One gap. The name field draws its text rather than taking the caret.
-- [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`
+- [x] `RolePermissionGrid` as `role_grid.rs` in Core and in the client, in its
+      own Surface under the role editor. `ChannelPermissionMatrix` and
+      `ScopePicker` were already done in the row about the sidebar dialog.
+      Two layouts, picked by the container. The matrix draws when the name
+      column and three role columns fit, 464px, and with fewer than three
+      roles it never does. Otherwise it's the ladder, each role showing what
+      it adds to the rank below.
+      The comparison starts on the two editable roles closest in rank. The
+      filter is a plain substring over the label, id and description, so
+      "ban" finds "Upload a banner image" too. Five permissions are drawn as
+      dangerous, and `kick_members` isn't one of them.
+      One tick saves the whole role, so the port builds the save from the
+      role definition, and a test checks that a tick keeps the invite flag, the
+      auto-grant pair and `mentionable`. A draft fallback to an empty list
+      never runs in normal use and can only bite in a race.
+      17 tests. `scripts/permissions.mjs` now emits the groups too. The
+      settings page takes a `ScrollHandle`, so `settings scroll` reaches what
+      sits below the fold.
+      Checked on the dev server with filled definitions: the matrix, the
+      comparison down to "2 differ", the filter, and the ladder at 640 wide.
+      See `findings/role-grid.md`.
+      Two gaps. The filter draws its text, and the role pickers draw their
+      current option with the menus their own row.
+- [ ] `ServerRoleEditorTab`'s other panels — "Anyone can mention this role",
+      "Can be given out by an invite", "Given out automatically" with its two
+      fields, the "Create role" button, and the "When somebody joins" Surface
+      under the grid. The role editor row didn't list them as gaps.
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
 - [ ] `ServerPluginsModal`, `PluginPanels`
