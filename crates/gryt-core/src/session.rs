@@ -501,6 +501,7 @@ pub struct Session {
     identity: Identity,
     nickname: String,
     invite_code: Option<String>,
+    join_note: Option<String>,
     state: State,
     access_token: Option<String>,
     refresh_token: Option<String>,
@@ -519,6 +520,7 @@ impl Session {
             identity,
             nickname: nickname.into(),
             invite_code: None,
+            join_note: None,
             state: State::New,
             access_token: None,
             refresh_token: None,
@@ -533,6 +535,12 @@ impl Session {
     /// fresh server becomes its owner and needs none.
     pub fn with_invite(mut self, code: impl Into<String>) -> Self {
         self.invite_code = Some(code.into());
+        self
+    }
+
+    /// What a server that admits people by request shows its moderators.
+    pub fn with_note(mut self, note: &str) -> Self {
+        self.join_note = Some(note.trim().to_string()).filter(|n| !n.is_empty());
         self
     }
 
@@ -626,6 +634,9 @@ impl Session {
         let mut payload = json!({ "nickname": self.nickname });
         if let (Some(code), Value::Object(map)) = (&self.invite_code, &mut payload) {
             map.insert("inviteCode".into(), json!(code));
+        }
+        if let (Some(note), Value::Object(map)) = (&self.join_note, &mut payload) {
+            map.insert("note".into(), json!(note));
         }
         vec![Action::Send(socketio::encode_event(events::JOIN, &[payload]))]
     }

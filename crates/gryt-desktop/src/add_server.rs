@@ -19,6 +19,14 @@ pub struct AddServer {
     pub lookup: Option<Lookup>,
     pub invite_required: bool,
     pub opened: Instant,
+    pub joining: bool,
+    /// The code the join went out with, for the session that follows it.
+    pub join_code: Option<String>,
+    pub outcome: Option<Result<(), (a::Refused, String)>>,
+    pub join_error: String,
+    pub awaiting: bool,
+    /// The code field as last drawn, so typing in it clears the error.
+    pub typed_code: String,
 }
 
 type Field = Entity<crate::composer::Composer>;
@@ -54,7 +62,19 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     }
     c.add_address.update(cx, |f, _| f.set_placeholder(a::EXAMPLES[0]));
     let opened = Instant::now();
-    c.shared.lock().expect("ui state").add_server = Some(AddServer { host: String::new(), code: String::new(), lookup: None, invite_required: false, opened });
+    c.shared.lock().expect("ui state").add_server = Some(AddServer {
+        host: String::new(),
+        code: String::new(),
+        lookup: None,
+        invite_required: false,
+        opened,
+        joining: false,
+        join_code: None,
+        outcome: None,
+        join_error: String::new(),
+        awaiting: false,
+        typed_code: String::new(),
+    });
     window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
     probe_official();
     // `PLACEHOLDER_ROTATE_MS`: a redraw every 3 seconds while it's open.
@@ -74,8 +94,39 @@ pub fn close(c: &Client) {
 
 /// Runs before the frame's snapshot. A changed address clears what the last
 /// one found and looks the new one up after `LOOKUP_DEBOUNCE_MS`.
-pub fn sync(c: &Client, cx: &mut Context<Client>) {
+pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     let Some(opened) = c.shared.lock().expect("ui state").add_server.as_ref().map(|s| s.opened) else { return };
+    let typed = c.invite_code.read(cx).text().to_string();
+    let answered = {
+        let mut st = c.shared.lock().expect("ui state");
+        let s = st.add_server.as_mut().expect("checked above");
+        if s.typed_code != typed {
+            s.typed_code = typed;
+            s.join_error.clear();
+        }
+        s.outcome.take().map(|o| (o, s.host.clone(), s.join_code.clone()))
+    };
+    match answered {
+        Some((Ok(()), host, code)) => {
+            close(c);
+            c.add_server(&host, code);
+            return;
+        }
+        // On the list and waiting, the way Gryt keeps it, with the window left here.
+        Some((Err((a::Refused::ApprovalPending, _)), host, code)) => {
+            c.add_server_quietly(&host, code);
+            if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
+                s.awaiting = true;
+            }
+        }
+        Some((Err((kind, message)), _, _)) => {
+            if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
+                s.invite_required |= kind == a::Refused::InviteRequired;
+                s.join_error = message;
+            }
+        }
+        None => {}
+    }
     let text = c.add_address.read(cx).text().to_string();
     if text.is_empty() {
         let ix = (opened.elapsed().as_millis() / a::PLACEHOLDER_ROTATE_MS as u128) as usize % a::EXAMPLES.len();
@@ -92,6 +143,8 @@ pub fn sync(c: &Client, cx: &mut Context<Client>) {
     s.host = parsed.host.clone();
     s.code = parsed.code;
     s.invite_required = false;
+    s.join_error.clear();
+    s.awaiting = false;
     s.lookup = (!s.host.is_empty()).then_some(Lookup::Loading);
     if s.host.is_empty() {
         return;
@@ -270,15 +323,71 @@ fn action(s: &AddServer, c: &Client, cx: &App) -> (Join, Option<String>) {
     (a::join_action(&s.host, s.lookup.as_ref(), already_member, s.invite_required, &code, Some(false)), (!code.is_empty()).then_some(code))
 }
 
-/// The Join button. Joining with a note isn't sent: this port's join takes
-/// a nickname and a code.
+/// `joinServerOnce`: one join on the key the session will use, for the
+/// server's answer, before anything goes in the rail.
+fn join_once(host: &str, secure: bool, nickname: &str, key: &str, code: Option<String>, note: &str) -> Result<(), (a::Refused, String)> {
+    use base64::Engine as _;
+    use gryt_core::session::Event;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key).map_err(|_| a::describe_join_error("connect_error", None))?;
+    let identity = gryt_core::identity::Identity::from_secret(&bytes, gryt_core::identity::SELF_ISSUER)
+        .map_err(|_| a::describe_join_error("connect_error", None))?;
+    let mut session = gryt_core::session::Session::new(identity, nickname).with_note(note);
+    if let Some(code) = code {
+        session = session.with_invite(code);
+    }
+    let (_keep, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    let mut outcome = None;
+    let ran = rt.block_on(async {
+        tokio::time::timeout(
+        Duration::from_secs(15),
+        gryt_core::transport::run(host, secure, &mut session, &mut commands, |_, event| match event {
+            Event::Ready => {
+                outcome = Some(Ok(()));
+                false
+            }
+            Event::Refused(_, r) => {
+                let error = r.error.as_deref().or(r.code.as_deref()).unwrap_or("unknown");
+                outcome = Some(Err(a::describe_join_error(error, r.message.as_deref())));
+                false
+            }
+            _ => true,
+        }),
+        )
+        .await
+    });
+    match (outcome, ran) {
+        (Some(o), _) => o,
+        (None, Err(_)) => Err(a::describe_join_error("timeout", None)),
+        (None, Ok(_)) => Err(a::describe_join_error("connect_error", None)),
+    }
+}
+
+/// The Join button.
 pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
     let Some(s) = c.shared.lock().expect("ui state").add_server.clone() else { return };
+    if s.joining || s.awaiting {
+        return;
+    }
     match action(&s, c, cx) {
         (Join::SignIn, _) => c.say_not_ported("Signing in to a Gryt account"),
         (Join::Join { disabled: false, .. }, invite) => {
-            close(c);
-            c.add_server(&s.host, invite);
+            let note = c.add_note.read(cx).text().to_string();
+            let key = c.join_key();
+            let (host, secure, nickname, shared) = (s.host.clone(), c.session.secure, c.session.nickname.clone(), c.shared.clone());
+            if let Some(s) = shared.lock().expect("ui state").add_server.as_mut() {
+                s.joining = true;
+                s.join_error.clear();
+                s.join_code = invite.clone();
+            }
+            std::thread::spawn(move || {
+                let outcome = join_once(&host, secure, &nickname, &key, invite, &note);
+                if let Some(s) = shared.lock().expect("ui state").add_server.as_mut().filter(|s| s.host == host) {
+                    s.joining = false;
+                    s.outcome = Some(outcome);
+                }
+                crate::wake();
+            });
         }
         _ => {}
     }
@@ -306,15 +415,29 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     if s.invite_required {
         body = body.child(labelled(a::CODE_LABEL, &c.invite_code, 8.0));
     }
-    if asks {
+    if asks && !s.awaiting {
         body = body.child(labelled(a::NOTE_LABEL, &c.add_note, 4.0));
     }
+    if s.awaiting {
+        body = body.child(crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED));
+    }
+    if !s.join_error.is_empty() {
+        body = body.child(crate::pairing::alert(
+            crate::pairing::Severity::Error,
+            div().flex().items_center().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(s.join_error.clone()),
+        ));
+    }
     let tone = if action == Join::AlreadyJoined { ui::Tone::Neutral } else { ui::Tone::Primary };
-    let disabled = matches!(action, Join::AlreadyJoined | Join::Join { disabled: true, .. });
+    let disabled = s.joining || s.awaiting || matches!(action, Join::AlreadyJoined | Join::Join { disabled: true, .. });
+    let label: AnyElement = if s.joining {
+        div().flex().items_center().gap_2().child(bar(16.0, 16.0).rounded_full()).child(a::JOINING).into_any_element()
+    } else {
+        a::join_label(action).into_any_element()
+    };
     body = body.child(
         div().flex().flex_wrap().justify_end().child(
             ui::button("add-server-join", tone, ui::Size::Medium)
-                .child(a::join_label(action))
+                .child(label)
                 .when(disabled, |b| b.opacity(0.5))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     press_join(this, cx);

@@ -1970,31 +1970,38 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with `usersettings servers/my-servers`.
 - [ ] `createServer`, `embeddedServerLogs`. Blocked. Both are about the
       server Gryt can run on this machine, and the port has none.
-- [ ] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
+- [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field
       takes an invite link or an address. It rotates its four examples
       every 3 seconds while it's empty and looks the server up 450ms after
       the last change. The preview shows the name, the server's own
       description, the account chip and the member count, or Joined for a
-      server already in the rail. Join starts a session with the link's
-      code and switches to it. `add_server` does the same for the invite
-      dialog's Join and each discovery card's Join. `node scripts/gq.mjs
-      adddialog <address> [refused] | join | off` drives it, and
-      `parse_server_input` has tests. Checked by starting on server A
-      alone and joining Bokhylla from the dialog. When the field's empty,
-      it offers community.gryt.chat, the server Gryt runs, once that
-      answers `/info`. Picking it fills the field in, and Hide forever
-      hides it. A lookup that's redirected on http tries https, which is
-      where `fetch` ends up. Checked: the offer showed Gryt Chat with 42
-      members.
-      Not done: the replies a join gets. Gryt shows the code field when a join gets turned away for
-      having no code. It shows an alert while a join waits for approval.
-      The port's session doesn't report either back, so the code field
-      only shows from the debug verb. What's typed in Say who you are
-      isn't sent. The Create step is blocked with `createServer`. Added
-      servers live in memory, and every session uses `--secure` as given
-      at start.
+      server already in the rail. `node scripts/gq.mjs adddialog <address>
+      [refused] | join | off` drives it, and `parse_server_input` has
+      tests. When the field's empty, it offers community.gryt.chat, the
+      server Gryt runs, once that answers `/info`. Picking it fills the
+      field in, and Hide forever hides it. A lookup that's redirected on
+      http tries https, which is where `fetch` ends up. Checked: the offer
+      showed Gryt Chat with 42 members.
+      Join does one join first, with the key the session will use, like
+      `joinServerOnce`. A server that lets you in goes in the rail, and the
+      window switches to it. A refusal stays in the dialog. If the server
+      turns you away for having no code, the dialog shows the code field
+      and the server's message. If you're waiting for approval, it shows
+      Gryt's alert and puts the server in the rail without switching.
+      What's typed in Say who you are goes out with the join.
+      `describe_join_error` turns the server's errors into Gryt's lines,
+      with tests. Checked by starting on server A alone and joining
+      Bokhylla from the dialog. Also checked against a third server that's
+      invite-only and owned by another key. The dialog showed the code
+      field and "Invite required to join this server." Approval is only
+      covered by the tests.
+      Not done: the rail doesn't mark a server as waiting. The invite
+      dialog's Join and each discovery card's Join still add the server
+      without joining once first. The Create step is blocked with
+      `createServer`. Added servers live in memory, and every session uses
+      `--secure` as given at start.
 
 ## Client — the shell around it
 
