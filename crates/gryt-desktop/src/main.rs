@@ -58,6 +58,7 @@ mod previews;
 mod scope_picker;
 mod server_overview;
 mod role_editor;
+mod report_user;
 mod reports;
 mod role_grid;
 mod server_roles;
@@ -440,6 +441,11 @@ pub struct Shared {
     pub reports_loading: bool,
     pub reports_error: Option<String>,
     pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
+    /// `useBlocks`: who this account has blocked on this server.
+    pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
+    /// `ReportUserDialog`, open, and the reports still waiting on an answer.
+    pub report_user: Option<gryt_core::report_user::Draft>,
+    pub report_waiting: gryt_core::report_user::Waiting,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
     /// the permissions the server knows, a draft per role, and how many
@@ -885,6 +891,7 @@ struct Client {
     topic_body: gpui::Entity<composer::Composer>,
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
+    report_reason: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
     /// The two tag drafts: one field per dialog, since both can be open in
     /// turn and the text should not follow.
@@ -1147,6 +1154,39 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::ReportUser(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    match words.as_slice() {
+                        ["open", id, nick @ ..] => self.open_report_user(
+                            gryt_core::report_user::Target {
+                                server_user_id: id.to_string(),
+                                nickname: nick.join(" "),
+                            },
+                            window,
+                            cx,
+                        ),
+                        ["block", id] => {
+                            self.shared.lock().expect("ui state").blocked.push(
+                                gryt_core::report_user::BlockedPerson {
+                                    gryt_user_id: format!("fake:{id}"),
+                                    server_user_id: Some(id.to_string()),
+                                    nickname: None,
+                                    created_at: String::new(),
+                                },
+                            );
+                        }
+                        ["unblock"] => self.shared.lock().expect("ui state").blocked.clear(),
+                        ["tick"] => self.toggle_report_user_block(),
+                        ["fill", ..] => {
+                            let text = rest.trim_start().strip_prefix("fill").unwrap_or("").trim().to_string();
+                            let field = self.report_reason.clone();
+                            field.update(cx, |f, cx| f.set_text(text, window, cx));
+                        }
+                        ["submit"] => self.submit_report_user(window, cx),
+                        ["close"] => self.close_report_user(window, cx),
+                        _ => println!("reportuser usage: open <id> <nick>|block <id>|unblock|tick|fill <text>|submit|close"),
+                    }
+                }
                 R::Grid(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
@@ -2009,6 +2049,17 @@ impl Client {
             // up, and a dead server has nothing else to wake this.
             if st.new_message_deadline.is_some() {
                 settle_new_message(&mut st);
+            }
+            if !st.report_waiting.is_empty() {
+                for _ in st.report_waiting.expired(now_ms()) {
+                    let line = toasts::line(
+                        "report-user",
+                        gryt_core::report_user::TOO_OLD,
+                        toasts::Tone::Bad,
+                        now_ms(),
+                    );
+                    toasts::push(&mut st, line);
+                }
             }
         }
         {
@@ -3569,6 +3620,64 @@ impl Client {
 
     /// `fetchReports`. With no socket or no token there is nothing to wait
     /// for, so it says why at once rather than showing a spinner.
+    /// `onReport` on a member card. The reason is cleared on open rather than
+    /// on close, so one half typed survives a stray click outside.
+    pub fn open_report_user(
+        &self,
+        target: gryt_core::report_user::Target,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            let already = gryt_core::report_user::is_blocked(&st.blocked, &target.server_user_id);
+            st.report_user = Some(gryt_core::report_user::Draft::open(target, already));
+        }
+        self.report_reason.update(cx, |f, cx| f.clear(window, cx));
+        let handle = self.report_reason.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn close_report_user(&self, window: &mut Window, cx: &mut App) {
+        self.shared.lock().expect("ui state").report_user = None;
+        let handle = self.composer.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn toggle_report_user_block(&self) {
+        if let Some(d) = self.shared.lock().expect("ui state").report_user.as_mut() {
+            d.also_block = !d.also_block;
+        }
+    }
+
+    /// Report. The block doesn't wait on the report: it's the reporter's own
+    /// act, and a server too old for `user:report` still takes it.
+    pub fn submit_report_user(&self, window: &mut Window, cx: &mut App) {
+        let reason = self.report_reason.read(cx).text().to_string();
+        let submit = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(draft) = st.report_user.clone() else { return };
+            let already = gryt_core::report_user::is_blocked(&st.blocked, &draft.target.server_user_id);
+            let Some(submit) = gryt_core::report_user::submit(&draft, &reason, already) else { return };
+            if st.token.is_empty() {
+                return;
+            }
+            st.report_waiting.start(&submit.server_user_id, now_ms());
+            if submit.also_block {
+                hide_dm_with(&mut st, &submit.server_user_id);
+            }
+            submit
+        };
+        let _ = self.commands.send(Command::ReportUser {
+            server_user_id: submit.server_user_id.clone(),
+            reason: submit.reason,
+        });
+        if submit.also_block {
+            let _ = self.commands.send(Command::Block(submit.server_user_id));
+        }
+        self.close_report_user(window, cx);
+    }
+
     pub fn fetch_reports(&self) {
         use gryt_core::reports as rp;
         let ask = {
@@ -8027,6 +8136,7 @@ impl Render for Client {
             .children(friend_button::confirm(&view, cx))
             .children(user_replace::confirm(&view, cx))
             .children(reports::confirms(&view, cx))
+            .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -8215,6 +8325,7 @@ fn spawn_session(
                                 // comes up.
                                 let _ = auto_tx.send(Command::ListFriends);
                                 let _ = auto_tx.send(Command::ListMemberRoles);
+                                let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions_known = info.permissions.is_some();
@@ -8694,6 +8805,19 @@ fn spawn_session(
                             }
                             st.report_confirm = None;
                         }
+                        Event::Blocks(list) => st.blocked = list,
+                        Event::UserReportSubmitted(id) => {
+                            if st.report_waiting.settle(&id) {
+                                let line = toasts::line("report-user", gryt_core::report_user::SENT, toasts::Tone::Good, now_ms());
+                                toasts::push(&mut st, line);
+                            }
+                        }
+                        Event::UserReportAlready(id) => {
+                            if st.report_waiting.settle(&id) {
+                                let line = toasts::line("report-user", gryt_core::report_user::ALREADY, toasts::Tone::Plain, now_ms());
+                                toasts::push(&mut st, line);
+                            }
+                        }
                         Event::UserReportResolved { reported, action } => {
                             st.user_reports.retain(|r| r.reported_server_user_id != reported);
                             if let Some(a) = action {
@@ -8954,6 +9078,8 @@ fn spawn_session(
                         let mut st = shared.lock().expect("ui state");
                         st.status = format!("{e} — retrying in {backoff}s");
                         st.failed = true;
+                        st.blocked.clear();
+                        st.report_waiting.clear();
                         if st.reports_loading {
                             st.reports_loading = false;
                             st.reports_error = Some(gryt_core::reports::LOST.to_string());
@@ -9080,6 +9206,15 @@ fn main() {
                     .collect();
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
+                let report_reason = cx.new(|cx| {
+                    let mut f = composer::Composer::field(
+                        cx,
+                        target.clone(),
+                        gryt_core::report_user::PLACEHOLDER,
+                    );
+                    f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
+                    f
+                });
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
                 });
@@ -9165,6 +9300,7 @@ fn main() {
                     emoji_name,
                     emoji_names,
                     create_name,
+                    report_reason,
                     create_desc,
                     topic_title,
                     topic_body,
@@ -9199,4 +9335,20 @@ fn main() {
             cx.activate(true);
         }
     });
+}
+
+/// `blockAndHide`'s second half: a DM with them goes off the list too,
+/// quietly, since hiding is this device's own.
+fn hide_dm_with(st: &mut Shared, server_user_id: &str) {
+    let found = dm_feeds::store().all().iter().find_map(|e| {
+        let c = &e.conversation;
+        (c.kind != "group"
+            && c.other.as_ref().is_some_and(|o| o.server_user_id == server_user_id))
+        .then(|| c.conversation_id.clone())
+    });
+    if let Some(id) = found {
+        gryt_core::hidden::hide(&mut st.hidden, &id, now_ms());
+        st.unread.remove(&id);
+        st.first_unread.remove(&id);
+    }
 }

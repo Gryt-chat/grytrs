@@ -131,6 +131,13 @@ pub enum Event {
     },
     /// `reports:list`. `user_reports` is absent from a server that predates
     /// them, which draws the same as none.
+    /// `user:blocks`. Absent on a server from before blocking, so the list
+    /// just stays empty.
+    Blocks(Vec<crate::report_user::BlockedPerson>),
+    /// `report:user_submitted`, about this person.
+    UserReportSubmitted(String),
+    /// `report:user_already_reported`.
+    UserReportAlready(String),
     Reports {
         reports: Vec<crate::reports::MessageReport>,
         user_reports: Vec<crate::reports::UserReport>,
@@ -343,6 +350,9 @@ pub enum Command {
     /// `server:roles:definitions:save`, with the whole role in it.
     SaveRole(serde_json::Value),
     ListReports,
+    ReportUser { server_user_id: String, reason: String },
+    ListBlocks,
+    Block(String),
     ResolveReport(serde_json::Value),
     ResolveUserReport(serde_json::Value),
     /// `server:roles:defaults:set`, with `role_settings::defaults_payload`.
@@ -837,6 +847,14 @@ impl Session {
                     map.insert("accessToken".into(), json!(self.access_token));
                 }
                 self.emit(events::SERVER_ROLE_DEFAULTS_SET, payload)
+            }
+            Command::ReportUser { server_user_id, reason } => self.emit(
+                events::USER_REPORT,
+                json!({ "serverUserId": server_user_id, "reason": reason }),
+            ),
+            Command::ListBlocks => self.emit(events::USER_BLOCKS_LIST, json!({})),
+            Command::Block(server_user_id) => {
+                self.emit(events::USER_BLOCK, json!({ "serverUserId": server_user_id }))
             }
             Command::ListReports => {
                 self.emit(events::REPORTS_LIST, json!({ "accessToken": self.access_token }))
@@ -1467,6 +1485,25 @@ impl Session {
                 })]
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
+            events::USER_BLOCKS => match first.get("blocked").cloned() {
+                Some(v @ Value::Array(_)) => vec![Action::Event(Event::Blocks(
+                    serde_json::from_value(v).unwrap_or_default(),
+                ))],
+                _ => vec![],
+            },
+            events::USER_BLOCKED | events::USER_UNBLOCKED => {
+                self.emit(events::USER_BLOCKS_LIST, json!({})).into_iter().collect()
+            }
+            events::REPORT_USER_SUBMITTED | events::REPORT_USER_ALREADY => {
+                let id = first.get("serverUserId").and_then(|v| v.as_str()).unwrap_or_default();
+                if id.is_empty() {
+                    vec![]
+                } else if name == events::REPORT_USER_SUBMITTED {
+                    vec![Action::Event(Event::UserReportSubmitted(id.to_string()))]
+                } else {
+                    vec![Action::Event(Event::UserReportAlready(id.to_string()))]
+                }
+            }
             events::REPORTS_LIST => {
                 let reports = first
                     .get("reports")
