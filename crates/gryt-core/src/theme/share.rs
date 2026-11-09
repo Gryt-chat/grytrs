@@ -1,0 +1,133 @@
+//! `@gryt/ui`'s theme editor `share.ts`: a theme out of the page as code or
+//! JSON, and back in from a link or JSON.
+
+use super::create::{token, Appearance, Curve, LIGHT_TOKENS, RADIUS};
+use super::document::{decode_gryt_theme, normalize_hex_color, theme_hues, GrytTheme, Palette, FONT_KEYS, HUE_KEYS, NEUTRAL_KEYS, RADIUS_KEYS};
+use crate::js::number_to_string;
+
+fn default_colour(key: &str, a: Appearance) -> String {
+    let light = (a == Appearance::Light).then(|| LIGHT_TOKENS.iter().find(|(k, _)| *k == key)).flatten();
+    light.map_or_else(|| token(key).to_string(), |(_, v)| v.to_string())
+}
+
+/// `changedColors`: hues then neutrals, only where they differ from the library's.
+fn changed_colours(draft: &GrytTheme, a: Appearance) -> Vec<(&'static str, String)> {
+    let neutrals = if a == Appearance::Light { &draft.light } else { &draft.dark };
+    let hues = theme_hues(draft, a);
+    let from = |p: &Palette, keys: &[&'static str]| -> Vec<(&'static str, String)> {
+        keys.iter().filter_map(|k| p.get(*k).map(|v| (*k, v.clone()))).collect()
+    };
+    from(hues, &HUE_KEYS)
+        .into_iter()
+        .chain(from(neutrals, &NEUTRAL_KEYS))
+        .filter(|(k, v)| normalize_hex_color(v) != normalize_hex_color(&default_colour(k, a)))
+        .collect()
+}
+
+fn options_literal(draft: &GrytTheme, a: Appearance) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    if a == Appearance::Light {
+        lines.push("  appearance: \"light\",".into());
+    }
+    let colours = changed_colours(draft, a);
+    if !colours.is_empty() {
+        lines.push("  color: {".into());
+        for (i, (k, v)) in colours.iter().enumerate() {
+            let comma = if i == colours.len() - 1 { "" } else { "," };
+            lines.push(format!("    {k}: \"{}\"{comma}", normalize_hex_color(v)));
+        }
+        lines.push("  },".into());
+    }
+    let radius: Vec<String> = RADIUS
+        .iter()
+        .filter_map(|(k, base)| draft.radius.get(*k).filter(|v| **v != *base).map(|v| format!("{k}: {}", number_to_string(*v))))
+        .collect();
+    if !radius.is_empty() {
+        lines.push(format!("  radius: {{ {} }}", radius.join(", ")));
+    }
+    if let Some(last) = lines.last_mut() {
+        if let Some(cut) = last.strip_suffix(',') {
+            *last = cut.to_string();
+        }
+    }
+    if lines.is_empty() { String::new() } else { format!("{{\n{}\n}}", lines.join("\n")) }
+}
+
+/// `themeCode`: the `createGrytTheme` calls for this draft, as a snippet to paste.
+pub fn theme_code(draft: &GrytTheme) -> String {
+    let dark = options_literal(draft, Appearance::Dark);
+    let light = options_literal(draft, Appearance::Light);
+    format!(
+        "import {{ createGrytTheme, GrytProvider }} from \"@gryt/ui\";
+
+// One call per appearance. The scales are regenerated from these anchors, so
+// every component moves with them — not just the tokens named here.
+const dark = createGrytTheme({dark});
+
+const light = createGrytTheme({light});
+
+export function App({{ appearance }}: {{ appearance: \"dark\" | \"light\" }}) {{
+  return (
+    <GrytProvider theme={{appearance === \"light\" ? light : dark}}>
+      {{/* your app */}}
+    </GrytProvider>
+  );
+}}"
+    )
+}
+
+fn string(s: &str) -> String {
+    serde_json::to_string(s).expect("a string")
+}
+
+/// A palette in Gryt's key order, then anything else it picked up.
+fn palette_json(p: &Palette, keys: &[&str], indent: &str) -> String {
+    let mut entries: Vec<(&str, &String)> = keys.iter().filter_map(|k| p.get(*k).map(|v| (*k, v))).collect();
+    entries.extend(p.iter().filter(|(k, _)| !keys.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v)));
+    object(entries.iter().map(|(k, v)| (k.to_string(), string(v))).collect(), indent)
+}
+
+fn object(fields: Vec<(String, String)>, indent: &str) -> String {
+    if fields.is_empty() {
+        return "{}".into();
+    }
+    let inner = format!("{indent}  ");
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{inner}{}: {v}", string(k))).collect();
+    format!("{{\n{}\n{indent}}}", body.join(",\n"))
+}
+
+/// `themeJson`: `JSON.stringify(draft, null, 2)`, which import reads back.
+pub fn theme_json(d: &GrytTheme) -> String {
+    let mut fields: Vec<(String, String)> = Vec::new();
+    if let Some(name) = &d.name {
+        fields.push(("name".into(), string(name)));
+    }
+    fields.push(("hue".into(), palette_json(&d.hue, &HUE_KEYS, "  ")));
+    fields.push(("lightHue".into(), d.light_hue.as_ref().map_or("null".into(), |h| palette_json(h, &HUE_KEYS, "  "))));
+    fields.push(("dark".into(), palette_json(&d.dark, &NEUTRAL_KEYS, "  ")));
+    fields.push(("light".into(), palette_json(&d.light, &NEUTRAL_KEYS, "  ")));
+    let radius = RADIUS_KEYS.iter().filter_map(|k| d.radius.get(*k).map(|v| (k.to_string(), number_to_string(*v)))).collect();
+    fields.push(("radius".into(), object(radius, "  ")));
+    if let Some(fonts) = &d.fonts {
+        fields.push(("fonts".into(), palette_json(fonts, &FONT_KEYS, "  ")));
+    }
+    if let Some(m) = &d.motion {
+        let curve = match m.curve {
+            Curve::Spring => string("spring"),
+            Curve::Smooth => string("smooth"),
+            Curve::Linear => string("linear"),
+            Curve::Bezier(b) => format!("[\n{}\n    ]", b.map(|n| format!("      {}", number_to_string(n))).join(",\n")),
+        };
+        fields.push(("motion".into(), object(vec![("scale".into(), number_to_string(m.scale)), ("curve".into(), curve)], "  ")));
+    }
+    object(fields, "")
+}
+
+/// `importTheme`: the JSON this page exports, or a link it made.
+pub fn import_theme(input: &str) -> Result<(GrytTheme, Appearance), &'static str> {
+    let text = crate::js::trim(input);
+    if text.is_empty() {
+        return Err("Nothing to import.");
+    }
+    decode_gryt_theme(text).ok_or(if text.starts_with('{') { "No theme in that JSON." } else { "No theme in that link." })
+}
