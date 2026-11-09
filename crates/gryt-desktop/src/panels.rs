@@ -585,7 +585,21 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         // `DmSpaceSidebar`'s, which is its own row.
         // `DmSpaceSidebar` draws its own chrome, so it is the pane rather
         // than something inside the panel shell.
-        Panel::Messages => Some(crate::dm_space::column(view, cx)),
+        //
+        // The column and the info panel are two columns of the messages
+        // space there, with the conversation between them. That body is its
+        // own row, so they sit next to each other across the root's own
+        // `gap-4` — which this row carries itself, being one child.
+        Panel::Messages => Some(
+            div()
+                .flex()
+                .flex_none()
+                .gap_4()
+                .h_full()
+                .child(crate::dm_space::column(view, cx))
+                .children(crate::dm_info::panel(view, cx))
+                .into_any_element(),
+        ),
         Panel::Search => Some(shell("Search", search(view, cx), cx)),
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(

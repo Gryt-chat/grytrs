@@ -63,6 +63,16 @@ pub fn member_id(index: usize) -> String {
     format!("{FAKE_PREFIX}member-{index}")
 }
 
+/// Whether an id belongs to the call and member fakes rather than to the
+/// conversation ones, which share the prefix and are cleared separately.
+pub fn is_participant_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix(FAKE_PREFIX) else {
+        return false;
+    };
+    let rest = rest.strip_prefix("member-").unwrap_or(rest);
+    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub fn member_name(index: usize) -> &'static str {
     NAMES[NAMES.len() - 1 - (index % NAMES.len())]
 }
@@ -114,6 +124,30 @@ pub fn options(count: usize, members: usize, muted: usize, share: bool, deafened
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conversation_person_is_not_a_call_fake() {
+        assert!(is_participant_id(&participant_id(0)));
+        assert!(is_participant_id(&member_id(3)));
+        assert!(!is_participant_id("fake-carlo"));
+        assert!(!is_participant_id("fake-"));
+        assert!(!is_participant_id("user_123"));
+    }
+
+    #[test]
+    fn every_conversation_person_is_a_member_row() {
+        let people = dms::people();
+        for c in dms::conversations(1_700_000_000_000) {
+            for p in c.members.iter().chain(c.other.iter()) {
+                assert!(
+                    people.iter().any(|(id, _, _)| *id == p.server_user_id),
+                    "{} has no member row",
+                    p.nickname
+                );
+            }
+        }
+    }
+
 
     #[test]
     fn the_first_eighteen_names_are_distinct() {
@@ -241,6 +275,23 @@ pub mod dms {
             dm("Mira", 60 * 24 * 2, now_ms),
             dm("Ole", 60 * 24 * 7, now_ms),
         ]
+    }
+
+    /// The people the fake conversations are with, as member rows. A DM on
+    /// a server means the other side is a member of it, and the info panel
+    /// looks them up there; without this they read as somebody who has
+    /// never been seen here.
+    pub fn people() -> Vec<(String, &'static str, &'static str)> {
+        [
+            ("Al", "online"),
+            ("Carlo", "in_voice"),
+            ("Mira", "afk"),
+            ("Ole", "offline"),
+            ("Justin", "online"),
+        ]
+        .into_iter()
+        .map(|(name, status)| (id(name), name, status))
+        .collect()
     }
 
     /// What each fake conversation's last line was.

@@ -44,6 +44,7 @@ pub enum Request {
     Ring(String),
     Bubble(String),
     Capsule,
+    Reencrypt(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -187,6 +188,9 @@ fn snapshot(st: &Shared) -> Value {
         "dmQuery": st.dm_query,
         "dmTab": if st.dm_friends_tab { "friends" } else { "chats" },
         "dmHiddenExpanded": st.dm_hidden_expanded,
+        "dmOpen": st.dm_open,
+        "dmPinned": st.dm_message_pins.len(),
+        "dmReencrypt": st.dm_reencrypt.map(|(d, t)| format!("{d}/{t}")),
         "windowWidth": st.window_width(),
         "voiceState": format!("{:?}", st.voice_state),
         "everConnected": st.voice_life.ever_connected(),
@@ -383,6 +387,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "bubble" => send(Request::Bubble(rest.trim().into())),
         // capsule: open or shut the rail capsule's card
         "capsule" => send(Request::Capsule),
+        // reencrypt <done> <total> | reencrypt off: the archive rewrite's
+        // line in the DM info panel
+        "reencrypt" => send(Request::Reencrypt(rest.trim().into())),
         // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
         // servermute mic|headset|off: an admin's no on the call bar

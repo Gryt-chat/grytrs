@@ -783,7 +783,36 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       effect there because StrictMode's cleanup ran the forget while the
       publish saw unchanged deps. Nothing here double-mounts, so they are two
       calls — `findings/direct-messages.md`.
-- [ ] `DmInfoPanel` — the panel beside a conversation. 316 lines.
+- [x] `DmInfoPanel`, as `dm_info.rs` with `dm_info.rs` in Core. Both boards:
+      a person at `p-2 gap-3` with their card as one row, the options bare
+      under it, Pinned, Shared files and Hide conversation on the bottom; a
+      group at `px-4 pb-2 pt-5 gap-5` with the 72px face, the note, Edit
+      group, who is in it with a presence dot and a status, then the same
+      files section and Leave group in `--gryt-danger`.
+      336px, and it takes the member list's slot rather than being a third
+      column — `sidePanel === "dm-member"` there, so the two never share the
+      row. Beside the Messages column it is the second of two, since the
+      conversation body that goes between them is its own row.
+      The card row is `MemberCardView compact` from `@gryt/ui`, drawn from
+      `memberCard.css` because `MemberCard` has no row of its own: a 48px
+      face with a 13px dot, the name at 17px weight 800 and the status at
+      12.5px in the presence colour, with Full card on the end.
+      It found a dropped answer on the way. `chat:pinned` was written to
+      `st.pins` behind a guard on the open channel, so a DM's pin list was
+      thrown away and nothing said so. `pins={dmPins}` is a second `usePins`
+      there for exactly that reason — both panels draw at once and one list
+      would clobber the other.
+      Checked with `fakedms` on the dev server: the person board with Carlo
+      in voice and playing, the reencrypt line at 418 of 2093, the group
+      board reading "4 with you" off three members, and the panel replacing
+      the member list when the Messages column is closed.
+      Four gaps. `MemberIdentityCard` is the full card and has its own row,
+      so Full card opens the popover this client already draws. `GroupFace`
+      is still one disc. `DiscordImportCard` is the Discord import's row.
+      And Shared files reads this device's MLS archive, which this port has
+      none of, so it says what the real client says on a device with no
+      archive — `findings/direct-messages.md` has why that is right rather
+      than a stub.
 - [ ] `FriendsPanel`, `FilteredContacts`, `NewMessageDialog` — the three the
       Messages column leaves holes for.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`

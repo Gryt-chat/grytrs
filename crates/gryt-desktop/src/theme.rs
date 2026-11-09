@@ -214,6 +214,18 @@ pub fn font() -> gpui::Font {
     }
 }
 
+/// `color-mix(in oklab, a p%, b)`, flattened to one colour. GPUI paints a
+/// div one colour and has no gradient, so a ramp is drawn as its own middle:
+/// the mix is in sRGB rather than oklab, which is close enough for a tint and
+/// wrong for a hue sweep.
+pub fn mix(a: u32, b: u32, share: f32) -> u32 {
+    let at = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
+    let one = |shift: u32| {
+        (at(a, shift) * share + at(b, shift) * (1.0 - share)).round().clamp(0.0, 255.0) as u32
+    };
+    (one(16) << 16) | (one(8) << 8) | one(0)
+}
+
 /// A stable colour per member, so the same person is the same colour every
 /// session. Not the owl's palette: `@gryt/owl` draws from TILE_HUES and is a
 /// TypeScript package, so these are the theme's own hues until it is ported.
@@ -262,5 +274,23 @@ pub fn presence_priority(status: &str) -> u8 {
         "online" => 1,
         "afk" => 2,
         _ => 3,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mix_at_either_end_is_the_colour_itself() {
+        assert_eq!(mix(0xff0000, 0x0000ff, 1.0), 0xff0000);
+        assert_eq!(mix(0xff0000, 0x0000ff, 0.0), 0x0000ff);
+    }
+
+    #[test]
+    fn a_mix_moves_every_channel_by_the_share() {
+        // 22% of accent-9 over neutral-3, which is the card row's tint.
+        assert_eq!(mix(0x000000, 0xffffff, 0.5), 0x808080);
+        assert_eq!(mix(0x102030, 0x302010, 0.5), 0x202020);
     }
 }
