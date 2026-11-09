@@ -264,6 +264,17 @@ pub enum Hook {
     Deleted(String),
 }
 
+/// Gryt's `gryt.signedOutServers`. In memory until the port stores anything, so
+/// it outlasts a reconnect but not a restart.
+static SIGNED_OUT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
+    let mut stored = SIGNED_OUT.lock().expect("signed-out record");
+    if let Some(next) = change(stored.as_deref()) {
+        *stored = Some(next);
+    }
+}
+
 /// A REST answer is the thing itself, so the list is patched in place
 /// rather than asked for again. A failed call toasts and changes nothing.
 fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::Value>) {
@@ -7206,6 +7217,22 @@ impl Client {
         doctor::run(self.doctor.clone(), host, connected, sfu_hosts);
     }
 
+    /// `onResumeHere`. Cleared first, or the next challenge is refused again.
+    fn resume_here(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        let host = st.host.clone();
+        signed_out_store(|stored| gryt_core::signed_out::clear_signed_out(stored, &host));
+        st.failed = false;
+        st.failure = None;
+        st.failure_message = None;
+        if st.link == gryt_core::server_ring::Link::Up {
+            let _ = self.commands.send(Command::ResumeHere);
+        } else if let Some(nudge) = st.retry_now.clone() {
+            st.status = "trying again".into();
+            nudge.notify_one();
+        }
+    }
+
     /// `onTryNow`, and the Retry on a failure card. The connect loop is
     /// already waiting on its backoff; this rings the bell beside it.
     fn reconnect(&self) {
@@ -9618,6 +9645,8 @@ fn spawn_session(
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }
+            let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), &host);
+            session = session.with_signed_out(signed_out);
             {
                 let mut st = shared.lock().expect("ui state");
                 st.failed = false;
@@ -10088,6 +10117,8 @@ fn spawn_session(
                                     }
                                 }
                                 Revocation::Ended => {
+                                    let now = gryt_core::js::iso_string(now_ms());
+                                    signed_out_store(|stored| gryt_core::signed_out::mark_signed_out(stored, &host, &now));
                                     let text = message.unwrap_or_else(|| format!("Your session on {host} was ended."));
                                     toasts::push(&mut st, toasts::line("session-ended", text, toasts::Tone::Bad, now_ms()));
                                     st.failed = true;
@@ -10102,6 +10133,16 @@ fn spawn_session(
                                     st.failure_message = Some(text);
                                 }
                             }
+                        }
+                        Event::SignedOutHere => {
+                            st.failed = true;
+                            st.failure = Some("session_ended".into());
+                            st.failure_message = Some("You signed this device out. Sign in again to use this server here.".into());
+                        }
+                        Event::TokenInvalid => {
+                            st.token = s.access_token().unwrap_or_default().to_string();
+                            let text = format!("You were signed out of {}. Reloading to sign you back in\u{2026}", st.host);
+                            toasts::push(&mut st, toasts::line("token-invalid", text, toasts::Tone::Bad, now_ms()));
                         }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
