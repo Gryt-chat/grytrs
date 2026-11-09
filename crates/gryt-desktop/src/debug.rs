@@ -91,6 +91,7 @@ pub enum Request {
     AddServer(String),
     AddServerDialog(String),
     MessageStyle(String),
+    Dev(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -635,6 +636,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "display" => send(Request::Display(rest.trim().into())),
         // msgstyle cozy|compact|bubbles [left|right]: MessageStyleSettings' two choices
         "msgstyle" => send(Request::MessageStyle(rest.trim().into())),
+        // dev voice|members|muted <n> | dev deafened|speak|share on|off | dev every <s>: the Developer page
+        "dev" => send(Request::Dev(rest.trim().into())),
         // volume <member id> <0..200>
         "volume" => send(Request::Volume(rest.trim().into())),
         // animate <ms>: redraw every frame for that long, to measure the rate
