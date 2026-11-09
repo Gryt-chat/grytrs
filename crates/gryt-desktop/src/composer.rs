@@ -114,6 +114,12 @@ pub struct Composer {
     /// A query Escape has closed. Typing more reopens it, because the query
     /// is then a different one.
     dismissed: Option<String>,
+    /// A `Role::Field`'s leading glyph. The picker's search box has the
+    /// magnifier; a poll's question field has none.
+    icon: Option<&'static str>,
+    /// Its own chrome, or none at all. A field inside a row that already
+    /// draws a border draws no second one.
+    bare: bool,
 }
 
 impl Composer {
@@ -128,6 +134,33 @@ impl Composer {
         it.role = Role::Field;
         it.placeholder = placeholder.into();
         it
+    }
+
+    /// The picker's search box: the same field with the magnifier in front.
+    pub fn search(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.icon = Some(crate::icons::MAGNIFYING_GLASS_BOLD);
+        it
+    }
+
+    /// A field with no chrome of its own, for a row that already has a
+    /// border: `.poll-dialog-input` inside `.poll-dialog-option`.
+    pub fn bare(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.bare = true;
+        it
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>) {
+        self.placeholder = placeholder.into();
     }
 
     /// Empties it, which is what opening and closing the picker does to its
@@ -162,6 +195,8 @@ impl Composer {
             role: Role::Composer,
             typing_sent: None,
             suggestion: (String::new(), 0),
+            icon: None,
+            bare: false,
             dismissed: None,
         }
     }
@@ -934,17 +969,15 @@ impl Render for Composer {
                 .gap_2()
                 .h(px(40.0))
                 .w_full()
-                .pl(px(10.0))
-                .pr_3()
-                .rounded(px(t::RADIUS_FIELD))
-                .bg(rgb(t::SURFACE_RAISED))
-                .border_1()
-                .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
-                .child(crate::icons::icon(
-                    crate::icons::MAGNIFYING_GLASS_BOLD,
-                    17.0,
-                    t::MUTED,
-                ))
+                .when(!self.bare, |d| {
+                    d.pl(px(10.0))
+                        .pr_3()
+                        .rounded(px(t::RADIUS_FIELD))
+                        .bg(rgb(t::SURFACE_RAISED))
+                        .border_1()
+                        .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
+                })
+                .children(self.icon.map(|glyph| crate::icons::icon(glyph, 17.0, t::MUTED)))
                 .child(
                     div()
                         .flex_1()

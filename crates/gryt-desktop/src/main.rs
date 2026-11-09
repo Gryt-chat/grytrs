@@ -16,6 +16,7 @@ mod voice_layout;
 mod debug;
 mod emoji;
 mod images;
+mod poll_dialog;
 mod previews;
 mod markdown;
 mod panels;
@@ -152,6 +153,10 @@ pub struct Shared {
     /// An open right-click menu: where the pointer was, the message it is
     /// about, and the picture under it if there was one.
     pub menu: Option<ContextMenu>,
+    /// Whether `PollDialog` is up, and what it is holding apart from the
+    /// fields themselves.
+    pub poll_open: bool,
+    pub poll: poll_dialog::Draft,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
@@ -337,6 +342,11 @@ struct Client {
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
+    /// `PollDialog`'s fields. Ten option fields exist from the start and the
+    /// dialog draws as many as it needs, because a GPUI entity is made once
+    /// and lives with the window rather than appearing with a row.
+    poll_question: gpui::Entity<composer::Composer>,
+    poll_options: Vec<gpui::Entity<composer::Composer>>,
     /// The engine's nine effect values, in the order its `effects` line takes:
     /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
     /// gain target, compressor, compressor amount, limiter.
@@ -464,6 +474,15 @@ impl Client {
                         self.vote(&conversation_id, &message, choices);
                     }
                 }
+                R::OpenPoll => self.open_poll(window, cx),
+                R::PollPost => self.post_poll(window, cx),
+                R::PollFill { question, options } => {
+                    let field = self.poll_question.clone();
+                    field.update(cx, |f, cx| f.set_text(question, window, cx));
+                    for (field, text) in self.poll_options.iter().zip(options) {
+                        field.update(cx, |f, cx| f.set_text(text, window, cx));
+                    }
+                }
                 R::Poll { question, options } => {
                     if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
@@ -473,6 +492,9 @@ impl Client {
                             question,
                             options,
                             multi: false,
+                            anonymous: false,
+                            ends_in_seconds: None,
+                            allowed_roles: None,
                         });
                     }
                 }
@@ -720,6 +742,71 @@ impl Client {
 
     fn close_menu(&self) {
         self.shared.lock().expect("ui state").menu = None;
+    }
+
+    /// + → Poll. The fields are emptied on open, the way the dialog's own
+    /// effect resets its state.
+    fn open_poll(&self, window: &mut Window, cx: &mut App) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.poll_open = true;
+            st.poll = poll_dialog::Draft::default();
+        }
+        self.poll_question.update(cx, |f, cx| f.clear(window, cx));
+        for field in &self.poll_options {
+            field.update(cx, |f, cx| f.clear(window, cx));
+        }
+        let handle = self.poll_question.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    fn close_poll(&self, window: &mut Window, cx: &mut App) {
+        self.shared.lock().expect("ui state").poll_open = false;
+        let handle = self.composer.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    /// `removeOption`: the row goes and the ones under it move up, so the
+    /// fields keep the order somebody typed them in.
+    fn remove_poll_option(&self, at: usize, window: &mut Window, cx: &mut App) {
+        let mut texts: Vec<String> = self
+            .poll_options
+            .iter()
+            .map(|f| f.read(cx).text().to_string())
+            .collect();
+        if at >= texts.len() {
+            return;
+        }
+        texts.remove(at);
+        texts.push(String::new());
+        for (field, text) in self.poll_options.iter().zip(texts) {
+            field.update(cx, |f, cx| f.set_text(text, window, cx));
+        }
+    }
+
+    fn post_poll(&self, window: &mut Window, cx: &mut App) {
+        let question = self.poll_question.read(cx).text().trim().to_string();
+        let options: Vec<String> = self
+            .poll_options
+            .iter()
+            .map(|f| f.read(cx).text().trim().to_string())
+            .filter(|o| !o.is_empty())
+            .collect();
+        let (conversation_id, draft) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.open.clone(), st.poll.clone())
+        };
+        let Some(conversation_id) = conversation_id else { return };
+        let _ = self.commands.send(Command::Poll {
+            conversation_id,
+            question,
+            options,
+            multi: draft.multi,
+            anonymous: draft.anonymous,
+            ends_in_seconds: draft.ends_in_seconds,
+            allowed_roles: draft.limit_roles.then_some(draft.roles),
+        });
+        self.close_poll(window, cx);
     }
 
     /// `poll:vote`. An empty `choices` takes the vote back.
@@ -1997,6 +2084,12 @@ impl Render for Client {
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
             .children(chat::context_menu(&view, cx))
+            .children(poll_dialog::dialog(
+                &view,
+                &self.poll_question,
+                &self.poll_options,
+                cx,
+            ))
     }
 }
 
@@ -2445,8 +2538,25 @@ fn main() {
             |window, cx| {
                 let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
                 let emoji_search = cx.new(|cx| {
-                    composer::Composer::field(cx, target.clone(), "Search emoji")
+                    composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
+                let poll_question = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), "What are we playing Friday?")
+                });
+                let poll_options: Vec<_> = (0..gryt_core::polls::POLL_OPTIONS_MAX)
+                    .map(|i| {
+                        let target = target.clone();
+                        cx.new(move |cx| {
+                            // `Option 1`, `Option 2`, then `Add an option`.
+                            let hint = if i < 2 {
+                                format!("Option {}", i + 1)
+                            } else {
+                                "Add an option".to_string()
+                            };
+                            composer::Composer::bare(cx, target, hint)
+                        })
+                    })
+                    .collect();
                 let handle = composer.read(cx).focus_handle.clone();
                 window.focus(&handle, cx);
                 cx.new(|_cx| Client {
@@ -2464,6 +2574,8 @@ fn main() {
                     scrolled_at: 0,
                     composer,
                     emoji_search,
+                    poll_question,
+                    poll_options,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
                     effects: [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 0.0, 50.0, 0.0],
