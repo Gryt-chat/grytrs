@@ -1844,9 +1844,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       select for five or more servers, the tooltip on the copy button and
       What you're playing aren't here. The tab and the activity live in
       memory.
+- [ ] `cardSettings`, `CardPresetTile`. The Core half is in.
+      `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it
+      reads a member's card style, checks it again, and turns it into the
+      codes people share and back. `card_patterns_data.rs` holds the 306
+      tile ids, generated from `cardPatterns.json`. 9 tests, taken from
+      `check-member-card.ts`. JavaScript's `Number()`, `Math.round` and
+      `URLSearchParams` each have a small Rust copy, so a pasted code reads
+      the same way.
+      Not done: the page, the editor, presets, the banner, and drawing a
+      styled card. The member card doesn't read the style yet.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
-      `settingsComponents`, `accountSettings`,
-      `cardSettings`, `CardPresetTile`, `BannerCropDialog`,
+      `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The three switches the port already draws are the
       wrong size: Gryt's is 40 by 24 with an 18px thumb. One shared switch
