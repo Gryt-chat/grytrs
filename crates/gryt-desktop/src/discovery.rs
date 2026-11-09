@@ -247,6 +247,7 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
 fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElement {
     let addr = ld::addr(s);
     let host = gryt_core::invites::normalize_host(&addr);
+    let join = host.clone();
     let picture = crate::images::cache()
         .get(&format!("http://{host}/icon"))
         .unwrap_or_else(|| crate::owls::for_server(if s.name.is_empty() { &host } else { &s.name }));
@@ -294,8 +295,9 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                     div().ml_auto().flex_none().child(
                         ui::button(("discovery-join", i), ui::Tone::Primary, ui::Size::XSmall).child(ld::JOIN).on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.say_not_ported("Joining a server");
+                            cx.listener(move |this, _, _, cx| {
+                                this.shared.lock().expect("ui state").discovery_opened = None;
+                                this.add_server(&join, None);
                                 cx.notify();
                             }),
                         ),
