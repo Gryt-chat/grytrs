@@ -90,6 +90,7 @@ pub enum Request {
     Animate(String),
     AddServer(String),
     AddServerDialog(String),
+    MessageStyle(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -632,6 +633,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "notify" => send(Request::Notify(rest.trim().into())),
         // display <chat font px> <emoji px>
         "display" => send(Request::Display(rest.trim().into())),
+        // msgstyle cozy|compact|bubbles [left|right]: MessageStyleSettings' two choices
+        "msgstyle" => send(Request::MessageStyle(rest.trim().into())),
         // volume <member id> <0..200>
         "volume" => send(Request::Volume(rest.trim().into())),
         // animate <ms>: redraw every frame for that long, to measure the rate

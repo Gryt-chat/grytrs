@@ -1853,7 +1853,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       doesn't count here. Both sizes live in memory. No emoji-only message was on the
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
-      `themePreview`, `importThemeDialog`, `messageStyleSettings`
+      `themePreview`, `importThemeDialog`
+- [ ] `messageStyleSettings`, in `message_style.rs`. The page is in under
+      Appearance > Messages, with both groups of cards and Gryt's drawn
+      previews. Compact is in the chat. The time sits in a 60.58px column,
+      which is 8.5ch of Atkinson Hyperlegible Next at 11px, measured on
+      app.gryt.chat. The name and the message follow on the text's
+      baseline. A system line puts its time in the same column.
+      `node scripts/gq.mjs msgstyle <style> [left|right]` sets both.
+      Checked the page and the chat in compact.
+      Not done: your messages on the right, and bubbles. Both choices live
+      in memory. Mini mode's compact row isn't here, since the port has no
+      mini mode.
 - [x] `twoPersonLayoutPicker`, in `tile_picker.rs`, under the tile layout
       and only for the two grids, since Fill the view places two people
       itself. One large, one small is the hero with you in the corner,
