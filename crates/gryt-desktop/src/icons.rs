@@ -35,6 +35,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
+    ("icons/code-regular.svg", include_bytes!("../assets/icons/code-regular.svg")),
     ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
@@ -60,6 +61,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
     ("icons/lightbulb-bold.svg", include_bytes!("../assets/icons/lightbulb-bold.svg")),
     ("icons/link-simple-bold.svg", include_bytes!("../assets/icons/link-simple-bold.svg")),
+    ("icons/list-bullets-bold.svg", include_bytes!("../assets/icons/list-bullets-bold.svg")),
+    ("icons/list-numbers-bold.svg", include_bytes!("../assets/icons/list-numbers-bold.svg")),
     ("icons/lock-simple-fill.svg", include_bytes!("../assets/icons/lock-simple-fill.svg")),
     ("icons/magnifying-glass-bold.svg", include_bytes!("../assets/icons/magnifying-glass-bold.svg")),
     ("icons/microphone-fill.svg", include_bytes!("../assets/icons/microphone-fill.svg")),
@@ -73,6 +76,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/prohibit-fill.svg", include_bytes!("../assets/icons/prohibit-fill.svg")),
     ("icons/push-pin-fill.svg", include_bytes!("../assets/icons/push-pin-fill.svg")),
     ("icons/push-pin-slash-fill.svg", include_bytes!("../assets/icons/push-pin-slash-fill.svg")),
+    ("icons/quotes-bold.svg", include_bytes!("../assets/icons/quotes-bold.svg")),
     ("icons/robot-fill.svg", include_bytes!("../assets/icons/robot-fill.svg")),
     ("icons/shield-check-fill.svg", include_bytes!("../assets/icons/shield-check-fill.svg")),
     ("icons/sign-in-bold.svg", include_bytes!("../assets/icons/sign-in-bold.svg")),
@@ -83,6 +87,12 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/soccer-ball-bold.svg", include_bytes!("../assets/icons/soccer-ball-bold.svg")),
     ("icons/speaker-high-fill.svg", include_bytes!("../assets/icons/speaker-high-fill.svg")),
     ("icons/speaker-slash-fill.svg", include_bytes!("../assets/icons/speaker-slash-fill.svg")),
+    ("icons/text-b-bold.svg", include_bytes!("../assets/icons/text-b-bold.svg")),
+    ("icons/text-hone-bold.svg", include_bytes!("../assets/icons/text-hone-bold.svg")),
+    ("icons/text-hthree-bold.svg", include_bytes!("../assets/icons/text-hthree-bold.svg")),
+    ("icons/text-htwo-bold.svg", include_bytes!("../assets/icons/text-htwo-bold.svg")),
+    ("icons/text-italic-bold.svg", include_bytes!("../assets/icons/text-italic-bold.svg")),
+    ("icons/text-strikethrough-bold.svg", include_bytes!("../assets/icons/text-strikethrough-bold.svg")),
     ("icons/trash-simple-bold.svg", include_bytes!("../assets/icons/trash-simple-bold.svg")),
     ("icons/trash-simple-fill.svg", include_bytes!("../assets/icons/trash-simple-fill.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
@@ -111,6 +121,7 @@ pub const CHECK_BOLD: &str = "icons/check-bold.svg";
 pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
+pub const CODE_REGULAR: &str = "icons/code-regular.svg";
 pub const COPY_FILL: &str = "icons/copy-fill.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
@@ -136,6 +147,8 @@ pub const HEART_BOLD: &str = "icons/heart-bold.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
 pub const LIGHTBULB_BOLD: &str = "icons/lightbulb-bold.svg";
 pub const LINK_SIMPLE_BOLD: &str = "icons/link-simple-bold.svg";
+pub const LIST_BULLETS_BOLD: &str = "icons/list-bullets-bold.svg";
+pub const LIST_NUMBERS_BOLD: &str = "icons/list-numbers-bold.svg";
 pub const LOCK_SIMPLE_FILL: &str = "icons/lock-simple-fill.svg";
 pub const MAGNIFYING_GLASS_BOLD: &str = "icons/magnifying-glass-bold.svg";
 pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";
@@ -149,6 +162,7 @@ pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";
 pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";
 pub const PUSH_PIN_FILL: &str = "icons/push-pin-fill.svg";
 pub const PUSH_PIN_SLASH_FILL: &str = "icons/push-pin-slash-fill.svg";
+pub const QUOTES_BOLD: &str = "icons/quotes-bold.svg";
 pub const ROBOT_FILL: &str = "icons/robot-fill.svg";
 pub const SHIELD_CHECK_FILL: &str = "icons/shield-check-fill.svg";
 pub const SIGN_IN_BOLD: &str = "icons/sign-in-bold.svg";
@@ -159,6 +173,12 @@ pub const SMILEY_WINK_FILL: &str = "icons/smiley-wink-fill.svg";
 pub const SOCCER_BALL_BOLD: &str = "icons/soccer-ball-bold.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
 pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
+pub const TEXT_B_BOLD: &str = "icons/text-b-bold.svg";
+pub const TEXT_HONE_BOLD: &str = "icons/text-hone-bold.svg";
+pub const TEXT_HTHREE_BOLD: &str = "icons/text-hthree-bold.svg";
+pub const TEXT_HTWO_BOLD: &str = "icons/text-htwo-bold.svg";
+pub const TEXT_ITALIC_BOLD: &str = "icons/text-italic-bold.svg";
+pub const TEXT_STRIKETHROUGH_BOLD: &str = "icons/text-strikethrough-bold.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";

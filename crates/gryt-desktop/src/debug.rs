@@ -30,6 +30,8 @@ pub enum Request {
     Poll { question: String, options: Vec<String> },
     OpenPoll,
     PollPost,
+    Select { from: usize, to: usize },
+    Format(String),
     Playing(String),
     PollFill { question: String, options: Vec<String> },
     Vote { message: String, choices: Vec<usize> },
@@ -66,6 +68,8 @@ type <text>               put text in the composer without sending it\nmenu <id>
 newpoll                   open the New poll dialog\npollfill <q>|<a>|<b>      type into the open dialog
 pollpost                  press Post poll
 playing <json>            send a Rich Presence card for yourself
+select <from> <to>        select bytes in the composer, to show the format bar
+format <name>             press a format bar button
 menu <id> [file id]       open the right-click menu on a message
 suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
@@ -205,6 +209,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
         "playing" => send(Request::Playing(rest.to_string())),
+        "format" => send(Request::Format(rest.trim().to_string())),
+        "select" => {
+            let mut parts = rest.split_whitespace();
+            let from = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let to = parts.next().and_then(|n| n.parse().ok()).unwrap_or(from);
+            send(Request::Select { from, to })
+        }
         "pollpost" => send(Request::PollPost),
         "pollfill" => {
             let mut parts = rest.split('|').map(str::trim);

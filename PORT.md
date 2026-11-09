@@ -140,7 +140,20 @@ the size of the job is written down rather than discovered.
       window draws; and the icon slot stays empty for the AVIF reason above.
 - [ ] `gameDetectPrompt` — the "we saw you playing X, share it?" prompt.
       Needs the desktop app's own process scan, which this POC has none of.
-- [ ] `ChatEditorBar`, `ComposerFormatBar`, `composerLexical`
+- [x] `ChatEditorBar` — the reply and editing banners over the composer.
+      This port had invented them: the real ones are `6px 12px` on
+      `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and
+      warning-9 for an edit, square on that side and radius-md on the other.
+- [x] `ComposerFormatBar` — the bar over a selection, with the four groups
+      and the eleven buttons. The real one toggles formats on a Lexical node
+      tree; this composer holds the Markdown itself, so the markers go in
+      directly. Two gaps: there is no link field, so `link` puts `https://`
+      in with the caret on it; and the bar does not animate in, because a
+      GPUI window that is not drawing has no animation clock.
+- [x] `composerLexical` — not applicable. It turns a Lexical node tree into
+      the Markdown the server receives, and this composer's text *is* that
+      Markdown. Its rules live in `format_bar.rs` instead, which is where the
+      `*` ambiguity it never has to think about had to be solved.
 - [ ] `MentionAutocomplete`
 - [x] system rows — `MessageRow`'s joined and left lines
 - [ ] `MlsNoticeLine`, `NotEncryptedPopover`, `SecurityNoticeBanner`
