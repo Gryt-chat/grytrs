@@ -76,6 +76,8 @@ pub enum Request {
     WhatsNew(String),
     Banner(String),
     Update(String),
+    InviteAccept(String),
+    LeaveServer(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -581,6 +583,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "banner" => send(Request::Banner(rest.trim().into())),
         // update announce <v> [store|waiting] | download <pct> | ready | installing | failed | uptodate | off
         "update" => send(Request::Update(rest.trim().into())),
+        // accept <host> [code|-] [refused] [asked] [guest] | accept off: InviteAcceptModal, looked up for real
+        "accept" => send(Request::InviteAccept(rest.trim().into())),
+        // leaveserver leave|remove|off: LeaveServer for the server on screen
+        "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

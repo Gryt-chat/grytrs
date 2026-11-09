@@ -60,6 +60,7 @@ mod tour;
 mod terms;
 mod whats_new;
 mod service_banner;
+mod invite_accept;
 mod images;
 mod notices;
 mod states;
@@ -536,6 +537,9 @@ pub struct Shared {
     /// Keyed on the text, so dismissing one notice doesn't hide the next.
     pub service_dismissed: Option<String>,
     pub update_toast: Option<gryt_core::update_toast::Shown>,
+    pub invite: Option<invite_accept::Invite>,
+    /// `showRemoveServer`: the host, and whether it's a leave or a remove.
+    pub leave_server: Option<(String, bool)>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -990,6 +994,8 @@ struct Client {
     report_reason: gpui::Entity<composer::Composer>,
     pairing_words: gpui::Entity<composer::Composer>,
     approve_code: gpui::Entity<composer::Composer>,
+    invite_code: gpui::Entity<composer::Composer>,
+    invite_note: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -1254,6 +1260,36 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::InviteAccept(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    if words.first() == Some(&"off") || words.is_empty() {
+                        self.shared.lock().expect("ui state").invite = None;
+                    } else {
+                        let host = gryt_core::invites::normalize_host(words[0]);
+                        let code = words.get(1).filter(|w| **w != "-").map(|c| gryt_core::invites::normalize_code(c)).unwrap_or_default();
+                        let already_member = self.servers.iter().any(|s| s.host == host) && !words.contains(&"guest");
+                        self.invite_code.update(cx, |f, cx| f.clear(window, cx));
+                        self.invite_note.update(cx, |f, cx| f.clear(window, cx));
+                        self.shared.lock().expect("ui state").invite = Some(invite_accept::Invite {
+                            host: host.clone(),
+                            code,
+                            lookup: gryt_core::invite_dialog::Lookup::Loading,
+                            already_member,
+                            invite_required: words.contains(&"refused"),
+                            account_required: false,
+                            awaiting: words.contains(&"asked"),
+                        });
+                        invite_accept::look_up(host, self.shared.clone());
+                    }
+                }
+                R::LeaveServer(rest) => {
+                    let host = self.shared.lock().expect("ui state").host.clone();
+                    self.shared.lock().expect("ui state").leave_server = match rest.trim() {
+                        "leave" => Some((host, true)),
+                        "remove" => Some((host, false)),
+                        _ => None,
+                    };
+                }
                 R::Banner(rest) => {
                     use gryt_core::service_status::{Announcement, Banner, Kind};
                     let mut st = self.shared.lock().expect("ui state");
@@ -2673,6 +2709,13 @@ impl Client {
             None => 0,
         };
         self.open_channel(&ids[next]);
+    }
+
+    /// Switches to the server at `host`, if it's one of this client's.
+    pub fn go_to_host(&mut self, host: &str) {
+        if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
+            self.switch_to(ix);
+        }
     }
 
     fn step_server(&mut self, by: i32) {
@@ -8876,6 +8919,8 @@ impl Render for Client {
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
             .children(whats_new::dialog(&view, cx))
+            .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
+            .children(invite_accept::leave(&view, cx))
             .children(terms::prompt(&view, cx))
             .children(first_run::welcome(&view, cx))
             .children(linking::link(&view, cx))
@@ -9979,6 +10024,12 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
+                let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
+                let invite_note = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
+                    f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
+                    f
+                });
                 let approve_code = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
@@ -10084,6 +10135,8 @@ fn main() {
                     report_reason,
                     pairing_words,
                     approve_code,
+                    invite_code,
+                    invite_note,
                     bug_message,
                     discord_query,
                     create_desc,

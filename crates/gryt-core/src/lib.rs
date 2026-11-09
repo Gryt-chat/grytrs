@@ -38,6 +38,7 @@ pub mod hidden;
 pub mod http;
 pub mod identity;
 pub mod identity_prompts;
+pub mod invite_dialog;
 pub mod invites;
 pub mod links;
 pub mod mark_read;
