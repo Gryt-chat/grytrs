@@ -362,7 +362,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         None => (line, ""),
     };
     let send = |r: Request| match tx.send(r) {
-        Ok(()) => json!({"ok": true}).to_string(),
+        Ok(()) => {
+            crate::wake();
+            json!({"ok": true}).to_string()
+        }
         Err(_) => json!({"ok": false, "error": "the window is gone"}).to_string(),
     };
     match word {

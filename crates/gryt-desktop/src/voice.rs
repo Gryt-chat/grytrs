@@ -88,6 +88,7 @@ impl Engine {
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Some(parsed) = parse(&line) {
+                    crate::wake();
                     if tx.send(parsed).is_err() {
                         return;
                     }
@@ -149,6 +150,7 @@ impl Engine {
                     rtt.join(",")
                 );
                 let Some(p) = parse(&line) else { return };
+                crate::wake();
                 if tx.send(p).is_err() {
                     return;
                 }

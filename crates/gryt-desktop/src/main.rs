@@ -97,6 +97,15 @@ use gryt_core::transport;
 use theme as t;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
+/// Bumped by whatever changes the window from off the UI thread: a session
+/// event, a debug request, an engine report, a text edit. The frame loop
+/// redraws when it moves.
+pub static WAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn wake() {
+    WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
 /// what decides which five-minute step it is signed for.
 pub fn now_ms() -> i64 {
@@ -8231,9 +8240,47 @@ fn voice_rail_controls(
     ]
 }
 
+/// Redraws when `WAKE` moves, and every frame while something on screen moves
+/// by itself. Rendering every frame regardless rebuilt the whole window at the
+/// monitor's rate.
+fn start_frames(cx: &mut Context<Client>) {
+    cx.spawn(async move |this, cx| {
+        let mut last = u64::MAX;
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+            let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
+            let alive = this.update(cx, |client, cx| {
+                if now != last || client.animating() {
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+            last = now;
+        }
+    })
+    .detach();
+}
+
+impl Client {
+    /// What changes on screen with no event behind it: toasts expiring, a
+    /// call's clock and levels, a spinner, a deadline being waited out.
+    fn animating(&self) -> bool {
+        let st = self.shared.lock().expect("ui state");
+        !st.toasts.is_empty()
+            || st.in_voice.is_some()
+            || st.call_since.is_some()
+            || st.new_message_deadline.is_some()
+            || !st.report_waiting.is_empty()
+            || st.reports_loading
+            || st.dragging.is_some()
+            || st.bug_report.as_ref().is_some_and(|f| f.sending)
+    }
+}
+
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.request_animation_frame();
         self.drain_debug(window, cx);
         self.tick();
 
@@ -8693,6 +8740,7 @@ fn spawn_session(
             let result =
                 transport::run(&host, secure, &mut session, &mut commands, |s, event| {
                     let mut st = shared.lock().expect("ui state");
+                    wake();
                     // `installContactGuard` wraps `onevent`, so an event that
                     // fails never reaches a listener: no notification, badge,
                     // unread mark or ring.
@@ -9685,7 +9733,9 @@ fn main() {
                     .collect();
                 let handle = composer.read(cx).focus_handle.clone();
                 window.focus(&handle, cx);
-                cx.new(|_cx| Client {
+                cx.new(|cx| {
+                start_frames(cx);
+                Client {
                     servers,
                     active: 0,
                     target: target.clone(),
@@ -9733,6 +9783,7 @@ fn main() {
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
+                }
                 })
             },
         )
