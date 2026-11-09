@@ -25,6 +25,10 @@ pub struct Toast {
     /// When it goes, in epoch milliseconds.
     pub until: i64,
     pub tone: Tone,
+    /// `toast(...)` takes a string for a one-liner and a render function for
+    /// a body with its own buttons. A stacked toast wraps its text and puts
+    /// the button under it; a line ellipsises and keeps the button beside.
+    pub stacked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +47,9 @@ pub enum Action {
     /// `setFriendRequestOpen`: the toast's own button, which opens their
     /// card rather than nothing.
     OpenFriendRequest { host: String, server_user_id: String },
+    /// `setDmKeyWarningsOff(true)`: per device, like the key the warning is
+    /// about, and Security settings turns it back on.
+    SilenceKeyWarnings,
 }
 
 /// Gone before the next thing you do. `react-hot-toast`'s own default for a
@@ -73,6 +80,7 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
         action: None,
         until: now_ms + DEFAULT_MS,
         tone,
+        stacked: false,
     }
 }
 
@@ -99,12 +107,63 @@ pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
+/// `toast.error(() => <div className="flex flex-col gap-2">…)`: the body
+/// wraps and the buttons sit inside it, which is what the key warning needs
+/// at 350px.
+fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w(px(MAX_W))
+        .px(px(10.0))
+        .py_2()
+        .rounded(px(8.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(colour))
+        .child(
+            div()
+                .w_full()
+                .line_height(px(t::TEXT_SM * 1.5))
+                .child(toast.text.clone()),
+        );
+    if let Some((label, action)) = toast.action.clone() {
+        let id = toast.id.clone();
+        card = card.child(
+            div().flex().justify_end().gap_2().child(
+                ui::button(
+                    gpui::SharedString::from(format!("toast-{}", toast.id)),
+                    ui::Tone::Ghost,
+                    ui::Size::XSmall,
+                )
+                .flex_none()
+                .child(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toast_action(&id, &action);
+                        cx.notify();
+                    }),
+                ),
+            ),
+        );
+    }
+    card.into_any_element()
+}
+
 fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
     let colour = match toast.tone {
         Tone::Plain => t::TEXT,
         Tone::Good => t::SUCCESS_11,
         Tone::Bad => t::DANGER_11,
     };
+    if toast.stacked {
+        return stacked(toast, colour, cx);
+    }
     let row = div()
         .flex()
         .items_center()
