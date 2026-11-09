@@ -69,6 +69,7 @@ pub enum Request {
     Identity(String),
     Game(String),
     Pairing(String),
+    Link(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -560,6 +561,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "game" => send(Request::Game(rest.trim().into())),
         // pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [n]|off
         "pairing" => send(Request::Pairing(rest.trim().into())),
+        // link new <phase> | link approve <phase> | link off: the two linking dialogs
+        "link" => send(Request::Link(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

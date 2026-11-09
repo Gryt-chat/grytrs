@@ -385,3 +385,191 @@ mod tests {
         assert_eq!(waiting_for(Some("Pixel"), Some("11/2/2026")), "Waiting for Pixel, last used 11/2/2026");
     }
 }
+
+/// `parsePairingCode`: typed text back to the 8-character Crockford code, or
+/// `None`. Case, spaces, dashes, O, I and L are forgiven.
+pub fn parse_pairing_code(text: &str) -> Option<String> {
+    const ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let clean: String = text
+        .to_uppercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        })
+        .collect();
+    (clean.chars().count() == 8 && clean.chars().all(|c| ALPHABET.contains(c))).then_some(clean)
+}
+
+#[cfg(test)]
+mod code_tests {
+    #[test]
+    fn codes_forgive_what_parse_pairing_code_does() {
+        use super::parse_pairing_code as p;
+        assert_eq!(p("7kqm-x4td").as_deref(), Some("7KQMX4TD"));
+        assert_eq!(p("OIL0 1234").as_deref(), Some("01101234"));
+        assert_eq!(p("7KQM-X4T"), None);
+        assert_eq!(p("7KQM-X4TU"), None);
+    }
+}
+
+/* ── LinkDeviceDialog ───────────────────────────────────────────────── */
+
+pub const LINK_TITLE: &str = "Link this device";
+pub const LINK_SHOWING_TITLE: &str = "Approve this computer from your phone";
+pub const LINK_COMPARING_TITLE: &str = "Check the pictures match";
+pub const LINK_WARN: &str = "You\u{2019}ve already used Gryt on this device. Linking swaps its identity for the one on your other device. Servers you joined here as a guest will see you as someone new.";
+pub const LINK_ANYWAY: &str = "Link anyway";
+pub const LINK_GETTING: &str = "Getting a code\u{2026}";
+pub const LINK_SHOWING: &str = "Point your phone\u{2019}s camera at this. Gryt opens there and asks \u{201c}Is this your computer?\u{201d}. Check the pictures match, tap Approve, and you\u{2019}re done.";
+pub const LINK_OR_TYPE: &str = "Or on your other device, open Link a device and type";
+pub const LINK_RENEWED: &str = "The last one wasn\u{2019}t approved in time, so this is a new code.";
+pub const LINK_WAITING: &str = "Waiting for your other device\u{2026}";
+pub const LINK_COMPARE: &str = "Approve on your other device if it shows the same four.";
+pub const LINK_MISMATCH: &str = "They don\u{2019}t match";
+pub const RESTART: &str = "Restart Gryt";
+pub const DONE: &str = "Done";
+pub const TRY_AGAIN_BUTTON: &str = "Try again";
+pub const CLOSE: &str = "Close";
+
+/// `gryt://link?p=…`, what the QR code carries.
+pub fn link_url(qr: &str) -> String {
+    let mut out = String::from("gryt://link?p=");
+    for b in qr.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+pub fn seconds_left_text(seconds: i64) -> String {
+    if seconds > 0 { format!("{seconds} seconds left to approve.") } else { "Time's up.".into() }
+}
+
+pub fn signing_in_as(username: &str) -> String {
+    format!("Signing in as {username}\u{2026}")
+}
+
+pub fn joining(servers: usize) -> String {
+    let what = if servers == 1 { "server".to_string() } else { format!("{servers} servers") };
+    format!("Joining your {what}\u{2026}")
+}
+
+pub fn linked_to(from: &str, still_adding: bool) -> String {
+    let mut s = format!("This device is linked to {from}.");
+    if still_adding {
+        s.push_str(" Your other device is adding it to your conversations. You can use Gryt while that finishes.");
+    }
+    s
+}
+
+/* ── ApproveDeviceDialog ────────────────────────────────────────────── */
+
+pub const APPROVE_TITLE: &str = "Link a new device";
+pub const APPROVE_CONFIRM_TITLE: &str = "Link this device?";
+pub const CODE_INTRO: &str = "On the new device, choose Link with another device. Type the code it shows under the QR code.";
+pub const CODE_LABEL: &str = "Code";
+pub const CODE_PLACEHOLDER: &str = "XXXX-XXXX";
+pub const CODE_WRONG: &str = "That's 8 letters and numbers, like 7KQM-X4TD.";
+pub const CONTINUE: &str = "Continue";
+pub const FINDING: &str = "Finding the new device\u{2026}";
+pub const WAITING_NEW: &str = "Waiting for the new device\u{2026}";
+pub const DENY: &str = "Deny";
+pub const BROWSER: &str = "Your sign-in server can\u{2019}t approve this from inside Gryt, so it opened in your browser. Choose Yes there, then come back here.";
+
+/// The device line: name in bold, then app and platform.
+pub fn device_parts(name: &str, app: Option<&str>, platform: Option<&str>) -> (String, String) {
+    let name = if name.is_empty() { "A device".to_string() } else { name.to_string() };
+    let mut rest = String::new();
+    if let Some(app) = app.filter(|a| !a.is_empty()) {
+        rest.push_str(&format!(", {app}"));
+    }
+    if let Some(platform) = platform.filter(|p| !p.is_empty()) {
+        rest.push_str(&format!(" on {platform}"));
+    }
+    (name, rest)
+}
+
+pub fn near(location: Option<&str>, yours: Option<&str>) -> String {
+    let mut s = match location.filter(|l| !l.is_empty()) {
+        Some(l) => format!("Near {l}."),
+        None => "Its location is unknown.".into(),
+    };
+    if let Some(y) = yours.filter(|y| !y.is_empty()) {
+        s.push_str(&format!(" You're near {y}."));
+    }
+    s
+}
+
+pub fn approve_warning(signed_in: bool) -> String {
+    format!(
+        "This device gets your messages, your keys and {}. Only approve a device that\u{2019}s in front of you, and only if it shows the same emoji. Gryt never asks you to type or scan a code from somebody else\u{2019}s device or a website.",
+        if signed_in { "your account" } else { "your servers" }
+    )
+}
+
+pub fn approve_button(seconds: i64) -> String {
+    if seconds > 0 { format!("Approve ({seconds})") } else { "Time's up".into() }
+}
+
+pub fn signing_in_device(name: &str) -> String {
+    format!("Signing in {name}\u{2026}")
+}
+
+pub fn waiting_sign_in(name: &str) -> String {
+    format!("Waiting for {name} to sign in\u{2026}")
+}
+
+pub fn waiting_ready(name: &str) -> String {
+    format!("Waiting for {name} to join your servers\u{2026}")
+}
+
+pub fn adding(name: &str, done: u32, total: u32) -> String {
+    format!("Adding {name} to your conversations: {done} of {total}.")
+}
+
+pub fn approver_done(name: &str, sent: Option<&str>, failed: usize) -> String {
+    let mut s = format!("{name} is linked.");
+    if let Some(sent) = sent {
+        s.push_str(&format!(" {sent}"));
+    }
+    if failed > 0 {
+        let (these, those) = if failed == 1 { ("one conversation".to_string(), "that one") } else { (format!("{failed} conversations"), "those") };
+        s.push_str(&format!(" It couldn't be added to {these} yet. It joins {those} the next time someone sends a message there."));
+    }
+    s
+}
+
+pub fn nothing_sent(failure: &str) -> String {
+    format!("Nothing was sent. {failure}")
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+
+    #[test]
+    fn link_url_encodes_like_encode_uri_component() {
+        assert_eq!(link_url("a b/c+d=_~"), "gryt://link?p=a%20b%2Fc%2Bd%3D_~");
+    }
+
+    #[test]
+    fn approver_done_counts_failures() {
+        assert_eq!(approver_done("Pixel", None, 0), "Pixel is linked.");
+        assert!(approver_done("Pixel", Some("3 messages of history came across."), 2)
+            .ends_with("It couldn't be added to 2 conversations yet. It joins those the next time someone sends a message there."));
+    }
+
+    #[test]
+    fn device_parts_and_near() {
+        assert_eq!(device_parts("", Some("Gryt"), Some("Android")), ("A device".into(), ", Gryt on Android".into()));
+        assert_eq!(near(None, Some("Oslo")), "Its location is unknown. You're near Oslo.");
+        assert_eq!(joining(1), "Joining your server\u{2026}");
+        assert_eq!(joining(3), "Joining your 3 servers\u{2026}");
+    }
+}

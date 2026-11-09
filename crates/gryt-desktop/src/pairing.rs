@@ -229,7 +229,7 @@ pub fn this_device(view: &Shared, field: &Entity<crate::composer::Composer>, cx:
         .children(handover.as_ref().filter(|h| h.denied).map(|_| alert(Severity::Warning, p::THIS_DENIED)))
         .child(show_code("this-code", if waiting.is_some() { ui::Tone::Neutral } else { ui::Tone::Primary }, cx))
         .child(lower)
-        .child(div().child(button("this-later", ui::Tone::Ghost, ui::Size::Small, p::THIS_LATER, |c| {
+        .child(row().child(button("this-later", ui::Tone::Ghost, ui::Size::Small, p::THIS_LATER, |c| {
             edit(c, |s| s.this_later = true);
         }, cx)));
     Some(backdrop("approve-this-device", popup(448.0).child(title(p::THIS_TITLE)).child(body)))
