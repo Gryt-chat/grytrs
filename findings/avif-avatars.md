@@ -51,6 +51,13 @@ read them.
 Animated WebP avatars do decode, so an animated avatar small enough to pass
 through unchanged will show.
 
+**It is not only Gryt's own uploads.** The Rich Presence icons are mirrored at
+`cdn.jsdelivr.net/gh/Gryt-chat/rich-presence@main/icons/<appId>.avif`, so a
+game's mark on a member card and in the member list hits the same wall from a
+different direction. That mirror is Gryt's to publish, so a second format
+beside the AVIF is as cheap there as on the server — cheaper, since nothing
+is re-encoded per request.
+
 ## The options
 
 1. **Serve a second format.** Keep a WebP copy beside the AVIF and pick by
