@@ -740,10 +740,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The list lives in a Messages panel off the rail's own button, which was
       decoration until now. `DmSpaceSidebar` is the column it really belongs
       in, and the pinned/listed/hidden split with it.
-      Two gaps. `GroupFace` is a grid of up to four faces and has its own
-      row; a group takes a person's disc for now. And the pinned group is a
-      `Reorder.Group` there — `Pins::reorder` is ready and no row is
-      draggable yet.
+      One gap left: the pinned group is a `Reorder.Group` there —
+      `Pins::reorder` is ready and no row is draggable yet. `GroupFace`
+      landed later and the rows draw it now.
 - [x] `DmSpaceSidebar`'s column, with its arithmetic in `dm_rows.rs`. 320px
       of `--gryt-neutral-2`: the Messages header with New, the Chats and
       Friends tabs, the search, then up to three groups — Pinned with its
@@ -806,9 +805,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in voice and playing, the reencrypt line at 418 of 2093, the group
       board reading "4 with you" off three members, and the panel replacing
       the member list when the Messages column is closed.
-      Four gaps. `MemberIdentityCard` is the full card and has its own row,
-      so Full card opens the popover this client already draws. `GroupFace`
-      is still one disc. `DiscordImportCard` is the Discord import's row.
+      Three gaps. `MemberIdentityCard` is the full card and has its own
+      row, so Full card opens the popover this client already draws.
+      `DiscordImportCard` is the Discord import's row.
       And Shared files reads this device's MLS archive, which this port has
       none of, so it says what the real client says on a device with no
       archive — `findings/direct-messages.md` has why that is right rather
@@ -1016,7 +1015,29 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       picker for. The egg is `@gryt/owl`, so the square is a letter. And the
       notice sits above the composer in the conversation there; with no DM
       body here it stands under the card in the info panel instead.
-- [ ] `GroupFace` — a group's four faces. Only a `DirectConversation` has one.
+- [x] `GroupFace`, as `group_face.rs` in Core and in the client. The gap the
+      DM list and the info panel have both been standing in for.
+      Rounded rather than round, and the radius scales with the size off
+      `--gryt-radius-md` instead of being fixed, so a 40px face and a 72px
+      one are the same shape. A fixed radius would make the small one nearly
+      circular and the large one nearly square.
+      `gridTemplateAreas` there, so GPUI has none and the cells are worked
+      out in Core instead. Nine tests, including one that every layout covers
+      the square exactly. Three faces is the layout that does not split
+      evenly. `"a b" "c c"` puts the third across the whole bottom row, and
+      the obvious arithmetic gives three quarters and a hole.
+      You go on the end of the list, to fill the grid when the group has
+      fewer than four other people. `members` is everybody but you, so a
+      group of two would otherwise draw one face and look exactly like a
+      direct message. The cap bites before you do, so a big group shows its
+      first three members.
+      Checked on the dev server: the 2x2 on Saturday raid in both the row and
+      the 72px panel header, and a new two-member fake group showing the
+      three-face layout with you across the bottom —
+      `findings/group-face.md`.
+      One gap, the same one every face has: `resolveAvatarSrc` draws an owl
+      where there is no picture, and `@gryt/owl` is a TypeScript package this
+      crate does not carry, so a letter stands in.
 
 ## Client — server administration
 

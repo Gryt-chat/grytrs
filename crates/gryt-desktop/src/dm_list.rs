@@ -204,11 +204,14 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
     let _ = cx;
     let c = &entry.conversation;
     let who = c.other.clone().unwrap_or_default();
-    // `GroupFace` is its own component, a grid of up to four. A group takes
-    // the same disc as a person until that row lands.
-    let seed = if c.is_group() { &c.conversation_id } else { &who.server_user_id };
-    let named = conversation_title(c);
-    let initial = t::initial(if c.is_group() { &named } else { &who.nickname });
+    let seed = &who.server_user_id;
+    let initial = t::initial(&who.nickname);
+
+    // A group is `GroupFace`: rounded rather than round, so it never reads
+    // as a person.
+    if c.is_group() {
+        return crate::group_face::face(view, c, FACE);
+    }
 
     let disc = match view
         .avatar_url(&who.server_user_id)

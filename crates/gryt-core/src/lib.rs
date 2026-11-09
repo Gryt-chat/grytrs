@@ -23,6 +23,7 @@ pub mod fake_participants;
 pub mod files;
 pub mod forum;
 pub mod group_dialog;
+pub mod group_face;
 pub mod friend_button;
 pub mod friend_list;
 pub mod forum_tags;

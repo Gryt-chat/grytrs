@@ -268,10 +268,23 @@ pub mod dms {
             members: vec![participant("Al"), participant("Justin"), participant("Carlo")],
             other: Some(participant("Al")),
         };
+        // Two others and you, which is the layout `GroupFace` does not
+        // split evenly: two on top and one across the bottom.
+        let pair = Conversation {
+            conversation_id: "fake-group-lunch".into(),
+            kind: "group".into(),
+            name: Some("Lunch".into()),
+            icon_file_id: None,
+            created_at: minutes_ago(now_ms, 60 * 24 * 3),
+            last_message_at: Some(minutes_ago(now_ms, 95)),
+            members: vec![participant("Mira"), participant("Ole")],
+            other: Some(participant("Mira")),
+        };
         vec![
             dm("Al", 3, now_ms),
             dm("Carlo", 2, now_ms),
             group,
+            pair,
             dm("Mira", 60 * 24 * 2, now_ms),
             dm("Ole", 60 * 24 * 7, now_ms),
         ]
@@ -297,6 +310,7 @@ pub mod dms {
     /// What each fake conversation's last line was.
     pub fn preview(conversation_id: &str) -> Option<&'static str> {
         Some(match conversation_id {
+            "fake-group-lunch" => "Ole: tomorrow instead?",
             "fake-dm-al" => "You: deal, Haz 5 at 20:00 then",
             "fake-dm-carlo" => {
                 "Did you see the Flathub reply? I think we just need the metainfo fix"
