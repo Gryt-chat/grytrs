@@ -1990,7 +1990,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `usersettings about`.
       Blocked in part. The version is 0.1.0, the port's own. The Updates
       page beside it needs an updater, so it stays on the list below.
-- [ ] `developerSettings`, in `developer.rs`, as Settings > Developer.
+- [x] `developerSettings`, in `developer.rs`, as Settings > Developer.
       Gryt shows it in a dev build, and this port is one. It has the Dev
       build only chip, both groups and the query-string note. A bare `h2`
       measured 16px at weight 400 on app.gryt.chat, and the title's drawn
@@ -2000,8 +2000,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs dev <field> <value>` changes one the way the page
       does. Checked with 4 in voice, 6 in the server, 1 muted and one
       deafened.
-      Not done: fake chat, which is next. Muted and deafened fakes only go
-      silent, since the voice tiles draw nobody's mute badge but yours. Fake
+      Fake chat plays Gryt's nine scripts with the fakes as the cast, into
+      the channel on screen. `Command::Deliver` hands each line to the
+      session's own message handler, so nothing reaches the server. Checked
+      for 20 seconds with 5 fakes: a link preview, two lines landing
+      together, and no `chat:send` in the server's log. `dev chat on|off`
+      starts and stops it.
+      Not done: a custom emoji line shows as `:no:` rather than the emoji,
+      which looks like the chat not drawing custom emoji in a message.
+      Muted and deafened fakes only go silent, since the voice tiles draw nobody's mute badge but yours. Fake
       screen share does nothing, because screen share is blocked. The query
       string doesn't apply, since the port has no URL. The choices live in
       memory.
