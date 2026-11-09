@@ -133,3 +133,41 @@ The Messages column crosses servers, so opening a row on a different one has
 to keep you in the column. `requestConversation` plus
 `viewServerBehindDmSpace` swaps what is rendered beside it without the rail
 treating it as a navigation.
+
+## The directory is one store for the app, not one per server
+
+`DmFeeds` mounts a `HostFeed` per socket and each one writes its host's slice
+into a module-level store. That is not a React detail: the Messages column is
+the only column in Gryt that crosses servers (GRYT-1134), so the thing it
+reads has to span them.
+
+This port had a directory per connection, which looked right and was not. It
+only showed the server you happened to be looking at, and switching servers
+replaced the list rather than adding to it.
+
+The previews and the server names go with it. A preview keyed by host but
+stored per connection leaves every other server's rows blank, and a name
+looked up as "the current server, else the host" prints a bare `127.0.0.1:5098`
+on the row that needed the name most — the clashing one.
+
+## A `HostFeed` publishes and forgets in one effect, for a reason that is React's
+
+```ts
+/* Publish and forget in one effect. Split in two, StrictMode's cleanup ran
+   the forget while the publish saw unchanged deps and never re-fired. */
+```
+
+Worth reading before copying the shape: that is a StrictMode double-mount
+artefact, not a rule about the store. A port with no double-mounting writes
+two calls and loses nothing.
+
+## `isConnected` is the status, not the socket
+
+```ts
+/* The status, not `socket.connected`: that is read once at render
+   and never says so when the socket comes up. */
+```
+
+A field read during a render does not re-render when it changes. The same
+trap is behind `useSyncExternalStore` being used for every one of these
+stores rather than a plain module variable.

@@ -29,6 +29,7 @@ mod emoji_upload;
 mod emote_import;
 mod embeds;
 mod debug;
+mod dm_feeds;
 mod dm_list;
 mod dm_space;
 mod device_switch;
@@ -262,14 +263,6 @@ pub struct Shared {
     pub dm_open: Option<String>,
     /// `dmPins`: conversations pinned to the top of this device's list.
     pub dm_pins: gryt_core::dm_rows::Pins,
-    /// `useConversationPreviews`: the last line each row shows, keyed by
-    /// `preview_key`. Read from this device's archive there; here the fakes
-    /// are the only source, since nothing writes an archive yet.
-    pub dm_previews: std::collections::HashMap<String, String>,
-    /// `dmDirectory`: every direct conversation across every connected
-    /// server. One per `Shared`, because a `Shared` is one server; the space
-    /// that needs all of them at once reads every server's.
-    pub dms: gryt_core::dm::Directory,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -1912,15 +1905,12 @@ impl Client {
 
     /// `hideConversationWithUndo` from the row's menu.
     pub fn hide_dm(&self, conversation_id: &str) {
-        let title = {
-            let st = self.shared.lock().expect("ui state");
-            st.dms
-                .all()
-                .iter()
-                .find(|e| e.conversation.conversation_id == conversation_id)
-                .map(|e| gryt_core::dm::conversation_title(&e.conversation))
-                .unwrap_or_else(|| conversation_id.to_string())
-        };
+        let title = dm_feeds::store()
+            .all()
+            .iter()
+            .find(|e| e.conversation.conversation_id == conversation_id)
+            .map(|e| gryt_core::dm::conversation_title(&e.conversation))
+            .unwrap_or_else(|| conversation_id.to_string());
         self.hide_conversation(conversation_id, &title);
     }
 
@@ -1938,20 +1928,20 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
         if !on {
-            st.dms.forget_host(&host);
-            st.dm_previews.clear();
+            dm_feeds::store().forget_host(&host);
+            dm_feeds::store().clear_previews(&host);
             return;
         }
         let conversations = dms::conversations(now_ms());
         for c in &conversations {
             if let Some(line) = dms::preview(&c.conversation_id) {
-                st.dm_previews.insert(
+                dm_feeds::store().set_preview(
                     gryt_core::dm_rows::preview_key(&host, &c.conversation_id),
                     line.to_string(),
                 );
             }
         }
-        st.dms.set_host(&host, conversations);
+        dm_feeds::store().set_host(&host, conversations);
     }
 
     pub fn open_voice_sheet(&self) {
@@ -5628,6 +5618,10 @@ fn spawn_session(
                         Event::Ready => {
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
+                                // The Messages column names any server, not
+                                // just the one on screen.
+                                dm_feeds::store()
+                                    .set_name(&st.host.clone(), &info.name);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.clone();
@@ -5976,24 +5970,18 @@ fn spawn_session(
                         }
                         Event::DirectMessages { conversations, allow_dms } => {
                             let host = st.host.clone();
-                            st.dms.set_host(&host, conversations);
+                            dm_feeds::store().set_host(&host, conversations);
                             // An older server never says, and is heard from
                             // when it refuses one.
                             if let Some(allow) = allow_dms {
-                                st.dms.set_dms_off(&host, !allow);
+                                dm_feeds::store().set_dms_off(&host, !allow);
                             }
                         }
                         Event::DirectOpened(c) => {
                             // Replaces the one with this id, or goes on the
                             // end: the directory sorts it either way.
                             let host = st.host.clone();
-                            let mut held: Vec<gryt_core::dm::Conversation> = st
-                                .dms
-                                .all()
-                                .iter()
-                                .filter(|e| e.host == host)
-                                .map(|e| e.conversation.clone())
-                                .collect();
+                            let mut held = dm_feeds::store().for_host(&host);
                             match held
                                 .iter()
                                 .position(|h| h.conversation_id == c.conversation_id)
@@ -6001,18 +5989,16 @@ fn spawn_session(
                                 Some(at) => held[at] = *c,
                                 None => held.push(*c),
                             }
-                            st.dms.set_host(&host, held);
+                            dm_feeds::store().set_host(&host, held);
                         }
                         Event::DirectLeft(id) => {
                             let host = st.host.clone();
-                            let held: Vec<gryt_core::dm::Conversation> = st
-                                .dms
-                                .all()
-                                .iter()
-                                .filter(|e| e.host == host && e.conversation.conversation_id != id)
-                                .map(|e| e.conversation.clone())
+                            let held: Vec<gryt_core::dm::Conversation> = dm_feeds::store()
+                                .for_host(&host)
+                                .into_iter()
+                                .filter(|c| c.conversation_id != id)
                                 .collect();
-                            st.dms.set_host(&host, held);
+                            dm_feeds::store().set_host(&host, held);
                         }
                         Event::VoiceLeft(why) => {
                             st.voice_state =
@@ -6077,6 +6063,10 @@ fn spawn_session(
                         let mut st = shared.lock().expect("ui state");
                         st.status = format!("{e} — retrying in {backoff}s");
                         st.failed = true;
+                        // `forgetHost`: a server that is gone stops
+                        // contributing rows, rather than leaving a list
+                        // nothing can open.
+                        dm_feeds::store().forget_host(&st.host.clone());
                     }
                     // Whichever comes first: the backoff running out, or
                     // somebody pressing Try now.

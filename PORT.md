@@ -766,8 +766,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and New opens `NewMessageDialog`; the button says so rather than doing
       nothing. The search box draws its text but does not take the caret yet
       — a real field is a `composer::Composer` entity.
-- [ ] `DmFeeds`, `DmInfoPanel` — the feed over a conversation and the panel
-      beside it.
+- [x] `DmFeeds`, as `dm_feeds.rs`. Every server's conversations into one
+      store, which turned out to be a fix rather than a component: this port
+      had a directory per connection, so the Messages column showed only the
+      server being looked at and switching servers replaced the list.
+      The previews and the server names moved with it. A preview keyed by
+      host but held per connection left every other server's rows blank, and
+      a name resolved as "the current server, else the host" printed a bare
+      `127.0.0.1:5098` on the row that needed a name most — the clashing one.
+      A connection going away forgets its rows, which is `forgetHost` in the
+      effect's cleanup there.
+      Checked with `fakedms` on both dev servers: ten rows interleaved by
+      activity across two hosts, and the two Carlos naming Bokhylla and Gryt
+      Rust POC with their own previews intact.
+      One thing read and not copied: the publish and the forget are one
+      effect there because StrictMode's cleanup ran the forget while the
+      publish saw unchanged deps. Nothing here double-mounts, so they are two
+      calls — `findings/direct-messages.md`.
+- [ ] `DmInfoPanel` — the panel beside a conversation. 316 lines.
 - [ ] `FriendsPanel`, `FilteredContacts`, `NewMessageDialog` — the three the
       Messages column leaves holes for.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
