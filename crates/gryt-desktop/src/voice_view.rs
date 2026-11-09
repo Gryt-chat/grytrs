@@ -27,7 +27,7 @@
 //! buttons this client already has rather than the camera and share
 //! controls.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton, Render, Window};
 
 use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
 
@@ -44,10 +44,25 @@ pub fn panel(view: &Shared, width: f32, cx: &mut Context<Client>) -> Option<AnyE
     if channel.kind != "voice" {
         return None;
     }
-    let here: Vec<Tile> = view
+    // `orderedItems` then `prioritisedPeople`: what a drag put where,
+    // filtered to who is here, then video first. Both stable, so a drag
+    // holds within a rank and not across one.
+    let present: Vec<String> = view
         .members
         .iter()
         .filter(|m| m.presence == "in_voice")
+        .map(|m| m.id.clone())
+        .collect();
+    let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
+    // Nobody has a camera or a share in this client yet, so every tile ranks
+    // the same and the sort is a no-op. It is here rather than left out
+    // because the drag is what it exists to hold in place.
+    let order = gryt_core::voice_order::prioritise(&order, |_| {
+        gryt_core::voice_order::Rank::Plain
+    });
+    let here: Vec<Tile> = order
+        .iter()
+        .filter_map(|id| view.members.iter().find(|m| &m.id == id))
         .map(|m| Tile { id: m.id.clone(), name: m.name.clone(), level: m.level })
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
@@ -413,6 +428,72 @@ fn hero_pip(
         .into_any_element()
 }
 
+/// What a drag carries. `useSortable`'s id, as its own type so a drop
+/// listener only ever sees a tile.
+#[derive(Clone, Debug)]
+pub struct TileDrag {
+    pub id: String,
+}
+
+/// The thing that follows the pointer.
+///
+/// dnd-kit does not have one: `SortableParticipant` moves the element itself
+/// with a transform at `opacity: 0.85` and a `0 8px 24px rgba(0,0,0,0.35)`
+/// shadow. GPUI draws a separate view instead and leaves the source where it
+/// is, so this is that card at the same opacity and shadow, and the source
+/// tile is dimmed to match.
+#[derive(Clone)]
+pub struct Ghost {
+    name: String,
+    colour: u32,
+    initial: String,
+    width: f32,
+    height: f32,
+    radius: f32,
+}
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let avatar = voice_layout::avatar_size_for_height(self.height);
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(self.width))
+            .h(px(self.height))
+            .overflow_hidden()
+            .rounded(px(self.radius))
+            .bg(rgb(0x000000))
+            .opacity(0.85)
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_none()
+                    .size(px(avatar))
+                    .rounded(px(avatar / 2.0))
+                    .bg(rgb(self.colour))
+                    .text_size(px(avatar * 0.4))
+                    .text_color(rgb(t::ON_ACCENT))
+                    .child(self.initial.clone()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(9.0))
+                    .left(px(12.0))
+                    .text_size(px(16.0))
+                    .font_family(t::FONT_BODY_MEDIUM)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(0xffffff))
+                    .child(self.name.clone()),
+            )
+    }
+}
+
 /// `VoiceParticipantCard`: a black box at `tileRadius(height)` with the
 /// avatar centred and the name at `bottom: 9, left: 12`. Whoever is speaking
 /// gets a 2.5px `--gryt-accent-9` ring drawn inside the tile rather than
@@ -426,10 +507,21 @@ fn tile(
     radius: Option<f32>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let _ = cx;
     let speaking = m.level > 0.25;
     let me = m.id == view.me;
     let avatar = voice_layout::avatar_size_for_height(h);
+    let corner = radius.unwrap_or_else(|| voice_layout::tile_radius(h));
+    let dragging = view.dragging.as_deref() == Some(m.id.as_str());
+    let ghost = Ghost {
+        name: m.name.clone(),
+        colour: t::tile_colour(&m.id),
+        initial: t::initial(&m.name),
+        width: w,
+        height: h,
+        radius: corner,
+    };
+    let (drag_id, drop_id) = (m.id.clone(), m.id.clone());
+    let held = view.drag_handle.clone();
     div()
         .relative()
         .flex()
@@ -439,8 +531,11 @@ fn tile(
         .w(px(w))
         .h(px(h))
         .overflow_hidden()
-        .rounded(px(radius.unwrap_or_else(|| voice_layout::tile_radius(h))))
+        .rounded(px(corner))
         .bg(rgb(0x000000))
+        // The source while it is being dragged. dnd-kit puts the 0.85 on the
+        // element it is moving; here it is on the one left behind.
+        .when(dragging, |d| d.opacity(0.85))
         .border(px(voice_layout::SPEAKING_RING))
         .border_color(if speaking {
             rgb(t::ACCENT_9)
@@ -493,6 +588,24 @@ fn tile(
                     icons::icon(icons::MICROPHONE_SLASH_FILL, 14.0, t::DANGER_9)
                 })),
         )
+        .id(gpui::SharedString::from(format!("tile-{}", m.id)))
+        .cursor_grab()
+        .on_drag(TileDrag { id: drag_id }, move |drag, _at, _window, cx| {
+            // No drag-end hook on the source, so this is cleared in `render`
+            // off `has_active_drag` rather than when the pointer goes up.
+            if let Some(held) = held.upgrade()
+                && let Ok(mut st) = held.lock()
+            {
+                st.dragging = Some(drag.id.clone());
+            }
+            cx.new(|_| Ghost { ..ghost.clone() })
+        })
+        // `closestCenter`: whichever tile the pointer is over takes the drop.
+        .drag_over::<TileDrag>(|style, _, _, _| style.opacity(0.7))
+        .on_drop(cx.listener(move |this, drag: &TileDrag, _, cx| {
+            this.reorder_tiles(&drag.id, &drop_id);
+            cx.notify();
+        }))
         .into_any_element()
 }
 

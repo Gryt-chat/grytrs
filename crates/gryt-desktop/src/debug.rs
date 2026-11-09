@@ -40,6 +40,7 @@ pub enum Request {
     Alone(String),
     Grip,
     Tiles(String),
+    Reorder { active: String, over: String },
     Hide(String),
     NewChannel(String),
     Create(String),
@@ -162,6 +163,7 @@ fn snapshot(st: &Shared) -> Value {
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "tileLayout": format!("{:?}", st.tile_layout),
+        "tileOrder": st.tile_order,
         "aloneCountdown": st.alone_countdown,
         "rowMenu": st.row_menu.as_ref().map(|m| json!({
             "itemId": m.item_id, "channelId": m.channel_id,
@@ -336,6 +338,15 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "grip" => send(Request::Grip),
         // tiles bento|meet: voiceTileLayout, which is bento out of the box
         "tiles" => send(Request::Tiles(rest.trim().into())),
+        // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
+        "reorder" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+            [active, over] => send(Request::Reorder {
+                active: active.into(),
+                over: over.into(),
+            }),
+            _ => json!({"ok": false, "error": "usage: reorder <dragged id> <dropped on id>"})
+                .to_string(),
+        },
         // hide <conversation id> [name]: hide it with the Undo toast
         "hide" => send(Request::Hide(rest.trim().into())),
         // newchannel [chat|voice|forum|automated] [folder id]

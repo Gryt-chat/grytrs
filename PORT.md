@@ -488,10 +488,33 @@ the size of the job is written down rather than discovered.
       many tiles as the *meet* grid had room for.
 - [ ] `VoiceView`'s screen-share half — `computeShareLayout`, `screenItems`,
       the pinned share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`.
-      Needs a video surface, so it waits on the same thing as
-      `MessageAttachment`.
-- [ ] `VoiceView`'s dnd-kit reordering — dragging a tile to a new slot,
-      `rectSortingStrategy` and the drag preview.
+      Blocked: a pinned share is a video surface, and GPUI has no element
+      that plays one. Same wall as `MessageAttachment`. The arithmetic half
+      (`computeShareLayout`, `shareOf`, `parseScreenItem`) could land without
+      it, but a share tile that cannot show a picture is the dead button this
+      port has avoided drawing elsewhere.
+- [x] `VoiceView`'s dnd-kit reordering, with `voice_order.rs` in Core.
+      Dragging a tile writes a `customOrder` rather than moving anybody: who
+      is in the call is the server's business. The drawn list is that order
+      filtered to who is here, then anyone here it has not heard of, so
+      somebody who leaves and comes back lands where they were put and
+      somebody new goes on the end.
+      `prioritisedPeople` is in too, stable, which is what makes a drag hold
+      within a rank and not across one. Every tile ranks the same here,
+      because nobody has a camera yet.
+      GPUI's drag is not dnd-kit's. There the element itself moves under a
+      transform at `opacity: 0.85`; here a `Ghost` view follows the pointer
+      and the tile left behind takes the 0.85, which is as close as the two
+      models get. `drag_over` dims the tile under the pointer, standing in
+      for `closestCenter`.
+      One thing GPUI has no hook for: the source is not told when a drag
+      ends. The dimmed tile is cleared in `render` off `App::has_active_drag`
+      instead — in `GPUI.md`.
+      Checked on the dev server with `reorder fake-4 fake-0`, which runs the
+      drop path: Guro moved from last to second and the order held.
+      The one part a script cannot drive is the gesture itself — press,
+      move, release into the window. `on_drag` and `on_drop` are wired and
+      the code under them is checked; the pointer half is not.
 - [ ] `CallBubbles`, `CallPopout`, `IncomingCallCard`, `CallCapsuleFace`
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`

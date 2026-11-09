@@ -200,6 +200,16 @@ pub struct Shared {
     /// field rather than `menu`'s, because the two draw different items and a
     /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
+    /// `customOrder`: where a drag put each tile. Ids a drag has never
+    /// touched are not in here; `voice_order::ordered` merges the two.
+    pub tile_order: Vec<String>,
+    /// The tile under the pointer right now, so the one left behind can be
+    /// dimmed. Cleared in `render` off `has_active_drag`.
+    pub dragging: Option<String>,
+    /// `shared` itself, so a drag constructor that only gets `&mut App` can
+    /// still write to it. Weak, because this lives inside what it points at
+    /// and a strong one would be a cycle that never drops.
+    pub drag_handle: std::sync::Weak<Mutex<Shared>>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
     /// `voiceGrip`: where the call panel's grip has put it.
@@ -752,6 +762,7 @@ impl Client {
                     self.set_fake_participants(count, muted);
                 }
                 R::Grip => self.cycle_voice_stop(voice_view::ROOM),
+                R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Tiles(which) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.tile_layout = match which.trim() {
@@ -1370,6 +1381,23 @@ impl Client {
                 activity: None,
                 game: None,
             });
+        }
+    }
+
+    /// `handleDragEnd`. The drop writes a custom order rather than moving
+    /// anybody: who is in the call is the server's business.
+    pub fn reorder_tiles(&self, active: &str, over: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.dragging = None;
+        let present: Vec<String> = st
+            .members
+            .iter()
+            .filter(|m| m.presence == "in_voice")
+            .map(|m| m.id.clone())
+            .collect();
+        let order = gryt_core::voice_order::ordered(&st.tile_order, &present);
+        if let Some(next) = gryt_core::voice_order::drag_end(&order, active, Some(over)) {
+            st.tile_order = next;
         }
     }
 
@@ -4609,6 +4637,18 @@ impl Render for Client {
         self.drain_debug(window, cx);
         self.tick();
 
+        {
+            // GPUI has no drag-end hook on the source element, so the dimmed
+            // tile is cleared here instead: the drag is over when the app
+            // stops holding one.
+            let mut st = self.shared.lock().expect("ui state");
+            if st.dragging.is_some() && !cx.has_active_drag() {
+                st.dragging = None;
+            }
+            if st.drag_handle.strong_count() == 0 {
+                st.drag_handle = Arc::downgrade(&self.shared);
+            }
+        }
         // Cloned so the lock is not held while the element tree is built.
         let view = self.shared.lock().expect("ui state").clone();
         self.sync_list(&view);

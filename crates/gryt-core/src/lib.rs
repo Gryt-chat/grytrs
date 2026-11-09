@@ -33,3 +33,4 @@ pub mod socketio;
 pub mod transport;
 pub mod voice_call;
 pub mod voice_grip;
+pub mod voice_order;
