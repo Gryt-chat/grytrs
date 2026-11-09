@@ -355,6 +355,7 @@ pub enum Command {
     ReportUser { server_user_id: String, reason: String },
     ListBlocks,
     Block(String),
+    Unblock(String),
     ResolveReport(serde_json::Value),
     ResolveUserReport(serde_json::Value),
     /// `server:roles:defaults:set`, with `role_settings::defaults_payload`.
@@ -857,6 +858,9 @@ impl Session {
             Command::ListBlocks => self.emit(events::USER_BLOCKS_LIST, json!({})),
             Command::Block(server_user_id) => {
                 self.emit(events::USER_BLOCK, json!({ "serverUserId": server_user_id }))
+            }
+            Command::Unblock(server_user_id) => {
+                self.emit(events::USER_UNBLOCK, json!({ "serverUserId": server_user_id }))
             }
             Command::ListReports => {
                 self.emit(events::REPORTS_LIST, json!({ "accessToken": self.access_token }))

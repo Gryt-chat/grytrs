@@ -81,6 +81,7 @@ pub enum Request {
     Discovery,
     UserSettings(String),
     Hotkey(String),
+    UserMenu(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -597,6 +598,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "usersettings" => send(Request::UserSettings(rest.trim().into())),
         // hotkey listen <mute|deafen|disconnect> | hotkey set <action> <combo> | hotkey clear <action>
         "hotkey" => send(Request::Hotkey(rest.trim().into())),
+        // usermenu <server user id>: the member right-click menu, at a fixed spot
+        "usermenu" => send(Request::UserMenu(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

@@ -89,6 +89,7 @@ pub mod settings_index_data;
 pub mod sfu;
 pub mod socketio;
 pub mod transport;
+pub mod user_menu;
 pub mod user_replace;
 pub mod voice_call;
 pub mod voice_grip;

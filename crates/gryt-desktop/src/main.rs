@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod user_menu;
 mod confirm_dialog;
 mod titlebar;
 mod call_capsule;
@@ -364,6 +365,8 @@ pub struct Shared {
     /// field rather than `menu`'s, because the two draw different items and a
     /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
+    /// `UserContextMenu`, from a member row.
+    pub user_menu: Option<user_menu::Open>,
     /// `customOrder`: where a drag put each tile. Ids a drag has never
     /// touched are not in here; `voice_order::ordered` merges the two.
     pub tile_order: Vec<String>,
@@ -1304,6 +1307,16 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::UserMenu(id) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    let found = st.members.iter().find(|m| m.id == id).map(|m| (m.name.clone(), m.role.clone()));
+                    st.user_menu = found.map(|(nickname, role)| user_menu::Open {
+                        at: gpui::point(px(1180.0), px(160.0)),
+                        server_user_id: id.clone(),
+                        nickname,
+                        role,
+                    });
+                }
                 R::Hotkey(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let index = |name: &str| gryt_core::hotkeys::ACTIONS.iter().position(|(a, _, _)| *a == name);
@@ -2917,6 +2930,7 @@ impl Client {
     fn open_row_menu(&self, open: sidebar_menu::Open) {
         let mut st = self.shared.lock().expect("ui state");
         st.menu = None;
+        st.user_menu = None;
         st.row_menu = Some(open);
     }
 
@@ -5312,7 +5326,22 @@ impl Client {
     }
 
     pub fn close_row_menu(&self) {
-        self.shared.lock().expect("ui state").row_menu = None;
+        let mut st = self.shared.lock().expect("ui state");
+        st.row_menu = None;
+        st.user_menu = None;
+    }
+
+    /// `handleCopyId`.
+    pub fn copy_user_id(&self, server_user_id: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(server_user_id.to_string()));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(&mut st, toasts::line("copy-id", gryt_core::user_menu::COPIED, toasts::Tone::Good, now_ms()));
+    }
+
+    /// `useBlocks`' block and unblock. The list comes back on `user:blocked`.
+    pub fn block(&self, server_user_id: &str, on: bool) {
+        let id = server_user_id.to_string();
+        let _ = self.commands.send(if on { Command::Block(id) } else { Command::Unblock(id) });
     }
 
     /// `MarkAsReadItem`'s `onClick`. The local clears first, then the emits,
@@ -8451,6 +8480,16 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                 cx.notify();
             }),
         )
+        .on_mouse_down(MouseButton::Right, {
+            let (id, nickname, role) = (m.id.clone(), m.name.clone(), m.role.clone());
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                let mut st = this.shared.lock().expect("ui state");
+                st.row_menu = None;
+                st.user_menu = Some(user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone() });
+                drop(st);
+                cx.notify();
+            })
+        })
         .into_any_element()
 }
 
@@ -9015,6 +9054,7 @@ impl Render for Client {
             .children(call_capsule::card(&view, cx))
             .children(device_switch::dialog(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
+            .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
             .children(sidebar_edit::new_folder(&view, &self.folder_name, cx))
