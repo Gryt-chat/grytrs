@@ -325,6 +325,24 @@ pub const DONE: &str = "Done";
 pub const SECURITY: &str = "Security";
 pub const NOT_YET: &str = "Not on this server yet";
 
+/// `ServerReleaseNotes`' `UpdateSteps`, for a server this app doesn't host.
+pub const HOW_TO_UPDATE: &str = "How to update";
+pub const DEPENDS: &str = "It depends on how the server is run.";
+pub const ROUTES: &[(&str, Option<&str>, &str, Option<&str>)] = &[
+    ("Gryt CLI", None, "gryt pull <server>", Some("gryt list")),
+    ("Docker Compose", Some("In the folder with the compose file:"), "docker compose pull\ndocker compose up -d", None),
+    ("Gryt desktop app", Some("Nothing to do. It updates when the app does."), "", None),
+];
+/// After `gryt list` in its own code span.
+pub const SHOWS_THE_NAME: &str = " shows the name.";
+pub const NO_NOTES_YET: &str = "There aren\u{2019}t any notes for these releases yet.";
+pub const SERVER_CHANGELOG: &str = "https://gryt.chat/changelog?surface=server";
+
+/// The chip's text, and what a screen reader hears for the server's.
+pub fn chip(latest: &str) -> String {
+    format!("v{latest}")
+}
+
 pub fn server_runs(running: &str) -> String {
     format!("This server runs {running}")
 }

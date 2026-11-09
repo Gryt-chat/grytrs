@@ -282,6 +282,12 @@ fn snapshot(st: &Shared) -> Value {
             "open": st.server_settings_open,
             "tab": st.server_settings_tab,
             "known": st.permissions_known,
+            "viewStatus": st.permissions.iter().any(|p| p == "view_server_status"),
+            "version": st.version_status.as_ref().map(|v| json!({
+                "running": v.server.current,
+                "latest": v.server.latest,
+                "update": v.server.update_available,
+            })),
         }),
         "group": json!({
             "open": st.group_open,
