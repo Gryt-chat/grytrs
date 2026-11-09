@@ -3,7 +3,9 @@
 pub mod create;
 pub mod document;
 pub mod editor;
+pub mod fonts;
 pub mod motion;
 pub mod oklch;
 pub mod presets;
+pub mod saved;
 pub mod share;
