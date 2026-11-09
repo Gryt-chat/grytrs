@@ -194,6 +194,23 @@ pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
     page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).unwrap_or(d.label)
 }
 
+/* ── Pages ────────────────────────────────────────────────────────── */
+
+pub const DEVICES_TITLE: &str = "Your devices";
+pub const ADD_DEVICE: &str = "Add a device";
+pub const ADD_DEVICE_TEXT: &str = "Set up a phone, tablet or computer with your key and your servers. The new device shows a code; scan it with this device, or type it here.";
+pub const LINK_DEVICE: &str = "Link a device";
+
+pub const IDENTITIES_TITLE: &str = "Server identities";
+pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the first time you join, so it can tell that a server which moved to a new address is still the same one \u{2014} and notice when something else answers in its place.";
+pub const KNOWN_SERVERS: &str = "Known servers";
+pub const NO_IDENTITIES: &str = "No server identities remembered yet";
+
+/// `Fingerprint`: a key id in groups of eight, the way SSH shows them.
+pub fn fingerprint(key_id: &str) -> String {
+    key_id.chars().collect::<Vec<_>>().chunks(8).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
+}
+
 /// Where a search hit lands: its destination, and its page when it has one.
 pub fn hit_tab(e: &Entry) -> String {
     match e.page {
@@ -216,6 +233,12 @@ mod tests {
         assert_eq!(resolve("account/nope"), ("account", Some("account")));
         assert_eq!(resolve("support"), ("support", None));
         assert_eq!(resolve("developer"), ("profile", None));
+    }
+
+    #[test]
+    fn fingerprints_group_by_eight() {
+        assert_eq!(fingerprint("abcdefghijk"), "abcdefgh ijk");
+        assert_eq!(fingerprint(""), "");
     }
 
     #[test]

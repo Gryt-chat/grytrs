@@ -1780,10 +1780,28 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked the picker open on Security.
       `settingsComponents` moves to the account and profile row below,
       since nothing uses it until a page does.
-- [ ] account and profile: `settingsComponents`, `accountSettings`, `profileSettings`, `cardSettings`,
-      `CardPresetTile`, `BannerCropDialog`, `localIdentitySection`,
-      `messageKeySection`, `recoveryWords`, `ownDevicesSection`,
-      `yourDevicesSettings`, `serverIdentitySettings`
+- [x] `yourDevicesSettings`, `serverIdentitySettings`, and the parts of
+      `settingsComponents` they use, `SettingsContainer` and `SettingGroup`,
+      in `user_settings.rs`. Your devices has its heading and Add a device,
+      whose Link a device opens the approve dialog. `MessageKeySection` only
+      shows for a signed-in account, so it doesn't show here. Server
+      identities has its heading, the line about remembering keys, Known
+      servers with its count, and the dashed empty state. `fingerprint`
+      groups a key id by eight the way the page does. 1 test. Checked both
+      pages with `usersettings devices` and `usersettings servers/identities`.
+      Blocked in part. The device list under Add a device is
+      `OwnDevicesSection`, which reads MLS. The port doesn't pin server keys,
+      so Server identities is always empty and has no blocked servers to
+      show. Pinning is a security gap of its own.
+      See `findings/settings-components.md` for why Gryt's advanced settings
+      aren't cyan, which the port copies.
+- [ ] account and profile: `ToggleSetting` and `SliderSetting` from
+      `settingsComponents`, `accountSettings`, `profileSettings`,
+      `cardSettings`, `CardPresetTile`, `BannerCropDialog`,
+      `localIdentitySection`, `messageKeySection`, `recoveryWords`,
+      `ownDevicesSection`. The three switches the port already draws are the
+      wrong size: Gryt's is 40 by 24 with an 18px thumb. One shared switch
+      comes with the first page that needs a toggle.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`, `displaySettings`,
       `messageStyleSettings`, `SmileySettings`, `tileLayoutPicker`,
