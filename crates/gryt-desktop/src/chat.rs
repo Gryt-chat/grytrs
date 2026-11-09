@@ -2843,6 +2843,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "Pick a channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
+    let description = channel.map(|c| c.description.clone()).unwrap_or_default();
     div()
         .flex()
         .min_w(px(0.0))
@@ -2869,13 +2870,19 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         )
         .child(
             div()
-                .flex_1()
+                .flex_none()
                 .min_w(px(0.0))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(title),
         )
+        // `ChannelDescription`, which takes the room the title used to.
+        .children(crate::create_channel::beside_the_name(&description))
+        .child(div().flex_1().min_w(px(0.0)))
         .child(
             div()
                 .flex()

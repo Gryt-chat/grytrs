@@ -34,6 +34,8 @@ pub enum Request {
     Embed(String),
     Emote(String),
     Fold(String),
+    NewChannel(String),
+    Create(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -292,6 +294,11 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "emote" => send(Request::Emote(rest.trim().into())),
         // fold <sidebar item id>: shuts or opens a folder
         "fold" => send(Request::Fold(rest.trim().into())),
+        // newchannel [chat|voice|forum|automated] [folder id]
+        "newchannel" => send(Request::NewChannel(rest.trim().into())),
+        // create name <text> | create desc <text> | create menu <folder|level>
+        // | create pick <value> | create go | create cancel
+        "create" => send(Request::Create(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
