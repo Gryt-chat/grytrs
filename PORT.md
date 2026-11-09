@@ -1851,7 +1851,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       tile ids, generated from `cardPatterns.json`. 9 tests, taken from
       `check-member-card.ts`. JavaScript's `Number()`, `Math.round` and
       `URLSearchParams` each have a small Rust copy, so a pasted code reads
-      the same way.
+      the same way. `card_colour.rs` is `colour.ts`: the card's colours
+      from the member's pick, with whichever ink keeps muted text at 5:1
+      while moving the pick least. It gives what Gryt's own file gives for
+      20 colours and 6 gradients, all 92 lines of
+      `card_colour_fixtures.tsv`. Those came from running that file under
+      bun.
       Not done: the page, the editor, presets, the banner, and drawing a
       styled card. The member card doesn't read the style yet.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
