@@ -28,8 +28,18 @@ here, ahead of everything else, against the TSX.
       The member list's halo is gone, since Gryt's has none, and offline
       faces are at 0.4. See `findings/owls.md`.
       Servers are eggs in Gryt, which is the rail's row below.
-- [ ] `ChatView` as a card: the header with the channel's own icon rather
-      than `#`, the date divider, "Message #General" in the composer.
+- [x] `ChatView` as a card: `--gryt-neutral-3` at `--gryt-radius-lg`. The
+      old row's note said "on the page background: no card", which was
+      wrong. The header leads with `HeaderGlyph`'s icon (a chat bubble,
+      speaker, forum or robot) rather than `#`, and its buttons are search,
+      pins and More, in that order. The composer's placeholder is
+      `placeholderFor` from `chat_view.rs` in Core: "Message #General", the
+      read-only line, or "Can't reach" a server that's down. 3 tests.
+      The date divider is drawn by `MessageRow`, so it's that row's.
+      Two gaps. More opens the port's voice settings panel until the
+      channel's More menu is ported. And the placeholder takes the server's
+      word on posting for the whole server, since the port has no
+      per-channel read or post check.
 - [ ] `MessageRow` again: the avatar size, relative times ("3 days ago"),
       names in their role colour, grouping, reaction chips, the reply quote.
 - [ ] `MemberSidebar` again: role groups ("OWNER — 1"), owls with no ring,

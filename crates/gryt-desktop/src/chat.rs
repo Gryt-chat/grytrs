@@ -2826,7 +2826,11 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let title = channel
         .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "Pick a channel".to_string());
-    let voice = channel.is_some_and(|c| c.kind == "voice");
+    let glyph = gryt_core::chat_view::header_glyph(
+        channel.is_some_and(|c| c.layout.as_deref() == Some("forum")),
+        channel.is_some_and(|c| c.automated),
+        channel.is_some_and(|c| c.kind == "voice"),
+    );
     let description = channel.map(|c| c.description.clone()).unwrap_or_default();
     div()
         .flex()
@@ -2843,10 +2847,11 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(16.0))
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(icons::icon(
-                    if voice {
-                        icons::SPEAKER_HIGH_FILL
-                    } else {
-                        icons::HASH_BOLD
+                    match glyph {
+                        gryt_core::chat_view::Glyph::Forum => icons::CHATS_TEARDROP_FILL,
+                        gryt_core::chat_view::Glyph::Automated => icons::ROBOT_FILL,
+                        gryt_core::chat_view::Glyph::Voice => icons::SPEAKER_HIGH_FILL,
+                        gryt_core::chat_view::Glyph::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
                     },
                     18.0,
                     t::NEUTRAL_11,
@@ -2873,13 +2878,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .items_center()
                 .gap_1()
-                .child(action(
-                    "pins-panel",
-                    icons::PUSH_PIN_FILL,
-                    if view.panel == Panel::Pins { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                    |this, _, _| this.open_panel(Panel::Pins),
-                    cx,
-                ))
+                // Search, then `PinsButton`, then More, as `ChatView` orders them.
                 .child(action(
                     "search-panel",
                     icons::MAGNIFYING_GLASS_BOLD,
@@ -2888,8 +2887,17 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     cx,
                 ))
                 .child(action(
+                    "pins-panel",
+                    icons::PUSH_PIN_FILL,
+                    if view.panel == Panel::Pins { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Pins),
+                    cx,
+                ))
+                // The channel's More menu isn't ported. Until it is, More opens
+                // the port's voice settings panel, which had its own gear here.
+                .child(action(
                     "settings-panel",
-                    icons::GEAR_FILL,
+                    icons::DOTS_THREE_BOLD,
                     if view.panel == Panel::Settings { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     |this, _, _| this.open_panel(Panel::Settings),
                     cx,
@@ -3375,6 +3383,50 @@ fn format_bar(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// `ChatView`'s root: a `--gryt-neutral-3` card at `--gryt-radius-lg`, with
+/// the `flex min-w-0 grow flex-col p-3` column inside.
+fn card() -> gpui::Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .p_3()
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::NEUTRAL_3))
+}
+
+/// `placeholderFor`, pushed into the composer when it changes.
+fn set_placeholder(
+    view: &Shared,
+    channel: Option<&crate::ChannelRow>,
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) {
+    let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+    let offline = gryt_core::chat_view::connection_line(false, view.failed, &name);
+    let may_send = view.permissions.is_empty() || view.permissions.iter().any(|p| p == "send_messages");
+    let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
+    let text = gryt_core::chat_view::placeholder_for(&gryt_core::chat_view::Placeholder {
+        offline_line: offline.as_deref(),
+        voice_text_hidden: false,
+        may_read: true,
+        may_send,
+        wait_seconds: 0,
+        channel_name: channel_name.as_deref(),
+        dm: false,
+        in_clear: false,
+    });
+    if composer.read(cx).placeholder() != text.as_str() {
+        composer.update(cx, |c, cx| {
+            c.set_placeholder(text);
+            cx.notify();
+        });
+    }
+}
+
 pub fn pane(
     view: &Shared,
     composer: &gpui::Entity<crate::composer::Composer>,
@@ -3395,14 +3447,7 @@ pub fn pane(
     if forum {
         let may_post = view.permissions.iter().any(|p| p == "send_messages")
             || view.permissions.is_empty();
-        return div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.0))
-            .h_full()
-            .p_3()
+        return card()
             .children(crate::notices::banner(view, cx))
             .child(header(view, cx))
             .children(crate::server_notice::panel(view, cx))
@@ -3410,16 +3455,8 @@ pub fn pane(
             .children(crate::forum::composer(view, &palette, topic_title, topic_body, cx))
             .into_any_element();
     }
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        // `ChatView.tsx` is `flex min-w-0 grow flex-col p-3` on the page
-        // background: no card, 12px of padding, and the only rule in it is the
-        // one under the header.
-        .min_w(px(0.0))
-        .h_full()
-        .p_3()
+    set_placeholder(view, channel, composer, cx);
+    card()
         // `SecurityNoticeBanner`: Gryt talking about the server, so it sits
         // above the server's own view.
         .children(crate::notices::banner(view, cx))
