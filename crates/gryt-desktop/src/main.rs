@@ -67,6 +67,7 @@ mod tour;
 mod terms;
 mod whats_new;
 mod service_banner;
+mod add_server;
 mod invite_accept;
 mod discovery;
 mod user_settings;
@@ -565,6 +566,7 @@ pub struct Shared {
     pub invite: Option<invite_accept::Invite>,
     /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
+    pub add_server: Option<add_server::AddServer>,
     /// `showDiscovery`, with when it opened, which the empty state counts from.
     pub discovery_opened: Option<i64>,
     /// `showSettings` and `settingsTab`: open on this tab, or closed.
@@ -1066,6 +1068,8 @@ struct Client {
     invite_code: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
+    add_address: gpui::Entity<composer::Composer>,
+    add_note: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -1353,6 +1357,21 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::AddServerDialog(rest) => {
+                    if rest.trim() == "off" {
+                        add_server::close(self);
+                    } else if rest.trim() == "join" {
+                        add_server::press_join(self, cx);
+                    } else {
+                        add_server::open(self, window, cx);
+                        let address = rest.split_whitespace().find(|w| *w != "refused").unwrap_or_default().to_string();
+                        self.add_address.update(cx, |f, cx| f.set_text(address, window, cx));
+                        add_server::sync(self, cx);
+                        if rest.split_whitespace().any(|w| w == "refused") {
+                            add_server::require_code(&self.shared);
+                        }
+                    }
+                }
                 R::AddServer(rest) => {
                     let mut words = rest.split_whitespace();
                     if let Some(host) = words.next() {
@@ -8833,6 +8852,10 @@ fn server_rail(
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
                         .relative()
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                            add_server::open(this, window, cx);
+                            cx.notify();
+                        }))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
                         .child(tour::anchor("add-server")),
                 )
@@ -9007,6 +9030,7 @@ impl Render for Client {
             }
         }
         // Cloned so the lock is not held while the element tree is built.
+        add_server::sync(self, cx);
         let view = self.shared.lock().expect("ui state").clone();
         self.sync_list(&view);
         let items: Vec<RailItem> = self
@@ -9324,6 +9348,7 @@ impl Render for Client {
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
             .children(invite_accept::leave(&view, cx))
+            .children(add_server::dialog(&view, self, cx))
             .children(terms::prompt(&view, cx))
             .children(first_run::welcome(&view, cx))
             .children(linking::link(&view, cx))
@@ -10494,6 +10519,12 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
+                let add_address = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::add_server::EXAMPLES[0]));
+                let add_note = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::add_server::NOTE_PLACEHOLDER);
+                    f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
+                    f
+                });
                 let approve_code = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
@@ -10608,6 +10639,8 @@ fn main() {
                     invite_code,
                     settings_search,
                     invite_note,
+                    add_address,
+                    add_note,
                     bug_message,
                     discord_query,
                     create_desc,
