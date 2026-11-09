@@ -7,6 +7,7 @@ pub mod doctor;
 pub mod embeds;
 pub mod emoji_files;
 pub mod emoji_query;
+pub mod emote_import;
 pub mod files;
 pub mod http;
 pub mod identity;

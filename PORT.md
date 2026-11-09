@@ -96,8 +96,25 @@ the size of the job is written down rather than discovered.
       so it lands on the span and does nothing. Same for the two
       `color="yellow"` spans in the upload box, which the port now leaves
       plain as well.
-- [ ] `EmoteImport` — the BetterTTV and emoji.gg importers, which are their
-      own component and their own two routes.
+- [x] `EmoteImport`, `EmoteRow` — the BetterTTV and emoji.gg importers.
+      `emote_import.rs` in Core carries `sourceForUrl` and the five link
+      patterns, the two emote shapes, `sanitizeName` and
+      `preferredOfDuplicates`. The box is the link field and Fetch, the
+      title, the two chips, Select all and Deselect all, the filter that
+      only appears past ten rows, a row each with its checkbox, 32px preview
+      from the source's own CDN, name field, the source's code where it
+      differs, and a GIF chip. Then Clear and Import n.
+      A real `emoji.gg/pack/...` fetch listed 14 and `goodnight` went all the
+      way through: downloaded by our server, staged, converted, and on the
+      list below.
+      Three gaps: the listing is cut at 64 rows, because each row's name
+      field is an entity made with the window; the download has no progress,
+      so the bar jumps 0 to 100 where the web client reads the stream; and
+      rows import one after another rather than six at once.
+      One thing the shot shows that is not a port error: this sits in a 380px
+      side panel, and its real home is a 1320px settings dialog, so the
+      controls are squeezed onto each other. `ServerSettingsModal` is the row
+      that fixes it.
 - [x] the picker's own search box. The composer grew a `Role`, so the same
       text handling draws `@gryt/ui`'s `TextField` as well as the chat editor.
       It takes the caret as the picker opens, which is `autoFocusSearch`.
