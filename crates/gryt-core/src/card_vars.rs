@@ -1,8 +1,8 @@
 //! `@gryt/ui`'s `memberCard/cardVars.ts`: the attributes and CSS variables a
-//! card root carries, from its style and the owl's colour. The pattern's
-//! own layers (`patternSvg`) aren't here yet; the ink and strength it's
-//! drawn with are.
+//! card root carries, from its style and the owl's colour, with the
+//! pattern's own layers from `card_pattern`.
 
+use crate::card_pattern::{pattern_layers, Draw, Mark, Tile};
 use crate::card_colour::{band_colours, blend, contrast, full_colours, hex_of, lum_of, ok_to_rgb, oklch, owl_gradient, to_fixed, Pick};
 use crate::card_style::{CardStyle, Fade, Fill};
 use std::collections::BTreeMap;
@@ -11,6 +11,16 @@ use std::collections::BTreeMap;
 pub enum Appearance {
     Light,
     Dark,
+}
+
+/// `CardVarsOptions`.
+#[derive(Debug, Clone, Copy)]
+pub struct VarsOptions<'a> {
+    pub appearance: Appearance,
+    /// Seeds a scatter pattern when the style has no shuffle of its own.
+    pub seed: u32,
+    pub tile: Option<&'a Tile>,
+    pub mark: Option<&'a Mark>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,9 +65,34 @@ fn map(pairs: &[(&str, String)]) -> BTreeMap<String, String> {
     pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
 }
 
+/// `draw`: the pattern's layers, under whatever the colouring sets after them.
+fn drawn(style: &CardStyle, opts: &VarsOptions, ink: &str, alpha: f64, own: BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let d = Draw {
+        ink: ink.into(),
+        alpha,
+        scale: style.p_scale as f64 / 100.0,
+        rotate: style.p_rotate as f64,
+        fade: style.p_fade,
+        seed: style.p_seed.map_or(opts.seed, |s| s as u32),
+        stroke: Some(style.p_stroke.unwrap_or(100) as f64 / 100.0),
+        tile: opts.tile,
+        mark: opts.mark,
+    };
+    let layers = pattern_layers(&style.pattern, &d, "var(--owl)", "var(--m-accent)", "var(--gryt-surface)");
+    let mut vars = BTreeMap::new();
+    if let Some(image) = layers.image {
+        vars.insert("--pat-img".to_string(), image);
+    }
+    if let Some(base) = layers.base {
+        vars.insert("--base".to_string(), base);
+    }
+    vars.extend(own);
+    vars
+}
+
 /// `cardVars`.
-pub fn card_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> CardVars {
-    let mut out = colour_vars(style, owl_hex, appearance);
+pub fn card_vars(style: &CardStyle, owl_hex: &str, opts: &VarsOptions) -> CardVars {
+    let mut out = colour_vars(style, owl_hex, opts);
     if style.p_layer_front {
         out.attrs.insert("data-player".into(), "front".into());
     }
@@ -67,7 +102,7 @@ pub fn card_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Ca
     out
 }
 
-fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> CardVars {
+fn colour_vars(style: &CardStyle, owl_hex: &str, opts: &VarsOptions) -> CardVars {
     let col = match (style.fill, &style.c1) {
         (Fill::Owl, _) | (_, None) => None,
         (fill, Some(c1)) => Some(Pick {
@@ -100,7 +135,7 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Card
                 ("data-fade", fade_attr(style.fade).into()),
                 ("data-contrast", to_fixed(f.worst, 1)),
             ]),
-            vars: map(&[
+            vars: drawn(style, opts, &ink, alpha, map(&[
                 ("colorScheme", if f.dark { "light" } else { "dark" }.into()),
                 ("--fc-bg", f.bg.clone()),
                 ("--fc-mid", f.mid.clone()),
@@ -120,7 +155,7 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Card
                 ("--owl", used.c1.clone()),
                 ("--base", f.raw.clone()),
                 ("--band", "transparent".into()),
-            ]),
+            ])),
             contrast: Some(f.worst),
             pattern_ink: ink,
             pattern_alpha: alpha,
@@ -135,7 +170,7 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Card
         let alpha = wanted(if raw_dark { 0.28 } else { 0.3 });
         return CardVars {
             attrs: map(&[("data-cc", "1".into()), ("data-fade", fade_attr(style.fade).into())]),
-            vars: map(&[
+            vars: drawn(style, opts, &ink, alpha, map(&[
                 ("--m-hue", k.hue.to_string()),
                 ("--owl", col.c1.clone()),
                 ("--base", k.base),
@@ -143,7 +178,7 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Card
                 ("--band-bg", k.band_bg),
                 ("--band-ink", k.ink),
                 ("--band-btn-ink", k.btn_ink),
-            ]),
+            ])),
             contrast: None,
             pattern_ink: ink,
             pattern_alpha: alpha,
@@ -152,13 +187,14 @@ fn colour_vars(style: &CardStyle, owl_hex: &str, appearance: Appearance) -> Card
 
     // The owl's own colour at the theme's lightness, which is what --m-accent is.
     let hue = oklch(owl_hex).h;
-    let dark = appearance == Appearance::Dark;
+    let dark = opts.appearance == Appearance::Dark;
     let ink = style.p_ink.clone().unwrap_or_else(|| hex_at(if dark { 0.76 } else { 0.52 }, if dark { 0.13 } else { 0.14 }, hue));
+    let alpha = wanted(0.7);
     CardVars {
         attrs: BTreeMap::new(),
-        vars: map(&[("--m-hue", ((hue + 0.5).floor() as i64).to_string()), ("--owl", owl_hex.to_string())]),
+        vars: drawn(style, opts, &ink, alpha, map(&[("--m-hue", ((hue + 0.5).floor() as i64).to_string()), ("--owl", owl_hex.to_string())])),
         contrast: None,
         pattern_ink: ink,
-        pattern_alpha: wanted(0.7),
+        pattern_alpha: alpha,
     }
 }
