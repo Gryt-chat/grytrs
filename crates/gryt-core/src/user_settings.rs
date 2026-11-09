@@ -222,6 +222,10 @@ pub const WHO_CALLS_TEXT: &str = "Somebody who can't message you can't call you 
 pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 
+pub const MY_SERVERS_TITLE: &str = "My servers";
+/// `MyServersSettings` on a build with no server bundled, which this is.
+pub const NO_BUNDLED_SERVER: &str = "This build does not have a server bundled with it, so there is nothing to run here. Joining somebody else\u{2019}s works as normal.";
+
 pub const ABOUT_TITLE: &str = "About";
 pub const COPYRIGHT: &str = "\u{a9} 2022\u{2013}2026 Sivert Gullberg Hansen";
 pub const LICENSED_UNDER: &str = "Licensed under ";
