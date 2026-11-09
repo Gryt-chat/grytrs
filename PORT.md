@@ -1165,8 +1165,34 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `RolePermissionGrid` and has its own row. Dragging is `dnd-kit` there.
       `ranks_after_move` is ported and tested, but no row is draggable yet.
       And the name field draws its text rather than taking the caret.
-- [ ] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab` — the three
-      short Moderation and General tabs. 328 lines together.
+- [x] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab`, with
+      `actorName.ts`, as `moderation.rs` and `actor.rs` in Core.
+      An empty actor is the server rather than a gap. The server writes
+      `plugin:<id>` when no member acted, and GRYT-938 is the "by " clause
+      going missing, which reads as nobody. A bare `plugin:` falls back to
+      the server too, or it prints "the  plugin".
+      The same moderator reads two ways across the modal. The bans tab
+      passes the nickname the server resolved and the audit tab passes only
+      the id. `server:audit` carries no nickname field. So it's "by Sivert"
+      on one tab and "by u-sivert" two clicks away.
+      Three wire shapes from one server: `server:bans` is snake_case,
+      `server:audit` and `server:joinRequests` are camelCase. Each struct
+      carries both as a serde alias.
+      A date that won't parse is shown as it came. `toLocaleString` on an
+      invalid date gives "Invalid Date", so the raw value goes on screen.
+      Unban and a join decision are both answered on their own event and
+      neither sends a fresh list, so both tabs ask for one. Two moderators
+      can be in the same queue, and only the row being decided goes dead.
+      A permanent ban is danger and a dated one is warning, which are
+      different answers. The audit log has no cursor, so its limit of 100
+      is the whole tab.
+      21 tests. Checked on the dev server: three bans showing all three
+      actor kinds, the audit log with its pretty-printed `meta`, two people
+      waiting, one row mid-decision, and the empty queue. See
+      `findings/moderation-tabs.md`.
+      Two gaps. The note's "Who can join" is bold in the TSX and draws
+      unbolded here, because a GPUI text run is styled whole. And unban has
+      no command in this POC, so that button says so.
 - [ ] `ServerBotsTab`, `ServerWebhooksTab` — the two Integrations tabs. 783
       lines together.
 - [ ] `ServerEmojisTab`, `ServerUserReplaceTab`, `ServerInvitesTab`,

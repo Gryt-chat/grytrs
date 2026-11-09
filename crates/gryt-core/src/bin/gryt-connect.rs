@@ -496,6 +496,26 @@ async fn main() {
             }
             true
         }
+        Event::Bans(bans) => {
+            println!("bans     {}", bans.len());
+            true
+        }
+        Event::Unbanned => {
+            println!("unban    took, list has to be asked for again");
+            true
+        }
+        Event::Audit(items) => {
+            println!("audit    {} entries", items.len());
+            true
+        }
+        Event::JoinRequests(requests) => {
+            println!("waiting  {}", requests.len());
+            true
+        }
+        Event::JoinRequestDecided { gryt_user_id, decision } => {
+            println!("decided  {gryt_user_id} {}", decision.as_str());
+            true
+        }
         Event::Undecodable(what) => {
             println!("unread   {what}");
             true

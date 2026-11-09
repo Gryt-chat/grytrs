@@ -86,6 +86,21 @@ pub enum Event {
     DirectLeft(String),
     /// `server:roles`: who holds which role, for the whole server.
     MemberRoles(Vec<crate::protocol::MemberRoles>),
+    /// `server:bans`: every ban on this server.
+    Bans(Vec<crate::protocol::Ban>),
+    /// `server:unban:success`. Carries nothing worth keeping: it says the
+    /// unban took, and the list has to be asked for again.
+    Unbanned,
+    /// `server:audit`: the last hundred entries, newest first.
+    Audit(Vec<crate::protocol::AuditEntry>),
+    /// `server:joinRequests`: everybody waiting to be let in.
+    JoinRequests(Vec<crate::protocol::JoinRequest>),
+    /// `server:joinRequest:decided`: one of them answered. Who, and
+    /// which way, for the toast.
+    JoinRequestDecided {
+        gryt_user_id: String,
+        decision: crate::moderation::Decision,
+    },
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
@@ -258,6 +273,17 @@ pub enum Command {
     LeaveGroup { conversation_id: String },
     /// `server:roles:list`: who holds which role, for the whole server.
     ListMemberRoles,
+    ListBans,
+    /// `server:audit:list`. The limit goes every time; the tab has no
+    /// paging, so this is the last hundred rather than all of it.
+    ListAudit,
+    ListJoinRequests,
+    /// `server:joinRequests:decide`. Answered by
+    /// `server:joinRequest:decided` rather than by a fresh list.
+    DecideJoinRequest {
+        gryt_user_id: String,
+        decision: crate::moderation::Decision,
+    },
     /// `server:roles:add` and `server:roles:remove`. Add and remove rather
     /// than replace: `server:roles:set` still replaces the whole set, and
     /// sending that here would make every change a chance to drop one.
@@ -681,6 +707,28 @@ impl Session {
             Command::ListMemberRoles => {
                 self.emit(events::SERVER_ROLES_LIST, json!({ "accessToken": self.access_token }))
             }
+            Command::ListBans => {
+                self.emit(events::SERVER_BANS_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::ListAudit => self.emit(
+                events::SERVER_AUDIT_LIST,
+                json!({
+                    "accessToken": self.access_token,
+                    "limit": crate::moderation::AUDIT_LIMIT,
+                }),
+            ),
+            Command::ListJoinRequests => self.emit(
+                events::SERVER_JOIN_REQUESTS_LIST,
+                json!({ "accessToken": self.access_token }),
+            ),
+            Command::DecideJoinRequest { gryt_user_id, decision } => self.emit(
+                events::SERVER_JOIN_REQUESTS_DECIDE,
+                json!({
+                    "accessToken": self.access_token,
+                    "grytUserId": gryt_user_id,
+                    "decision": decision.as_str(),
+                }),
+            ),
             Command::MemberRole { add, server_user_id, role } => self.emit(
                 if add { events::SERVER_ROLES_ADD } else { events::SERVER_ROLES_REMOVE },
                 json!({
@@ -1150,6 +1198,41 @@ impl Session {
                     }
                     _ => Vec::new(),
                 }
+            }
+            events::SERVER_BANS => {
+                let list = first
+                    .get("bans")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::Bans(list))]
+            }
+            events::SERVER_UNBAN_SUCCESS => vec![Action::Event(Event::Unbanned)],
+            events::SERVER_AUDIT => {
+                let list = first
+                    .get("items")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::Audit(list))]
+            }
+            events::SERVER_JOIN_REQUESTS => {
+                let list = first
+                    .get("requests")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::JoinRequests(list))]
+            }
+            events::SERVER_JOIN_REQUEST_DECIDED => {
+                let decision = crate::moderation::Decision::parse(
+                    first.get("decision").and_then(|v| v.as_str()).unwrap_or_default(),
+                );
+                vec![Action::Event(Event::JoinRequestDecided {
+                    gryt_user_id: first
+                        .get("grytUserId")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    decision,
+                })]
             }
             events::SERVER_CLIENTS => {
                 // Keyed by socket id, and one member can hold two. The value

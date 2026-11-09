@@ -3,6 +3,7 @@
 //! handshake, and a WebSocket under them. No UI, no MLS.
 
 pub mod activity;
+pub mod actor;
 pub mod bento_layout;
 pub mod call_bubbles;
 pub mod call_clock;
@@ -35,6 +36,7 @@ pub mod mark_read;
 pub mod member_facts;
 pub mod mentions;
 pub mod messages_home;
+pub mod moderation;
 pub mod narrow_layout;
 pub mod new_message;
 pub mod name_tags;

@@ -36,6 +36,17 @@ pub mod events {
     pub const SERVER_ROLES_ADD: &str = "server:roles:add";
     pub const SERVER_ROLES_REMOVE: &str = "server:roles:remove";
     pub const SERVER_ROLE_UPDATED: &str = "server:role:updated";
+    pub const SERVER_BANS_LIST: &str = "server:bans:list";
+    pub const SERVER_BANS: &str = "server:bans";
+    /// Answers an unban on its own rather than with a fresh list, so
+    /// the tab asks for one when it arrives.
+    pub const SERVER_UNBAN_SUCCESS: &str = "server:unban:success";
+    pub const SERVER_AUDIT_LIST: &str = "server:audit:list";
+    pub const SERVER_AUDIT: &str = "server:audit";
+    pub const SERVER_JOIN_REQUESTS_LIST: &str = "server:joinRequests:list";
+    pub const SERVER_JOIN_REQUESTS: &str = "server:joinRequests";
+    pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
+    pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
     pub const DM_GROUP_CREATE: &str = "dm:group:create";
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const DM_GROUP_ADD: &str = "dm:group:add";
@@ -1036,6 +1047,79 @@ impl MemberRoles {
             Some(list) => list.clone(),
             None => self.role.clone().into_iter().filter(|r| !r.is_empty()).collect(),
         }
+    }
+}
+
+/// One ban, as `server:bans` carries it. Snake_case on the wire, which
+/// `ServerAuditTab` and `ServerJoinRequestsTab` are not: the three tabs read
+/// three shapes from the same server.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct Ban {
+    #[serde(rename = "gryt_user_id", alias = "grytUserId", default)]
+    pub gryt_user_id: String,
+    #[serde(rename = "banned_by_server_user_id", alias = "bannedByServerUserId", default)]
+    pub banned_by_server_user_id: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(rename = "created_at", alias = "createdAt", default)]
+    pub created_at: Option<serde_json::Value>,
+    /// Null for a ban with no end, which is drawn as permanent.
+    #[serde(rename = "expires_at", alias = "expiresAt", default)]
+    pub expires_at: Option<serde_json::Value>,
+    #[serde(default)]
+    pub nickname: Option<String>,
+    #[serde(rename = "banned_by_nickname", alias = "bannedByNickname", default)]
+    pub banned_by_nickname: Option<String>,
+}
+
+/// One audit entry. `meta` is a string on some rows and an object on others.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct AuditEntry {
+    #[serde(rename = "createdAt", alias = "created_at", default)]
+    pub created_at: Option<serde_json::Value>,
+    #[serde(rename = "eventId", alias = "event_id", default)]
+    pub event_id: String,
+    /// Null where the server acted itself, which `actor::describe` reads as
+    /// the server rather than leaving the clause empty.
+    #[serde(rename = "actorServerUserId", alias = "actor_server_user_id", default)]
+    pub actor_server_user_id: Option<String>,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub meta: Option<serde_json::Value>,
+}
+
+/// One person waiting to be let in.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct JoinRequest {
+    #[serde(rename = "grytUserId", alias = "gryt_user_id", default)]
+    pub gryt_user_id: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(rename = "createdAt", alias = "created_at", default)]
+    pub created_at: Option<serde_json::Value>,
+}
+
+/// A timestamp the server sends as a string or a number, as written. The
+/// tabs show this when it will not parse, rather than a date that is not one.
+pub fn stamp_text(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::String(text)) => text.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// The same timestamp in epoch milliseconds, for a caller that can format it.
+pub fn stamp_ms(value: Option<&serde_json::Value>) -> Option<i64> {
+    match value? {
+        serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        serde_json::Value::String(text) => iso_to_ms(text),
+        _ => None,
     }
 }
 

@@ -53,6 +53,7 @@ pub enum Request {
     Settings(String),
     Overview(String),
     Role(String),
+    Moderation(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -481,6 +482,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "overview" => send(Request::Overview(rest.trim().into())),
         // role <id> | role none — which role the editor's panel shows
         "role" => send(Request::Role(rest.trim().into())),
+        // mod bans|audit|requests: fill one of the three moderation tabs
+        // | mod empty bans|requests: the list arrived with nothing in it
+        // | mod deciding <id>|none: a join request mid-decision
+        "mod" => send(Request::Moderation(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
