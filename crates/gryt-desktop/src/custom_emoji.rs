@@ -98,6 +98,7 @@ impl Emojis {
                     }
                 };
                 into.lock().expect("emojis").insert(base, list);
+                crate::wake();
             }
         });
         Self { held, asked: Mutex::new(HashSet::new()), tx }

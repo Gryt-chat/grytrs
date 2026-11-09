@@ -111,6 +111,9 @@ impl Images {
                     }
                 };
                 into.lock().expect("images").insert(url, image);
+                // The window only redraws when told, and a picture arriving
+                // is a change to what it shows.
+                crate::wake();
             }
         });
         Self { held, asked: Mutex::new(HashSet::new()), unreadable, tx }
@@ -131,8 +134,8 @@ impl Images {
     }
 
     /// The image if it is here. The first call for a URL asks for it and
-    /// answers None, so the caller draws its fallback and the next frame has
-    /// the picture.
+    /// answers None, so the caller draws its fallback and the redraw the
+    /// fetch wakes has the picture.
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
         if let Some(slot) = self.held.lock().expect("images").get(url) {
             return slot.clone();

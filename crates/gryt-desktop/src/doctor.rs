@@ -79,6 +79,7 @@ fn set(results: &Results, id: CheckId, patch: impl FnOnce(&mut Check)) {
     if let Some(check) = held.iter_mut().find(|c| c.id == id) {
         patch(check);
     }
+    crate::wake();
 }
 
 /// `runDoctor`, on its own thread so the window keeps drawing.
