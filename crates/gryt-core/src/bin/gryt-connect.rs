@@ -282,6 +282,22 @@ async fn main() {
             println!("dm       left {id}");
             true
         }
+        Event::Friends(list) => {
+            println!(
+                "friends  {} friends, {} in, {} out",
+                list.friends.len(),
+                list.incoming.len(),
+                list.outgoing.len()
+            );
+            true
+        }
+        Event::FriendRequest(p) => {
+            println!(
+                "friends  request from {}",
+                p.nickname.unwrap_or(p.server_user_id)
+            );
+            true
+        }
         Event::DeviceSwitch { message, new_device } => {
             println!(
                 "voice    device switch: {message}{}",

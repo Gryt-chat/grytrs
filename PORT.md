@@ -849,7 +849,42 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       One gap. Opening a row admits it and re-asks that server for its list,
       which is right, but the ring half has no caller: `call:incoming` is a
       debug verb here rather than an event.
-- [ ] `FriendsPanel` — the friends tab's own panel. 246 lines.
+- [x] `FriendsPanel`, with `friendList.ts` as `friend_list.rs` in Core and
+      `friends.rs` in the client. The friends tab the column left a hole for,
+      and the protocol under it: `friend:list`, `friend:request`,
+      `friend:accept`, `friend:decline`, `friend:cancel`, `friend:remove`,
+      `friend:request:incoming` and `friend:error`, none of which were here.
+      `friendList.ts` is GRYT-1471 and the other half of the pair with
+      `contactFilter.ts`. `reconcile` is asymmetric on purpose: a removal is
+      believed because it only makes things stricter, and an addition needs
+      an entry this device wrote on its own `friend:request` or
+      `friend:accept` going out. A server that could write itself into the
+      book could write itself past the `friends` contact rule as well.
+      A friendship the server lists and the book does not becomes a row you
+      answer by hand, because another device may well have said yes. The server may rename a friend and nothing
+      else — `{ ...known, nickname }` keeps `since`, so the day you became
+      friends is yours.
+      Twenty-five tests, including the thirty-second ask grace: without it a
+      `friend:list` already in flight when you clicked Add would clear the
+      ask you just made.
+      The panel is `px-2 pb-2`, sections at `px-2.5 pb-1 pt-3` with the count
+      on the right and absent rather than empty when nothing is in them. A
+      request row is `gap-1.5 px-2.5 py-2` with the line and the buttons at
+      `pl-11`; a friend row is `gap-2.5 px-2.5 py-1.5` hovering to
+      `--gryt-neutral-3` with the message button on the end. Each row names
+      its server, and `clashes` is worked out over the friends only.
+      The book is one store for the process, like the DM directory: the panel
+      lists every server at once. The contact guard's friend gate reads it,
+      so a new friend loosens `friends` straight away.
+      Checked with `friend fake` on the dev server: Ole asking, Mira listed
+      by the server and unconfirmed, Carlo and Al as friends because the
+      fake asked for them first, and with `fakedms` running the two show
+      "Online" and "Playing Factorio" against their presence dots —
+      `findings/friends.md`.
+      Two gaps. The card opens from a row there through `MemberIdentityCard`
+      in a popover; here the row opens the card this client already draws.
+      And the right-click menu is a `ContextMenu` there, which this port has
+      no equivalent for yet.
 - [ ] `NewMessageDialog` and `newMessageDialog.ts` — what the New button
       opens. 431 lines.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`

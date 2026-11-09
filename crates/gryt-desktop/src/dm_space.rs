@@ -93,8 +93,7 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child(tabs(view, cx))
         .child(search(view, cx))
         .child(match panel {
-            // `FriendsPanel` is its own row.
-            Panel::Friends => note("Friends are their own row.", true),
+            Panel::Friends => crate::friends::panel(view, cx),
             Panel::Empty => note(dm_rows::EMPTY_NOTE, false),
             Panel::NoMatch => note(&dm_rows::no_match_note(&query), false),
             Panel::List => groups(view, &pinned, &unpinned, &shown_hidden, cx),

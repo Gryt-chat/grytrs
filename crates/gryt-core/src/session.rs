@@ -84,6 +84,12 @@ pub enum Event {
     DirectOpened(Box<crate::dm::Conversation>),
     /// `dm:left`: a group this account is out of for good.
     DirectLeft(String),
+    /// `friend:list`: friends, and requests each way. What the book is
+    /// reconciled against rather than taken from (GRYT-1471).
+    Friends(crate::friend_list::List),
+    /// `friend:request:incoming`: somebody asking. Held back where the
+    /// contact settings would refuse a message from them.
+    FriendRequest(crate::friend_list::Person),
     /// `voice:device:disconnect`: the same account joined voice somewhere
     /// else, so this device was put out. The server's own wording and the
     /// device it says took over, neither of which the web client draws.
@@ -231,6 +237,10 @@ pub enum Command {
     /// `openDm`: open one with this person, or bring the existing one
     /// forward. The server answers with `dm:opened` either way.
     OpenDirectMessage { target_server_user_id: String },
+    ListFriends,
+    /// One of `friend:request`, `friend:accept`, `friend:decline`,
+    /// `friend:cancel` or `friend:remove`.
+    Friend { action: String, server_user_id: String },
     /// `MarkAsReadItem`'s two emits, one `mark_read::Emit` at a time. Kept
     /// as one command per emit so the scope's order is the caller's.
     MarkRead(crate::mark_read::Emit),
@@ -605,6 +615,28 @@ impl Session {
                     "targetServerUserId": target_server_user_id,
                 }),
             ),
+            Command::ListFriends => {
+                self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::Friend { action, server_user_id } => {
+                // The server names the action, so this is the event rather
+                // than a field in one.
+                let event = match action.as_str() {
+                    "request" => events::FRIEND_REQUEST,
+                    "accept" => events::FRIEND_ACCEPT,
+                    "decline" => events::FRIEND_DECLINE,
+                    "cancel" => events::FRIEND_CANCEL,
+                    "remove" => events::FRIEND_REMOVE,
+                    _ => return None,
+                };
+                self.emit(
+                    event,
+                    json!({
+                        "accessToken": self.access_token,
+                        "serverUserId": server_user_id,
+                    }),
+                )
+            }
             Command::MarkRead(emit) => match emit {
                 crate::mark_read::Emit::ReadSet { conversation_id } => self.emit(
                     events::READ_SET,
@@ -1028,6 +1060,32 @@ impl Session {
                     conversations,
                     allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
                 })]
+            }
+            events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
+                Some(list) => vec![Action::Event(Event::Friends(list))],
+                // Malformed reads as nothing rather than throwing inside a
+                // socket handler.
+                None => Vec::new(),
+            },
+            events::FRIEND_REQUEST_INCOMING => {
+                match first.get("serverUserId").and_then(|v| v.as_str()) {
+                    Some(id) => vec![Action::Event(Event::FriendRequest(
+                        crate::friend_list::Person {
+                            server_user_id: id.to_string(),
+                            nickname: first
+                                .get("nickname")
+                                .and_then(|n| n.as_str())
+                                .map(str::to_string),
+                            at: String::new(),
+                        },
+                    ))],
+                    None => Vec::new(),
+                }
+            }
+            // The same shape as `dm:error`: a report, never fatal.
+            events::FRIEND_ERROR => {
+                let refusal = Refusal::from_value(&first);
+                vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
             }
             // A report, never fatal. A contact preference refusing one DM
             // says nothing about the connection, and `fail` marked the whole
