@@ -78,6 +78,7 @@ pub enum Request {
     Update(String),
     InviteAccept(String),
     LeaveServer(String),
+    Discovery,
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -587,6 +588,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "accept" => send(Request::InviteAccept(rest.trim().into())),
         // leaveserver leave|remove|off: LeaveServer for the server on screen
         "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
+        // discovery: the rail's broadcast button, opening or closing the pane
+        "discovery" => send(Request::Discovery),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
