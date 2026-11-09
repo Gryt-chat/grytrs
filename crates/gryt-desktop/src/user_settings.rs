@@ -494,6 +494,84 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
     page.into_any_element()
 }
 
+/// A link in running text: accent, underlined at rest.
+fn text_link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .text_color(rgb(t::ACCENT))
+        .underline()
+        .child(label)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
+}
+
+/// `AboutSettings`: the wordmark and version, the licence and terms, and the
+/// four buttons. The version is this port's own.
+fn about(cx: &mut Context<Client>) -> AnyElement {
+    let muted = || div().flex().flex_wrap().text_color(rgb(t::MUTED));
+    let neutral = |id: &'static str, icon: &'static str, label: &'static str| {
+        ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icon, 16.0, t::TEXT)).child(label)
+    };
+    container()
+        .child(div().child(us::ABOUT_TITLE))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_size(px(20.0)).line_height(px(28.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child("Gryt"))
+                .child(div().font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(concat!("v", env!("CARGO_PKG_VERSION")))),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(muted().child(us::COPYRIGHT))
+                .child(muted().child(us::LICENSED_UNDER).child(text_link("about-license", us::LICENSE, us::LICENSE_URL, cx)))
+                .child(
+                    muted()
+                        .child(text_link("about-terms", us::TERMS_OF_USE, us::TERMS_OF_USE_URL, cx))
+                        .child("\u{a0}\u{b7}\u{a0}")
+                        .child(text_link("about-privacy", us::PRIVACY_POLICY, us::PRIVACY_POLICY_URL, cx)),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_3()
+                .child(neutral("about-github", icons::BRAND_GITHUB, us::GITHUB).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| cx.open_url(us::GITHUB_URL))))
+                .child(neutral("about-feedback", icons::CHAT_TEARDROP_DOTS_FILL, us::GIVE_FEEDBACK).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.shared.lock().expect("ui state").user_settings = None;
+                        this.open_bug_report(gryt_core::bug_report::Kind::Feedback, "", window, cx);
+                        cx.notify();
+                    }),
+                ))
+                .child(neutral("about-bug", icons::BUG_FILL, us::REPORT_BUG).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        this.shared.lock().expect("ui state").user_settings = None;
+                        this.open_bug_report(gryt_core::bug_report::Kind::Bug, "", window, cx);
+                        cx.notify();
+                    }),
+                ))
+                .child(neutral("about-tour", icons::SIGNPOST_REGULAR, us::SHOW_ME_AROUND).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        let size = window.viewport_size();
+                        let mut st = this.shared.lock().expect("ui state");
+                        st.user_settings = None;
+                        crate::tour::start(&mut st, (f32::from(size.width), f32::from(size.height)));
+                        cx.notify();
+                    }),
+                )),
+        )
+        .into_any_element()
+}
+
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(cx: &mut Context<Client>) -> AnyElement {
@@ -567,6 +645,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("support", _) => return support(cx),
+        ("about", Some("about")) => return about(cx),
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),

@@ -222,6 +222,20 @@ pub const WHO_CALLS_TEXT: &str = "Somebody who can't message you can't call you 
 pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 
+pub const ABOUT_TITLE: &str = "About";
+pub const COPYRIGHT: &str = "\u{a9} 2022\u{2013}2026 Sivert Gullberg Hansen";
+pub const LICENSED_UNDER: &str = "Licensed under ";
+pub const LICENSE: &str = "AGPL-3.0-or-later";
+pub const LICENSE_URL: &str = "https://github.com/Gryt-chat/gryt/blob/main/LICENSE";
+pub const TERMS_OF_USE: &str = "Terms of use";
+pub const TERMS_OF_USE_URL: &str = "https://gryt.chat/terms";
+pub const PRIVACY_POLICY: &str = "Privacy policy";
+pub const PRIVACY_POLICY_URL: &str = "https://gryt.chat/privacy";
+pub const GITHUB: &str = "GitHub";
+pub const GIVE_FEEDBACK: &str = "Give feedback";
+pub const REPORT_BUG: &str = "Report a bug";
+pub const SHOW_ME_AROUND: &str = "Show me around";
+
 pub const SUPPORT_TITLE: &str = "Support Gryt";
 pub const SUPPORT_TEXT: &str = "Gryt is free and open source. Stars, sponsors and donations help keep it going.";
 pub const GITHUB_URL: &str = "https://github.com/Gryt-chat/gryt";
