@@ -1925,7 +1925,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       doesn't count here. Both sizes live in memory. No emoji-only message was on the
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
-      `themePreview`, `importThemeDialog`
+      `themePreview`, `importThemeDialog`. These pages need `@gryt/theme`,
+      which is coming to Core as `theme/`. `theme/oklch.rs` is its
+      `oklch.ts`: OKLCH to and from hex, the dark and light hue and neutral
+      scales, the alpha overlays and WCAG contrast. Gryt's own file under
+      bun wrote 189 rows, and the Rust gives the same numbers and strings
+      for all of them.
+      Not done: the theme format, `createGrytTheme`, the presets, and the
+      pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
