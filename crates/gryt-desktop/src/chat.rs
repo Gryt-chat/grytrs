@@ -1695,12 +1695,14 @@ fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
 fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
     let _ = view;
     let accent = gryt_core::links::accent(url, None).unwrap_or(t::ACCENT_9);
+    // `@gryt/ui`'s own `Skeleton` wash rather than a surface colour: four
+    // points of luminance is invisible on a laptop at an angle.
     let bar = |w: f32, h: f32| {
         div()
             .w(gpui::relative(w))
             .h(px(h))
-            .rounded(px(4.0))
-            .bg(rgb(t::NEUTRAL_4))
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgba(0xffffff17))
     };
     div()
         .max_w(px(420.0))
@@ -2833,6 +2835,12 @@ fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
     let _ = cx;
+
+    // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
+    // nobody to draw but are about to.
+    if here.is_empty() && view.in_voice.as_deref() == Some(open) {
+        return Some(crate::skeletons::voice_view());
+    }
 
     if here.is_empty() {
         return Some(

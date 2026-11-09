@@ -117,6 +117,24 @@ fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
 /// answering.
 pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.failed {
+        // `!hasTimedOut`: nothing has gone wrong and nothing has arrived, so
+        // the sidebar's shape stands in for the sidebar.
+        if view.server.is_empty() {
+            return Some(
+                div()
+                    .flex()
+                    .size_full()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .w(px(200.0))
+                            .child(crate::skeletons::server_details()),
+                    )
+                    .into_any_element(),
+            );
+        }
         return None;
     }
     let error = view.failure.clone().unwrap_or_default();

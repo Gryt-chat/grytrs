@@ -22,6 +22,7 @@ mod notices;
 mod states;
 mod poll_dialog;
 mod previews;
+mod skeletons;
 mod markdown;
 mod mention_bar;
 mod panels;
@@ -1891,6 +1892,9 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
         }
     }
     let groups = [("Online", online), ("Offline", offline)];
+    // `UserSkeleton` while the list has not arrived. Four of them, which is
+    // about what a small server fills the column with.
+    let loading = view.members.is_empty() && !view.failed;
 
     div()
         .flex()
@@ -1911,6 +1915,7 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
                 .p_3()
                 .gap_1()
                 .overflow_y_scroll()
+                .children((0..if loading { 4 } else { 0 }).map(|_| skeletons::user()))
                 .children(
                     groups
                         .into_iter()
