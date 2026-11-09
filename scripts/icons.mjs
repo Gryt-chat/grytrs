@@ -149,6 +149,8 @@ const WANTED = [
   "DeviceMobile:fill",
   "DotsThreeCircle:fill",
   "HouseLine:fill",
+  "Envelope:fill",
+  "SignIn:fill",
   "CopySimple:regular",
   "Pause:fill",
   "UploadSimple:regular",

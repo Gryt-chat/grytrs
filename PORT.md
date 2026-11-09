@@ -1698,7 +1698,30 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       strip comes from the debug socket. There's no updater, so the toast
       does too and its actions say they aren't ported. A dismissed strip
       comes back on the next run, where Gryt keeps it in `localStorage`.
-- [ ] `InviteAcceptModal`, `leaveServer`, `discovery`
+- [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
+      and `invite_accept.rs` in the desktop crate. Core has
+      `inviteDialogView`: which line to say, when the code field and the note
+      show, and whether the button is Accept Invite, Ask to join, Join, Sign
+      in to join or Go to Server. It also reads `/info` and has every line
+      both dialogs say. The invite dialog is 26.25rem and looks the server up
+      for real. It tries plain first, and the other scheme only when nothing
+      answered, with Gryt's 8 second ceiling. A 404 reads as private. It shows the
+      96px server picture, round, with the generated planet when there's no
+      icon. Under that come the name, the description, the address in mono
+      and the member count. Go to Server switches to it when it's already in
+      the rail. The leave dialog is 28rem, with the danger button for a
+      leave and the primary one for a remove. 5 tests.
+      `node scripts/gq.mjs accept <host> [code|-] [refused] [asked] [guest] | accept off`
+      and `node scripts/gq.mjs leaveserver leave|remove|off`. Checked an
+      invite with a code, one to a server you're in, one to an address
+      that never answers, and the leave dialog.
+      Blocked in part. The port's server list is fixed at start, so joining
+      says it isn't ported. Signing in does too, since there are no
+      accounts. Leaving and removing say so as well, because a leave is a
+      real emit. Nothing opens these yet: Gryt opens the invite from a link
+      and the leave from the server's menu, and neither is ported. The code
+      field doesn't normalise as you type, only when it's read.
+- [ ] `discovery` and `useLanDiscovery`
 
 ## Client — settings (52 components)
 
