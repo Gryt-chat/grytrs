@@ -69,10 +69,20 @@ here, ahead of everything else, against the TSX.
       Role colours are used as the server sends them. Gryt clamps their
       lightness with `readableRoleColor` so they stay legible on the theme.
       And the headings aren't sticky, since GPUI has no sticky positioning.
-- [ ] The server rail's server icons, as eggs from `@gryt/owl` when there's
-      no picture, and your own avatar at the bottom, and
-      `ServerHeader` showing the name only. The connection status line under
-      it is the port's own.
+- [x] The server rail and `ServerHeader`. Gryt draws a server with no
+      icon as DiceBear's Planets (`generatedServerIconUrl`). This row said
+      eggs, which was wrong. `planets.rs` in Core is the part of `@dicebear/core` 10
+      that Planets uses, over the style exported by
+      `scripts/planets-data.ts`, and it matches the real library for all 208
+      seeds in `tests/planets_fixtures.tsv`. The rail draws it at 32px with
+      `radius-md`. Per `iconOpacity`, the server you're on is at full
+      strength, one that can't be reached is grey at 0.45, and the rest are
+      at 0.5. Your own owl sits at the bottom at 40px.
+      The header is the name at 16px semibold and the caret. The port's
+      status, latency and refusal text are gone from it. Only "Can't reach
+      it" shows, while the server is down.
+      Not ported: the menus behind the header and your avatar, and
+      `ServerStatusRing`'s connecting ring.
 
 ## Client — done
 

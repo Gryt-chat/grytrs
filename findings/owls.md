@@ -31,7 +31,7 @@ offline. The halo belongs to the voice channel's rows and tiles.
 
 ## Still to do
 
-Servers are drawn as eggs in Gryt, from the same package. The rail and the
-call capsule's server mark still draw a letter, and that's the rail's row.
+Gryt's client draws servers with DiceBear's Planets, which is
+`planets.rs`. The eggs in `@gryt/owl` aren't used for servers yet.
 The speaking halo's colour is `hsl(hueFromId(id) 60% 62%)` from `TILE_HUES`,
 which the port can read now. That's the voice row's.

@@ -7159,10 +7159,9 @@ fn sidebar(
     } else {
         view.server.clone()
     };
-    let status = match view.latency_ms {
-        Some(ms) if !view.failed => format!("{} \u{b7} {ms} ms", view.status),
-        _ => view.status.clone(),
-    };
+    // `statusLine`: the short form of `connectionLine`, only while the server
+    // can't be reached. The port's own status is the debug socket's.
+    let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
     div()
         .flex()
         .flex_col()
@@ -7193,29 +7192,23 @@ fn sidebar(
                                 .child(
                                     div()
                                         .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_size(px(t::TEXT_SM))
+                                        .text_size(px(t::TEXT_BASE))
                                         .text_color(rgb(t::TEXT))
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
                                         .child(name),
                                 )
-                                .child(
+                                .children(status.map(|status| {
                                     div()
                                         .flex()
                                         .items_center()
                                         .gap(px(6.0))
                                         .text_size(px(t::TEXT_XS))
-                                        .text_color(rgb(if view.failed {
-                                            t::WARNING_11
-                                        } else {
-                                            t::MUTED
-                                        }))
-                                        .children(view.failed.then(|| {
-                                            div()
-                                                .size(px(7.0))
-                                                .rounded(px(3.5))
-                                                .bg(rgb(t::WARNING_9))
-                                        }))
-                                        .child(status),
-                                ),
+                                        .text_color(rgb(t::WARNING_11))
+                                        .child(div().size(px(7.0)).rounded(px(3.5)).bg(rgb(t::WARNING_9)))
+                                        .child(status)
+                                })),
                         )
                         .child(
                             div()
@@ -8078,6 +8071,7 @@ fn server_rail(
     capsule_face: Option<gpui::AnyElement>,
     muted: bool,
     deafened: bool,
+    me_name: &str,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     div()
@@ -8117,29 +8111,28 @@ fn server_rail(
                             // Avatar size="small" with the radius overridden to
                             // --gryt-radius-md, which is what makes a server a
                             // rounded square rather than a circle.
+                            // `iconOpacity`: the one you're on at full strength,
+                            // one that can't be reached greyed at 0.45, the
+                            // rest at 0.5.
+                            let opacity = if selected { 1.0 } else if item.failed { 0.45 } else { 0.5 };
                             div()
                                 .id(ix)
                                 .relative()
                                 .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
                                         .size(px(t::AVATAR_SM))
                                         .rounded(px(t::RADIUS_MD))
+                                        .overflow_hidden()
                                         .bg(rgb(t::SURFACE_RAISED))
                                         .border_1()
-                                        .border_color(rgb(if selected {
-                                            t::ACCENT_9
-                                        } else {
-                                            t::BORDER
-                                        }))
-                                        .when(item.failed, |d| d.border_color(rgb(t::WARNING_9)))
+                                        .border_color(rgb(t::BORDER))
                                         .cursor_pointer()
-                                        .text_size(px(t::TEXT_XS))
-                                        .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(rgb(t::TEXT))
-                                        .child(t::initial(&item.name)),
+                                        .opacity(opacity)
+                                        .child(
+                                            gpui::img(crate::owls::for_server(&item.name))
+                                                .size_full()
+                                                .grayscale(item.failed),
+                                        ),
                                 )
                                 // Bottom-right, as in the TSX: the mic pill has
                                 // the top corner while a call is up.
@@ -8172,12 +8165,16 @@ fn server_rail(
                 .justify_center()
                 // `gap: isColumn ? "5px" : "8px"`.
                 .pb_3()
+                .gap(px(5.0))
                 .children((in_call).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
                     rows.extend(capsule_face);
                     rows.extend(voice_rail_controls(in_call, muted, deafened, cx));
                     call_capsule::capsule(live_call, rows)
-                })),
+                }))
+                // The settings-and-account menu's trigger: your own `Avatar`,
+                // at its default 40px. The menu isn't ported yet.
+                .child(ui::avatar(me_name, None, 40.0)),
         )
         .into_any_element()
 }
@@ -8332,6 +8329,12 @@ impl Render for Client {
             call_capsule::face(&view, cx),
             view.muted,
             view.deafened,
+            &view
+                .members
+                .iter()
+                .find(|m| m.id == view.me)
+                .map(|m| m.name.clone())
+                .unwrap_or_default(),
             cx,
         );
 
