@@ -1123,6 +1123,8 @@ fn poll_card(
                     .relative()
                     .w_full()
                     .min_h(px(44.0))
+                    // `.poll-option` sets it, so a right-aligned message doesn't move the options.
+                    .text_left()
                     .rounded(px(12.0))
                     .border_1()
                     .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 }))

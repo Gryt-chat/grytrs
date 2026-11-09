@@ -1870,10 +1870,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       on the right have no avatar. Checked all three styles on both sides
       on server A.
       Not done: both choices live in memory. Mini mode's compact row isn't
-      here, since the port has no mini mode. A poll or link card in a
-      right-aligned message right-aligns its text too, which the browser
-      would also do unless Gryt's card resets it. That wasn't compared with
-      Gryt.
+      here, since the port has no mini mode.
+      In a right-aligned message, a poll's question and footer go right with
+      it. Its options stay left, since `.poll-option` sets `text-align:
+      left`. A link card and an attachment go right, because nothing in
+      them resets the alignment.
 - [x] `twoPersonLayoutPicker`, in `tile_picker.rs`, under the tile layout
       and only for the two grids, since Fill the view places two people
       itself. One large, one small is the hero with you in the corner,
