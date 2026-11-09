@@ -120,6 +120,9 @@ pub mod events {
     pub const FRIEND_REQUEST_INCOMING: &str = "friend:request:incoming";
     pub const FRIEND_ERROR: &str = "friend:error";
     pub const VOICE_KICKED: &str = "voice:kicked";
+    pub const VOICE_ERROR: &str = "voice:error";
+    /// An empty stream id is the server taking ours away.
+    pub const VOICE_STREAM_SET: &str = "voice:stream:set";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 
     pub const PRESENCE_STALE: &str = "presence:stale";
