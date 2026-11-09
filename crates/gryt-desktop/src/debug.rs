@@ -40,6 +40,9 @@ pub enum Request {
     Alone(String),
     Grip,
     Tiles(String),
+    Ring(String),
+    Bubble(String),
+    Capsule,
     Reorder { active: String, over: String },
     Hide(String),
     NewChannel(String),
@@ -164,6 +167,12 @@ fn snapshot(st: &Shared) -> Value {
         "voiceStop": format!("{:?}", st.voice_stop),
         "tileLayout": format!("{:?}", st.tile_layout),
         "tileOrder": st.tile_order,
+        "ringing": st.ringing.as_ref().map(|r| r.from_nickname.clone()),
+        "callBubbles": st.call_bubbles.bubbles.iter().map(|(who, list)| json!({
+            "who": who,
+            "texts": list.iter().map(|b| b.text.clone()).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "callTyping": st.call_bubbles.typing.iter().cloned().collect::<Vec<_>>(),
         "aloneCountdown": st.alone_countdown,
         "rowMenu": st.row_menu.as_ref().map(|m| json!({
             "itemId": m.item_id, "channelId": m.channel_id,
@@ -338,6 +347,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "grip" => send(Request::Grip),
         // tiles bento|meet: voiceTileLayout, which is bento out of the box
         "tiles" => send(Request::Tiles(rest.trim().into())),
+        // ring <nickname> [title] | ring off: an incoming call card
+        "ring" => send(Request::Ring(rest.trim().into())),
+        // bubble <tile id> <text> | bubble typing <tile id> | bubble clear
+        "bubble" => send(Request::Bubble(rest.trim().into())),
+        // capsule: open or shut the rail capsule's card
+        "capsule" => send(Request::Capsule),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
         "reorder" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
             [active, over] => send(Request::Reorder {

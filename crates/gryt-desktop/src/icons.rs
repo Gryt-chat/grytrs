@@ -65,6 +65,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/hash-bold.svg", include_bytes!("../assets/icons/hash-bold.svg")),
     ("icons/headphones-fill.svg", include_bytes!("../assets/icons/headphones-fill.svg")),
     ("icons/heart-bold.svg", include_bytes!("../assets/icons/heart-bold.svg")),
+    ("icons/heart-fill.svg", include_bytes!("../assets/icons/heart-fill.svg")),
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
     ("icons/info-fill.svg", include_bytes!("../assets/icons/info-fill.svg")),
     ("icons/lightbulb-bold.svg", include_bytes!("../assets/icons/lightbulb-bold.svg")),
@@ -82,6 +83,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
     ("icons/pencil-simple-fill.svg", include_bytes!("../assets/icons/pencil-simple-fill.svg")),
     ("icons/phone-disconnect-fill.svg", include_bytes!("../assets/icons/phone-disconnect-fill.svg")),
+    ("icons/phone-fill.svg", include_bytes!("../assets/icons/phone-fill.svg")),
+    ("icons/phone-x-fill.svg", include_bytes!("../assets/icons/phone-x-fill.svg")),
     ("icons/play-fill.svg", include_bytes!("../assets/icons/play-fill.svg")),
     ("icons/plugs-fill.svg", include_bytes!("../assets/icons/plugs-fill.svg")),
     ("icons/plus-regular.svg", include_bytes!("../assets/icons/plus-regular.svg")),
@@ -173,6 +176,7 @@ pub const HAND_WAVING_BOLD: &str = "icons/hand-waving-bold.svg";
 pub const HASH_BOLD: &str = "icons/hash-bold.svg";
 pub const HEADPHONES_FILL: &str = "icons/headphones-fill.svg";
 pub const HEART_BOLD: &str = "icons/heart-bold.svg";
+pub const HEART_FILL: &str = "icons/heart-fill.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
 pub const INFO_FILL: &str = "icons/info-fill.svg";
 pub const LIGHTBULB_BOLD: &str = "icons/lightbulb-bold.svg";
@@ -190,6 +194,8 @@ pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
 pub const PENCIL_SIMPLE_FILL: &str = "icons/pencil-simple-fill.svg";
 pub const PHONE_DISCONNECT_FILL: &str = "icons/phone-disconnect-fill.svg";
+pub const PHONE_FILL: &str = "icons/phone-fill.svg";
+pub const PHONE_X_FILL: &str = "icons/phone-x-fill.svg";
 pub const PLAY_FILL: &str = "icons/play-fill.svg";
 pub const PLUGS_FILL: &str = "icons/plugs-fill.svg";
 pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";

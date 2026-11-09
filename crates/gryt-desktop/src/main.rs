@@ -12,9 +12,12 @@
 // default 128 steps ran out as the state grew.
 #![recursion_limit = "256"]
 
+mod call_bubbles;
+mod call_capsule;
 mod chat;
 mod composer;
 mod icons;
+mod incoming_call;
 mod ui;
 mod voice_layout;
 mod voice_view;
@@ -210,6 +213,19 @@ pub struct Shared {
     /// still write to it. Weak, because this lives inside what it points at
     /// and a strong one would be a cycle that never drops.
     pub drag_handle: std::sync::Weak<Mutex<Shared>>,
+    /// `useCallBubbles`: what each person in the call just said, and who
+    /// is typing in it.
+    pub call_bubbles: gryt_core::call_bubbles::State,
+    /// The bubble the pointer is on, which is what shows its action row.
+    pub bubble_hover: Option<String>,
+    /// Whether the capsule's card is open. A `PreviewCard` on hover there;
+    /// a press here, because a hover card over the rail needs somewhere to
+    /// go when the pointer leaves and GPUI has no portal.
+    pub capsule_card: bool,
+    /// `IncomingCallCard`: the ring on screen, if there is one.
+    pub ringing: Option<incoming_call::Ringing>,
+    /// When this call came up, for the capsule's clock.
+    pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
     /// `voiceGrip`: where the call panel's grip has put it.
@@ -763,6 +779,56 @@ impl Client {
                 }
                 R::Grip => self.cycle_voice_stop(voice_view::ROOM),
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
+                R::Capsule => self.toggle_capsule_card(),
+                R::Bubble(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    let call = st.in_voice.clone().unwrap_or_default();
+                    let (verb, arg) = rest.split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "clear" => st.call_bubbles = Default::default(),
+                        "typing" => {
+                            st.call_bubbles.set_typing(arg.trim(), true, now_ms())
+                        }
+                        who => {
+                            let id = format!("dbg-{}", st.call_bubbles.total);
+                            let said = gryt_core::call_bubbles::Said {
+                                message_id: &id,
+                                conversation_id: &call,
+                                sender_id: who,
+                                nickname: Some("Them"),
+                                text: arg.trim(),
+                                raw: arg.trim(),
+                                ..Default::default()
+                            };
+                            if !st.call_bubbles.said(&said, &call, now_ms()) {
+                                println!("bubble   turned away: {arg}");
+                            }
+                        }
+                    }
+                }
+                R::Ring(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    if rest.trim() == "off" || rest.trim().is_empty() {
+                        st.ringing = None;
+                    } else {
+                        let (name, title) = match rest.split_once(' ') {
+                            Some((n, t)) => (n.trim(), t.trim()),
+                            None => (rest.trim(), rest.trim()),
+                        };
+                        let from = st
+                            .members
+                            .iter()
+                            .find(|m| m.name == name)
+                            .map(|m| m.id.clone())
+                            .unwrap_or_else(|| format!("ring-{name}"));
+                        st.ringing = Some(incoming_call::Ringing {
+                            conversation_id: st.open.clone().unwrap_or_default(),
+                            from_id: from,
+                            from_nickname: name.to_string(),
+                            title: title.to_string(),
+                        });
+                    }
+                }
                 R::Tiles(which) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.tile_layout = match which.trim() {
@@ -1155,7 +1221,27 @@ impl Client {
                 toasts::expire(&mut st, now_ms());
             }
         }
+        {
+            // `useCallClock(live, key)`: the clock starts when audio is
+            // actually flowing, not when the seat was taken. A route
+            // answering is what "live" means here.
+            let live = self.real_voice && self.routed;
+            let mut st = self.shared.lock().expect("ui state");
+            match (st.in_voice.is_some() && live, st.call_since) {
+                (true, None) => st.call_since = Some(now_ms()),
+                (false, Some(_)) => st.call_since = None,
+                _ => {}
+            }
+        }
         self.tick_alone();
+        {
+            // `useCallBubbles`' timers, off the frame clock rather than one
+            // `setTimeout` per bubble.
+            let mut st = self.shared.lock().expect("ui state");
+            if !st.call_bubbles.bubbles.is_empty() || !st.call_bubbles.typing.is_empty() {
+                st.call_bubbles.expire(now_ms());
+            }
+        }
         let mut levels: Vec<f32> = Vec::new();
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             // Route >= 0 is the engine saying one of the offered addresses
@@ -1399,6 +1485,69 @@ impl Client {
         if let Some(next) = gryt_core::voice_order::drag_end(&order, active, Some(over)) {
             st.tile_order = next;
         }
+    }
+
+    /// `onPointerEnter` / `onPointerLeave`. The leave only clears when it
+    /// is still this bubble's turn: two of them can report in either order
+    /// and the second must not undo the first.
+    pub fn hover_bubble(&self, on: Option<&str>, leaving: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        match on {
+            Some(id) => st.bubble_hover = Some(id.to_string()),
+            None if st.bubble_hover.as_deref() == Some(leaving) => st.bubble_hover = None,
+            None => {}
+        }
+    }
+
+    /// `onAction`. Reply and Open both put the chat where that message is;
+    /// React opens the picker on it, the way the hover bar's smiley does.
+    pub fn bubble_action(
+        &mut self,
+        kind: &str,
+        message_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            "reply" => self.reply_to(message_id),
+            "react" => self.toggle_picker(message_id, window, cx),
+            // `open`: the real one closes the call view and scrolls the chat
+            // to that message. The chat is always beside the call here, so
+            // this only brings the call panel down to let it through.
+            _ => self.set_voice_stop(gryt_core::voice_grip::Stop::Hidden),
+        }
+    }
+
+    pub fn toggle_capsule_card(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.capsule_card = !st.capsule_card;
+    }
+
+    /// `backToCall`: the channel the call is in, brought back on screen.
+    pub fn back_to_call(&self) {
+        let channel = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.capsule_card = false;
+            st.voice_stop = gryt_core::voice_grip::Stop::At(gryt_core::voice_grip::PRESET_1);
+            st.in_voice.clone()
+        };
+        if let Some(id) = channel {
+            self.open_channel(&id);
+        }
+    }
+
+    pub fn answer_call(&self) {
+        let conversation = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.ringing.take().map(|r| r.conversation_id)
+        };
+        if let Some(id) = conversation {
+            self.join_voice(&id);
+        }
+    }
+
+    pub fn decline_call(&self) {
+        self.shared.lock().expect("ui state").ringing = None;
     }
 
     pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
@@ -4461,10 +4610,13 @@ pub struct RailItem {
 /// and the add-server button are drawn as they are there even though neither
 /// does anything yet, because their absence is what makes the column read as
 /// the wrong width.
+#[allow(clippy::too_many_arguments)]
 fn server_rail(
     items: &[RailItem],
     active: usize,
     in_call: bool,
+    live_call: bool,
+    capsule_face: Option<gpui::AnyElement>,
     muted: bool,
     deafened: bool,
     cx: &mut Context<Client>,
@@ -4553,9 +4705,13 @@ fn server_rail(
                 .items_center()
                 .justify_center()
                 // `gap: isColumn ? "5px" : "8px"`.
-                .gap(px(5.0))
                 .pb_3()
-                .children(voice_rail_controls(in_call, muted, deafened, cx)),
+                .children((in_call).then(|| {
+                    let mut rows: Vec<gpui::AnyElement> = Vec::new();
+                    rows.extend(capsule_face);
+                    rows.extend(voice_rail_controls(in_call, muted, deafened, cx));
+                    call_capsule::capsule(live_call, rows)
+                })),
         )
         .into_any_element()
 }
@@ -4668,6 +4824,8 @@ impl Render for Client {
             &items,
             self.active,
             view.in_voice.is_some(),
+            view.call_since.is_some(),
+            call_capsule::face(&view, cx),
             view.muted,
             view.deafened,
             cx,
@@ -4798,7 +4956,11 @@ impl Render for Client {
             .children(chat::lightbox(&view, cx))
             // Under a menu and a dialog, which `main.tsx` puts above the
             // toast layer: whoever opened one is looking at that.
+            // Above the toasts, which share this corner: one covered
+            // Decline in testing (GRYT-1759).
             .children(toasts::stack(&view, cx))
+            .children(call_capsule::card(&view, cx))
+            .children(incoming_call::card(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
@@ -5254,6 +5416,27 @@ fn spawn_session(
                         }
                         Event::Message(m) => {
                             st.revision += 1;
+                            // `useCallBubbles` listens to the same `chat:new`
+                            // as the stream does, filtered to the channel the
+                            // call is in.
+                            if let Some(call) = st.in_voice.clone() {
+                                let plain = gryt_core::mentions::plain_text(
+                                    m.body(),
+                                    &|_, _| None,
+                                );
+                                let said = gryt_core::call_bubbles::Said {
+                                    message_id: &m.message_id,
+                                    conversation_id: &m.conversation_id,
+                                    sender_id: m.sender_id.as_deref().unwrap_or(""),
+                                    nickname: m.sender_nickname.as_deref(),
+                                    thread_id: m.thread_id.as_deref(),
+                                    reply_to: m.reply_to.as_deref(),
+                                    text: &plain,
+                                    raw: m.body(),
+                                    text_fallback: false,
+                                };
+                                st.call_bubbles.said(&said, &call, now_ms());
+                            }
                             // A reply in a thread belongs to the panel, not
                             // to the channel's stream. Drawn in both is what
                             // the web client filters out in `ChatView`.
@@ -5306,6 +5489,16 @@ fn spawn_session(
                             }
                         }
                         Event::Typing(who, typing) => {
+                            // The call's own layer takes it too, which is the
+                            // dots over a tile rather than the line under the
+                            // composer.
+                            if st.in_voice.as_deref() == Some(who.conversation_id.as_str()) {
+                                st.call_bubbles.set_typing(
+                                    &who.server_user_id,
+                                    typing,
+                                    now_ms(),
+                                );
+                            }
                             // Only for the channel on screen; the server tells
                             // us about every one.
                             if st.open.as_deref() == Some(who.conversation_id.as_str()) {

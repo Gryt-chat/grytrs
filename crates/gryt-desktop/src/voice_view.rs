@@ -588,6 +588,9 @@ fn tile(
                     icons::icon(icons::MICROPHONE_SLASH_FILL, 14.0, t::DANGER_9)
                 })),
         )
+        // `CallBubbles` over the tile, not over a screen share: a share is
+        // not a face and has nobody typing behind it.
+        .children(crate::call_bubbles::stack(view, &m.id, w, false, cx))
         .id(gpui::SharedString::from(format!("tile-{}", m.id)))
         .cursor_grab()
         .on_drag(TileDrag { id: drag_id }, move |drag, _at, _window, cx| {

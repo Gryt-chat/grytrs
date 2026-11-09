@@ -4,6 +4,8 @@
 
 pub mod activity;
 pub mod bento_layout;
+pub mod call_bubbles;
+pub mod call_clock;
 pub mod channel_kind;
 pub mod doctor;
 pub mod embeds;

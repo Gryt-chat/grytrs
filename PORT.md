@@ -515,7 +515,37 @@ the size of the job is written down rather than discovered.
       The one part a script cannot drive is the gesture itself — press,
       move, release into the window. `on_drag` and `on_drop` are wired and
       the code under them is checked; the pointer half is not.
-- [ ] `CallBubbles`, `CallPopout`, `IncomingCallCard`, `CallCapsuleFace`
+- [x] `CallBubbles`, `IncomingCallCard`, `CallCapsuleFace`, with
+      `call_bubbles.rs` and `call_clock.rs` in Core. `CallPopout` is blocked
+      — see below.
+      The bubbles are the call chat's live layer: what each person just typed,
+      popping from their tile, newest loudest, gone in ten seconds. Typing
+      dots on a tile with nothing said yet. The quote line, the reaction pill
+      off the corner, the three-button action row on hover, and `LinkCard`
+      over the preview cache this client already has.
+      `IncomingCallCard` is the ring, bottom right over the toasts, with
+      Answer and Decline. `CallCapsuleFace` is the rail's in-call face: the
+      green double ring, the pill around it and the controls, and the card
+      off it with the clock and the faces of up to five people.
+      Checked on the dev server: a real `chat:new` from `gryt-connect` made a
+      bubble and the ten seconds expired it; `bubble`, `ring` and `capsule`
+      on the debug socket drew the rest.
+      Three things the port says out loud rather than fakes. The glass
+      variant over a camera is the fill and the border without
+      `backdropFilter: blur(8px)`, which GPUI has no element for, and nothing
+      here turns a camera on anyway. The three-line clamp is
+      `-webkit-line-clamp` and has no GPUI equivalent, so the text wraps and
+      the tile clips it. And an older bubble only fades, where the real one
+      also scales to 0.94.
+      The one that matters is in `findings/call-bubbles.md`: the capsule is
+      amber until a route answers, which is the same thing this port's three
+      voice states already say, and the clock on the card starts then too.
+- [ ] `CallPopout` — blocked. It is `createPortal` into a second browser
+      window opened by `popoutCall.ts`, with Electron's `appRegion: drag` for
+      the frameless title bar and `toggleAlwaysOnTop`. GPUI can open a second
+      window, but there is no container to portal into and no app-region
+      drag, so this is a rewrite rather than a port. `MiniControls
+      direction="popout"` goes with it.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields`
