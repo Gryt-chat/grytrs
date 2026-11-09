@@ -32,6 +32,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/chat-teardrop-text-fill.svg", include_bytes!("../assets/icons/chat-teardrop-text-fill.svg")),
     ("icons/chats-teardrop-fill.svg", include_bytes!("../assets/icons/chats-teardrop-fill.svg")),
     ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
+    ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
     ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
@@ -106,6 +107,7 @@ pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";
 pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
 pub const CHECK_BOLD: &str = "icons/check-bold.svg";
+pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
 pub const COPY_FILL: &str = "icons/copy-fill.svg";

@@ -76,6 +76,7 @@ pub enum Event {
     Pins(protocol::Pins),
     /// One message's pin state changed.
     Pinned(protocol::Pinned),
+    PollUpdated(protocol::PollUpdate),
     /// A page of search hits, answering Search.
     SearchResults(protocol::SearchResults),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
@@ -91,6 +92,21 @@ pub enum Command {
     FetchHistory { conversation_id: String, limit: u32 },
     /// Older than a message id, for scrollback.
     FetchBefore { conversation_id: String, limit: u32, before: String },
+    /// `chat:send` carrying a poll instead of text. `PollDialog` is what
+    /// builds one there.
+    Poll {
+        conversation_id: String,
+        question: String,
+        options: Vec<String>,
+        multi: bool,
+    },
+    /// `poll:vote`. An empty `choices` takes a vote back, which is what the
+    /// card's own link sends.
+    Vote {
+        conversation_id: String,
+        message_id: String,
+        choices: Vec<usize>,
+    },
     Send {
         conversation_id: String,
         text: String,
@@ -354,6 +370,29 @@ impl Session {
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
             ),
+            Command::Poll { conversation_id, question, options, multi } => self.emit(
+                events::CHAT_SEND,
+                json!({
+                    "conversationId": conversation_id,
+                    "text": "",
+                    "poll": {
+                        "question": question,
+                        "options": options,
+                        "multi": multi,
+                        "anonymous": false,
+                        "ends_in_seconds": serde_json::Value::Null,
+                        "allowed_roles": serde_json::Value::Null
+                    }
+                }),
+            ),
+            Command::Vote { conversation_id, message_id, choices } => self.emit(
+                events::POLL_VOTE,
+                json!({
+                    "conversationId": conversation_id,
+                    "messageId": message_id,
+                    "choices": choices
+                }),
+            ),
             Command::Send { conversation_id, text, reply_to, attachments } => {
                 let mut payload = json!({ "conversationId": conversation_id, "text": text });
                 if let Some(id) = reply_to {
@@ -476,6 +515,12 @@ impl Session {
                 Ok(p) => vec![Action::Event(Event::Pins(p))],
                 Err(e) => vec![Action::Event(Event::Undecodable(format!(
                     "chat:pins unreadable: {e}"
+                )))],
+            },
+            events::POLL_UPDATED => match serde_json::from_value::<protocol::PollUpdate>(first) {
+                Ok(p) => vec![Action::Event(Event::PollUpdated(p))],
+                Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                    "poll:updated unreadable: {e}"
                 )))],
             },
             events::CHAT_PINNED => match serde_json::from_value::<protocol::Pinned>(first) {

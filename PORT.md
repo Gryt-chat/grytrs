@@ -100,7 +100,17 @@ the size of the job is written down rather than discovered.
       a card-wide handler would eat the author link and the picture; and a
       Markdown image inside a description draws as its alt text, since a GPUI
       text run takes no inline picture.
-- [ ] `PollCard`, `PollDialog`
+- [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
+      and `poll:updated` patching the row rather than resending the message.
+      Three gaps: who picked an option is a tooltip there and this client has
+      none, so a named poll's voters are not shown; "ends in" is computed per
+      frame rather than on a thirty-second timer, which comes to the same
+      thing while the window is drawing; and whether this reader may answer
+      checks the role list but not `add_reactions` per channel, because
+      nothing here reads channel overrides yet.
+- [ ] `PollDialog` — the composer-side form that builds one. Up to ten
+      option fields, a duration and a role picker. The field exists now
+      (`Role::Field`), so this is a form to lay out rather than a blocker.
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
       `mentionTokens.ts`, which is byte for byte the same in client and mobile.

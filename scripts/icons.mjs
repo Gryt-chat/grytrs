@@ -59,6 +59,7 @@ const WANTED = [
 
   "SmileyWink:fill",
   "Copy:fill",
+  "CheckCircle:fill",
   "LinkSimple:bold",
   "ArrowSquareOut:fill",
   "ArrowBendUpLeft:fill",
