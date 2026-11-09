@@ -125,6 +125,11 @@ pub fn wake() {
     WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Every frame drawn, for the debug socket to measure the frame rate by.
+pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// `animate <ms>` on the debug socket: keeps the window animating until then.
+pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
 /// what decides which five-minute step it is signed for.
 pub fn now_ms() -> i64 {
@@ -1338,6 +1343,10 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Animate(ms) => {
+                    let ms: i64 = ms.trim().parse().unwrap_or(1000);
+                    ANIMATE_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);
+                }
                 R::Volume(rest) => {
                     if let [id, n] = rest.split_whitespace().collect::<Vec<_>>()[..] {
                         self.set_user_volume(id, n.parse().unwrap_or(100));
@@ -8878,9 +8887,8 @@ fn voice_rail_controls(
     ]
 }
 
-/// Redraws when `WAKE` moves, and every frame while something on screen moves
-/// by itself. Rendering every frame regardless rebuilt the whole window at the
-/// monitor's rate.
+/// Redraws when `WAKE` moves. Motion asks the display for its next frame in
+/// `render` instead, and nothing redraws while the window is still.
 fn start_frames(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
         let mut last = u64::MAX;
@@ -8888,7 +8896,7 @@ fn start_frames(cx: &mut Context<Client>) {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
             let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
             let alive = this.update(cx, |client, cx| {
-                if now != last || client.animating() {
+                if now != last {
                     cx.notify();
                 }
             });
@@ -8910,6 +8918,7 @@ impl Client {
         });
         let st = self.shared.lock().expect("ui state");
         ringing
+            || now_ms() < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
             || st.in_voice.is_some()
             || st.call_since.is_some()
@@ -8926,6 +8935,12 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drain_debug(window, cx);
+        FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // The next frame comes from the display, so motion runs at the
+        // monitor's refresh rate rather than the background timer's 60.
+        if self.animating() {
+            window.request_animation_frame();
+        }
         {
             let w = f32::from(window.viewport_size().width).round() as i64;
             let mut st = self.shared.lock().expect("ui state");

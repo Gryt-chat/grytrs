@@ -151,3 +151,12 @@ So the handle calls `on_drag` and the *root* calls `on_drag_move`: the pointer
 leaves a 22px handle on the first move, and a listener on the handle would
 never fire again. The drag still needs a view to draw under the pointer, so a
 handle with no ghost renders an empty `div()`.
+
+## Motion runs at the refresh rate only if `render` asks for the next frame
+
+A timer that calls `cx.notify()` caps every animation at the timer's rate. A
+16ms one held the port at 60 frames a second on a 240 Hz monitor.
+`window.request_animation_frame()` from inside `render` gets the next frame
+from the display instead. Call it only while something moves, and the window
+draws nothing at all when it's still. `animate <ms>` on the debug socket and
+the snapshot's `frames` counter measure it: about 240 a second here, and 0 idle.
