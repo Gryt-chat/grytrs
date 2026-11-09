@@ -35,7 +35,8 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let friends_tab = view.dm_friends_tab;
 
     // `listedConversations`: an empty one is listed only while it is open.
-    let listed = gryt_core::dm::listed(view.dms.all(), view.dm_open.as_deref());
+    let every = crate::dm_feeds::store().all();
+    let listed = gryt_core::dm::listed(&every, view.dm_open.as_deref());
 
     // Hidden is this device's answer for this account, so the split happens
     // here rather than in the store the servers write into.
@@ -58,13 +59,7 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .any(|h| h.conversation_id == e.conversation.conversation_id)
     };
 
-    let server_name = |host: &str| {
-        if view.host == host && !view.server.is_empty() {
-            view.server.clone()
-        } else {
-            host.to_string()
-        }
-    };
+    let server_name = |host: &str| crate::dm_feeds::store().name(host);
     let shown: Vec<gryt_core::dm::Entry> = listed
         .iter()
         .filter(|e| !is_hidden(e))

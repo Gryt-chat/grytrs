@@ -92,10 +92,8 @@ fn row(
     };
     let ink = if selected { t::ON_ACCENT } else { t::TEXT };
 
-    let preview = view
-        .dm_previews
-        .get(&dm_rows::preview_key(&entry.host, &id))
-        .cloned()
+    let preview = crate::dm_feeds::store()
+        .preview(&dm_rows::preview_key(&entry.host, &id))
         .unwrap_or_else(|| dm_rows::no_preview_line(entry));
 
     let open_id = id.clone();
@@ -155,7 +153,7 @@ fn row(
                             .whitespace_nowrap()
                             .text_size(px(12.0))
                             .text_color(muted)
-                            .child(format!("\u{b7} {}", server_name(view, &entry.host)))
+                            .child(format!("\u{b7} {}", crate::dm_feeds::store().name(&entry.host)))
                     }))
                     .child(
                         div()
@@ -199,14 +197,6 @@ fn row(
         }),
     )
     .into_any_element()
-}
-
-fn server_name(view: &Shared, host: &str) -> String {
-    if view.host == host && !view.server.is_empty() {
-        view.server.clone()
-    } else {
-        host.to_string()
-    }
 }
 
 /// The 40px face, with the other party's presence cut out of its corner.

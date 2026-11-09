@@ -173,14 +173,15 @@ fn snapshot(st: &Shared) -> Value {
             "action": t.action.as_ref().map(|(label, _)| label.clone()),
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
-        "dms": st.dms.all().iter().map(|e| json!({
+        "dms": crate::dm_feeds::store().all().iter().map(|e| json!({
             "host": e.host,
             "id": e.conversation.conversation_id,
             "kind": e.conversation.kind,
             "title": gryt_core::dm::conversation_title(&e.conversation),
             "lastAt": e.conversation.last_message_at,
         })).collect::<Vec<_>>(),
-        "dmsOff": st.dms.dms_off(&st.host),
+        "dmsOff": crate::dm_feeds::store().dms_off(&st.host),
+        "dmHosts": crate::dm_feeds::store().host_count(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
         "dmQuery": st.dm_query,
