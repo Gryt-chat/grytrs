@@ -99,6 +99,7 @@ pub mod role_order;
 pub mod role_settings;
 pub mod scope;
 pub mod security_notices;
+pub mod sender_merge;
 pub mod speaking;
 pub mod templates;
 pub mod sidebar;

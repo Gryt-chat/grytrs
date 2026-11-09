@@ -63,6 +63,10 @@ pub enum Event {
     /// A message whose text or reactions changed. Replace the one with this id.
     Edited(protocol::Message),
     Deleted(protocol::Deleted),
+    /// `chat:merge_user`.
+    MergeUser { from: String, to: String },
+    /// `chat:purge_user`.
+    PurgeUser { gone: String },
     /// True for typing, false for stopping.
     Typing(protocol::Typing, bool),
     /// A seat in a voice channel, with where the SFU is and a one-time token.
@@ -1303,6 +1307,17 @@ impl Session {
                     )))],
                 }
             }
+            events::CHAT_MERGE_USER => {
+                let id = |k: &str| first.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+                match (id("from_server_user_id"), id("to_server_user_id")) {
+                    (Some(from), Some(to)) => vec![Action::Event(Event::MergeUser { from, to })],
+                    _ => Vec::new(),
+                }
+            }
+            events::CHAT_PURGE_USER => match first.get("sender_server_user_id").and_then(Value::as_str) {
+                Some(gone) => vec![Action::Event(Event::PurgeUser { gone: gone.to_string() })],
+                None => Vec::new(),
+            },
             events::CHAT_NEW => match serde_json::from_value::<protocol::Message>(first) {
                 Ok(m) => vec![Action::Event(Event::Message(m))],
                 Err(e) => vec![Action::Event(Event::Undecodable(format!(
@@ -2052,6 +2067,16 @@ mod tests {
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
         assert_eq!(frame, r#"42["token:refresh",{"accessToken":"at"}]"#);
+    }
+
+    #[test]
+    fn a_merge_or_purge_of_a_user_comes_through() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["chat:merge_user",{"from_server_user_id":"a","to_server_user_id":"b"}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::MergeUser { from, to })] if from == "a" && to == "b"));
+        assert!(s.on_frame(r#"42["chat:merge_user",{"from_server_user_id":"a","to_server_user_id":""}]"#).is_empty());
+        let out = s.on_frame(r#"42["chat:purge_user",{"sender_server_user_id":"a","affected_conversations":[]}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::PurgeUser { gone })] if gone == "a"));
     }
 
     #[test]

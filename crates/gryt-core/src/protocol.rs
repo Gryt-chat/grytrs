@@ -167,6 +167,10 @@ pub mod events {
     pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
+    /// One account's messages and reactions handed to another.
+    pub const CHAT_MERGE_USER: &str = "chat:merge_user";
+    /// One account's messages dropped, and its reactions taken off everyone else's.
+    pub const CHAT_PURGE_USER: &str = "chat:purge_user";
     pub const CHAT_REACTION: &str = "chat:reaction";
     pub const CHAT_TYPING: &str = "chat:typing";
     pub const CHAT_STOP_TYPING: &str = "chat:stop_typing";
