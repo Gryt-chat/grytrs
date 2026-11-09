@@ -403,6 +403,7 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    pub two_person: voice_view::TwoPerson,
     /// The Messages column's search box.
     pub dm_query: String,
     /// Which of its two tabs is on.
