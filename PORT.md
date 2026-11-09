@@ -1942,9 +1942,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       random themes encoded, read back and turned into variables, and the
       small checks for names, hex and font stacks. `Number()`, `String()`
       for numbers and `URLSearchParams` now live in Core's `js.rs`, where
-      the theme and the card share them.
-      Not done: the presets and the pages. Nothing in the window reads
-      these yet. Its colours are still the constants in `theme.rs`.
+      the theme and the card share them. `theme/presets.rs` is
+      `presets.ts`: Gryt's 47 presets in its ten collections, with the data
+      in `data/theme_presets.json`. Each one's link and CSS variables match
+      Gryt's in both appearances, 94 cases. That's all of `@gryt/theme` in
+      Core.
+      Not done: the pages, and the window itself. Its colours are still the
+      constants in `theme.rs`, so picking a theme has nothing to change yet.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,

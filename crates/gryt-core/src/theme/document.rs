@@ -413,3 +413,30 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
 
     present.then_some((theme, Appearance::Dark))
 }
+
+fn palette_json(v: &Value) -> Option<Palette> {
+    v.as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+}
+
+/// A theme as `JSON.stringify` writes a `GrytTheme`, which is how the presets
+/// are stored. Not a decoder: nothing is checked or normalised.
+pub fn theme_from_json(v: &Value) -> Option<GrytTheme> {
+    let motion = v.get("motion").and_then(Value::as_object).and_then(|m| {
+        let curve = match m.get("curve")? {
+            Value::String(s) => named_curve(s)?,
+            Value::Array(a) => Curve::Bezier(<[f64; 4]>::try_from(a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).ok()?),
+            _ => return None,
+        };
+        Some(Motion { scale: m.get("scale")?.as_f64()?, curve })
+    });
+    Some(GrytTheme {
+        name: v.get("name").and_then(Value::as_str).map(String::from),
+        hue: palette_json(v.get("hue")?)?,
+        light_hue: v.get("lightHue").and_then(palette_json),
+        dark: palette_json(v.get("dark")?)?,
+        light: palette_json(v.get("light")?)?,
+        radius: v.get("radius")?.as_object()?.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).collect(),
+        fonts: v.get("fonts").and_then(palette_json),
+        motion,
+    })
+}
