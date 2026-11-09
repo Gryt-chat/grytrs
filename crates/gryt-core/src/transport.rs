@@ -10,6 +10,16 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::session::{Action, Command, Event, Session};
 use crate::socketio;
+use crate::token_refresh::{refresh_delay_ms, token_expiry_ms, RETRY_DELAY_MS};
+
+/// When to refresh this server's token next, from its expiry. NaN, from a token
+/// with no `exp`, is now, as a browser timer reads it.
+fn refresh_at(host: &str, token: Option<&str>) -> tokio::time::Instant {
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64);
+    let delay = refresh_delay_ms(host, token.and_then(token_expiry_ms), now_ms);
+    let delay = if delay.is_finite() { delay.max(0.0) } else { 0.0 };
+    tokio::time::Instant::now() + std::time::Duration::from_millis(delay as u64)
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -52,6 +62,12 @@ pub async fn run(
     let mut beat = tokio::time::interval(std::time::Duration::from_secs(25));
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+    // Planned from the token's expiry and planned again whenever it changes,
+    // as Gryt's `useSockets` does per server.
+    let mut token_seen: Option<String> = session.access_token().map(String::from);
+    let refresh = tokio::time::sleep_until(refresh_at(host, token_seen.as_deref()));
+    tokio::pin!(refresh);
+
     let mut pending = session.start();
     loop {
         for action in pending.drain(..) {
@@ -67,6 +83,11 @@ pub async fn run(
                     }
                 }
             }
+        }
+
+        if session.access_token() != token_seen.as_deref() {
+            token_seen = session.access_token().map(String::from);
+            refresh.as_mut().reset(refresh_at(host, token_seen.as_deref()));
         }
 
         tokio::select! {
@@ -100,6 +121,11 @@ pub async fn run(
                 if let Some(c) = command {
                     pending = session.apply(c).into_iter().collect();
                 }
+            }
+            _ = &mut refresh => {
+                // Answered or not, look again later. An answer re-plans before this is due.
+                refresh.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(RETRY_DELAY_MS as u64));
+                pending = session.apply(Command::RefreshToken).into_iter().collect();
             }
             _ = beat.tick() => {
                 pending = [Command::Heartbeat, Command::Ping]

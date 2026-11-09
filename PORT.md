@@ -2394,6 +2394,16 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
 - [ ] Voice connects and the engine takes its session, but no route has
       answered, so levels stay flat. `target/gui.log` has the line.
 - [ ] Avatars are initials on any real server: `findings/avif-avatars.md`.
+- [ ] Access tokens are refreshed now. The port read `token:refreshed` but
+      never sent `token:refresh`, so an expired token was never replaced.
+      Each connection has a timer on Gryt's `tokenRefreshSchedule.ts`, in
+      Core as `token_refresh.rs`. It fires six minutes before the token's
+      `exp`, give or take a per-host offset, then every four minutes until
+      an answer plans it again. It sends the refresh token, or the access
+      token when there's none. 69 rows from Gryt's own files match, with the
+      real `jwt-decode` under `getTokenExpiryTime`. With no token at all
+      Gryt sends `server:join` there, and the port leaves that to its own
+      join. Built and tested, not run yet.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
