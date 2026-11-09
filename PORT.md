@@ -1843,7 +1843,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`, `messageStyleSettings`,
-      `tileLayoutPicker`, `twoPersonLayoutPicker`
+      `twoPersonLayoutPicker`
+- [x] `tileLayoutPicker`, in `tile_picker.rs`, on the Voice page under
+      Voice & video. It offers Fill the view, Match Google Meet and Biggest
+      tiles. Each one has a swatch drawn by the layout code the voice view
+      runs. The grids show nine tiles at 880 by 495, and bento shows a
+      share, two cameras and three people. Picking one sets the voice view's
+      layout. Biggest tiles is new to the port. It's Gryt's `large` rule,
+      the area rule at every size. `compute_grid_layout` and
+      `grid_capacity` take it now. 1 new test, 15 in all. Checked the page
+      with Meet picked: four tiles over five, as Gryt's comment says.
+      Not done: the rest of `voiceSettings`. eSports mode, the AFK timeout
+      and the connect and disconnect sounds need engine settings, idle
+      tracking and sound playback the port doesn't have.
 - [x] `SmileySettings` and the smiley half of `remarkEmoji.ts`, as Core's
       `smileys.rs`, with the 137 smileys in `smileys_data.rs` generated from
       Gryt's own `SMILEY_MAP` by `scripts/smileys.ts`. A smiley becomes its

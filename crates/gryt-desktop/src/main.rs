@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod tile_picker;
 mod smiley_prefs;
 mod display;
 mod notify_prefs;
@@ -2319,6 +2320,7 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     st.tile_layout = match which.trim() {
                         "meet" => voice_view::TileLayout::Meet,
+                        "large" => voice_view::TileLayout::Large,
                         _ => voice_view::TileLayout::Bento,
                     };
                 }
