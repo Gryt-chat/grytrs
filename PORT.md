@@ -1876,7 +1876,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Client — the shell around it
 
-- [ ] `titlebar` — Gryt draws its own; this port uses the OS one
+- [x] `titlebar`, in `titlebar.rs`. The OS titlebar is hidden the way
+      Electron's `titleBarStyle: "hidden"` hides it. In its place is a 36px
+      strip on `neutral-1` with a `neutral-a3` line under it and "gryt.chat"
+      centred in 12px semibold mono at `neutral-a9`. The strip is the drag
+      region. Minimise, maximise and close sit on the right as 46px buttons
+      with Segoe Fluent glyphs. They stand in for the ones `titleBarOverlay`
+      draws. Close goes red on hover. The window opens at Gryt's 1600x900
+      again, with a 300x300 floor. The app and every overlay sit under the
+      strip. That keeps dialogs and the splash off the drag region, like
+      `--titlebar-inset` does in Gryt. The two context menus and the tour
+      place things by window position, so they take the 36px back off.
+      With a dialog open, the strip stays clear.
+      It isn't checked side by side yet. The button width, the hover colour
+      and the glyphs are guesses at what Electron draws. The 0.5px letter
+      spacing isn't there, since GPUI has none.
 - [ ] `trayVoiceState`, `FullscreenChrome`, `MobileServerView`
 - [ ] `ErrorBoundary`, `NoticeDialog`, `ConfirmDialog`, `ServerConfirmDialogs`
 - [ ] `connectionToasts`, `friendRequestToast`
@@ -1930,7 +1944,8 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
 - [ ] Avatars are initials on any real server: `findings/avif-avatars.md`.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
-- [ ] No custom titlebar, so the window wears the OS one.
+- [x] No custom titlebar, so the window wears the OS one. Fixed by the
+      `titlebar` row.
 - [ ] Tables, images and `hr` are not in this port's Markdown parser.
 
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,

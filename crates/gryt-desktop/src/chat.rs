@@ -1977,7 +1977,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .absolute()
                     // `sideOffset: 2` from the pointer.
                     .left(menu.at.x + px(2.0))
-                    .top(menu.at.y + px(2.0))
+                    .top(menu.at.y - px(crate::titlebar::HEIGHT) + px(2.0))
                     .flex()
                     .flex_col()
                     .min_w(px(180.0))
