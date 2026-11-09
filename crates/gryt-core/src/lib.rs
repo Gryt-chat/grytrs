@@ -112,6 +112,7 @@ pub mod server_roles;
 pub mod server_settings;
 pub mod service_status;
 pub mod session;
+pub mod session_recovery;
 pub mod settings_index_data;
 pub mod sfu;
 pub mod smileys;

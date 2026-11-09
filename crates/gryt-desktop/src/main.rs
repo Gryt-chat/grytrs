@@ -10070,6 +10070,38 @@ fn spawn_session(
                                 }
                             });
                             toasts::push(&mut st, toasts::line("token", text, toasts::Tone::Bad, now_ms()));
+                            st.token = s.access_token().unwrap_or_default().to_string();
+                        }
+                        Event::TokenRefreshed => {
+                            st.token = s.access_token().unwrap_or_default().to_string();
+                            st.file_access = s.file_access().clone();
+                        }
+                        Event::Revoked { message, outcome } => {
+                            use gryt_core::session::Revocation;
+                            st.token = s.access_token().unwrap_or_default().to_string();
+                            let host = st.host.clone();
+                            match outcome {
+                                // Once: five toasts about a replaced session is worse than none.
+                                Revocation::Retrying { retry } => {
+                                    if let Some(m) = message.filter(|_| retry == 1) {
+                                        toasts::push(&mut st, toasts::line("revoked", m, toasts::Tone::Bad, now_ms()));
+                                    }
+                                }
+                                Revocation::Ended => {
+                                    let text = message.unwrap_or_else(|| format!("Your session on {host} was ended."));
+                                    toasts::push(&mut st, toasts::line("session-ended", text, toasts::Tone::Bad, now_ms()));
+                                    st.failed = true;
+                                    st.failure = Some("session_ended".into());
+                                    st.failure_message = Some("Sign in again to reconnect to this server.".into());
+                                }
+                                Revocation::GaveUp => {
+                                    let text = format!("Stopped reconnecting to {host}. It keeps ending your session.");
+                                    toasts::push(&mut st, toasts::line("session-ended", text.clone(), toasts::Tone::Bad, now_ms()));
+                                    st.failed = true;
+                                    st.failure = Some("revocation_loop".into());
+                                    st.failure_message = Some(text);
+                                }
+                            }
                         }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
