@@ -218,6 +218,8 @@ pub enum Event {
     ServerDeafened(bool),
     /// `moderationResult`: one of ours went through. The toast's words.
     ModerationDone(&'static str),
+    /// `chat:error`, as sent, for `chat_error::handle_chat_error`.
+    ChatError(Value),
     /// `friend:list`: friends, and requests each way. What the book is
     /// reconciled against rather than taken from (GRYT-1471).
     Friends(crate::friend_list::List),
@@ -1944,10 +1946,7 @@ impl Session {
                     self.fail_with(why, refusal)
                 }
             }
-            events::CHAT_ERROR => {
-                let why = Refusal::from_value(&first);
-                vec![Action::Event(Event::Refused(why.describe(), why))]
-            }
+            events::CHAT_ERROR => vec![Action::Event(Event::ChatError(first))],
             _ => Vec::new(),
         }
     }
@@ -2237,6 +2236,8 @@ mod tests {
         assert_eq!(events(&s.on_frame(r#"42["server:deafened",{"deafened":1}]"#)), vec![Event::ServerDeafened(true)]);
         assert_eq!(events(&s.on_frame(r#"42["server:mute:success",{"muted":false}]"#)), vec![Event::ModerationDone("Server mute removed.")]);
         assert_eq!(events(&s.on_frame(r#"42["server:kick:success",null]"#)), vec![Event::ModerationDone("Kicked.")]);
+        let out = s.on_frame(r#"42["chat:error",{"error":"muted","expiresAt":null},{"nonce":"n1"}]"#);
+        assert_eq!(events(&out), vec![Event::ChatError(json!({"error":"muted","expiresAt":null}))]);
     }
 
     #[test]

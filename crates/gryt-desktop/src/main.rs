@@ -701,6 +701,10 @@ pub struct Shared {
     pub server_deafened: bool,
     /// `textMute`: the same mute, for the composer. Lapses on its own clock.
     pub text_mutes: gryt_core::text_mute::TextMutes,
+    /// `recentRateLimitMessages`, which Gryt keeps for the whole app.
+    pub recent_toasts: gryt_core::chat_error::RecentToasts,
+    /// When `rateLimitCountdown` reaches 0, while one runs.
+    pub rate_limited_until: Option<i64>,
     /// `VoiceSheetButton`: whether the call is open in a sheet over the
     /// layout rather than beside the chat.
     pub voice_sheet: bool,
@@ -10264,6 +10268,32 @@ fn spawn_session(
                             st.server_deafened = deafened;
                             let text = gryt_core::text_mute::deafened_toast(deafened);
                             toasts::push(&mut st, toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()));
+                        }
+                        Event::ChatError(error) => {
+                            let now = now_ms();
+                            let active = st.open.is_some();
+                            let out = gryt_core::chat_error::handle_chat_error(&error, active, &mut st.recent_toasts, now as f64);
+                            if let Some(until) = out.muted {
+                                let host = st.host.clone();
+                                let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
+                                st.text_mutes.set(&host, Some(gryt_core::text_mute::TextMute { until }));
+                                redraw_at(st.text_mutes.next_lift(now as f64));
+                            }
+                            if let Some(seconds) = out.countdown {
+                                let until = now + (seconds * 1000.0) as i64;
+                                st.rate_limited_until = Some(until);
+                                // A redraw each second, as the countdown's interval ticks.
+                                std::thread::spawn(move || {
+                                    while now_ms() < until {
+                                        std::thread::sleep(std::time::Duration::from_millis(((until - now_ms()) % 1000).max(1) as u64));
+                                        wake();
+                                    }
+                                });
+                            }
+                            if let Some(t) = out.toast {
+                                let id = t.id.unwrap_or_else(|| format!("rate-limit:{}", t.text));
+                                toasts::push(&mut st, toasts::line(&id, t.text, toasts::Tone::Bad, now));
+                            }
                         }
                         Event::ModerationDone(text) => {
                             toasts::push(&mut st, toasts::line("moderation", text, toasts::Tone::Good, now_ms()));
