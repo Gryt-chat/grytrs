@@ -87,6 +87,7 @@ pub enum Request {
     Display(String),
     Volume(String),
     Animate(String),
+    AddServer(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -631,6 +632,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "volume" => send(Request::Volume(rest.trim().into())),
         // animate <ms>: redraw every frame for that long, to measure the rate
         "animate" => send(Request::Animate(rest.trim().into())),
+        // addserver <host> [invite code]: a session for it, and the window on it
+        "addserver" => send(Request::AddServer(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

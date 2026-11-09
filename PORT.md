@@ -1736,9 +1736,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and `node scripts/gq.mjs leaveserver leave|remove|off`. Checked an
       invite with a code, one to a server you're in, one to an address
       that never answers, and the leave dialog.
-      Blocked in part. The port's server list is fixed at start, so joining
-      says it isn't ported. Signing in does too, since there are no
-      accounts. Leaving and removing say so as well, because a leave is a
+      Join adds the server with the invite's code and switches to it.
+      Servers can be added while the port runs now. Blocked in part. Signing in
+      says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
       real emit. Nothing opens these yet: Gryt opens the invite from a link
       and the leave from the server's menu, and neither is ported. The code
       field doesn't normalise as you type, only when it's read.
@@ -1760,8 +1760,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked it live: both local servers turned up over mDNS. They show
       as not joined, since the port reaches them on 127.0.0.1 and mDNS
       gives the LAN address. Gryt compares addresses the same way.
-      Blocked in part. Join and Add a server say they aren't ported,
-      because the server list is fixed at start. There's no IPv6 browse,
+      Join adds the server and switches to it. Blocked in part. Add a server
+      says it isn't ported, until `addServer` is. There's no IPv6 browse,
       and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
       so a short last row stretches where Gryt's grid keeps the column
       width.
@@ -1969,7 +1969,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with `usersettings servers/my-servers`.
 - [ ] `createServer`, `embeddedServerLogs`. Blocked. Both are about the
       server Gryt can run on this machine, and the port has none.
-- [ ] `addServer`
+- [ ] `addServer`. The session half is in. `add_server` starts a session
+      for a host while the port runs, with an invite code when there is
+      one. It puts the server in the rail and switches to it. A host already in the
+      rail is switched to instead. The invite dialog's Join and each
+      discovery card's Join use it, and `node scripts/gq.mjs addserver
+      <host> [code]` drives it. Checked by starting on server A alone and
+      adding Bokhylla, which connected and drew its channels and members.
+      The dialog isn't here yet: the address field with its lookup and
+      preview, the invite code, and the offer of the server Gryt runs. Its
+      Create step is blocked with `createServer`. Added servers live in
+      memory, and every session uses `--secure` as given at start.
 
 ## Client — the shell around it
 

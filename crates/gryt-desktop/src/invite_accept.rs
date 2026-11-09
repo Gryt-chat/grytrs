@@ -180,7 +180,10 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
                 .when(disabled, |b| b.opacity(0.5))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     if !disabled {
-                        this.say_not_ported("Joining a server from an invite");
+                        let invite = this.shared.lock().expect("ui state").invite.take();
+                        if let Some(invite) = invite {
+                            this.add_server(&invite.host, Some(invite.code));
+                        }
                     }
                     cx.notify();
                 })),

@@ -1004,7 +1004,17 @@ pub struct ActiveTarget {
     pub commands: UnboundedSender<Command>,
 }
 
+/// What every session is started with, kept so a server can be added while
+/// the window is up rather than only from the command line.
+struct SessionArgs {
+    secure: bool,
+    nickname: String,
+    secret: Option<String>,
+    voice_grants: Option<UnboundedSender<gryt_core::protocol::VoiceGrant>>,
+}
+
 struct Client {
+    session: SessionArgs,
     servers: Vec<Server>,
     active: usize,
     target: Arc<Mutex<ActiveTarget>>,
@@ -1343,6 +1353,13 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::AddServer(rest) => {
+                    let mut words = rest.split_whitespace();
+                    if let Some(host) = words.next() {
+                        let invite = words.next().map(str::to_string);
+                        self.add_server(host, invite);
+                    }
+                }
                 R::Animate(ms) => {
                     let ms: i64 = ms.trim().parse().unwrap_or(1000);
                     ANIMATE_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);
@@ -2814,6 +2831,33 @@ impl Client {
     }
 
     /// Points this client, and the composer with it, at another server.
+    /// `addServer` then `switchToServer`: a session for the host, joining
+    /// with the invite when there is one, and the window on it. A host
+    /// already in the rail is switched to rather than added twice.
+    pub fn add_server(&mut self, host: &str, invite: Option<String>) {
+        let host = gryt_core::invites::normalize_host(host);
+        if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
+            self.switch_to(ix);
+            return;
+        }
+        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), ..Default::default() }));
+        let (tx, rx) = unbounded_channel();
+        spawn_session(
+            host.clone(),
+            self.session.secure,
+            self.session.nickname.clone(),
+            invite,
+            self.session.secret.clone(),
+            shared.clone(),
+            rx,
+            self.session.voice_grants.clone(),
+            None,
+            tx.clone(),
+        );
+        self.servers.push(Server { host, shared, commands: tx });
+        self.switch_to(self.servers.len() - 1);
+    }
+
     fn switch_to(&mut self, ix: usize) {
         let Some(server) = self.servers.get(ix) else {
             return;
@@ -10532,6 +10576,12 @@ fn main() {
                 cx.new(|cx| {
                 start_frames(cx);
                 Client {
+                    session: SessionArgs {
+                        secure: args.secure,
+                        nickname: args.nickname.clone(),
+                        secret: args.secret.clone(),
+                        voice_grants: voice_grants.clone(),
+                    },
                     servers,
                     active: 0,
                     target: target.clone(),
