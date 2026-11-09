@@ -30,6 +30,7 @@ pub mod developer_settings;
 pub mod card_colour;
 pub mod card_patterns_data;
 pub mod card_style;
+pub mod card_vars;
 pub mod fake_chat;
 pub mod fake_participants;
 pub mod profile_settings;

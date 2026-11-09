@@ -1856,9 +1856,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       while moving the pick least. It gives what Gryt's own file gives for
       20 colours and 6 gradients, all 92 lines of
       `card_colour_fixtures.tsv`. Those came from running that file under
-      bun.
+      bun. `card_vars.rs` is `cardVars.ts` without the pattern's own
+      layers: the card's attributes and variables, the pattern's ink, and
+      how strong the pattern can be before muted text drops under 4.5:1.
+      It matches Gryt's for 12 styles, 3 owls and both appearances, the 72
+      cases in `card_vars_fixtures.jsonl`.
       Not done: the page, the editor, presets, the banner, and drawing a
-      styled card. The member card doesn't read the style yet.
+      styled card. The member card doesn't read the style yet. Nor is
+      `patternSvg`, which draws the patterns themselves.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
