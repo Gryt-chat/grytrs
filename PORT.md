@@ -1620,7 +1620,25 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       socket. Show me around says the tour isn't ported. The splash line
       swaps where Gryt crossfades it, and it doesn't fade out. The Norway
       flag shows as the letters NO, since Windows has no flag emoji.
-- [ ] `OnboardingTour`, `TourCursor` and the tour's `steps.ts`
+- [x] `OnboardingTour`, `TourCursor` and the tour's `steps.ts` as `tour.rs`
+      in Core and in the desktop crate. Core has the six steps, the clock
+      (260ms fade, 650ms settle, 675ms trip, 2.5 seconds to wait for a
+      control) and where the card goes. A control the tour points at carries
+      an `anchor` that records where it was drawn, the way `data-tour` lets
+      Gryt find it. Only the profile avatar and the add-server button have
+      one. The other four controls live in settings and the add-server
+      dialog, which aren't ported, so those steps wait 2.5 seconds and skip
+      themselves the way Gryt's do. The spotlight is 8px round the control
+      with a 2px accent ring. The 320px card fades in over 500ms, and the red
+      cursor travels from the middle of the window. Show me around in the
+      welcome starts it. 3 tests. `node scripts/gq.mjs tour [n|off]`.
+      Checked the cursor's trip, steps 1 and 4, and the tour ending by itself
+      after steps 5 and 6.
+      Blocked in part. The route isn't walked, so the cursor doesn't press
+      the avatar or open settings on the way. The scrim is four panes, so its
+      corners are square where Gryt's shadow follows the ring's radius. The
+      cursor glides on an ease-out where Gryt's springs, and it doesn't
+      bounce on a press. Escape doesn't end the tour yet.
 - [ ] `termsPrompt`, `vaultUpgradePrompt`, `whatsNew`, `WhatsNewDialog`
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`
 - [ ] `InviteAcceptModal`, `leaveServer`, `discovery`

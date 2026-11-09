@@ -142,9 +142,10 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_2()
                 .child(icons::icon(icons::SIGNPOST_REGULAR, 18.0, t::ON_ACCENT))
                 .child(fr::SHOW_ME)
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                     close(this);
-                    this.say_not_ported("The onboarding tour");
+                    let size = window.viewport_size();
+                    crate::tour::start(&mut this.shared.lock().expect("ui state"), (f32::from(size.width), f32::from(size.height)));
                     cx.notify();
                 })),
         )
