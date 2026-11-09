@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod confirm_dialog;
 mod titlebar;
 mod call_capsule;
 mod bots;
