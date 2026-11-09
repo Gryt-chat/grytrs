@@ -184,7 +184,14 @@ the size of the job is written down rather than discovered.
       refusal, the failure with its Retry. The `REFUSALS` set is carried over
       unchanged, which means two codes the server really sends get a Retry
       that can never work: `findings/refusals-missing-two-codes.md`.
-- [ ] `ServerDoctor` — the network checks "Check the connection" opens.
+- [x] `ServerDoctor` — and `lib/serverDoctor.ts`. Four of the six checks run
+      here against real addresses: the server's `/health`, whether the socket
+      is up, every advertised SFU address one at a time, and the WebSocket
+      upgrade to the first that answered. `media` and `call` report as
+      skipped with the reason — this client's voice is a separate engine
+      process which owns the only peer connection. The spinner is a still
+      mark, because a GPUI window that is not drawing has no animation
+      clock.
 - [ ] `LocalHistoryProblem` — the local MLS archive failing to open. Blocked
       with the DM section, which needs MLS.
 - [ ] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,

@@ -300,18 +300,21 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             }),
                                         ),
                                 )
-                                // `ServerDoctor` is a page of network checks
-                                // and has its own row, so this says what it
-                                // would do rather than pretending to.
                                 .child(
                                     ui::button("state-doctor", ui::Tone::Neutral, ui::Size::Small)
-                                        .opacity(0.5)
                                         .child(icons::icon(
                                             icons::PULSE_BOLD,
                                             16.0,
                                             t::NEUTRAL_11,
                                         ))
-                                        .child("Check the connection"),
+                                        .child("Check the connection")
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.run_doctor();
+                                                cx.notify();
+                                            }),
+                                        ),
                                 ),
                         )
                         .children((name != host).then(|| {

@@ -106,6 +106,13 @@ pub struct Channel {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Details {
     pub server_info: ServerInfo,
+    /// Where this server says its voice goes. The client picks the fastest,
+    /// so one bad address reads as broken voice — which is what the doctor
+    /// is for.
+    #[serde(rename = "sfu_hosts", alias = "sfuHosts", default)]
+    pub sfu_hosts: Vec<String>,
+    #[serde(rename = "sfu_host", alias = "sfuHost", default)]
+    pub sfu_host: Option<String>,
     #[serde(default)]
     pub channels: Vec<Channel>,
     #[serde(default)]

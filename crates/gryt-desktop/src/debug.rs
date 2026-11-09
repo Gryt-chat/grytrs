@@ -29,6 +29,7 @@ pub enum Request {
     Menu { message: String, file: Option<String> },
     Poll { question: String, options: Vec<String> },
     OpenPoll,
+    Doctor,
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -65,7 +66,8 @@ open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
 type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message\npoll <q>|<a>|<b>          post a poll to the open channel\nvote <id> [i...]          vote on it; no indices takes the vote back
-newpoll                   open the New poll dialog\npollfill <q>|<a>|<b>      type into the open dialog
+newpoll                   open the New poll dialog
+doctor                    run Check the connection\npollfill <q>|<a>|<b>      type into the open dialog
 pollpost                  press Post poll
 playing <json>            send a Rich Presence card for yourself
 select <from> <to>        select bytes in the composer, to show the format bar
@@ -223,6 +225,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             let options: Vec<String> = parts.map(str::to_string).collect();
             send(Request::PollFill { question, options })
         }
+        "doctor" => send(Request::Doctor),
         "newpoll" => send(Request::OpenPoll),
         "vote" => {
             let mut parts = rest.split_whitespace();

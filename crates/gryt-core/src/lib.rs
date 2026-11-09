@@ -3,6 +3,7 @@
 //! handshake, and a WebSocket under them. No UI, no MLS.
 
 pub mod activity;
+pub mod doctor;
 pub mod emoji_query;
 pub mod files;
 pub mod http;
