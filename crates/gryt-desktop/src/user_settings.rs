@@ -645,6 +645,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("appearance", Some("display")) => return crate::display::page(cx),
+        ("sound-video", Some("voice")) => return crate::tile_picker::page(view, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("support", _) => return support(cx),
