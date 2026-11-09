@@ -1570,8 +1570,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       so moving a guest, stopping a reset and reading the words say they
       aren't ported. And there's no stored profile for `MainIdentity` to
       write into.
-- [ ] `linkDevice`, `approveDevice`, `approveThisDevice`, `pairingParts`,
-      `signInApproval`, `handoverRequestDialog`, `linkedDeviceToast`
+- [x] `handoverRequestDialog`, `signInApproval`, `approveThisDevice` and
+      `linkedDeviceToast` as `pairing.rs` in Core and in the desktop crate.
+      Core also has the words `linkDevice` and `approveDevice` use:
+      `newDeviceWords`, `approverWords`, `deviceCap`, `useSecondsLeft`, and
+      the line and grouping from `linkedDevices`. The three dialogs are 28rem.
+      The toast stays up 30 seconds, with Close and Your devices. 8 tests.
+      `node scripts/gq.mjs pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [servers]|off`.
+      Checked the handover dialog, sign-in with a reset date and the words
+      open, waiting on another device, and the toast on 3 servers.
+      Blocked in part. Every answer needs an account, MLS or the linking
+      relay, so approving, restoring from the words and resetting say they
+      aren't ported. Gryt's words field is a password field. The port's
+      field can't mask, so the words show as you type them. And Use these
+      words isn't greyed out while the field's empty.
+- [ ] `linkDevice`, `approveDevice`, `pairingParts`. The QR code needs an
+      encoder of our own, since Gryt uses `uqr`. Both dialogs also run on
+      the pairing state machines in `@gryt/core`.
 - [ ] `AuthLoadingOverlay`, `welcome`, `OnboardingTour`, `TourCursor`
 - [ ] `termsPrompt`, `vaultUpgradePrompt`, `whatsNew`, `WhatsNewDialog`
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`

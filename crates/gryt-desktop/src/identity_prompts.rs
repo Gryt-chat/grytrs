@@ -6,7 +6,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
 use gryt_core::identity_prompts as ip;
 
-fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {
+pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {
     div()
         .id(id)
         .absolute()
@@ -19,7 +19,7 @@ fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-fn popup(width: f32) -> gpui::Div {
+pub(crate) fn popup(width: f32) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -33,7 +33,7 @@ fn popup(width: f32) -> gpui::Div {
         .text_color(rgb(t::TEXT))
 }
 
-fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
+pub(crate) fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .text_size(px(t::TEXT_BASE))
         .font_family(t::FONT_BODY_SEMIBOLD)
@@ -41,7 +41,7 @@ fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-fn button(
+pub(crate) fn button(
     id: &'static str,
     tone: ui::Tone,
     size: ui::Size,
