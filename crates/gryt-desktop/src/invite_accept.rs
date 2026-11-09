@@ -40,8 +40,9 @@ pub fn fetch_info(host: &str) -> Lookup {
             rt.block_on(async { tokio::time::timeout(std::time::Duration::from_secs(8), gryt_core::http::get(&url, 64 * 1024)).await })
         };
         let lookup = match get("http") {
-            Ok(Ok(r)) => Ok(r),
-            Ok(Err(_)) => match get("https") {
+            // A redirect is a server that only speaks https: `fetch` would follow it.
+            Ok(Ok(r)) if !(300..400).contains(&r.status) => Ok(r),
+            Ok(_) => match get("https") {
                 Ok(r) => r.map_err(|_| id::NOTHING_ANSWERED.to_string()),
                 Err(_) => Err("No response from this server. It may be advertising an address it is not reachable on.".to_string()),
             },

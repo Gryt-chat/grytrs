@@ -653,6 +653,27 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
+        ("servers", Some("adding-servers")) => {
+            let on = !crate::add_server::OFFICIAL_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+            return container()
+                .child(heading(gryt_core::add_server::PREFS_TITLE))
+                .child(group(gryt_core::add_server::PREFS_GROUP, gryt_core::add_server::PREFS_TEXT).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .text_size(px(t::TEXT_SM))
+                        .child(ui::switch("offer-official", on).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                crate::add_server::OFFICIAL_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(gryt_core::add_server::PREFS_SWITCH),
+                ))
+                .into_any_element()
+        }
         ("servers", Some("my-servers")) => {
             return container()
                 .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(us::MY_SERVERS_TITLE))

@@ -40,6 +40,8 @@ pub const ACCENT_8: u32 = 0x6360a0;
 pub const ACCENT_9: u32 = 0x968ff8;
 pub const ACCENT_10: u32 = 0xb4afff;
 pub const ACCENT_11: u32 = 0xc3c1ff;
+/// `--gryt-accent-a3`, for `rgba`.
+pub const ACCENT_A3: u32 = 0x968aff24;
 pub const ACCENT_12: u32 = 0xe3e4ff;
 
 // --- secondary ---------------------------------------------------------
