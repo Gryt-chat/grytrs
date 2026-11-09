@@ -1928,7 +1928,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server's toast shows when you open that server.
 - [ ] `debugOverlay`, `networkDebugOverlay`, `microphoneDebugOverlay`,
       `videoDebugOverlay`, `callStatsRecorder`
-- [ ] `UserContextMenu`, `LabelledDivider`, `ServerStatusRing`, `ServerChip`
+- [x] `ServerStatusRing`, with the geometry in Core's `server_ring.rs`
+      and the drawing in `server_ring` in `main.rs`. It's a 22% dash that
+      sweeps round the icon's rounded square every 1.6s, 3px outside it.
+      It's grey (`neutral-10`) while connecting and amber (`warning-9`)
+      while reconnecting. The connect loop now keeps a link state per server:
+      connecting, up, reconnecting, or down once it gives up. The rail
+      reads it the way `iconOpacity` does. A server that's reconnecting
+      shows at full strength, and one that gave up is greyed at 0.45. 3
+      tests. Checked by stopping server B. The rail icon's picture also had
+      square corners sticking out past its border, and it's rounded now.
+      Not ported: `starting` and `settling`. The port has no embedded
+      server, and it sets a server's status the moment it's added, so
+      neither state can happen. The dash has square ends where the SVG's
+      are round. GPUI's stroke has no cap option.
+- [x] `LabelledDivider`. Already drawn where Gryt uses it: the date
+      separator in the chat and the separator in the channel list.
+- [ ] `UserContextMenu`, `ServerChip`
 
 ## Core — the logic the client and the phone share
 
