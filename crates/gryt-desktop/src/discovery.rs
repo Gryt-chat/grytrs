@@ -18,11 +18,22 @@ struct Browse {
     /// New when the pane opened, or while it was open. Cleared on the next open.
     new_this_visit: HashSet<String>,
     rescan: bool,
+    /// The card whose join is out. One at a time, as in Gryt.
+    joining: Option<String>,
+    /// Whichever card's join failed, and why.
+    errors: std::collections::HashMap<String, String>,
 }
 
 fn browse() -> &'static Mutex<Browse> {
     static B: OnceLock<Mutex<Browse>> = OnceLock::new();
-    B.get_or_init(|| Mutex::new(Browse { found: Found::default(), seen: HashSet::new(), new_this_visit: HashSet::new(), rescan: false }))
+    B.get_or_init(|| Mutex::new(Browse {
+            found: Found::default(),
+            seen: HashSet::new(),
+            new_this_visit: HashSet::new(),
+            rescan: false,
+            joining: None,
+            errors: Default::default(),
+        }))
 }
 
 /// Port 5353 is shared with the OS's own responder and every server on this
@@ -109,6 +120,35 @@ pub fn start() {
 }
 
 /// Opening the pane starts a fresh visit.
+/// A card's Join. One join at a time across the pane.
+pub fn press_join(c: &mut Client, key: &str, host: &str) {
+    let mut b = browse().lock().expect("browse");
+    if b.joining.is_some() {
+        return;
+    }
+    b.joining = Some(key.to_string());
+    b.errors.remove(key);
+    drop(b);
+    crate::add_server::start_join(c, crate::add_server::Origin::Discovery(key.to_string()), host.to_string(), None, String::new());
+}
+
+/// The debug verb's way in: the card named `name`.
+pub fn press_join_named(c: &mut Client, name: &str) {
+    let found = browse().lock().expect("browse").found.servers().into_iter().find(|s| s.name == name);
+    if let Some(s) = found {
+        press_join(c, &ld::key(&s), &gryt_core::invites::normalize_host(&ld::addr(&s)));
+    }
+}
+
+pub fn joined(key: &str, error: Option<String>) {
+    let mut b = browse().lock().expect("browse");
+    b.joining = None;
+    match error {
+        Some(e) => b.errors.insert(key.to_string(), e),
+        None => b.errors.remove(key),
+    };
+}
+
 pub fn new_visit() {
     browse().lock().expect("browse").new_this_visit.clear();
 }
@@ -249,6 +289,11 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
     let addr = ld::addr(s);
     let host = gryt_core::invites::normalize_host(&addr);
     let join = host.clone();
+    let key = ld::key(s);
+    let (busy, this_one, error) = {
+        let b = browse().lock().expect("browse");
+        (b.joining.is_some(), b.joining.as_deref() == Some(key.as_str()), b.errors.get(&key).cloned())
+    };
     let picture = crate::images::cache()
         .get(&format!("http://{host}/icon"))
         .unwrap_or_else(|| crate::owls::for_server(if s.name.is_empty() { &host } else { &s.name }));
@@ -294,16 +339,43 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                 )
                 .child(
                     div().ml_auto().flex_none().child(
-                        ui::button(("discovery-join", i), ui::Tone::Primary, ui::Size::XSmall).child(ld::JOIN).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                this.shared.lock().expect("ui state").discovery_opened = None;
-                                this.add_server(&join, None);
-                                cx.notify();
-                            }),
-                        ),
+                        ui::button(("discovery-join", i), ui::Tone::Primary, ui::Size::XSmall)
+                            .when(this_one, |b| b.child(ui::spinner("discovery-joining", 12.0)))
+                            .child(if this_one { ld::JOINING } else { ld::JOIN })
+                            .when(busy, |b| b.opacity(0.5))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    press_join(this, &key, &join);
+                                    cx.notify();
+                                }),
+                            ),
                     ),
                 ),
         )
+        .children(error.map(|e| {
+            // An invite can't be typed here, so a refusal for want of one
+            // offers the dialog that takes it.
+            let wants_invite = e.to_lowercase().contains("invite");
+            crate::pairing::alert(
+                crate::pairing::Severity::Error,
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(div().flex_none().pt(px(3.0)).child(icons::icon(icons::WARNING_FILL, 14.0, t::DANGER_11)))
+                    .child(div().min_w_0().child(e))
+                    .when(wants_invite, |d| {
+                        d.child(ui::button(("discovery-use-invite", i), ui::Tone::Ghost, ui::Size::XSmall).child(ld::USE_INVITE).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                crate::add_server::open(this, window, cx);
+                                cx.notify();
+                            }),
+                        ))
+                    }),
+            )
+            .mt_3()
+        }))
         .into_any_element()
 }

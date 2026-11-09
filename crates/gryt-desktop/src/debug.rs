@@ -77,6 +77,7 @@ pub enum Request {
     Banner(String),
     Update(String),
     InviteAccept(String),
+    DiscoveryJoin(String),
     LeaveServer(String),
     Discovery,
     UserSettings(String),
@@ -611,12 +612,14 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "banner" => send(Request::Banner(rest.trim().into())),
         // update announce <v> [store|waiting] | download <pct> | ready | installing | failed | uptodate | off
         "update" => send(Request::Update(rest.trim().into())),
-        // accept <host> [code|-] [refused] [asked] [guest] | accept off: InviteAcceptModal, looked up for real
+        // accept <host> [code|-] [refused] [asked] [guest] | accept join | accept off: InviteAcceptModal, looked up for real
         "accept" => send(Request::InviteAccept(rest.trim().into())),
         // leaveserver leave|remove|off: LeaveServer for the server on screen
         "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
         // discovery: the rail's broadcast button, opening or closing the pane
         "discovery" => send(Request::Discovery),
+        // discoveryjoin <name>: the Join on that discovery card
+        "discoveryjoin" => send(Request::DiscoveryJoin(rest.trim().into())),
         // usersettings [tab] [open] | usersettings off: the user settings dialog, on a tab like "account/security"; open drops the narrow picker
         "usersettings" => send(Request::UserSettings(rest.trim().into())),
         // hotkey listen <mute|deafen|disconnect> | hotkey set <action> <combo> | hotkey clear <action>

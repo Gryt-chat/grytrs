@@ -1338,6 +1338,8 @@ impl Client {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     if words.first() == Some(&"off") || words.is_empty() {
                         self.shared.lock().expect("ui state").invite = None;
+                    } else if words.first() == Some(&"join") {
+                        invite_accept::press_join(self, cx);
                     } else {
                         let host = gryt_core::invites::normalize_host(words[0]);
                         let code = words.get(1).filter(|w| **w != "-").map(|c| gryt_core::invites::normalize_code(c)).unwrap_or_default();
@@ -1352,11 +1354,14 @@ impl Client {
                             invite_required: words.contains(&"refused"),
                             account_required: false,
                             awaiting: words.contains(&"asked"),
+                            joining: false,
+                            join_error: String::new(),
                         });
                         invite_accept::look_up(host, self.shared.clone());
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::DiscoveryJoin(name) => discovery::press_join_named(self, &name),
                 R::AddServerDialog(rest) => {
                     if rest.trim() == "off" {
                         add_server::close(self);
