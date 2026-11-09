@@ -87,8 +87,8 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
 const GUTTER: f32 = 16.0;
 const MAX_W: f32 = 350.0;
 
-/// The stack, bottom right. Drawn last in the window so it sits over the
-/// panes, and before a menu or a dialog, which `main.tsx` puts above it.
+/// The stack, bottom right, over every dialog and menu. Only the incoming
+/// call card is drawn after it.
 pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.toasts.is_empty() {
         return None;
