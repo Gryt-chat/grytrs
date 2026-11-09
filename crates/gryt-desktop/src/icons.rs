@@ -15,6 +15,7 @@ use gpui::{px, svg, AnyElement, IntoElement, Styled};
 /// Every icon, by the path `svg()` asks for.
 pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/airplane-tilt-bold.svg", include_bytes!("../assets/icons/airplane-tilt-bold.svg")),
+    ("icons/archive-fill.svg", include_bytes!("../assets/icons/archive-fill.svg")),
     ("icons/arrow-bend-up-left-bold.svg", include_bytes!("../assets/icons/arrow-bend-up-left-bold.svg")),
     ("icons/arrow-bend-up-left-fill.svg", include_bytes!("../assets/icons/arrow-bend-up-left-fill.svg")),
     ("icons/arrow-down-bold.svg", include_bytes!("../assets/icons/arrow-down-bold.svg")),
@@ -49,6 +50,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
     ("icons/dots-three-vertical-bold.svg", include_bytes!("../assets/icons/dots-three-vertical-bold.svg")),
     ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
+    ("icons/eye-slash-fill.svg", include_bytes!("../assets/icons/eye-slash-fill.svg")),
     ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
     ("icons/file-fill.svg", include_bytes!("../assets/icons/file-fill.svg")),
     ("icons/file-plus-fill.svg", include_bytes!("../assets/icons/file-plus-fill.svg")),
@@ -72,6 +74,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/link-simple-bold.svg", include_bytes!("../assets/icons/link-simple-bold.svg")),
     ("icons/list-bullets-bold.svg", include_bytes!("../assets/icons/list-bullets-bold.svg")),
     ("icons/list-numbers-bold.svg", include_bytes!("../assets/icons/list-numbers-bold.svg")),
+    ("icons/lock-fill.svg", include_bytes!("../assets/icons/lock-fill.svg")),
     ("icons/lock-simple-fill.svg", include_bytes!("../assets/icons/lock-simple-fill.svg")),
     ("icons/magnifying-glass-bold.svg", include_bytes!("../assets/icons/magnifying-glass-bold.svg")),
     ("icons/microphone-fill.svg", include_bytes!("../assets/icons/microphone-fill.svg")),
@@ -127,6 +130,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
 ];
 
 pub const AIRPLANE_TILT_BOLD: &str = "icons/airplane-tilt-bold.svg";
+pub const ARCHIVE_FILL: &str = "icons/archive-fill.svg";
 pub const ARROW_BEND_UP_LEFT_BOLD: &str = "icons/arrow-bend-up-left-bold.svg";
 pub const ARROW_BEND_UP_LEFT_FILL: &str = "icons/arrow-bend-up-left-fill.svg";
 pub const ARROW_DOWN_BOLD: &str = "icons/arrow-down-bold.svg";
@@ -161,6 +165,7 @@ pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
 pub const DOTS_THREE_VERTICAL_BOLD: &str = "icons/dots-three-vertical-bold.svg";
 pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
+pub const EYE_SLASH_FILL: &str = "icons/eye-slash-fill.svg";
 pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";
 pub const FILE_FILL: &str = "icons/file-fill.svg";
 pub const FILE_PLUS_FILL: &str = "icons/file-plus-fill.svg";
@@ -184,6 +189,7 @@ pub const LIGHTBULB_BOLD: &str = "icons/lightbulb-bold.svg";
 pub const LINK_SIMPLE_BOLD: &str = "icons/link-simple-bold.svg";
 pub const LIST_BULLETS_BOLD: &str = "icons/list-bullets-bold.svg";
 pub const LIST_NUMBERS_BOLD: &str = "icons/list-numbers-bold.svg";
+pub const LOCK_FILL: &str = "icons/lock-fill.svg";
 pub const LOCK_SIMPLE_FILL: &str = "icons/lock-simple-fill.svg";
 pub const MAGNIFYING_GLASS_BOLD: &str = "icons/magnifying-glass-bold.svg";
 pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";

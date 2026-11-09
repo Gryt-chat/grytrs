@@ -171,3 +171,68 @@ two calls and loses nothing.
 A field read during a render does not re-render when it changes. The same
 trap is behind `useSyncExternalStore` being used for every one of these
 stores rather than a plain module variable.
+
+## The pinned section is absent rather than empty, and the comment says why
+
+```tsx
+/* Nothing to show, and nothing to promise: a message sent over MLS can't be pinned,
+   which since 1.12 is every new one in a DM. Older conversations keep theirs. */
+if (list.length === 0) return null;
+```
+
+So an empty Pinned heading would advertise something the conversation can't
+do. Pinning still works on messages written before 1.12, and that's why the
+section is still there at all.
+
+That also explains the `usePins` instance: `pins={dmPins}` is a second hook,
+not the channel's list. Both panels can be on screen at once, so one list
+would clobber the other. In this port `chat:pinned` was only ever written to
+`st.pins` behind a guard on the open *channel*, so a DM's answer was dropped
+on the floor and nothing said so.
+
+## Shared files never asks the server for a list
+
+`useSharedFiles` pages the local MLS archive, collects every `attachments`
+entry, and fetches the bytes only for the newest six that are images. The
+count on the heading says "on this device" because that is what it counted.
+Another device of the same account holds its own, and the server is not asked.
+
+The catch is what a device with no archive hits:
+
+```ts
+.catch(() => {
+  // No archive here: the section reads as no files, which is what this device holds.
+});
+```
+
+A device that has never opened the archive holds no files, and the section
+says so. A port with no archive at all lands in the same place without a stub.
+
+Keep `(f.key.mime ?? "").startsWith("image/")` as written. A sealed attachment
+from an older client carries no mime, and the `??` is what stops it being
+drawn as an image that can't decode.
+
+## The info panel and the member list are the same slot
+
+`sidePanel === "dm-member"`. The panel beside a conversation takes the place
+the member list has in a channel, so it's two columns rather than three. It
+folds like the channel list does, animating to width 0 with `marginLeft: -16`
+so a closed panel leaves no strip behind. A call closes it and puts it back:
+
+```ts
+infoBeforeCall.current = dmInfoOpen;
+setDmInfoOpen(false);
+// …and on leaving the call
+setDmInfoOpen(infoBeforeCall.current);
+```
+
+It remembers whether it was open, so somebody who had it shut still has it
+shut when the call ends.
+
+## `?fakedms` races the server's own empty answer
+
+This one is the port's own, though it reads like a Gryt bug the first time.
+The directory drops a host that answers with nothing, which is right. On a fresh
+server `dm:list` answers with nothing a second or two after the socket is up,
+so `fakedms` typed before that answer lands gets wiped when it does. Run it
+twice, or after the server has settled.

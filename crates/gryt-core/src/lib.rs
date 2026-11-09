@@ -9,6 +9,7 @@ pub mod call_clock;
 pub mod call_controls;
 pub mod channel_kind;
 pub mod dm;
+pub mod dm_info;
 pub mod dm_rows;
 pub mod doctor;
 pub mod embeds;

@@ -30,6 +30,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod dm_info;
 mod dm_list;
 mod dm_space;
 mod device_switch;
@@ -263,6 +264,13 @@ pub struct Shared {
     pub dm_open: Option<String>,
     /// `dmPins`: conversations pinned to the top of this device's list.
     pub dm_pins: gryt_core::dm_rows::Pins,
+    /// `pins={dmPins}`: a second `usePins`, for the open conversation's
+    /// pinned messages. Not `pins`, which is the open channel's — the two
+    /// panels are drawn at once and one list would clobber the other.
+    pub dm_message_pins: Vec<Message>,
+    /// `reencryptProgress`: how far the archive rewrite has got, or `None`
+    /// while nothing is being rewritten.
+    pub dm_reencrypt: Option<(usize, usize)>,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -866,6 +874,13 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Reencrypt(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.dm_reencrypt = match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        [done, total] => done.parse().ok().zip(total.parse().ok()),
+                        _ => None,
+                    };
+                }
                 R::FakeDms(rest) => self.set_fake_dms(rest.trim() != "off"),
                 R::Dm(rest) => match rest.split_once(' ') {
                     // `select` is the row being the open one; `open` asks
@@ -1517,7 +1532,7 @@ impl Client {
     }
 
     /// Opens a member's card, or closes it if it is already that member's.
-    fn toggle_card(&self, member_id: &str) {
+    pub fn toggle_card(&self, member_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.card = match st.card.as_deref() {
             Some(open) if open == member_id => None,
@@ -1626,7 +1641,7 @@ impl Client {
     pub fn set_fake_participants(&self, count: usize, muted: usize) {
         use gryt_core::fake_participants as fake;
         let mut st = self.shared.lock().expect("ui state");
-        st.members.retain(|m| !m.id.starts_with("fake-"));
+        st.members.retain(|m| !fake::is_participant_id(&m.id));
         let Some(o) = fake::options(count, 0, muted, false, false, true) else {
             return;
         };
@@ -1915,9 +1930,17 @@ impl Client {
     }
 
     pub fn open_dm(&self, conversation_id: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.dm_open = Some(conversation_id.to_string());
-        st.unread.remove(conversation_id);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.dm_open = Some(conversation_id.to_string());
+            st.dm_message_pins.clear();
+            st.unread.remove(conversation_id);
+        }
+        // `Pinned`'s own effect, once per conversation. The hook keeps the
+        // list current after that, which `chat:pinned` does here.
+        let _ = self.commands.send(Command::FetchPins {
+            conversation_id: conversation_id.to_string(),
+        });
     }
 
     /// `?fakedms`: the boards' conversations beside the real ones
@@ -1927,10 +1950,28 @@ impl Client {
         use gryt_core::fake_participants::dms;
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
+        st.members.retain(|m| !dms::people().iter().any(|(id, _, _)| *id == m.id));
         if !on {
             dm_feeds::store().forget_host(&host);
             dm_feeds::store().clear_previews(&host);
             return;
+        }
+        // The panel reads the other side off the member list, the way
+        // `memberListMap[activeDm.other.server_user_id]` does there. A DM on
+        // this server means they are a member of it.
+        for (id, name, status) in dms::people() {
+            st.members.push(Row {
+                id,
+                name: name.to_string(),
+                tag: None,
+                role: "member".into(),
+                presence: status.into(),
+                level: 0.0,
+                target: 0.0,
+                avatar: None,
+                activity: (name == "Carlo").then(|| "Factorio".to_string()),
+                game: None,
+            });
         }
         let conversations = dms::conversations(now_ms());
         for c in &conversations {
@@ -4524,7 +4565,13 @@ fn members_pane_or_panel(
 ) -> gpui::AnyElement {
     match panel {
         Some(panel) => panel,
-        None => members_pane(view, voice, cx).into_any_element(),
+        // `sidePanel === "dm-member" && activeDm`: the info panel and the
+        // member list share this slot, so an open conversation replaces the
+        // list rather than sitting beside it.
+        None => match dm_info::panel(view, cx) {
+            Some(info) => info,
+            None => members_pane(view, voice, cx).into_any_element(),
+        },
     }
 }
 
@@ -5846,6 +5893,10 @@ fn spawn_session(
                         Event::Pins(ps) => {
                             if st.open.as_deref() == Some(ps.conversation_id.as_str()) {
                                 st.pins = ps.items;
+                            } else if st.dm_open.as_deref()
+                                == Some(ps.conversation_id.as_str())
+                            {
+                                st.dm_message_pins = ps.items;
                             }
                         }
                         Event::Pinned(ps) => {

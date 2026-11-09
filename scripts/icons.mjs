@@ -134,6 +134,9 @@ const WANTED = [
   "CaretLeft:bold",
   "CaretRight:bold",
   "Check:bold",
+  "Archive:fill",
+  "EyeSlash:fill",
+  "Lock:fill",
 ];
 
 const kebab = (name) =>
