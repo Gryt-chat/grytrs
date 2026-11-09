@@ -143,21 +143,36 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     // The session ending is not a loading failure and Retry is the wrong
     // verb. Signing in is the only thing that changes the answer.
     if let Some(title) = sign_in_heading(&error) {
-        return Some(centred(
-            card()
-                .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_2()
-                        .child(heading(title.to_string()))
-                        .child(body(message.unwrap_or_else(|| {
-                            "Sign in again to reconnect to this server.".into()
-                        }))),
-                ),
-        ));
+        let mut inner = card()
+            .child(well(icons::CLOCK_FILL, 26.0, t::WARNING_9, 0xe2a03f12))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .child(heading(title.to_string()))
+                    .child(body(message.unwrap_or_else(|| {
+                        "Sign in again to reconnect to this server.".into()
+                    }))),
+            );
+        // Still signed in to Gryt and still a member: this machine only has to
+        // say it's allowed back. Gryt's other button is an account sign-in, which the port lacks.
+        if error == "session_ended" {
+            inner = inner.child(
+                ui::button("state-resume", ui::Tone::Primary, ui::Size::Small)
+                    .mt_1()
+                    .child("Use this server here again")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.resume_here();
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+        return Some(centred(inner));
     }
 
     // A server that never answered at all is `UnreachableServer`, not a

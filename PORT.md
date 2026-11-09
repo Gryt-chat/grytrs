@@ -2423,11 +2423,23 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       none or the reason is `identity_merged`. A sixth revocation within two
       minutes of the fifth retry gives up. `signed_out_elsewhere` and
       `user_token_version_mismatch` stop at once, with "Your session was
-      ended". The port doesn't write `markSignedOut` down, since it stores
-      nothing yet. So a reconnect or a restart signs back in, where Gryt
-      wouldn't. The desktop's copy of the access token and file key follows
-      `token:refreshed` now. It only took them at join, so after a refresh it
-      kept the old ones. `token:invalid` isn't handled yet.
+      ended". `signedOut.ts` is in Core as `signed_out.rs`. 1213 rows from
+      Gryt's own file match, with its `in` quirks and key order. A deliberate
+      end of the session marks the server. A challenge from a marked server
+      goes unanswered, with "You signed this device out." The card has
+      Gryt's "Use this server here again" button. Gryt's other button, "Sign
+      in", needs a Gryt account, which the port doesn't have. The mark lives
+      in memory until the port stores anything, so it lasts through a
+      reconnect but not a restart. The desktop's copy of the access token
+      and file key follows `token:refreshed` now. It only took them at join,
+      so after a refresh it kept the old ones. `token:invalid` drops both
+      tokens and shows Gryt's toast. Gryt then reloads the page after two
+      seconds. The port sends a fresh join to that server instead, which is
+      what the reload does for it.
+- [ ] The port signs any challenge, whatever host it names. Gryt's
+      `challengeHostMatches` refuses one that doesn't match the server it
+      dialed, so a server can't collect an assertion that's good somewhere
+      else.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the

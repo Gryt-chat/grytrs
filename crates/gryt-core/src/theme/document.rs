@@ -22,12 +22,6 @@ pub const DEFAULT_MOTION: Motion = Motion { scale: 1.0, curve: Curve::Spring };
 const BODY_FONT: &str = "\"Atkinson Hyperlegible Next\", ui-sans-serif, system-ui, sans-serif";
 const MONO_FONT: &str = "\"Atkinson Hyperlegible Mono\", ui-monospace, Menlo, Consolas, monospace";
 
-/// What `in` finds on any plain object, so a key like `toString` counts in JS.
-const OBJECT_PROTOTYPE: [&str; 12] = [
-    "constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
-    "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString",
-];
-
 pub type Palette = BTreeMap<String, String>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,7 +340,7 @@ fn decode_json(text: &str) -> Option<(GrytTheme, Appearance)> {
         let Some(entries) = object(value) else { return };
         for (key, raw) in entries {
             let Value::String(raw) = raw else { continue };
-            if is_hex_color(&raw) && (target.contains_key(&key) || OBJECT_PROTOTYPE.contains(&key.as_str())) {
+            if is_hex_color(&raw) && (target.contains_key(&key) || crate::js::OBJECT_PROTOTYPE.contains(&key.as_str())) {
                 // `__proto__`'s setter ignores a string; anything else is stored.
                 if key != "__proto__" {
                     target.insert(key, normalize_hex_color(&raw));
