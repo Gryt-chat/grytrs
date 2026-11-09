@@ -59,6 +59,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/headphones-fill.svg", include_bytes!("../assets/icons/headphones-fill.svg")),
     ("icons/heart-bold.svg", include_bytes!("../assets/icons/heart-bold.svg")),
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
+    ("icons/info-fill.svg", include_bytes!("../assets/icons/info-fill.svg")),
     ("icons/lightbulb-bold.svg", include_bytes!("../assets/icons/lightbulb-bold.svg")),
     ("icons/link-simple-bold.svg", include_bytes!("../assets/icons/link-simple-bold.svg")),
     ("icons/list-bullets-bold.svg", include_bytes!("../assets/icons/list-bullets-bold.svg")),
@@ -79,6 +80,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/quotes-bold.svg", include_bytes!("../assets/icons/quotes-bold.svg")),
     ("icons/robot-fill.svg", include_bytes!("../assets/icons/robot-fill.svg")),
     ("icons/shield-check-fill.svg", include_bytes!("../assets/icons/shield-check-fill.svg")),
+    ("icons/shield-slash-fill.svg", include_bytes!("../assets/icons/shield-slash-fill.svg")),
+    ("icons/shield-warning-fill.svg", include_bytes!("../assets/icons/shield-warning-fill.svg")),
     ("icons/sign-in-bold.svg", include_bytes!("../assets/icons/sign-in-bold.svg")),
     ("icons/sign-out-fill.svg", include_bytes!("../assets/icons/sign-out-fill.svg")),
     ("icons/smiley-bold.svg", include_bytes!("../assets/icons/smiley-bold.svg")),
@@ -145,6 +148,7 @@ pub const HASH_BOLD: &str = "icons/hash-bold.svg";
 pub const HEADPHONES_FILL: &str = "icons/headphones-fill.svg";
 pub const HEART_BOLD: &str = "icons/heart-bold.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
+pub const INFO_FILL: &str = "icons/info-fill.svg";
 pub const LIGHTBULB_BOLD: &str = "icons/lightbulb-bold.svg";
 pub const LINK_SIMPLE_BOLD: &str = "icons/link-simple-bold.svg";
 pub const LIST_BULLETS_BOLD: &str = "icons/list-bullets-bold.svg";
@@ -165,6 +169,8 @@ pub const PUSH_PIN_SLASH_FILL: &str = "icons/push-pin-slash-fill.svg";
 pub const QUOTES_BOLD: &str = "icons/quotes-bold.svg";
 pub const ROBOT_FILL: &str = "icons/robot-fill.svg";
 pub const SHIELD_CHECK_FILL: &str = "icons/shield-check-fill.svg";
+pub const SHIELD_SLASH_FILL: &str = "icons/shield-slash-fill.svg";
+pub const SHIELD_WARNING_FILL: &str = "icons/shield-warning-fill.svg";
 pub const SIGN_IN_BOLD: &str = "icons/sign-in-bold.svg";
 pub const SIGN_OUT_FILL: &str = "icons/sign-out-fill.svg";
 pub const SMILEY_BOLD: &str = "icons/smiley-bold.svg";

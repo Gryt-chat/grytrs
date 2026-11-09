@@ -3405,6 +3405,9 @@ pub fn pane(
         .min_w(px(0.0))
         .h_full()
         .p_3()
+        // `SecurityNoticeBanner`: Gryt talking about the server, so it sits
+        // above the server's own view.
+        .children(crate::notices::banner(view, cx))
         .child(header(view, cx))
         .children(voice_view(view, cx))
         .child(if !view.exhausted && !empty {

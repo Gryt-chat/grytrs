@@ -163,7 +163,18 @@ the size of the job is written down rather than discovered.
       role registry; and a member with no avatar gets their initial rather
       than a generated face.
 - [x] system rows — `MessageRow`'s joined and left lines
-- [ ] `MlsNoticeLine`, `NotEncryptedPopover`, `SecurityNoticeBanner`
+- [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
+      `compareVersions`. Gryt telling whoever manages the server that it is
+      older than a published fix, read from the real `gryt.chat/changelog.json`.
+      Three gaps: the feed is fetched once at startup rather than every six
+      hours; dismissals are in memory where the web client uses
+      `localStorage`, so they come back next run, which is how a device that
+      cannot store them behaves there anyway; and `hostedHere` is always
+      false, because nothing in this client hosts a server.
+- [ ] `MlsNoticeLine`, `NotEncryptedPopover` — both are about a DM's
+      encryption state: the line above the composer for a conversation on
+      MLS, and "Not encrypted" in its header. Blocked with the DM section
+      below, which needs MLS.
 - [ ] `LocalHistoryProblem`, `UnreachableServer`, `ServerLoadingStates`
 - [ ] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
       `VoiceViewSkeleton`

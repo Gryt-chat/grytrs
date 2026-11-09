@@ -12,6 +12,7 @@ pub mod mentions;
 pub mod name_tags;
 pub mod polls;
 pub mod protocol;
+pub mod security_notices;
 pub mod session;
 pub mod sfu;
 pub mod socketio;
