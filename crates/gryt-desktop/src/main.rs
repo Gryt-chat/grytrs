@@ -10052,6 +10052,20 @@ fn spawn_session(
                                 *slot = m;
                             }
                         }
+                        Event::MergeUser { from, to } => {
+                            st.revision += 1;
+                            gryt_core::sender_merge::merge_senders(&mut st.messages, &from, &to);
+                            if let Some(open) = st.thread.as_mut() {
+                                if let Some(root) = open.root.as_ref().and_then(|r| gryt_core::sender_merge::merge_sender(r, &from, &to)) {
+                                    open.root = Some(root);
+                                }
+                                gryt_core::sender_merge::merge_senders(&mut open.replies, &from, &to);
+                            }
+                        }
+                        Event::PurgeUser { gone } => {
+                            st.revision += 1;
+                            gryt_core::sender_merge::purge_user(&mut st.messages, &gone);
+                        }
                         Event::Deleted(d) => {
                             st.revision += 1;
                             st.deleted_ids.insert(d.message_id.clone());

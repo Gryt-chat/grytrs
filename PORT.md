@@ -67,7 +67,13 @@ here, ahead of everything else, against the TSX.
       Core's `channel_selection.rs`: the open one while it exists, and the
       first text channel when there's none or it was deleted. 630 rows
       match. The port has no saved last channel per server, so that part
-      goes unused.
+      goes unused. The port used to ignore `chat:merge_user` and
+      `chat:purge_user`. Both reach the chat now, through Core's
+      `sender_merge.rs`. A merge hands one account's messages and reactions
+      to another, in the channel and the open thread. A purge drops the
+      account's messages and takes its reactions off everyone else's. 40
+      lists match Gryt's `mergeSenders` and the purge handler's own code.
+      Built and tested, not run yet.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets
