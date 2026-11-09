@@ -15,6 +15,7 @@ mod ui;
 mod voice_layout;
 mod custom_emoji;
 mod emoji_list;
+mod embeds;
 mod debug;
 mod doctor;
 mod emoji;
@@ -180,6 +181,16 @@ pub struct Shared {
     /// An open right-click menu: where the pointer was, the message it is
     /// about, and the picture under it if there was one.
     pub menu: Option<ContextMenu>,
+    /// `MessageEmbeds`: the URLs the reader has said yes to this run, the
+    /// ones they have hidden, and the one the dismiss button is asking about.
+    /// Both sets are keyed by URL rather than by message and URL, which is
+    /// what `dismissEmbed` does — one edit clears a message's there, and
+    /// nothing here edits yet.
+    pub loaded_embeds: std::collections::HashSet<String>,
+    pub dismissed_embeds: std::collections::HashSet<String>,
+    pub dismissing_embed: Option<String>,
+    /// Settings -> Chat: load every embed without asking.
+    pub auto_load_embeds: bool,
     /// `EmojiList`: the emoji being renamed, what the box last refused, and
     /// what the trash button asked about.
     pub emoji_editing: Option<String>,
@@ -567,6 +578,19 @@ impl Client {
                             let field = self.emoji_name.clone();
                             field.update(cx, |f, cx| f.cancel_now(window, cx));
                         }
+                        _ => {}
+                    }
+                }
+                R::Embed(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    let mut st = self.shared.lock().expect("ui state");
+                    match verb {
+                        "load" => {
+                            st.loaded_embeds.insert(rest.to_string());
+                        }
+                        "trust" => embeds::trust(rest),
+                        "drop" => st.dismissing_embed = Some(rest.to_string()),
+                        "auto" => st.auto_load_embeds = rest != "off",
                         _ => {}
                     }
                 }
@@ -2606,6 +2630,7 @@ impl Render for Client {
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
             .children(emoji_list::confirm(&view, cx))
+            .children(embeds::dismiss_dialog(&view, cx))
             .children(poll_dialog::dialog(
                 &view,
                 &self.poll_question,
