@@ -167,6 +167,7 @@ async fn main() {
             if let Some(text) = &say {
                 println!("saying   #{channel}: {text}");
                 let _ = tx.send(Command::Send {
+                                thread_id: None,
                     conversation_id: channel.clone(),
                     text: text.clone(),
                     reply_to: None,
@@ -334,6 +335,7 @@ async fn main() {
                 if let Some(text) = &reply_last {
                     println!("reply    to {message_id}");
                     let _ = tx_last.send(Command::Send {
+                                thread_id: None,
                         conversation_id: conversation_id.clone(),
                         text: text.clone(),
                         reply_to: Some(message_id.clone()),
@@ -372,6 +374,19 @@ async fn main() {
                 ps.message_id,
                 if ps.is_pinned() { "pinned" } else { "unpinned" }
             );
+            true
+        }
+        Event::ThreadChanged(t) => {
+            println!("thread   {} now {} repl{}", t.thread_id, t.reply_count,
+                if t.reply_count == 1 { "y" } else { "ies" });
+            true
+        }
+        Event::ThreadHistory(h) => {
+            println!("thread   {} replies in {}", h.items.len(), h.thread.thread_id);
+            true
+        }
+        Event::ThreadError(said) => {
+            println!("thread   {said}");
             true
         }
         Event::Scope(state) => {

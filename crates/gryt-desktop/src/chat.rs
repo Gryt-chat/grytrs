@@ -2327,7 +2327,21 @@ pub fn row(
     search: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let Some(m) = view.messages.get(ix).cloned() else {
+    row_of(&view.messages, ix, view, actions, search, cx)
+}
+
+/// The same row over a list that is not the channel's. `ThreadPanel` takes
+/// `renderMessage` from its caller there for the same reason: the row needs
+/// a dozen things the chat view already holds.
+pub fn row_of(
+    messages: &[Message],
+    ix: usize,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    search: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let Some(m) = messages.get(ix).cloned() else {
         return div().into_any_element();
     };
     // A system line has its own row: no avatar, no name, no toolbar.
@@ -2336,7 +2350,7 @@ pub fn row(
     }
     let first_in_group = !ix
         .checked_sub(1)
-        .and_then(|p| view.messages.get(p))
+        .and_then(|p| messages.get(p))
         .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
     let system = m.is_system;
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
@@ -2581,7 +2595,7 @@ pub fn row(
                         .child("edited")
                 }))
         }))
-        .children(reply_quote(&m, &view.messages, &seen))
+        .children(reply_quote(&m, messages, &seen))
         .children(body)
         // A row around it, because the toggle is `inline-flex` and the column
         // it sits in would otherwise stretch it the full width.

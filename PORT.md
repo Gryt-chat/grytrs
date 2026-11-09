@@ -359,12 +359,26 @@ the size of the job is written down rather than discovered.
       route either way. And a tag has no emoji or colour yet: the chip draws
       both, nothing sets them, because the picker for that is in the forum
       view below.
-- [ ] `ThreadPanel`, `ForumView` — both need the thread protocol first:
-      `thread:create`, `thread:fetch`, `thread:history`, `thread:status:set`,
-      `thread:tags:set`, and `thread:created` / `updated` / `deleted` /
-      `error` coming back. `ThreadPanel` itself is a shell that takes its
-      rows and its composer from the caller, so it ports cleanly once there
-      are threads to put in it.
+- [x] `ThreadPanel`, and the thread protocol under it: `thread:create`,
+      `thread:fetch`, `thread:status:set` and `thread:tags:set` out, and
+      `thread:created`, `thread:updated`, `thread:history` and `thread:error`
+      back.
+      The 380px panel with its header, the root above a divider, the replies,
+      the tag row for a forum, and the composer. Mark solved and Reopen,
+      Close topic, expand and close. Closed and locked both refuse a reply
+      and draw the sentence instead, which is what `chat:send` checks.
+      The rows and the reply box are the channel's own, the way the TSX takes
+      `renderMessage` and `renderComposer` from its caller: `chat::row` grew
+      a `row_of` that takes the list, and `chat:send` carries `threadId`.
+      Checked on the dev server: opening a thread on a message, replying in
+      the panel, the reply landing in the panel rather than the channel, and
+      the header counting it.
+      Three gaps: the scroll anchoring across a prepend (the panel holds the
+      newest reply in view, and older pages go in above), `thread:deleted`,
+      and the typing line for the thread rather than the channel.
+- [ ] `ForumView` — the topic list a forum channel draws instead of a
+      stream, with its own composer for a new topic and its tag filters. The
+      thread protocol is in now; this is the view around it.
 - [ ] `MarkAsReadItem`, `hideConversation`
 
 ## Client — voice and video

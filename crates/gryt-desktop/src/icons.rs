@@ -21,6 +21,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrow-square-out-fill.svg", include_bytes!("../assets/icons/arrow-square-out-fill.svg")),
     ("icons/arrow-up-bold.svg", include_bytes!("../assets/icons/arrow-up-bold.svg")),
     ("icons/arrows-clockwise-fill.svg", include_bytes!("../assets/icons/arrows-clockwise-fill.svg")),
+    ("icons/arrows-in-simple-bold.svg", include_bytes!("../assets/icons/arrows-in-simple-bold.svg")),
+    ("icons/arrows-out-simple-bold.svg", include_bytes!("../assets/icons/arrows-out-simple-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
     ("icons/caret-down-fill.svg", include_bytes!("../assets/icons/caret-down-fill.svg")),
@@ -43,6 +45,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-six-vertical-fill.svg", include_bytes!("../assets/icons/dots-six-vertical-fill.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
+    ("icons/dots-three-vertical-bold.svg", include_bytes!("../assets/icons/dots-three-vertical-bold.svg")),
     ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
     ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
     ("icons/file-fill.svg", include_bytes!("../assets/icons/file-fill.svg")),
@@ -124,6 +127,8 @@ pub const ARROW_DOWN_BOLD: &str = "icons/arrow-down-bold.svg";
 pub const ARROW_SQUARE_OUT_FILL: &str = "icons/arrow-square-out-fill.svg";
 pub const ARROW_UP_BOLD: &str = "icons/arrow-up-bold.svg";
 pub const ARROWS_CLOCKWISE_FILL: &str = "icons/arrows-clockwise-fill.svg";
+pub const ARROWS_IN_SIMPLE_BOLD: &str = "icons/arrows-in-simple-bold.svg";
+pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
@@ -146,6 +151,7 @@ pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
+pub const DOTS_THREE_VERTICAL_BOLD: &str = "icons/dots-three-vertical-bold.svg";
 pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
 pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";
 pub const FILE_FILL: &str = "icons/file-fill.svg";

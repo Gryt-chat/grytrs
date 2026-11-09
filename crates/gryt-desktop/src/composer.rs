@@ -560,6 +560,9 @@ impl Composer {
                         None => {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
                             Some(Command::Send {
+                                // A reply typed in the panel belongs to the
+                                // thread it is open on.
+                                thread_id: st.thread.as_ref().map(|o| o.thread.thread_id.clone()),
                                 conversation_id,
                                 text,
                                 reply_to,
