@@ -66,19 +66,35 @@ fn split(url: &str) -> Result<Parts<'_>, Error> {
     Ok(Parts { secure, host, port, authority, path })
 }
 
+/// A request body: what it is, and the bytes.
+pub struct Body<'a> {
+    pub content_type: &'a str,
+    pub bytes: &'a [u8],
+}
+
+impl<'a> Body<'a> {
+    pub fn json(bytes: &'a [u8]) -> Self {
+        Self { content_type: "application/json", bytes }
+    }
+}
+
 fn request(
     method: &str,
     host: &str,
     path: &str,
     bearer: Option<&str>,
-    body: Option<&[u8]>,
+    body: Option<&Body<'_>>,
 ) -> Vec<u8> {
     let auth = match bearer {
         Some(token) => format!("Authorization: Bearer {token}\r\n"),
         None => String::new(),
     };
     let sent = match body {
-        Some(b) => format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()),
+        Some(b) => format!(
+            "Content-Type: {}\r\nContent-Length: {}\r\n",
+            b.content_type,
+            b.bytes.len()
+        ),
         None => String::new(),
     };
     // Connection: close, so the body ends at EOF and there is no pool to keep.
@@ -87,7 +103,7 @@ fn request(
     )
     .into_bytes();
     if let Some(b) = body {
-        out.extend_from_slice(b);
+        out.extend_from_slice(b.bytes);
     }
     out
 }
@@ -193,9 +209,26 @@ pub async fn send(
     url: &str,
     cap: usize,
     bearer: Option<&str>,
-    body: Option<&[u8]>,
+    body: Option<&Body<'_>>,
+) -> Result<Response, Error> {
+    send_watched(method, url, cap, bearer, body, None).await
+}
+
+/// How far a body has gone out, in bytes sent and bytes in all. An upload is
+/// the only place this is worth anything, and it is what fills the bar over
+/// the picture while it goes.
+pub type Watcher<'a> = &'a (dyn Fn(u64, u64) + Sync);
+
+pub async fn send_watched(
+    method: &str,
+    url: &str,
+    cap: usize,
+    bearer: Option<&str>,
+    body: Option<&Body<'_>>,
+    watch: Option<Watcher<'_>>,
 ) -> Result<Response, Error> {
     let parts = split(url)?;
+    let head = request(method, parts.authority, parts.path, bearer, body);
     let socket = TcpStream::connect((parts.host, parts.port))
         .await
         .map_err(err)?;
@@ -206,20 +239,90 @@ pub async fn send(
             .connect(name, socket)
             .await
             .map_err(err)?;
-        stream
-            .write_all(&request(method, parts.authority, parts.path, bearer, body))
-            .await
-            .map_err(err)?;
+        write_body(&mut stream, &head, body, watch).await?;
         read_capped(&mut stream, &mut raw, cap).await?;
     } else {
         let mut stream = socket;
-        stream
-            .write_all(&request(method, parts.authority, parts.path, bearer, body))
-            .await
-            .map_err(err)?;
+        write_body(&mut stream, &head, body, watch).await?;
         read_capped(&mut stream, &mut raw, cap).await?;
     }
     parse(raw)
+}
+
+/// 64 KiB at a time, so a watched upload hears about it more than once. With
+/// no watcher it is one write, which is what every other call wants.
+const CHUNK: usize = 64 * 1024;
+
+async fn write_body<S>(
+    stream: &mut S,
+    head: &[u8],
+    body: Option<&Body<'_>>,
+    watch: Option<Watcher<'_>>,
+) -> Result<(), Error>
+where
+    S: tokio::io::AsyncWrite + Unpin,
+{
+    let Some(watch) = watch else {
+        return stream.write_all(head).await.map_err(err);
+    };
+    let bytes = body.map(|b| b.bytes).unwrap_or(&[]);
+    // The head already carries the body, so only its own part goes first.
+    let headers = head.len() - bytes.len();
+    stream.write_all(&head[..headers]).await.map_err(err)?;
+    let total = bytes.len() as u64;
+    watch(0, total);
+    let mut sent = 0u64;
+    for chunk in bytes.chunks(CHUNK) {
+        stream.write_all(chunk).await.map_err(err)?;
+        sent += chunk.len() as u64;
+        watch(sent, total);
+    }
+    Ok(())
+}
+
+/// One `multipart/form-data` body: the text fields, then one file. Written
+/// out rather than pulled in, since this is the only place that posts a file
+/// and the shape is four lines of it.
+///
+/// The boundary is caller-supplied so it can be checked, and it must not
+/// appear in the bytes. A random one from the clock is what `FormData` does
+/// in effect; sixteen hex digits is enough that a collision is not a thing
+/// that happens.
+pub fn multipart(
+    fields: &[(&str, &str)],
+    file_field: &str,
+    filename: &str,
+    content_type: &str,
+    bytes: &[u8],
+    boundary: &str,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + 512);
+    for (name, value) in fields {
+        out.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    out.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(bytes);
+    out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    out
+}
+
+/// A boundary nothing in a picture will match: a fixed marker and the clock.
+pub fn boundary() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("----grytdesktop{now:016x}")
 }
 
 async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize) -> Result<(), Error>
@@ -262,12 +365,29 @@ mod tests {
         // A body brings its own two headers and goes after the blank line,
         // which is what the emoji rename sends.
         let written =
-            String::from_utf8_lossy(&request("PATCH", p.authority, p.path, None, Some(b"{}")))
+            String::from_utf8_lossy(&request("PATCH", p.authority, p.path, None, Some(&Body::json(b"{}"))))
                 .to_string();
         assert!(written.starts_with("PATCH /api/uploads"));
         assert!(written.contains("Content-Type: application/json\r\n"));
         assert!(written.contains("Content-Length: 2\r\n"));
         assert!(written.ends_with("\r\n\r\n{}"));
+
+        // One multipart body: the fields, then the file with its own type,
+        // then the closing boundary. The picture's bytes go through as they
+        // are.
+        let b = "----test";
+        let form = multipart(&[("name", "parrot")], "file", "a.png", "image/png", b"\x89PNG", b);
+        let text = String::from_utf8_lossy(&form).to_string();
+        assert!(text.starts_with(
+            "------test\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nparrot\r\n"
+        ));
+        assert!(text.contains(
+            "name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n"
+        ));
+        // The bytes themselves are not text, so they are checked as bytes.
+        assert!(form.windows(5).any(|w| w == b"\x89PNG\r"));
+        assert!(form.ends_with(b"\r\n------test--\r\n"));
+        assert_ne!(boundary(), boundary(), "a fresh one each time");
 
         let p = split("https://chat.example.com/a").unwrap();
         assert!(p.secure);

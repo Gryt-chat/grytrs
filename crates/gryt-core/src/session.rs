@@ -79,6 +79,8 @@ pub enum Event {
     /// One message's pin state changed.
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
+    /// This server's custom emoji changed, for anybody.
+    EmojisUpdated,
     /// A page of search hits, answering Search.
     SearchResults(protocol::SearchResults),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
@@ -548,6 +550,8 @@ impl Session {
                     "chat:pins unreadable: {e}"
                 )))],
             },
+            // No payload: it only says the list moved.
+            events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
             events::POLL_UPDATED => match serde_json::from_value::<protocol::PollUpdate>(first) {
                 Ok(p) => vec![Action::Event(Event::PollUpdated(p))],
                 Err(e) => vec![Action::Event(Event::Undecodable(format!(

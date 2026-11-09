@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod doctor;
 pub mod embeds;
+pub mod emoji_files;
 pub mod emoji_query;
 pub mod files;
 pub mod http;

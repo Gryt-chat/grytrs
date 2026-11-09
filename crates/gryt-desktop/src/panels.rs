@@ -584,7 +584,19 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(
             "Server emoji",
-            crate::emoji_list::pane(view, &this.emoji_name, cx),
+            // `ServerEmojisTab`: the upload box, then the list.
+            div()
+                .id("emoji-tab")
+                .flex()
+                .flex_col()
+                .gap_4()
+                .flex_1()
+                .min_h(px(0.0))
+                .p_3()
+                .overflow_y_scroll()
+                .child(crate::emoji_upload::pane(view, &this.emoji_names, cx))
+                .child(crate::emoji_list::pane(view, &this.emoji_name, cx))
+                .into_any_element(),
             cx,
         )),
     }
