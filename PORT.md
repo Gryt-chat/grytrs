@@ -1823,7 +1823,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Blocked in part. `SmileySettings` under the divider is the appearance
       row's. Like the rest of the port's settings, these two live in memory
       for the server on screen, where Gryt saves them for every server.
-- [ ] the rest: `privacySettings`, `securitySettings`,
+- [x] `privacySettings`, with `@gryt/ui`'s `Toggle` and `ToggleGroup` as
+      `ui::toggle` and `ui::toggle_group`, in `user_settings.rs`. Who can
+      send me messages and Who can call me set the global rule in
+      `contact_prefs`, the same one the contact filter already reads. Nobody
+      for messages pins calls to Nobody and greys the other two out at 50%,
+      the way `disabledState` does. Checked Friends and Nobody, with
+      `node scripts/gq.mjs contact messages <rule>` and `usersettings account/privacy`.
+      Blocked in part. The rule lives in memory for the server on screen,
+      where Gryt keeps it on the device and sends it to each server when it
+      connects.
+- [ ] the rest: `securitySettings`,
       `hotkeySettings`, `desktopSettings`, `advancedSettings`,
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
       `watchedPrograms`, `gameDetectPrompt`, `supportSettings`,
