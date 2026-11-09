@@ -23,6 +23,17 @@ pub struct Invite {
 /// answered, and an 8 second ceiling.
 pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
+        let lookup = fetch_info(&host);
+        if let Some(invite) = into.lock().expect("ui state").invite.as_mut().filter(|i| i.host == host) {
+            invite.lookup = lookup;
+        }
+        crate::wake();
+    });
+}
+
+/// Blocks for up to 8 seconds a scheme.
+pub fn fetch_info(host: &str) -> Lookup {
+    {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let get = |scheme: &str| {
             let url = format!("{scheme}://{host}/info");
@@ -45,11 +56,8 @@ pub fn look_up(host: String, into: Arc<Mutex<Shared>>) {
             },
             Err(message) => Lookup::Error(message),
         };
-        if let Some(invite) = into.lock().expect("ui state").invite.as_mut().filter(|i| i.host == host) {
-            invite.lookup = lookup;
-        }
-        crate::wake();
-    });
+        lookup
+    }
 }
 
 fn close(c: &Client) {

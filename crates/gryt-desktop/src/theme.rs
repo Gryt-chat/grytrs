@@ -147,6 +147,7 @@ pub const TEXT_XS: f32 = 12.0;
 pub const TEXT_SM: f32 = 14.0;
 pub const TEXT_BASE: f32 = 16.0;
 pub const TEXT_LG: f32 = 18.0;
+pub const TEXT_XL: f32 = 20.0;
 /// Tailwind has no step below `xs`; Gryt writes these as explicit `fontSize: 10`.
 pub const TEXT_2XS: f32 = 10.0;
 

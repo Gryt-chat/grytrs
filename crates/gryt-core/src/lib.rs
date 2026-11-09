@@ -41,6 +41,7 @@ pub mod http;
 pub mod identity;
 pub mod hotkeys;
 pub mod identity_prompts;
+pub mod add_server;
 pub mod invite_dialog;
 pub mod lan_discovery;
 pub mod invites;
