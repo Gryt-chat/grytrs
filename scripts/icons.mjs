@@ -24,6 +24,9 @@ const OUT = path.join(import.meta.dirname, "..", "crates", "gryt-desktop", "asse
 const WANTED = [
   "ChatsTeardrop:fill",
   "CornersOut:fill",
+  "Heart:fill",
+  "Phone:fill",
+  "PhoneX:fill",
   "CornersIn:fill",
   "ChatTeardropText:fill",
   "ChatTeardropDots:fill",
