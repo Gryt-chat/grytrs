@@ -236,6 +236,45 @@ pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         )
 }
 
+/// `ToggleGroup`: the choices in a bordered pill on the surface, 4px apart
+/// and 4px in from the edge.
+pub fn toggle_group() -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .p_1()
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE))
+}
+
+/// A small `Toggle` in a group: `h-9 px-2.5 text-sm font-medium` at the pill
+/// radius, muted until pressed, then the accent.
+pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, pressed: bool, disabled: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(36.0))
+        .min_w(px(36.0))
+        .px(px(10.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .text_size(px(t::TEXT_SM))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(if pressed { t::ON_ACCENT } else { t::MUTED }))
+        .when(pressed, |d| d.bg(rgb(t::ACCENT)))
+        .when(disabled, |d| d.opacity(0.5))
+        .when(!disabled, |d| d.cursor_pointer())
+        .when(!pressed && !disabled, |d| d.hover(|h| h.bg(rgba(0xffffff14))))
+        .child(label.into())
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))

@@ -358,6 +358,40 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).into_any_element()
 }
 
+/// `PrivacySettings`: the global rule for messages and for calls. Nobody for
+/// messages pins calls to Nobody and greys the rest out.
+fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::contact_prefs::Rule;
+    let global = view.contact_prefs.global;
+    let row = |kind: &'static str, choices: [(&'static str, &'static str); 3], current: Rule, locked: bool, cx: &mut Context<Client>| {
+        ui::toggle_group().children(choices.into_iter().map(move |(label, value)| {
+            let rule = Rule::parse(value).unwrap_or(Rule::Everyone);
+            let disabled = locked && rule != Rule::Nobody;
+            ui::toggle(gpui::SharedString::from(format!("{kind}-{value}")), label, current == rule, disabled).when(!disabled, |d| {
+                d.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        let mut st = this.shared.lock().expect("ui state");
+                        match kind {
+                            "messages" => st.contact_prefs.global.messages = rule,
+                            _ => st.contact_prefs.global.calls = rule,
+                        }
+                        cx.notify();
+                    }),
+                )
+            })
+        }))
+    };
+    let messages_off = global.messages == Rule::Nobody;
+    let calls_shown = if messages_off { Rule::Nobody } else { global.calls };
+    container()
+        .child(div().child(us::PRIVACY_TITLE))
+        .child(group(us::WHO_MESSAGES, us::WHO_MESSAGES_TEXT).child(div().flex().child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx))))
+        .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+        .child(group(us::WHO_CALLS, us::WHO_CALLS_TEXT).child(div().flex().child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx))))
+        .into_any_element()
+}
+
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(cx: &mut Context<Client>) -> AnyElement {
@@ -429,6 +463,7 @@ fn server_identities() -> AnyElement {
 fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
+        ("account", Some("privacy")) => return privacy(view, cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
         _ => {}

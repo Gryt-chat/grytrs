@@ -214,6 +214,14 @@ pub const AUTO_EMBEDS_TEXT: &str = "Players from YouTube, Spotify, Twitch and th
 pub const TRUSTED_SITES: &str = "Sites you chose to always load from:";
 pub const FORGET: &str = "Forget";
 
+pub const PRIVACY_TITLE: &str = "Privacy";
+pub const WHO_MESSAGES: &str = "Who can send me messages";
+pub const WHO_MESSAGES_TEXT: &str = "Friends are people you've added on that server. Until you add your first one there, anybody you've written to one-to-one counts. Nobody also stops friend requests. This counts for every server, and you can right-click a server to give it its own answer. A server finds out the next time you connect to it. Your app checks every message too, so a server that ignores this still can't get them to you.";
+pub const WHO_CALLS: &str = "Who can call me";
+pub const WHO_CALLS_TEXT: &str = "Somebody who can't message you can't call you either. Your app checks every ring too, and one it wouldn't let through never rings.";
+pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
+pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
+
 /// `ToggleSetting`'s label beside the switch.
 pub fn enable_label(title: &str) -> String {
     format!("Enable {title}")
