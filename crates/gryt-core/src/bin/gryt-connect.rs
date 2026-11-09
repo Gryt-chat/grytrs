@@ -372,6 +372,14 @@ async fn main() {
             println!("token    revoked, {outcome:?}: {}", message.as_deref().unwrap_or("-"));
             true
         }
+        Event::SignedOutHere => {
+            println!("token    signed out here, challenge left unanswered");
+            true
+        }
+        Event::TokenInvalid => {
+            println!("token    invalid, joining again in 2s");
+            true
+        }
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");
             true

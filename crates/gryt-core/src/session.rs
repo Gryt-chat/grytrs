@@ -87,6 +87,11 @@ pub enum Event {
     TokenRefreshed,
     /// `token:revoked`. The access token is gone. `message` is the server's.
     Revoked { message: Option<String>, outcome: Revocation },
+    /// A challenge left unanswered, since this device was signed out here.
+    SignedOutHere,
+    /// `token:invalid`. Both tokens are gone and a fresh join follows in two
+    /// seconds, which is what Gryt's reload comes to for this server.
+    TokenInvalid,
     /// `chat:merge_user`.
     MergeUser { from: String, to: String },
     /// `chat:purge_user`.
@@ -514,6 +519,8 @@ pub enum Command {
     Heartbeat,
     /// `server:join` again, for a server waiting on a moderator.
     Rejoin,
+    /// "Use this server here again": the signed-out mark lifted, and a join.
+    ResumeHere,
     /// `profile:update` with a new name for this server.
     Nickname(String),
     /// An event the app hands itself, as if the server had sent it. The dev
@@ -552,6 +559,7 @@ pub struct Session {
     heartbeat_ms: u64,
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
+    signed_out: bool,
 }
 
 impl Session {
@@ -569,7 +577,14 @@ impl Session {
             file_access: crate::files::Access::None,
             heartbeat_ms: 25_000,
             recovery: crate::session_recovery::idle_recovery(),
+            signed_out: false,
         }
+    }
+
+    /// `isSignedOut` for this host. A challenge goes unanswered while it holds.
+    pub fn with_signed_out(mut self, signed_out: bool) -> Self {
+        self.signed_out = signed_out;
+        self
     }
 
     /// Needed by a server whose join policy is `invite`. The first identity on a
@@ -738,7 +753,7 @@ impl Session {
         serde_json::from_slice(&bytes).ok()
     }
 
-    pub fn apply(&self, command: Command) -> Option<Action> {
+    pub fn apply(&mut self, command: Command) -> Option<Action> {
         match command {
             Command::FetchHistory { conversation_id, limit } => {
                 self.fetch_history(&conversation_id, limit)
@@ -790,6 +805,10 @@ impl Session {
             Command::Deliver(event) => Some(Action::Event(*event)),
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
+            Command::ResumeHere => {
+                self.signed_out = false;
+                Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))
+            }
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
@@ -1335,6 +1354,8 @@ impl Session {
         match plan {
             RecoveryPlan::Stop(why) => {
                 self.refresh_token = None;
+                // `markSignedOut`, for this session. The app writes it down.
+                self.signed_out |= why == Stop::Deliberate;
                 let outcome = if why == Stop::Deliberate { Revocation::Ended } else { Revocation::GaveUp };
                 vec![Action::CancelLater, Action::Event(Event::Revoked { message, outcome })]
             }
@@ -1379,6 +1400,15 @@ impl Session {
                 vec![Action::Event(Event::TokenRefreshed)]
             }
             events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
+            events::TOKEN_INVALID => {
+                self.access_token = None;
+                self.refresh_token = None;
+                self.recovery = crate::session_recovery::idle_recovery();
+                vec![
+                    Action::SendLater { delay_ms: 2_000, frame: socketio::encode_event(events::JOIN, &[self.join_payload()]) },
+                    Action::Event(Event::TokenInvalid),
+                ]
+            }
             events::DETAILS => self.absorb_details(first),
             events::MEMBERS_LIST => {
                 match serde_json::from_value::<Vec<Member>>(first) {
@@ -1885,6 +1915,10 @@ impl Session {
             Ok(c) => c,
             Err(e) => return self.fail(format!("server:challenge unreadable: {e}")),
         };
+        // The keypair still works, so answering would sign this device back in.
+        if self.signed_out {
+            return vec![Action::Event(Event::SignedOutHere)];
+        }
         let certificate = match self.identity.certificate() {
             Ok(c) => c,
             Err(e) => return self.fail(format!("certificate: {e}")),
@@ -2209,6 +2243,30 @@ mod tests {
         assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { message: None, outcome: Revocation::Ended })]));
         let out = s.on_frame(r#"42["token:revoked"]"#);
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, frame }, _] if frame.starts_with(r#"42["server:join""#)));
+        // Signed out on purpose, so the rejoin's challenge goes unanswered.
+        let challenge = r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#;
+        assert_eq!(s.on_frame(challenge), vec![Action::Event(Event::SignedOutHere)]);
+    }
+
+    #[test]
+    fn a_signed_out_device_answers_only_once_resumed() {
+        let mut s = session().with_signed_out(true);
+        let challenge = r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#;
+        assert_eq!(s.on_frame(challenge), vec![Action::Event(Event::SignedOutHere)]);
+        let Some(Action::Send(join)) = s.apply(Command::ResumeHere) else { panic!("a join") };
+        assert!(join.starts_with(r#"42["server:join""#));
+        assert!(sent(&s.on_frame(challenge))[0].starts_with(r#"42["server:verify""#));
+    }
+
+    #[test]
+    fn an_invalid_token_drops_both_and_joins_again() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_frame(r#"42["token:invalid","Token version mismatch"]"#);
+        assert!(s.access_token().is_none());
+        assert!(matches!(&out[..], [Action::SendLater { delay_ms: 2000, frame }, Action::Event(Event::TokenInvalid)]
+            if frame.starts_with(r#"42["server:join""#)));
+        assert!(s.apply(Command::RefreshToken).is_none());
     }
 
     #[test]
