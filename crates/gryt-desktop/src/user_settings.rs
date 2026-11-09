@@ -10,6 +10,9 @@ use gryt_core::user_settings::{self as us, Destination};
 const NEUTRAL_A3: u32 = 0xcdcfff12;
 const ACCENT_A3: u32 = 0x968aff24;
 const RAIL: f32 = 220.0;
+const NEUTRAL_A6: u32 = 0xb3c8ff29;
+/// `--gryt-neutral-a8` over the surface. An icon takes a solid colour.
+const NEUTRAL_A8_SOLID: u32 = 0x4e5565;
 
 fn glyph(value: &str) -> &'static str {
     match value {
@@ -270,9 +273,101 @@ fn picker_row(value: String, label: &'static str, icon: &'static str, on: bool, 
         .into_any_element()
 }
 
-/// The page pane. Every page is a row of its own, so it names the page and
-/// says it isn't ported yet rather than drawing a guess at it.
-fn page(active: &str, page: Option<&str>) -> AnyElement {
+/// `SettingsContainer`: a page's settings, 32px apart.
+fn container() -> gpui::Div {
+    div().flex().flex_col().gap_8().pb_4()
+}
+
+/// A page's own heading, `h2 text-lg`.
+fn heading(text: &'static str) -> gpui::Div {
+    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(text)
+}
+
+/// `SettingGroup`: the title, the line under it, then the control. Gryt
+/// passes advanced ones `color="cyan"` on a plain span, which does nothing.
+fn group(title: &'static str, description: &'static str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description))
+}
+
+/// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
+/// MLS, and `MessageKeySection` is only for a signed-in account.
+fn your_devices(cx: &mut Context<Client>) -> AnyElement {
+    container()
+        .child(heading(us::DEVICES_TITLE))
+        .child(group(us::ADD_DEVICE, us::ADD_DEVICE_TEXT).child(div().flex().child(
+            ui::button("settings-link-device", ui::Tone::Primary, ui::Size::Small).child(us::LINK_DEVICE).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.shared.lock().expect("ui state").linking.approve = Some(crate::linking::Approver::Code { wrong: false });
+                    cx.notify();
+                }),
+            ),
+        )))
+        .into_any_element()
+}
+
+/// `ServerIdentitySettings`. The port doesn't pin server keys yet, so the
+/// list is always the empty one.
+fn server_identities() -> AnyElement {
+    container()
+        .child(heading(us::IDENTITIES_TITLE))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::IDENTITIES_TEXT))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(us::KNOWN_SERVERS))
+                        .child(
+                            div()
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(rgb(t::BORDER))
+                                .bg(rgb(t::SURFACE_RAISED))
+                                .text_size(px(t::TEXT_XS))
+                                .font_family(t::FONT_BODY_MEDIUM)
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .child("0"),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_2()
+                        .py_8()
+                        .rounded(px(t::RADIUS_SM))
+                        .border_1()
+                        .border_dashed()
+                        .border_color(rgba(NEUTRAL_A6))
+                        .child(icons::icon(icons::HARD_DRIVES_FILL, 32.0, NEUTRAL_A8_SOLID))
+                        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::NO_IDENTITIES)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// The page pane. A page that isn't ported names itself and says so rather
+/// than drawing a guess at it.
+fn page(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    match (active, page) {
+        ("devices", _) => return your_devices(cx),
+        ("servers", Some("identities")) => return server_identities(),
+        _ => {}
+    }
     let d = us::DESTINATIONS.iter().find(|d| d.value == active);
     let label = d
         .and_then(|d| page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).or(Some(d.label)))
@@ -338,7 +433,7 @@ pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_
     let content = if results_in_page {
         div().id("settings-results").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(results(&query, view.user_settings_picked, cx))
     } else {
-        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(active, active_page))
+        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(active, active_page, cx))
     };
     let body = div().flex().when(!fits, |d| d.flex_col()).flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content);
     let popup = div()
