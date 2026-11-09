@@ -26,6 +26,7 @@ mod voice_layout;
 mod voice_view;
 mod webhooks;
 mod user_replace;
+mod templates;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
@@ -429,6 +430,16 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `ServerPermissionTemplatesTab`: the list, what the server lets a
+    /// template set, the roles for the matrix's columns, and the template
+    /// being edited. The draft is replaced, not merged, by a fresh list.
+    pub tpl_list: Vec<gryt_core::templates::Template>,
+    pub tpl_permissions: Vec<String>,
+    pub tpl_roles: Vec<scope_picker::Role>,
+    pub tpl_selected: Option<String>,
+    pub tpl_name: String,
+    pub tpl_rules: Vec<gryt_core::scope::Rule>,
+    pub tpl_saving: bool,
     /// `ServerUserReplaceTab`: the two fields, which dropdown is open, the
     /// confirmation, and when the replace went out.
     pub replace_target: String,
@@ -1106,6 +1117,22 @@ impl Client {
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Templates(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    match words[..] {
+                        ["load"] => self.refresh_templates(),
+                        ["select", id] => self.select_template(id),
+                        ["new"] => self.new_template(),
+                        ["cancel"] => self.cancel_template(),
+                        ["cell", role, permission] => self.click_template_cell(role, permission),
+                        ["saving"] => self.shared.lock().expect("ui state").tpl_saving = true,
+                        ["name", ref text @ ..] => {
+                            self.shared.lock().expect("ui state").tpl_name = text.join(" ");
+                        }
+                        ["fake"] => self.fake_templates(),
+                        _ => println!("tpl usage: fake|load|select|new|cancel|name|cell|saving"),
+                    }
+                }
                 R::Replace(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let field = |w: &str| if w == "1" { 1u8 } else { 0u8 };
@@ -2888,6 +2915,10 @@ impl Client {
             "audit" => send(self, Command::ListAudit),
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
+            "permission-templates" => {
+                send(self, Command::ListTemplates);
+                send(self, Command::ListRoleDefinitions);
+            }
             "invites" => {
                 send(self, Command::ListRoleDefinitions);
                 send(self, Command::ListInvites);
@@ -3245,6 +3276,147 @@ impl Client {
             &mut st,
             toasts::line("bot-copied", gryt_core::bots::COPIED, toasts::Tone::Good, now_ms()),
         );
+    }
+
+    /// `tpl fake`: the templates tab without `manage_roles` on the server.
+    fn fake_templates(&self) {
+        use gryt_core::scope::{Effect, Rule};
+        use gryt_core::templates::Template;
+        let deny = |role: &str, p: &str| Rule {
+            role_id: role.into(),
+            permission: p.into(),
+            effect: Effect::Deny,
+        };
+        let mut st = self.shared.lock().expect("ui state");
+        st.tpl_permissions = [
+            "read_messages",
+            "send_messages",
+            "attach_files",
+            "add_reactions",
+            "manage_messages",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let base = vec!["read_messages".to_string(), "send_messages".to_string(), "add_reactions".to_string()];
+        st.tpl_roles = vec![
+            scope_picker::Role { id: "guest".into(), name: "Guest".into(), rank: 10, permissions: vec!["read_messages".into()] },
+            scope_picker::Role { id: "member".into(), name: "Member".into(), rank: 40, permissions: base.clone() },
+            scope_picker::Role { id: "mod".into(), name: "Moderator".into(), rank: 60, permissions: { let mut p = base.clone(); p.push("manage_messages".into()); p } },
+        ];
+        st.tpl_list = vec![
+            Template {
+                id: "t-staff".into(),
+                name: Some("Staff only".into()),
+                is_system: false,
+                channel_count: 3,
+                rules: vec![deny("guest", "read_messages"), deny("member", "read_messages")],
+            },
+            Template {
+                id: "t-announce".into(),
+                name: Some("Read only".into()),
+                is_system: true,
+                channel_count: 1,
+                rules: vec![deny("guest", "send_messages"), deny("member", "send_messages")],
+            },
+            Template {
+                id: "t-new".into(),
+                name: Some("Event planning".into()),
+                is_system: false,
+                channel_count: 0,
+                rules: vec![],
+            },
+        ];
+        st.tpl_saving = false;
+    }
+
+    /// The list and the role definitions together: the matrix needs both,
+    /// and both need `manage_roles`.
+    pub fn refresh_templates(&self) {
+        let ok = {
+            let st = self.shared.lock().expect("ui state");
+            !st.failed && !st.token.is_empty()
+        };
+        if ok {
+            let _ = self.commands.send(Command::ListTemplates);
+            let _ = self.commands.send(Command::ListRoleDefinitions);
+        }
+    }
+
+    /// `setTimeout(refresh, 400)` after a save or a delete.
+    fn refresh_templates_later(&self) {
+        let tx = self.commands.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(
+                gryt_core::templates::REFRESH_AFTER_MS,
+            ));
+            let _ = tx.send(Command::ListTemplates);
+            let _ = tx.send(Command::ListRoleDefinitions);
+        });
+    }
+
+    pub fn select_template(&self, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(t) = st.tpl_list.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
+        st.tpl_selected = Some(t.id);
+        st.tpl_name = t.name.unwrap_or_default();
+        st.tpl_rules = t.rules;
+    }
+
+    pub fn new_template(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.tpl_selected = Some(gryt_core::templates::NEW_TEMPLATE.to_string());
+        st.tpl_name.clear();
+        st.tpl_rules.clear();
+    }
+
+    pub fn cancel_template(&self) {
+        self.shared.lock().expect("ui state").tpl_selected = None;
+    }
+
+    pub fn click_template_cell(&mut self, role_id: &str, permission: &str) {
+        use gryt_core::scope;
+        let mut st = self.shared.lock().expect("ui state");
+        let next = scope::next_cell(scope::cell_state(&st.tpl_rules, role_id, permission));
+        st.tpl_rules = scope::with_cell(&st.tpl_rules, role_id, permission, next);
+    }
+
+    pub fn save_template(&self) {
+        let payload = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(selected) = st.tpl_selected.clone() else {
+                return;
+            };
+            let token = st.token.clone();
+            if let Some(refused) =
+                gryt_core::templates::save_refusal(!st.failed, &token, &st.tpl_name)
+            {
+                toasts::push(&mut st, toasts::line("templates", refused, toasts::Tone::Bad, now_ms()));
+                return;
+            }
+            st.tpl_saving = true;
+            gryt_core::templates::save_payload(&selected, &st.tpl_name, &st.tpl_rules)
+        };
+        let _ = self.commands.send(Command::SaveTemplate(payload));
+        self.refresh_templates_later();
+    }
+
+    /// No confirmation there. Every channel and folder on it goes back to
+    /// Everyone, which can open channels the template was keeping closed.
+    pub fn delete_template(&self, id: &str) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.failed || st.token.is_empty() {
+                return;
+            }
+            if st.tpl_selected.as_deref() == Some(id) {
+                st.tpl_selected = None;
+            }
+        }
+        let _ = self.commands.send(Command::DeleteTemplate(id.to_string()));
+        self.refresh_templates_later();
     }
 
     /// Opening a field's dropdown. A field holding a picked member empties
@@ -8074,6 +8246,31 @@ fn spawn_session(
                         }
                         Event::RoleDefinitions(defs) => {
                             st.invite_roles = gryt_core::invites::grantable(&defs);
+                            st.tpl_roles = defs
+                                .iter()
+                                .map(|d| scope_picker::Role {
+                                    id: d.id.clone(),
+                                    name: d.name.clone(),
+                                    rank: d.rank,
+                                    permissions: d.permissions.clone(),
+                                })
+                                .collect();
+                        }
+                        Event::PermissionTemplates { permissions, templates } => {
+                            use gryt_core::templates::{reconcile, Reconcile};
+                            if !permissions.is_empty() {
+                                st.tpl_permissions = permissions;
+                            }
+                            st.tpl_saving = false;
+                            match reconcile(st.tpl_selected.as_deref(), &templates) {
+                                Reconcile::Replace { name, rules } => {
+                                    st.tpl_name = name;
+                                    st.tpl_rules = rules;
+                                }
+                                Reconcile::Deselect => st.tpl_selected = None,
+                                Reconcile::KeepNew | Reconcile::Nothing => {}
+                            }
+                            st.tpl_list = templates;
                         }
                         Event::Bots { bots, policy } => {
                             // Seeded once per registration: a refresh

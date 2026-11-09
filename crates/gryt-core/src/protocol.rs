@@ -48,6 +48,11 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
     /// Hands a membership to another identity. Needs `replace_identity`.
+    pub const SERVER_PERMISSION_TEMPLATES_LIST: &str = "server:permissions:templates:list";
+    pub const SERVER_PERMISSION_TEMPLATES: &str = "server:permissions:templates";
+    pub const SERVER_PERMISSION_TEMPLATE_SAVE: &str = "server:permissions:template:save";
+    /// Every channel and folder on it goes to Everyone.
+    pub const SERVER_PERMISSION_TEMPLATE_DELETE: &str = "server:permissions:template:delete";
     pub const SERVER_USER_REPLACE: &str = "server:user:replace";
     pub const SERVER_USER_REPLACE_SUCCESS: &str = "server:user:replace:success";
     pub const SERVER_INVITES_LIST: &str = "server:invites:list";

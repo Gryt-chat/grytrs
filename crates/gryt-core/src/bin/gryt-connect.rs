@@ -496,6 +496,10 @@ async fn main() {
             }
             true
         }
+        Event::PermissionTemplates { templates, .. } => {
+            println!("templates {}", templates.len());
+            true
+        }
         Event::UserReplaced { target, owner_updated } => {
             println!("replaced {target} owner_updated={owner_updated}");
             true

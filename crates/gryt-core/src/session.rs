@@ -101,6 +101,12 @@ pub enum Event {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
+    /// `server:permissions:templates`: every template, and the permissions a
+    /// template can set when the server sends them.
+    PermissionTemplates {
+        permissions: Vec<String>,
+        templates: Vec<crate::templates::Template>,
+    },
     /// `server:user:replace:success`. The member list follows on its own:
     /// the server broadcasts it after a replace.
     UserReplaced { target: String, owner_updated: bool },
@@ -296,6 +302,10 @@ pub enum Command {
     ListBans,
     ListBots,
     ListInvites,
+    ListTemplates,
+    /// `server:permissions:template:save`, with `templates::save_payload`.
+    SaveTemplate(serde_json::Value),
+    DeleteTemplate(String),
     /// `server:user:replace`. Both ids trimmed by the server as well.
     ReplaceUser { target: String, new_gryt_user_id: String },
     /// `server:invites:create`, with the payload `invites::create_payload`
@@ -760,6 +770,20 @@ impl Session {
                     "targetServerUserId": target,
                     "newGrytUserId": new_gryt_user_id.trim(),
                 }),
+            ),
+            Command::ListTemplates => self.emit(
+                events::SERVER_PERMISSION_TEMPLATES_LIST,
+                json!({ "accessToken": self.access_token }),
+            ),
+            Command::SaveTemplate(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::SERVER_PERMISSION_TEMPLATE_SAVE, payload)
+            }
+            Command::DeleteTemplate(id) => self.emit(
+                events::SERVER_PERMISSION_TEMPLATE_DELETE,
+                json!({ "accessToken": self.access_token, "templateId": id }),
             ),
             Command::ListInvites => {
                 self.emit(events::SERVER_INVITES_LIST, json!({ "accessToken": self.access_token }))
@@ -1306,6 +1330,20 @@ impl Session {
                     }
                     _ => Vec::new(),
                 }
+            }
+            // No `templates` is no answer, and the tab ignores it.
+            events::SERVER_PERMISSION_TEMPLATES => {
+                let Some(templates) = first
+                    .get("templates")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                else {
+                    return Vec::new();
+                };
+                let permissions = first
+                    .get("permissions")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::PermissionTemplates { permissions, templates })]
             }
             events::SERVER_USER_REPLACE_SUCCESS => vec![Action::Event(Event::UserReplaced {
                 target: first
