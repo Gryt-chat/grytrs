@@ -985,6 +985,8 @@ pub struct Row {
     pub level: f32,
     pub target: f32,
     pub avatar: Option<String>,
+    /// `avatarWorn`: the owl they designed, which wins over the picture.
+    pub worn: Option<String>,
     /// The line under their name, and the Rich Presence behind it.
     pub activity: Option<String>,
     pub game: Option<gryt_core::activity::RichActivity>,
@@ -3191,6 +3193,7 @@ impl Client {
             // to silence on the next frame.
             target: level,
             avatar: None,
+            worn: None,
             activity: None,
             game: None,
             tier: String::new(),
@@ -5502,6 +5505,7 @@ impl Client {
                 level: 0.0,
                 target: 0.0,
                 avatar: None,
+                worn: None,
                 activity: (name == "Carlo").then(|| "Factorio".to_string()),
                 game: None,
                 // The fakes say nothing, which draws no chip.
@@ -8351,7 +8355,7 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                                     }
                                 }),
                             )
-                            .child(match picture {
+                            .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
                                 Some(image) => gpui::img(image)
                                     .size_full()
                                     .rounded(px(t::RADIUS_FULL))
@@ -8710,7 +8714,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
         // `Avatar size="small"`, at 0.4 when offline. The member list has no
         // speaking halo; that's the voice channel's rows and tiles.
         .child(
-            ui::avatar(&m.name, picture, 32.0)
+            ui::avatar_for(&m.name, m.worn.as_deref(), picture, 32.0)
                 .text_size(px(t::TEXT_XS))
                 .when(m.presence == "offline", |d| d.opacity(0.4)),
         )
@@ -9862,6 +9866,7 @@ fn spawn_session(
                                     level: 0.0,
                                     target: 0.0,
                                     avatar: m.avatar_file_id,
+                                    worn: m.avatar_worn,
                                     activity: m.activity,
                                     game: m.rich_activity,
                                     tier: m.identity_tier.unwrap_or_default(),

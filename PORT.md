@@ -32,8 +32,14 @@ here, ahead of everything else, against the TSX.
       member's `avatarWorn` code the way `decodeWorn` does. Gryt's own
       files under bun wrote 70 worn codes into `card_marks_fixtures.jsonl`,
       including short, padded, upper-case and broken ones. The Rust decodes
-      and draws every one the same. The faces in the app still draw the
-      name's owl, since nothing passes a member's code to `ui::avatar` yet.
+      and draws every one the same. The member list, the member card,
+      chat, voice tiles and the call capsule now draw the designed owl
+      first, then the picture, then the name's owl, as `resolveAvatarSrc`
+      does. `owl_avatar.rs` holds that order. Like Gryt's
+      `getSenderAvatarUrl`, chat takes the picture and the look from the
+      member list before the message. A webhook gets no owl. DMs, friends,
+      groups, calls, typing and your own face don't have a worn code to
+      pass yet. Built and tested, not shot yet.
       Servers are eggs in Gryt, which is the rail's row below.
 - [x] `ChatView` as a card: `--gryt-neutral-3` at `--gryt-radius-lg`. The
       old row's note said "on the page background: no card", which was
