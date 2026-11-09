@@ -2580,13 +2580,7 @@ fn row_inner(
         );
     }
 
-    // The column beside the avatar, or the whole row on a continuation.
-    let column = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w(px(0.0))
-        .children(first_in_group.then(|| {
+    let name_line = first_in_group.then(|| {
             div()
                 .flex()
                 .items_baseline()
@@ -2624,7 +2618,22 @@ fn row_inner(
                         .text_color(rgb(t::NEUTRAL_8))
                         .child("(edited)")
                 }))
-        }))
+        });
+    // `MessageContent`: the hover box wraps the content only, not the avatar
+    // or the name. 8px of padding and -8px of margin, so the text stays put and
+    // the highlight reaches into the gap.
+    let content = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .max_w_full()
+        .mx(px(-8.0))
+        .my(px(-2.0))
+        .p_2()
+        .rounded(px(t::RADIUS_MD + 8.0))
+        .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
+        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .child(toolbar)
         .children(reply_quote(&m, messages, &seen))
         .children(body)
         // A row around it, because the toggle is `inline-flex` and the column
@@ -2675,17 +2684,20 @@ fn row_inner(
                 .then(|| picker(&m.message_id, view, search, cx)),
         );
 
+    // The column beside the avatar, or the whole row on a continuation.
+    let column = div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .flex_1()
+        .min_w(px(0.0))
+        .children(name_line)
+        .child(content);
+
     let hovered = div()
-        .relative()
         .flex()
         .flex_col()
         .w_full()
-        .p_2()
-        .my(px(-2.0))
-        .rounded(px(t::RADIUS_MD + 8.0))
-        .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
-        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-        .child(toolbar)
         .child(
             div()
                 .flex()
