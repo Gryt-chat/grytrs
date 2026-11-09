@@ -108,25 +108,8 @@ fn policy_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `Switch`: 36 by 20, the knob 16 and shifted by 16 when on.
 fn switch(on: bool, busy: bool, cx: &mut Context<Client>) -> AnyElement {
-    let mut track = div()
-        .id("bot-policy")
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(36.0))
-        .h(px(20.0))
-        .rounded(px(10.0))
-        .p(px(2.0))
-        .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
-        .child(
-            div()
-                .size(px(16.0))
-                .rounded(px(8.0))
-                .bg(rgb(t::NEUTRAL_12))
-                .when(on, |d| d.ml(px(16.0))),
-        );
+    let mut track = ui::switch("bot-policy", on);
     if busy {
         return track.opacity(0.5).into_any_element();
     }

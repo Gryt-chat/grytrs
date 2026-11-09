@@ -291,26 +291,8 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     col.into_any_element()
 }
 
-/// `Switch`: 36 by 20, the knob 16 and shifted by 16 when on.
 fn switch(on: bool, cx: &mut Context<Client>) -> AnyElement {
-    div()
-        .id("invite-infinite")
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(36.0))
-        .h(px(20.0))
-        .rounded(px(10.0))
-        .p(px(2.0))
-        .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
-        .cursor_pointer()
-        .child(
-            div()
-                .size(px(16.0))
-                .rounded(px(8.0))
-                .bg(rgb(t::NEUTRAL_12))
-                .when(on, |d| d.ml(px(16.0))),
-        )
+    ui::switch("invite-infinite", on)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {

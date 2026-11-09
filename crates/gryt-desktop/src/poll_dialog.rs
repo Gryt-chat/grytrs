@@ -110,28 +110,8 @@ fn pill(
         .into_any_element()
 }
 
-/// `@gryt/ui`'s `Switch`, which nothing else here needs yet: a 44×24 track at
-/// the pill radius with a 20px knob, `--gryt-accent-9` when on.
 fn switch(id: &'static str, on: bool) -> AnyElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(44.0))
-        .h(px(24.0))
-        .px(px(2.0))
-        .rounded(px(t::RADIUS_CONTROL))
-        .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
-        .when(on, |d| d.justify_end())
-        .id(id)
-        .cursor_pointer()
-        .child(
-            div()
-                .size(px(20.0))
-                .rounded(px(10.0))
-                .bg(rgb(if on { t::ON_ACCENT } else { t::NEUTRAL_11 })),
-        )
-        .into_any_element()
+    crate::ui::switch(id, on).into_any_element()
 }
 
 /// One `.poll-dialog-toggle` row: the label and its hint on the left, the

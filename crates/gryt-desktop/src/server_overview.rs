@@ -251,24 +251,8 @@ fn switch_row(
         .gap_2()
         .when(!can_edit, |d| d.opacity(0.5))
         .child(
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .w(px(36.0))
-                .h(px(20.0))
-                .rounded(px(10.0))
-                .p(px(2.0))
-                .bg(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
-                .when(can_edit, |d| d.cursor_pointer())
-                .child(
-                    div()
-                        .size(px(16.0))
-                        .rounded(px(8.0))
-                        .bg(rgb(t::NEUTRAL_12))
-                        .when(on, |d| d.ml(px(16.0))),
-                )
+            crate::ui::switch(id, on)
+                .when(!can_edit, |d| d.cursor_default())
                 .when(can_edit, |d| {
                     d.on_mouse_down(
                         MouseButton::Left,
