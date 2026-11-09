@@ -1,65 +1,96 @@
-# Rune, and whether this POC should move to it
+# GPUI or Rune for this client
 
-Looked at 2026-11-09, because Sivert asked.
+Asked and answered 2026-11-09. **Stay on GPUI.** The reasons are below, and
+the one that would change it is named at the end.
 
-## What it is
+## What Rune is
 
 [Rune](https://github.com/anomalyco/rune) is a native GPU-rendered Rust UI
-framework for macOS, Windows, Linux and the web, from Anomaly — the team
-behind OpenCode. MIT, with its own renderer, text, layout and springs. It
-turned up in search about two days before this note, so it is days old in
-public.
+framework from Anomaly, the team behind OpenCode. MIT, its own renderer, built
+on wgpu and winit with Parley for text, Taffy for layout and AccessKit for the
+tree. It surfaced publicly about two days before this note. 5.2k stars, 1,704
+commits on `dev`, 150 open issues, no tagged release.
 
-It is pre-release. The README has you pin a git revision of the `dev` branch,
-which is the same arrangement this POC already has with GPUI. It does not
-take pull requests; contributors are asked to have their agent open an issue.
-Its roadmap names OpenCode Desktop as the flagship test.
+It is worth taking seriously for one reason: **every app runs headless**. The
+README says an agent can "render to PNG, dump the element tree and drive it
+with scripted input". That is a day of this port's work — `src/debug.rs`,
+`scripts/shot.ps1` and `scripts/gq.mjs` exist only because GPUI offers none of
+it.
 
-## Why it is worth a note rather than a shrug
+## The three things that decided it
 
-**Every Rune app can run headless.** An agent can render to PNG, dump the
-element tree and drive the app with scripted input.
+### 1. Rune's own plan does not claim Windows works
 
-That is the thing this port spent a day building by hand:
+The README says "macOS, Windows, Linux and the web". The PLAN puts the
+platform order at "macOS + Windows + Linux together (one wgpu backend) → web →
+iOS → Android", with macOS as the primary development target and Windows and
+Linux at milestone **M2**, using TSF for input on Windows.
 
-- `src/debug.rs` — a TCP line protocol on loopback, now about thirty commands,
-  so a screenshot can be set up without touching the mouse.
-- `scripts/shot.ps1` — `PrintWindow` with `PW_RENDERFULLCONTENT`, because a
-  GPU-drawn window captures black without that flag.
-- `scripts/gq.mjs` — the client for the first of those.
+Those two pages disagree, and the disagreement is not a detail here. Gryt has
+to run on all three — that is why Tauri was rejected — and this POC is being
+written on Windows. A framework whose own roadmap has not reached Windows is
+not a thing to port twenty-eight components onto.
 
-Every one of those exists because GPUI has no headless mode and no way to read
-the tree. Rune ships all three as the point of the framework. The `hover`
-command in `debug.rs` exists purely because a hover state cannot be captured
-any other way; a tree dump would make it unnecessary.
+### 2. No per-run text styling
 
-## Why not to move today
+This is the one that would hurt most. `markdown.rs` puts bold, italic,
+strikethrough, inline code, spoilers, links and mention pills **inside one
+wrapped paragraph**, through GPUI's `StyledText::with_highlights` and
+`with_font_family_overrides`. So does `format_bar.rs`, and so does every
+message on screen.
 
-- **Twenty-seven components are ported.** They are ported to GPUI's element
-  builder, its `list`/`ListState`, its `StyledText` with highlight ranges, its
-  `AssetSource`, its `EntityInputHandler`. The Gryt-side work — `theme.rs`,
-  `markdown.rs`, `emoji.rs`, `format_bar.rs`, and everything in `gryt-core` —
-  moves across unchanged. The drawing does not.
-- **GPUI's traps are now known and written down.** `GPUI.md` is nine of them,
-  each found by something looking wrong rather than by an error. Rune's list
-  is unwritten, and it would be found the same way, at the same cost.
-- **Days old.** GPUI is what Zed ships to users daily. That is not a small
-  difference for the one thing this POC is meant to answer, which is whether a
-  Rust client is a sensible thing to maintain.
+Rune names Parley, which can do rich text. But no per-run styling API appears
+on its README or PLAN, and the README's own example is a single run:
+`text(...).font(...).color(...)`. Until that exists, the entire message
+renderer would have to be rebuilt as a row of spans — and `GPUI.md` already
+records why that does not work: a row of spans breaks lines at span boundaries
+and nowhere else.
+
+### 3. It does not answer the three things GPUI cannot do
+
+That was the only honest reason to switch, and the answer is no:
+
+| | GPUI | Rune |
+|---|---|---|
+| Video and audio | no | a `NativeSurface` primitive and an `AVPlayerLayer` reference, both Apple. No Player API, no codecs, no audio named. There are `video-player` and `video-tiles` examples whose contents were not read. |
+| Web view for embeds | no | no. Rune draws its own interface; nothing describes a web view. |
+| AVIF | no | not mentioned anywhere. |
+
+So `MessageAttachment`, `ChatMediaPlayer`, `EmbedRenderers` and the AVIF wall
+stay exactly where they are either way.
+
+## What GPUI has that is easy to undervalue
+
+- **Zed ships it to users every day**, on macOS, Windows and Linux.
+- **Its traps are known and written down.** `GPUI.md` is nine of them, each
+  found by something looking wrong rather than by an error. Rune's list is
+  unwritten, and it would be found the same way, at the same cost.
+- **Text input works.** The composer is an `EntityInputHandler` with
+  selection, IME-aware ranges and clipboard. Rune lists IME as a top risk and
+  puts desktop IME at M2.
 
 ## What would change the answer
 
-The honest trigger is the stuff GPUI cannot do, which is already three rows in
-`PORT.md`:
+One thing: **a per-run styling API, on a Windows build that exists.** Those
+are both M2-or-later on Rune's own plan. When they land, the comparison is
+worth running again — and by then its headless mode will have a settled API
+rather than a sketched CLI, which is the part genuinely worth having.
 
-- no video or audio (`MessageAttachment`, `ChatMediaPlayer`)
-- no web view (`EmbedRenderers`: YouTube, Vimeo, Twitch, Spotify, and the
-  rest)
-- no AVIF (`findings/avif-avatars.md`)
+Nothing else moves it. Not the star count, and not the headless mode on its
+own: driving the window from a socket already works here, and `GPUI.md`
+documents the one real trick (`PrintWindow` with `PW_RENDERFULLCONTENT`, or a
+GPU window captures black).
 
-If Rune answers any of those, the comparison stops being about ergonomics. It
-is worth half an hour to check — and a half-hour spike against a framework
-that renders headless to PNG is cheap, which is itself the argument for it.
+## What is uncertain in the above
+
+The repo was read through its README, PLAN and the examples directory listing.
+`crates/rune/README.md`, `CHANGELOG.md` and the `video-player` example's own
+source were **not** read, and those are where video and image-format support
+would actually be settled. The README and the PLAN contradict each other on
+both Windows and headless, so the PLAN's milestones were taken as the more
+cautious reading.
+
+If this gets revisited, read those three files first.
 
 ## Not the same question as the dependency rule
 
