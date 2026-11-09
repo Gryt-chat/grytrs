@@ -1,0 +1,175 @@
+//! Custom and server emoji: the ones a server holds itself, as images rather
+//! than glyphs.
+//!
+//! `GET /api/emojis` answers `[{name, file_id}]` and needs no token — the
+//! web client's `fetchCustomEmojis` sends none — and
+//! `/api/emojis/img/:name` is the picture.
+//!
+//! What is not here: a custom emoji **inside a message**. `MarkdownRenderer`
+//! swaps `:name:` for an `<img>` in the middle of a line, and a GPUI text run
+//! takes no inline picture. A row of elements per line would do it and would
+//! break wrapping at every element boundary, which `GPUI.md` records as the
+//! reason the Markdown renderer is one text element per line in the first
+//! place. So a custom shortcode stays as `:name:` in a message, and the
+//! picker and the shortcode list are where they show.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// A server's list is small: a few hundred names at most.
+const CAP: usize = 512 * 1024;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Custom {
+    pub name: String,
+    /// `getCustomEmojiUrl`.
+    pub url: String,
+}
+
+type Held = Arc<Mutex<HashMap<String, Vec<Custom>>>>;
+
+pub struct Emojis {
+    held: Held,
+    asked: Mutex<HashSet<String>>,
+    tx: Sender<String>,
+}
+
+pub fn cache() -> &'static Emojis {
+    static EMOJIS: OnceLock<Emojis> = OnceLock::new();
+    EMOJIS.get_or_init(Emojis::new)
+}
+
+/// Percent-encoding for a name in a path. `EMOJI_NAME_RE` allows letters,
+/// digits and underscores, so this only ever has work to do on a name from an
+/// older server.
+fn escape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+impl Emojis {
+    fn new() -> Self {
+        let held: Held = Arc::new(Mutex::new(HashMap::new()));
+        let into = held.clone();
+        let (tx, rx) = channel::<String>();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime");
+            while let Ok(base) = rx.recv() {
+                let url = format!("{base}/api/emojis");
+                let got = rt.block_on(gryt_core::http::get(&url, CAP));
+                let list = match got {
+                    Ok(r) if r.status == 200 => {
+                        match serde_json::from_slice::<serde_json::Value>(&r.body) {
+                            Ok(serde_json::Value::Array(rows)) => rows
+                                .iter()
+                                .filter_map(|row| {
+                                    let name = row.get("name")?.as_str()?.to_string();
+                                    let url =
+                                        format!("{base}/api/emojis/img/{}", escape(&name));
+                                    Some(Custom { name, url })
+                                })
+                                .collect(),
+                            _ => {
+                                eprintln!("emoji    unreadable list from {url}");
+                                Vec::new()
+                            }
+                        }
+                    }
+                    Ok(r) => {
+                        // Keep the list we have, the way fetchCustomEmojis does.
+                        eprintln!("emoji    {} for {url}", r.status);
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("emoji    {e} for {url}");
+                        continue;
+                    }
+                };
+                into.lock().expect("emojis").insert(base, list);
+            }
+        });
+        Self { held, asked: Mutex::new(HashSet::new()), tx }
+    }
+
+    /// This server's custom emoji. The first call asks and answers empty, so
+    /// the picker draws what it has and a later frame has the rest.
+    pub fn get(&self, base: &str) -> Vec<Custom> {
+        if let Some(list) = self.held.lock().expect("emojis").get(base) {
+            return list.clone();
+        }
+        if base.is_empty() {
+            return Vec::new();
+        }
+        if self.asked.lock().expect("emojis").insert(base.to_string()) {
+            let _ = self.tx.send(base.to_string());
+        }
+        Vec::new()
+    }
+}
+
+/// `filterEmojiItems` over a custom list: the name is all there is to match
+/// on, since a custom emoji carries no tags or aliases.
+pub fn filter<'a>(list: &'a [Custom], query: &str) -> Vec<&'a Custom> {
+    if query.is_empty() {
+        return list.iter().collect();
+    }
+    let q = query.to_lowercase();
+    let mut prefix: Vec<&Custom> = Vec::new();
+    let mut substring: Vec<&Custom> = Vec::new();
+    for c in list {
+        let name = c.name.to_lowercase();
+        if name.starts_with(&q) {
+            prefix.push(c);
+        } else if name.contains(&q) {
+            substring.push(c);
+        }
+    }
+    prefix.extend(substring);
+    prefix
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom(name: &str) -> Custom {
+        Custom { name: name.into(), url: format!("http://x/api/emojis/img/{name}") }
+    }
+
+    #[test]
+    fn a_name_is_escaped_for_the_path() {
+        assert_eq!(escape("partyparrot"), "partyparrot");
+        assert_eq!(escape("party parrot"), "party%20parrot");
+        assert_eq!(escape("a/b"), "a%2Fb");
+    }
+
+    #[test]
+    fn the_name_is_all_there_is_to_match_on() {
+        let list = vec![custom("parrot"), custom("partyparrot"), custom("cat")];
+        let hits = filter(&list, "par");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].name, "parrot", "a prefix beats a substring");
+        // And a substring still matches.
+        let hits = filter(&list, "ypar");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "partyparrot");
+    }
+
+    #[test]
+    fn an_empty_query_is_the_whole_list() {
+        let list = vec![custom("a"), custom("b")];
+        assert_eq!(filter(&list, "").len(), 2);
+    }
+}

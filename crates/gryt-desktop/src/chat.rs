@@ -695,16 +695,43 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement
 /// The catalogue is `emoji.rs`, generated from the same `gemoji` dataset the
 /// TypeScript imports, so this offers the same 1870 in the same nine groups
 /// rather than a hand-picked few.
+/// A cell in the picker's grid: a glyph from the catalogue, or one of this
+/// server's own, which is a picture rather than a character.
+#[derive(Clone)]
+enum Cell {
+    Glyph(&'static crate::emoji::Emoji),
+    Custom(crate::custom_emoji::Custom),
+}
+
+impl Cell {
+    /// `pickedText`: `:name:` for this server's own, the character otherwise.
+    fn src(&self) -> String {
+        match self {
+            Cell::Glyph(e) => e.emoji.to_string(),
+            Cell::Custom(c) => format!(":{}:", c.name),
+        }
+    }
+}
+
 /// One cell in the picker's grid: 44px square at the pill radius, a 28px
-/// glyph, and the reaction it sends.
+/// glyph, and the reaction it sends. A custom one is a 28px picture in the
+/// same box, `h-7 w-7 object-contain` there.
 fn emoji_cell(
     n: usize,
-    item: &'static crate::emoji::Emoji,
+    item: &Cell,
     message: &str,
     cx: &mut Context<Client>,
 ) -> gpui::Stateful<gpui::Div> {
-    let src = item.emoji.to_string();
+    let src = item.src();
     let on = message.to_string();
+    let picture = match item {
+        Cell::Custom(c) => images::cache().get(&c.url),
+        Cell::Glyph(_) => None,
+    };
+    let glyph = match item {
+        Cell::Glyph(e) => Some(e.emoji),
+        Cell::Custom(_) => None,
+    };
     div()
         .id(("emoji", n as u64))
         .flex()
@@ -715,7 +742,12 @@ fn emoji_cell(
         .rounded(px(t::RADIUS_CONTROL))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .child(div().text_size(px(28.0)).child(src.clone()))
+        .children(glyph.map(|g| div().text_size(px(28.0)).child(g)))
+        .children(picture.map(|image| {
+            gpui::img(image)
+                .size(px(28.0))
+                .object_fit(gpui::ObjectFit::Contain)
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -733,23 +765,44 @@ fn picker(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let id = message_id.to_string();
-    let active = view.picker_group.min(crate::emoji::GROUPS.len().saturating_sub(1));
-    let group = &crate::emoji::GROUPS[active];
+    // `availableGroups` drops a group with nothing in it, which is what keeps
+    // "This server" out of the rail until the server has emoji of its own.
+    let customs = crate::custom_emoji::cache().get(&view.http_base());
+    let mut rail: Vec<(&str, &str)> = Vec::new();
+    if !customs.is_empty() {
+        rail.push(("This server", icons::SPARKLE_BOLD));
+    }
+    rail.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon)));
+    let active = view.picker_group.min(rail.len() - 1);
+    let shift = usize::from(!customs.is_empty());
     // `filterEmojiItems`: with a query the grid is the hits under one
     // heading, and the category rail stops deciding what is shown.
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
-    let items: Vec<&'static crate::emoji::Emoji> = if searching {
-        crate::emoji::search(&query, 0)
+    let items: Vec<Cell> = if searching {
+        // It runs over every available group, and this server's is the first
+        // of them, so its hits come before the catalogue's.
+        crate::custom_emoji::filter(&customs, &query)
+            .into_iter()
+            .cloned()
+            .map(Cell::Custom)
+            .chain(crate::emoji::search(&query, 0).into_iter().map(Cell::Glyph))
+            .collect()
+    } else if shift == 1 && active == 0 {
+        customs.iter().cloned().map(Cell::Custom).collect()
     } else {
-        group.items.iter().collect()
+        crate::emoji::GROUPS[active - shift]
+            .items
+            .iter()
+            .map(Cell::Glyph)
+            .collect()
     };
     // One group called "Search results" while there is a query, which is what
     // `visibleGroups` collapses to in `@gryt/ui`.
     let heading = if searching {
         "SEARCH RESULTS".to_string()
     } else {
-        group.label.to_uppercase()
+        rail[active].0.to_uppercase()
     };
 
     div()
@@ -793,8 +846,9 @@ fn picker(
                         .border_r_1()
                         .border_color(rgb(t::BORDER))
                         .overflow_y_scroll()
-                        .children(crate::emoji::GROUPS.iter().enumerate().map(|(i, g)| {
+                        .children(rail.iter().enumerate().map(|(i, (_, glyph))| {
                             let on = i == active;
+                            let glyph = *glyph;
                             div()
                                 .id(("emoji-cat", i as u64))
                                 .flex()
@@ -807,7 +861,7 @@ fn picker(
                                 .cursor_pointer()
                                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                                 .child(icons::icon(
-                                    g.icon,
+                                    glyph,
                                     20.0,
                                     if on { t::ACCENT_11 } else { t::MUTED },
                                 ))
@@ -862,7 +916,7 @@ fn picker(
                                 chunk
                                     .into_iter()
                                     .enumerate()
-                                    .map(|(col, item)| emoji_cell(row * 8 + col, item, &id, cx)),
+                                    .map(|(col, item)| emoji_cell(row * 8 + col, &item, &id, cx)),
                             )
                         })),
                 ),
@@ -882,7 +936,12 @@ fn picker(
                     div()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(format!("{} emoji", crate::emoji::total())),
+                        .child(if searching {
+                            let n = items.len();
+                            format!("{n} result{}", if n == 1 { "" } else { "s" })
+                        } else {
+                            format!("{} emoji", crate::emoji::total() + customs.len())
+                        }),
                 ),
         )
         .into_any_element()
@@ -3127,13 +3186,14 @@ fn emoji_suggestions(
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
-    let (hits, at) = {
+    let (customs, hits, at) = {
         let c = composer.read(cx);
-        (c.suggestions(), c.highlighted())
+        (c.custom_suggestions(), c.suggestions(), c.highlighted())
     };
-    if hits.is_empty() {
+    if customs.is_empty() && hits.is_empty() {
         return None;
     }
+    let offset = customs.len();
     let composer = composer.clone();
     Some(
         div()
@@ -3151,7 +3211,65 @@ fn emoji_suggestions(
             .border_1()
             .border_color(rgb(t::NEUTRAL_6))
             .shadow_lg()
+            // This server's own, with the chip that says so.
+            .children(customs.iter().enumerate().map(|(ix, hit)| {
+                let composer = composer.clone();
+                let picture = images::cache().get(&hit.url);
+                div()
+                    .id(("custom-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .children(picture.map(|image| {
+                                gpui::img(image)
+                                    .size(px(24.0))
+                                    .object_fit(gpui::ObjectFit::Contain)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(format!(":{}:", hit.name)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(t::RADIUS_SM))
+                            .bg(rgb(t::NEUTRAL_3))
+                            .text_size(px(10.0))
+                            .text_color(rgb(t::NEUTRAL_9))
+                            .child("custom"),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
             .children(hits.iter().enumerate().map(|(ix, hit)| {
+                let ix = ix + offset;
                 let composer = composer.clone();
                 div()
                     .id(("emoji-hit", ix as u64))

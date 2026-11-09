@@ -347,11 +347,32 @@ impl Composer {
         cx.notify();
     }
 
-    /// `EmojiAutocomplete`'s list. Eight, which is what the recents branch
-    /// asks for and about what fits above the field.
+    /// This server's own emoji, which come before the standard ones: that is
+    /// what `isCustom` sorts on in `searchEmojis`.
+    pub fn custom_suggestions(&self) -> Vec<crate::custom_emoji::Custom> {
+        let Some(q) = self.emoji_query() else {
+            return Vec::new();
+        };
+        let base = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.http_base()
+        };
+        let all = crate::custom_emoji::cache().get(&base);
+        crate::custom_emoji::filter(&all, &q.name)
+            .into_iter()
+            .take(8)
+            .cloned()
+            .collect()
+    }
+
+    /// `EmojiAutocomplete`'s list. Eight in all, the server's own first.
     pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
         match self.emoji_query() {
-            Some(q) => crate::emoji::autocomplete(&q.name, 8),
+            Some(q) => {
+                let room = 8usize.saturating_sub(self.custom_suggestions().len());
+                crate::emoji::autocomplete(&q.name, room)
+            }
             None => Vec::new(),
         }
     }
@@ -380,7 +401,7 @@ impl Composer {
         if mentions > 0 {
             return mentions;
         }
-        self.suggestions().len()
+        self.custom_suggestions().len() + self.suggestions().len()
     }
 
     /// The debug socket's way in, so the list can be driven without the
@@ -405,12 +426,22 @@ impl Composer {
     /// after it, because the next thing typed is a new word.
     pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(q) = self.emoji_query() else { return };
-        let hits = crate::emoji::autocomplete(&q.name, 8);
-        let Some(hit) = hits.get(at) else { return };
+        let customs = self.custom_suggestions();
+        // A custom emoji goes in as its shortcode: that is what it is on the
+        // wire, and what the renderer turns back into a picture.
+        let insert: String = if at < customs.len() {
+            format!(":{}:", customs[at].name)
+        } else {
+            let hits = crate::emoji::autocomplete(&q.name, 8 - customs.len());
+            match hits.get(at - customs.len()) {
+                Some(hit) => hit.emoji.to_string(),
+                None => return,
+            }
+        };
         let end = self.cursor();
         let mut next = self.content.to_string();
-        next.replace_range(q.start..end, hit.emoji);
-        let to = q.start + hit.emoji.len();
+        next.replace_range(q.start..end, &insert);
+        let to = q.start + insert.len();
         self.content = next.into();
         self.selected_range = to..to;
         self.marked_range = None;

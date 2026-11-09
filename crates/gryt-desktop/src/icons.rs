@@ -93,6 +93,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/smiley-wink-bold.svg", include_bytes!("../assets/icons/smiley-wink-bold.svg")),
     ("icons/smiley-wink-fill.svg", include_bytes!("../assets/icons/smiley-wink-fill.svg")),
     ("icons/soccer-ball-bold.svg", include_bytes!("../assets/icons/soccer-ball-bold.svg")),
+    ("icons/sparkle-bold.svg", include_bytes!("../assets/icons/sparkle-bold.svg")),
     ("icons/speaker-high-fill.svg", include_bytes!("../assets/icons/speaker-high-fill.svg")),
     ("icons/speaker-slash-fill.svg", include_bytes!("../assets/icons/speaker-slash-fill.svg")),
     ("icons/text-b-bold.svg", include_bytes!("../assets/icons/text-b-bold.svg")),
@@ -191,6 +192,7 @@ pub const SMILEY_BOLD: &str = "icons/smiley-bold.svg";
 pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";
 pub const SMILEY_WINK_FILL: &str = "icons/smiley-wink-fill.svg";
 pub const SOCCER_BALL_BOLD: &str = "icons/soccer-ball-bold.svg";
+pub const SPARKLE_BOLD: &str = "icons/sparkle-bold.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
 pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
 pub const TEXT_B_BOLD: &str = "icons/text-b-bold.svg";
