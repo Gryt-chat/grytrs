@@ -1934,10 +1934,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       tokens Gryt ships, and every CSS variable a theme turns into, with the
       scales and the motion and font overrides. `theme/motion.rs` is
       `motion.ts`. 32 rows from Gryt's own code match, the default dark and
-      light themes among them.
-      Not done: the theme format and its links in `theme.ts`, the presets,
-      and the pages. Nothing in the window reads these yet. Its colours are
-      still the constants in `theme.rs`.
+      light themes among them. `theme/document.rs` is `theme.ts`: a theme
+      as a document, and the link and JSON it travels as. It reads and
+      writes them the way Gryt does, down to a JSON key like `toString`
+      counting as a colour, because JS's `in` finds it on every object. 149
+      rows from Gryt's own file match: 54 links and JSON documents, 25
+      random themes encoded, read back and turned into variables, and the
+      small checks for names, hex and font stacks. `Number()`, `String()`
+      for numbers and `URLSearchParams` now live in Core's `js.rs`, where
+      the theme and the card share them.
+      Not done: the presets and the pages. Nothing in the window reads
+      these yet. Its colours are still the constants in `theme.rs`.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
