@@ -17,6 +17,8 @@ pub const NOTE_LABEL: &str = "Say who you are";
 pub const NOTE_PLACEHOLDER: &str = "Optional";
 pub const JOINED: &str = "Joined";
 pub const NO_ACCOUNT: &str = "No account needed";
+pub const JOINING: &str = "Joining\u{2026}";
+pub const ASKED: &str = "Asked. Somebody who runs this server has to let you in. It is in your server list now, marked as waiting, and opens on its own once they do. You can close this.";
 pub const ACCOUNT_REQUIRED: &str = "Account required";
 
 const DEFAULT_LEGACY_HOST: &str = "app.gryt.chat";
@@ -117,6 +119,32 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// `JoinOutcome`'s kinds for a join that didn't get in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Somebody has to let you in by hand. Not worth retrying.
+    ApprovalPending,
+    /// The server wants a code, or the one given was wrong.
+    InviteRequired,
+    AccountRequired,
+    Error,
+}
+
+/// `describeJoinError`. `connect_error` and `timeout` are this side's own.
+pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, String) {
+    let or = |fallback: &str| message.filter(|m| !m.is_empty()).unwrap_or(fallback).to_string();
+    match error {
+        "approval_pending" => (Refused::ApprovalPending, "Asked. Somebody who runs this server has to let you in. It is in your server list now and will open on its own once they do.".into()),
+        "invite_required" => (Refused::InviteRequired, or("This server is invite-only. Paste an invite code to join.")),
+        "invalid_invite" => (Refused::InviteRequired, or("Invalid invite code.")),
+        "identity_tier_refused" => (Refused::AccountRequired, "This server requires a Gryt account. Sign in from the menu at the bottom left, then try again.".into()),
+        "invite_rate_limited" | "rate_limited" => (Refused::Error, or("Too many attempts. Please wait and try again.")),
+        "connect_error" => (Refused::Error, or("Could not connect to the server. Check the address and your network.")),
+        "timeout" => (Refused::Error, or("Connection timed out. The server may be down or unreachable.")),
+        other => (Refused::Error, message.filter(|m| !m.is_empty()).map(str::to_string).unwrap_or_else(|| format!("Failed to join server: {other}"))),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
     /// Greyed, on the secondary tone.
@@ -189,6 +217,15 @@ mod tests {
         // No scheme, so not a link, and the address is what's before the slash.
         assert_eq!(p("gryt.chat/invite?host=x"), ("gryt.chat".into(), "".into()));
         assert_eq!(p("192.168.1.42:5001"), ("192.168.1.42:5001".into(), "".into()));
+    }
+
+    #[test]
+    fn join_errors() {
+        assert_eq!(describe_join_error("invite_required", Some("Invite required to join this server.")), (Refused::InviteRequired, "Invite required to join this server.".into()));
+        assert_eq!(describe_join_error("invalid_invite", None).0, Refused::InviteRequired);
+        assert_eq!(describe_join_error("approval_pending", Some("ignored")).0, Refused::ApprovalPending);
+        assert_eq!(describe_join_error("nope", None), (Refused::Error, "Failed to join server: nope".into()));
+        assert_eq!(describe_join_error("rate_limited", Some("")).1, "Too many attempts. Please wait and try again.");
     }
 
     #[test]

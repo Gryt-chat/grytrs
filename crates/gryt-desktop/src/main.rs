@@ -2854,10 +2854,15 @@ impl Client {
     /// with the invite when there is one, and the window on it. A host
     /// already in the rail is switched to rather than added twice.
     pub fn add_server(&mut self, host: &str, invite: Option<String>) {
+        let ix = self.add_server_quietly(host, invite);
+        self.switch_to(ix);
+    }
+
+    /// `addServer(…, false)`: in the rail, and the window stays where it is.
+    pub fn add_server_quietly(&mut self, host: &str, invite: Option<String>) -> usize {
         let host = gryt_core::invites::normalize_host(host);
         if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
-            self.switch_to(ix);
-            return;
+            return ix;
         }
         let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), ..Default::default() }));
         let (tx, rx) = unbounded_channel();
@@ -2874,7 +2879,13 @@ impl Client {
             tx.clone(),
         );
         self.servers.push(Server { host, shared, commands: tx });
-        self.switch_to(self.servers.len() - 1);
+        self.servers.len() - 1
+    }
+
+    /// The key every added server joins with. Started without `--secret`,
+    /// the first one made here is kept, so a join and its session match.
+    pub fn join_key(&mut self) -> String {
+        self.session.secret.get_or_insert_with(|| b64url(&Identity::generate().secret_bytes())).clone()
     }
 
     fn switch_to(&mut self, ix: usize) {
