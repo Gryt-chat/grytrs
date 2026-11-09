@@ -27,6 +27,7 @@ pub struct State {
 pub enum Severity {
     Info,
     Warning,
+    Error,
 }
 
 /// `Alert`: a tinted note at radius-surface, `px-4 py-3 text-sm`.
@@ -34,6 +35,7 @@ pub fn alert(severity: Severity, text: impl IntoElement) -> gpui::Div {
     let (border, bg, ink) = match severity {
         Severity::Info => (t::SECONDARY_6, t::SECONDARY_3, t::SECONDARY_11),
         Severity::Warning => (t::WARNING_6, t::WARNING_3, t::WARNING_11),
+        Severity::Error => (t::DANGER_6, t::DANGER_3, t::DANGER_11),
     };
     div()
         .px_4()
