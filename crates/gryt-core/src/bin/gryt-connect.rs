@@ -260,6 +260,13 @@ async fn main() {
             println!("voice    out: {why}");
             true
         }
+        Event::DeviceSwitch { message, new_device } => {
+            println!(
+                "voice    device switch: {message}{}",
+                new_device.map(|d| format!(" (now on {d})")).unwrap_or_default()
+            );
+            true
+        }
         Event::VoiceGranted(g) => {
             println!("voice    room {} at {}", g.room_id, g.sfu_url);
             // The join is async and this callback is not, so it goes to the

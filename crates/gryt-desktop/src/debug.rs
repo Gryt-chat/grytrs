@@ -43,6 +43,7 @@ pub enum Request {
     Ring(String),
     Bubble(String),
     Capsule,
+    Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
     NewChannel(String),
@@ -353,6 +354,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "bubble" => send(Request::Bubble(rest.trim().into())),
         // capsule: open or shut the rail capsule's card
         "capsule" => send(Request::Capsule),
+        // switched [other device]: the device-switch modal; `off` clears
+        "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
         "reorder" => match rest.split_whitespace().collect::<Vec<_>>()[..] {
             [active, over] => send(Request::Reorder {

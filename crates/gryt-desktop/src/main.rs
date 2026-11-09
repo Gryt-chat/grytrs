@@ -28,6 +28,7 @@ mod emoji_upload;
 mod emote_import;
 mod embeds;
 mod debug;
+mod device_switch;
 mod doctor;
 mod emoji;
 mod format_bar;
@@ -225,6 +226,9 @@ pub struct Shared {
     /// a press here, because a hover card over the rail needs somewhere to
     /// go when the pointer leaves and GPUI has no portal.
     pub capsule_card: bool,
+    /// `DeviceSwitchModal`: the server dropped this device from voice
+    /// because the same account joined somewhere else.
+    pub device_switch: Option<device_switch::Switch>,
     /// `IncomingCallCard`: the ring on screen, if there is one.
     pub ringing: Option<incoming_call::Ringing>,
     /// When this call came up, for the capsule's clock.
@@ -786,6 +790,17 @@ impl Client {
                 R::Grip => self.cycle_voice_stop(voice_view::ROOM),
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Switched(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.device_switch = (rest.trim() != "off").then(|| {
+                        device_switch::Switch {
+                            message: "Disconnected: you connected from another device."
+                                .into(),
+                            new_device: (!rest.trim().is_empty())
+                                .then(|| rest.trim().to_string()),
+                        }
+                    });
+                }
                 R::Bubble(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     let call = st.in_voice.clone().unwrap_or_default();
@@ -1546,6 +1561,10 @@ impl Client {
         if let Some(id) = channel {
             self.open_channel(&id);
         }
+    }
+
+    pub fn close_device_switch(&self) {
+        self.shared.lock().expect("ui state").device_switch = None;
     }
 
     pub fn answer_call(&self) {
@@ -4986,6 +5005,7 @@ impl Render for Client {
             .children(toasts::stack(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(incoming_call::card(&view, cx))
+            .children(device_switch::dialog(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
@@ -5506,6 +5526,15 @@ fn spawn_session(
                         Event::VoiceLeft(why) => {
                             st.in_voice = None;
                             st.status = format!("out of voice: {why}");
+                        }
+                        // Ahead of the three events that actually drop this
+                        // device, so the modal is up before the status line
+                        // says the server ended it.
+                        Event::DeviceSwitch { message, new_device } => {
+                            st.device_switch = Some(device_switch::Switch {
+                                message,
+                                new_device,
+                            });
                         }
                         Event::VoiceGranted(g) => {
                             st.status = format!("voice seat in {}", g.room_id);

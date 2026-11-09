@@ -20,6 +20,9 @@ pub mod events {
     pub const VOICE_ROOM_GRANTED: &str = "voice:room:granted";
     pub const VOICE_ROOM_ERROR: &str = "voice:room:error";
     pub const VOICE_ROOM_LEAVE: &str = "voice:room:leave";
+    /// Sent to the device being dropped, just before the three that actually
+    /// drop it. Only `type: "device_switch"` means anything to a client.
+    pub const VOICE_DEVICE_DISCONNECT: &str = "voice:device:disconnect";
     pub const VOICE_KICKED: &str = "voice:kicked";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 
