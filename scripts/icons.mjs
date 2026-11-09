@@ -139,6 +139,7 @@ const WANTED = [
   "Lock:fill",
   "Plus:bold",
   "Copy:bold",
+  "Info:bold",
   "TrashSimple:bold",
   "Camera:fill",
   "Link:fill",

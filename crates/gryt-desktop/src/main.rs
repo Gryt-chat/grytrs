@@ -58,6 +58,7 @@ mod previews;
 mod scope_picker;
 mod server_overview;
 mod role_editor;
+mod role_grid;
 mod server_roles;
 mod server_settings;
 mod sidebar_edit;
@@ -430,6 +431,16 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `RolePermissionGrid`: the role definitions it draws and saves from,
+    /// the permissions the server knows, a draft per role, and how many
+    /// saves are still out. Drafts aren't reset while any are.
+    pub role_defs: Vec<gryt_core::invites::Definition>,
+    pub role_catalogue: Vec<String>,
+    pub role_drafts: std::collections::HashMap<String, Vec<String>>,
+    pub role_saves: u32,
+    pub grid_query: String,
+    pub grid_compare: bool,
+    pub grid_pair: Option<(String, String)>,
     /// `ServerPermissionTemplatesTab`: the list, what the server lets a
     /// template set, the roles for the matrix's columns, and the template
     /// being edited. The draft is replaced, not merged, by a fresh list.
@@ -834,6 +845,8 @@ struct Client {
     /// against: the channel list's own scroller.
     channels: gpui::ScrollHandle,
     thread_scroll: gpui::ScrollHandle,
+    /// The server settings page, so the debug socket can scroll it.
+    settings_scroll: gpui::ScrollHandle,
     /// What `messages` has been told about, so the splice each frame is the
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
@@ -1117,6 +1130,31 @@ impl Client {
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Grid(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    match words[..] {
+                        ["fake"] => self.fake_grid(),
+                        ["compare", on] => self.set_grid_compare(on == "on"),
+                        ["pair", l, r] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.grid_pair = Some((l.to_string(), r.to_string()));
+                        }
+                        // The draft only: nothing is sent.
+                        ["tick", role, permission] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            let current = st.role_drafts.get(role).cloned().unwrap_or_default();
+                            let on = !current.iter().any(|p| p == permission);
+                            st.role_drafts.insert(
+                                role.to_string(),
+                                gryt_core::role_grid::with_permission(&current, permission, on),
+                            );
+                        }
+                        ["query", ref text @ ..] => {
+                            self.shared.lock().expect("ui state").grid_query = text.join(" ");
+                        }
+                        _ => println!("grid usage: fake|query|compare|pair|tick"),
+                    }
+                }
                 R::Templates(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
@@ -1261,6 +1299,11 @@ impl Client {
                 }
                 R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["close"] => self.close_server_settings(),
+                    // How far down the page is scrolled, in pixels.
+                    ["scroll", y] => {
+                        let y: f32 = y.parse().unwrap_or(0.0);
+                        self.settings_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));
+                    }
                     // The permission list this connection holds, so every
                     // rail state can be drawn on one dev server.
                     ["perms", ref names @ ..] => {
@@ -2915,6 +2958,7 @@ impl Client {
             "audit" => send(self, Command::ListAudit),
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
+            "role-editor" => send(self, Command::ListRoleDefinitions),
             "permission-templates" => {
                 send(self, Command::ListTemplates);
                 send(self, Command::ListRoleDefinitions);
@@ -3278,6 +3322,45 @@ impl Client {
         );
     }
 
+    /// `grid fake`: role definitions as a server would send them, for the
+    /// grid without `manage_roles` on the dev server.
+    fn fake_grid(&self) {
+        use gryt_core::invites::Definition;
+        let all: Vec<String> = gryt_core::permission_labels::LABELS.iter().map(|(id, _, _)| id.to_string()).collect();
+        let take = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let guest = take(&["read_messages", "add_reactions", "join_voice", "view_members"]);
+        let mut member = guest.clone();
+        member.extend(take(&["send_messages", "attach_files", "speak", "share_video", "share_screen", "change_nickname", "change_avatar", "create_invite", "send_direct_messages"]));
+        let mut trusted = member.clone();
+        trusted.extend(take(&["mention_everyone", "upload_avatar_image"]));
+        let mut moderator = trusted.clone();
+        moderator.extend(take(&["manage_messages", "kick_members", "ban_members", "mute_members", "view_bans", "view_reports"]));
+        let def = |id: &str, name: &str, rank: i64, color: Option<&str>, perms: Vec<String>| Definition {
+            id: id.into(),
+            name: name.into(),
+            rank,
+            permissions: perms,
+            color: color.map(String::from),
+            ..Definition::default()
+        };
+        let defs = vec![
+            def("owner", "Owner", 100, Some("#d67523"), all.clone()),
+            def("mod", "Moderator", 60, Some("#648eed"), moderator),
+            def("trusted", "Trusted", 45, Some("#4ea954"), trusted),
+            def("member", "Member", 40, None, member),
+            def("guest", "Guest", 10, None, guest),
+        ];
+        let mut st = self.shared.lock().expect("ui state");
+        st.role_catalogue = all;
+        st.role_drafts = defs.iter().map(|d| (d.id.clone(), d.permissions.clone())).collect();
+        let roles: Vec<gryt_core::role_grid::GridRole> = defs
+            .iter()
+            .map(|d| gryt_core::role_grid::GridRole { id: d.id.clone(), name: d.name.clone(), color: d.color.clone(), rank: d.rank, permissions: d.permissions.clone() })
+            .collect();
+        st.grid_pair = gryt_core::role_grid::default_pair(&roles, &[gryt_core::role_order::OWNER_ROLE]);
+        st.role_defs = defs;
+    }
+
     /// `tpl fake`: the templates tab without `manage_roles` on the server.
     fn fake_templates(&self) {
         use gryt_core::scope::{Effect, Rule};
@@ -3328,6 +3411,50 @@ impl Client {
             },
         ];
         st.tpl_saving = false;
+    }
+
+    /// One tick in the grid. It saves the whole role at once, from the
+    /// definition, so nothing else about the role is reset by it.
+    pub fn toggle_grid_cell(&self, role_id: &str, permission: &str) {
+        use gryt_core::role_grid as rg;
+        if gryt_core::role_order::read_only(role_id) {
+            return;
+        }
+        let payload = {
+            let mut st = self.shared.lock().expect("ui state");
+            let token = st.token.clone();
+            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
+                toasts::push(&mut st, toasts::line("grid", refused.text(), toasts::Tone::Bad, now_ms()));
+                return;
+            }
+            let Some(def) = st.role_defs.iter().find(|d| d.id == role_id).cloned() else {
+                return;
+            };
+            let current = st
+                .role_drafts
+                .get(role_id)
+                .cloned()
+                .unwrap_or_else(|| def.permissions.clone());
+            let on = !current.iter().any(|p| p == permission);
+            let next = rg::with_permission(&current, permission, on);
+            st.role_saves += 1;
+            st.role_drafts.insert(role_id.to_string(), next.clone());
+            rg::save_payload(&def, &next)
+        };
+        let _ = self.commands.send(Command::SaveRole(payload));
+    }
+
+    pub fn set_grid_compare(&self, on: bool) {
+        self.shared.lock().expect("ui state").grid_compare = on;
+    }
+
+    /// Picking either side of the comparison turns it on.
+    pub fn set_grid_side(&self, left: bool, role_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let (mut l, mut r) = st.grid_pair.clone().unwrap_or_default();
+        if left { l = role_id.to_string() } else { r = role_id.to_string() }
+        st.grid_pair = Some((l, r));
+        st.grid_compare = true;
     }
 
     /// The list and the role definitions together: the matrix needs both,
@@ -7599,7 +7726,7 @@ impl Render for Client {
             // another server moves.
             .children(new_message::dialog(&view, cx))
             // Both are above the card, since both are opened from one.
-            .children(server_settings::dialog(&view, &self.emoji_fields(), cx))
+            .children(server_settings::dialog(&view, &self.emoji_fields(), &self.settings_scroll, cx))
             .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
@@ -8244,7 +8371,43 @@ fn spawn_session(
                         Event::InviteRevoked { code, revoked } => {
                             gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
                         }
-                        Event::RoleDefinitions(defs) => {
+                        Event::RoleSaved => {
+                            st.role_saves = st.role_saves.saturating_sub(1);
+                            // The server answers with the saved role, and two
+                            // people can have this open, so ask for the list.
+                            if st.role_saves == 0 {
+                                let _ = auto_tx.send(Command::ListRoleDefinitions);
+                            }
+                        }
+                        Event::RoleDefinitions { roles: defs, permissions } => {
+                            if !permissions.is_empty() {
+                                st.role_catalogue = permissions;
+                            }
+                            // Not while a save is out: this list doesn't know
+                            // about it, and would untick it.
+                            if st.role_saves == 0 {
+                                st.role_drafts = defs
+                                    .iter()
+                                    .map(|d| (d.id.clone(), d.permissions.clone()))
+                                    .collect();
+                            }
+                            if st.grid_pair.is_none() {
+                                let roles: Vec<gryt_core::role_grid::GridRole> = defs
+                                    .iter()
+                                    .map(|d| gryt_core::role_grid::GridRole {
+                                        id: d.id.clone(),
+                                        name: d.name.clone(),
+                                        color: d.color.clone(),
+                                        rank: d.rank,
+                                        permissions: d.permissions.clone(),
+                                    })
+                                    .collect();
+                                st.grid_pair = gryt_core::role_grid::default_pair(
+                                    &roles,
+                                    &[gryt_core::role_order::OWNER_ROLE],
+                                );
+                            }
+                            st.role_defs = defs.clone();
                             st.invite_roles = gryt_core::invites::grantable(&defs);
                             st.tpl_roles = defs
                                 .iter()
@@ -8645,6 +8808,7 @@ fn main() {
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
                     thread_scroll: gpui::ScrollHandle::new(),
+                    settings_scroll: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     composer,

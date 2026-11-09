@@ -48,6 +48,10 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
     /// Hands a membership to another identity. Needs `replace_identity`.
+    /// A role and everything about it, every time. One tick is a whole save.
+    pub const SERVER_ROLE_DEFINITION_SAVE: &str = "server:roles:definitions:save";
+    /// Answers a save with the saved role, not a fresh list.
+    pub const SERVER_ROLE_DEFINITION_UPDATED: &str = "server:roles:definition:updated";
     pub const SERVER_PERMISSION_TEMPLATES_LIST: &str = "server:permissions:templates:list";
     pub const SERVER_PERMISSION_TEMPLATES: &str = "server:permissions:templates";
     pub const SERVER_PERMISSION_TEMPLATE_SAVE: &str = "server:permissions:template:save";

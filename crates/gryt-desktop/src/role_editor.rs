@@ -10,11 +10,12 @@
 //! written out: the server takes a colour-only save for it and refuses the
 //! rest.
 //!
-//! Three gaps. The grid of every role against every permission is
-//! `RolePermissionGrid` and has its own row. Dragging a role is `dnd-kit`
-//! there; `ranks_after_move` is ported and tested, and no row is draggable
-//! here yet. And the name field draws its text rather than taking the
-//! caret.
+//! `RolePermissionGrid` draws in its own Surface under the two columns.
+//!
+//! Gaps. Dragging a role is `dnd-kit` there; `ranks_after_move` is ported
+//! and tested, and no row is draggable here yet. The name field draws its
+//! text rather than taking the caret. The panel's mention, invite and
+//! auto-grant sections and "When somebody joins" aren't ported yet.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 
@@ -64,6 +65,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(list(view, &ordered, picked.as_deref(), cx))
                 .child(panel(view, picked.as_deref(), cx)),
         )
+        .child(crate::role_grid::section(view, cx))
         .into_any_element()
 }
 
@@ -263,22 +265,6 @@ fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
     )
     .child(label("Colour"))
     .child(swatches(role.color.as_deref(), cx))
-    .child(label("Permissions"))
-    .child(
-        // `RolePermissionGrid` is its own row.
-        div()
-            .w_full()
-            .rounded(px(t::RADIUS_MD))
-            .bg(rgb(t::NEUTRAL_3))
-            .px_3()
-            .py_2()
-            .text_size(px(t::TEXT_XS))
-            .text_color(rgb(t::NEUTRAL_10))
-            .child(format!(
-                "{} held. The grid is its own row.",
-                role.permissions.len()
-            )),
-    )
     .into_any_element()
 }
 

@@ -45,6 +45,7 @@ fn glyph(value: &str) -> &'static str {
 pub fn dialog(
     view: &Shared,
     emoji: &crate::emoji_upload::Fields<'_>,
+    scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     if !view.server_settings_open {
@@ -123,7 +124,7 @@ pub fn dialog(
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .child(rail(view, &tabs, open.map(|t| t.value), cx))
-                .child(page(view, known, open, emoji, cx)),
+                .child(page(view, known, open, emoji, scroll, cx)),
         );
     }
 
@@ -242,10 +243,12 @@ fn page(
     known: bool,
     open: Option<ss::Tab>,
     emoji: &crate::emoji_upload::Fields<'_>,
+    scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let mut page = div()
         .id("server-settings-page")
+        .track_scroll(scroll)
         .flex()
         .flex_col()
         .gap_3()
@@ -321,6 +324,12 @@ fn page(
             )
     }))
     .into_any_element()
+}
+
+/// How wide the page beside the rail is: the dialog, less its padding, the
+/// rail and the gap between them.
+pub fn page_width(view: &Shared) -> f32 {
+    ss::width(view.window_width() as f32) - 2.0 * 20.0 - RAIL - 16.0
 }
 
 /// The rail swaps for `SettingsPicker` below this width. Its row has not

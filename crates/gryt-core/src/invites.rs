@@ -557,6 +557,15 @@ pub struct Definition {
     pub rank: i64,
     #[serde(default)]
     pub permissions: Vec<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(rename = "autoGrantAfterDays", default)]
+    pub auto_grant_after_days: Option<i64>,
+    #[serde(rename = "autoGrantAfterMessages", default)]
+    pub auto_grant_after_messages: Option<i64>,
+    /// Absent from an older server, and then left out of a save too.
+    #[serde(default)]
+    pub mentionable: Option<bool>,
     #[serde(rename = "grantableByInvite", default)]
     pub grantable_by_invite: bool,
 }
