@@ -170,6 +170,7 @@ pub mod events {
     /// A message's attachments finished processing, or one was refused.
     pub const CHAT_ATTACHMENTS: &str = "chat:attachments";
     pub const TOKEN_ERROR: &str = "token:error";
+    pub const TOKEN_REVOKED: &str = "token:revoked";
     /// One account's messages and reactions handed to another.
     pub const CHAT_MERGE_USER: &str = "chat:merge_user";
     /// One account's messages dropped, and its reactions taken off everyone else's.

@@ -2416,7 +2416,18 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       when there's a refresh token. For `refresh_token_invalid`,
       `refresh_token_expired`, `membership_required` and `banned` the
       refresh token goes as well, with a toast, since sending it back would
-      loop. `token:revoked` and `token:invalid` aren't handled yet.
+      loop. `token:revoked` is handled with Gryt's `sessionRecovery.ts`, in
+      Core as `session_recovery.rs`. 353 steps over 60 runs match Gryt's own
+      `planRecovery`. After a revocation the port retries after 1, 2, 4, 8
+      and 16 seconds. It uses the refresh token, or a fresh join when there's
+      none or the reason is `identity_merged`. A sixth revocation within two
+      minutes of the fifth retry gives up. `signed_out_elsewhere` and
+      `user_token_version_mismatch` stop at once, with "Your session was
+      ended". The port doesn't write `markSignedOut` down, since it stores
+      nothing yet. So a reconnect or a restart signs back in, where Gryt
+      wouldn't. The desktop's copy of the access token and file key follows
+      `token:refreshed` now. It only took them at join, so after a refresh it
+      kept the old ones. `token:invalid` isn't handled yet.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the

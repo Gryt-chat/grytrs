@@ -364,6 +364,14 @@ async fn main() {
             println!("token    error{}: {}", if terminal { ", signed out" } else { "" }, message.as_deref().unwrap_or("-"));
             true
         }
+        Event::TokenRefreshed => {
+            println!("token    refreshed");
+            true
+        }
+        Event::Revoked { message, outcome } => {
+            println!("token    revoked, {outcome:?}: {}", message.as_deref().unwrap_or("-"));
+            true
+        }
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");
             true
