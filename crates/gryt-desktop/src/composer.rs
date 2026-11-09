@@ -120,7 +120,20 @@ pub struct Composer {
     /// Its own chrome, or none at all. A field inside a row that already
     /// draws a border draws no second one.
     bare: bool,
+    /// What Enter and Escape do in a `Role::Field` that wants them. The rename
+    /// box in `EmojiList` binds both; the picker's search box binds neither,
+    /// and a field with none falls back to doing nothing and to clearing.
+    pub keys: Option<(Keyed, Keyed)>,
 }
+
+/// A key a field's owner handles, given what is in the field.
+///
+/// It gets the text rather than the field, because the field is leased out
+/// while this runs and reading it back through its entity panics. For the
+/// same reason it must not update another entity synchronously — the owner
+/// is usually in the middle of its own update. Post a request and let the
+/// next frame act on it.
+pub type Keyed = std::rc::Rc<dyn Fn(&str)>;
 
 impl Composer {
     /// A plain field. `target` is still wanted, because the text handling
@@ -234,6 +247,7 @@ impl Composer {
             icon: None,
             bare: false,
             dismissed: None,
+            keys: None,
         }
     }
 
@@ -489,12 +503,28 @@ impl Composer {
         }
     }
 
+    /// Enter and Escape as the keymap would deliver them, so the debug socket
+    /// can exercise a field's own handlers rather than only its buttons.
+    pub fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(&Submit, window, cx);
+    }
+
+    pub fn cancel_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel(&Cancel, window, cx);
+    }
+
     /// Enter means four different things depending on what is open: a search
     /// while the search panel is up, an edit while a message is being
     /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
-        // A plain field submits nothing: whoever owns it reads the text.
+        // A plain field submits nothing: whoever owns it reads the text,
+        // unless it has asked for Enter.
         if self.role == Role::Field {
+            if let Some((enter, _)) = self.keys.clone() {
+                enter(&self.content);
+                // The handler posted a request, and a frame is what drains it.
+                cx.notify();
+            }
             return;
         }
         // Whichever list is up takes Enter, which is what both of them do
@@ -556,6 +586,11 @@ impl Composer {
     /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.role == Role::Field {
+            if let Some((_, escape)) = self.keys.clone() {
+                escape(&self.content);
+                cx.notify();
+                return;
+            }
             self.content = "".into();
             self.selected_range = 0..0;
             self.marked_range = None;

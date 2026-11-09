@@ -582,5 +582,10 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         Panel::Pins => Some(shell("Pinned", pins(view, cx), cx)),
         Panel::Search => Some(shell("Search", search(view, cx), cx)),
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
+        Panel::Emoji => Some(shell(
+            "Server emoji",
+            crate::emoji_list::pane(view, &this.emoji_name, cx),
+            cx,
+        )),
     }
 }

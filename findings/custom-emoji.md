@@ -77,3 +77,29 @@ takes no inline picture, and a row of elements per line breaks wrapping at
 every boundary (`GPUI.md` records that as the reason the Markdown renderer is one text element per line). So the port draws custom emoji in
 the picker and the shortcode list, and leaves `:name:` as text in the message
 itself.
+
+## The rename error line has no colour
+
+`EmojiList` draws the refusal under the box as `<span className="text-xs"
+style={{ lineHeight: 1.2 }}>`. No colour class, so it inherits `--gryt-text`
+and reads like the rest of the row rather than like an error. Every other
+refusal in the client is on `--gryt-danger-11`.
+
+The port matches it. Changing it is a one-line change in the real client, not
+here.
+
+## The client and the server word the rename refusal identically
+
+Both say `":name:" already exists.` — the box checks `existingNames` before
+sending, and the 409 carries the same sentence in `message`, which
+`handleRename` shows raw. So a name taken between the list loading and the
+save reads the same as one the box caught. Worth keeping that way if either
+side is reworded.
+
+## The server pushes when emoji change
+
+`broadcastCustomEmojisUpdate()` emits `server:emojis:updated` to
+`verifiedClients` after every upload, rename and delete. Nothing in the Rust
+port listens to it yet: it refetches after its own writes, so somebody else's
+change doesn't reach it until the list is asked for again. One socket event
+away from being right.

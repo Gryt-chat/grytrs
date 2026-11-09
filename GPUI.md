@@ -58,6 +58,19 @@ and this port counts lines, because the list asks for a height before layout.
 "cannot read while it is already being updated". Pass the state in as an
 argument instead.
 
+## A callback a child hands its parent cannot update the parent
+
+The same panic from one step further away. `EmojiList`'s rename box binds
+Enter, so the field holds a closure the owner gave it. Calling
+`owner.update(...)` from that closure panics with "cannot update
+gryt_desktop::Client while it is already being updated" whenever the owner is
+mid-update, which it is on every frame.
+
+What works: the closure posts on the channel the debug socket already uses,
+and the next frame acts on it. It also cannot read the field back through its
+own entity, because that one is leased while the handler runs — so the text
+goes in as an argument.
+
 ## `compute_runs` wants sorted, non-overlapping highlights
 
 `StyledText::with_highlights` walks the ranges forward. The Markdown parser

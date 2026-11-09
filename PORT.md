@@ -58,8 +58,21 @@ the size of the job is written down rather than discovered.
       Half blocked: inside a message a shortcode stays text, because a GPUI
       text run takes no inline picture. Most real custom emoji are AVIF too,
       which GPUI cannot decode — see `findings/custom-emoji.md`.
-- [ ] `EmojiList` — the upload, rename and delete page. Settings, not chat,
-      and it draws the custom emoji above.
+- [x] `EmojiList` — the rename and delete half. A 32px picture, the shortcode,
+      a pencil and a trash per row, "Delete all" at the top, and both
+      `ConfirmDialog`s. Rename checks the shape and the name being taken
+      before it sends, and Enter and Escape work in the box as well as the
+      two buttons. `DELETE` and `PATCH` go to the real routes with the
+      member's token.
+      It hangs off the side panel (`gq emoji list`), because the server
+      settings dialog it belongs in is not ported.
+      The upload half is not here: a drop zone, a staging list and the BetterTTV
+      and emoji.gg importers want a file picker and a multipart body, which is
+      its own row. Neither is the toast; errors go to stderr and the rename box
+      shows its own line.
+- [ ] `ServerEmojisTab` — the upload half: a drop zone, the staging list with
+      a name per file, and the BetterTTV and emoji.gg importers. Wants a file
+      picker, a multipart body and the progress socket.
 - [x] the picker's own search box. The composer grew a `Role`, so the same
       text handling draws `@gryt/ui`'s `TextField` as well as the chat editor.
       It takes the caret as the picker opens, which is `autoFocusSearch`.
