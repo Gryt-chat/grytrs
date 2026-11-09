@@ -96,7 +96,8 @@ const MAX_W: f32 = 350.0;
 /// The stack, bottom right, over every dialog and menu. Only the incoming
 /// call card is drawn after it.
 pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if view.toasts.is_empty() && view.game_prompts.is_empty() {
+    let update = crate::service_banner::update_toast(view, cx);
+    if view.toasts.is_empty() && view.game_prompts.is_empty() && update.is_none() {
         return None;
     }
     Some(
@@ -108,6 +109,7 @@ pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_col()
             .items_end()
             .gap_2()
+            .children(update)
             .children(view.game_prompts.iter().map(|(id, name)| game_prompt(id, name.as_deref(), cx)))
             .children(view.toasts.iter().map(|toast| one(toast, cx)))
             .into_any_element(),

@@ -1676,7 +1676,28 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       stick while you scroll, since GPUI has no sticky positioning. The pill
       column is sized from a table of label widths, not from the widest
       pill. The pills don't stack under 380px.
-- [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`
+- [x] `updateAnnouncement` and `serviceStatusBanner` as `update_toast.rs`
+      and `service_status.rs` in Core, and `service_banner.rs` in the
+      desktop crate. Core has the toast's state machine from
+      `updateToastState.ts`: Announced raises the toast, the other statuses
+      only move it along, and a dismissed one stays down until a retry. It
+      also has `serviceStatus.ts`'s picking of the newest live announcement,
+      the reach check and the choice of banner. The strip runs across the
+      top above the panels, tinted with the tone's 9 step at 10%, with its
+      glyph, the Status page link and a dismiss keyed on the text. The
+      toast has the version pill, the progress bar while it downloads, and
+      the subtitle with its action. 4 tests.
+      `node scripts/gq.mjs banner outage|warning|information <message>|unreachable|offline|off`
+      and `node scripts/gq.mjs update announce <v> [store|waiting]|download <pct>|ready|installing|failed|uptodate|off`.
+      Checked the unreachable and outage strips, and the toast downloading
+      and ready.
+      `browserBanner` only shows in a web browser, so the desktop app never
+      draws it, the same as Gryt's Electron build.
+      Blocked in part. Gryt only watches the status page for a signed-in
+      account or after a bad launch check, and the port has neither, so the
+      strip comes from the debug socket. There's no updater, so the toast
+      does too and its actions say they aren't ported. A dismissed strip
+      comes back on the next run, where Gryt keeps it in `localStorage`.
 - [ ] `InviteAcceptModal`, `leaveServer`, `discovery`
 
 ## Client — settings (52 components)

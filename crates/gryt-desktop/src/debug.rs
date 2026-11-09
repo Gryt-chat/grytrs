@@ -74,6 +74,8 @@ pub enum Request {
     Tour(String),
     Terms(String),
     WhatsNew(String),
+    Banner(String),
+    Update(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -575,6 +577,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "terms" => send(Request::Terms(rest.trim().into())),
         // whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off
         "whatsnew" => send(Request::WhatsNew(rest.trim().into())),
+        // banner outage|warning|information <message> | unreachable | offline | off
+        "banner" => send(Request::Banner(rest.trim().into())),
+        // update announce <v> [store|waiting] | download <pct> | ready | installing | failed | uptodate | off
+        "update" => send(Request::Update(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
