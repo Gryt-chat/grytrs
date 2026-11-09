@@ -293,8 +293,8 @@ here, ahead of everything else, against the TSX.
       `node scripts/gq.mjs game <app id> [name]` stands in for the scan.
       Blocked in part. The port has no process scan, and an answer isn't
       stored or shown on the card yet. Game icons are AVIF from the
-      rich-presence mirror, so they don't draw, which is the AVIF gap
-      `MessageAttachment` already has.
+      rich-presence mirror, so they don't draw. That's the same AVIF gap
+      `MessageAttachment` has.
 - [x] `ChatEditorBar` — the reply and editing banners over the composer.
       This port had invented them: the real ones are `6px 12px` on
       `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and
