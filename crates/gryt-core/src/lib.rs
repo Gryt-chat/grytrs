@@ -8,6 +8,8 @@ pub mod call_bubbles;
 pub mod call_clock;
 pub mod call_controls;
 pub mod channel_kind;
+pub mod contact_filter;
+pub mod contact_prefs;
 pub mod dm;
 pub mod dm_info;
 pub mod dm_rows;

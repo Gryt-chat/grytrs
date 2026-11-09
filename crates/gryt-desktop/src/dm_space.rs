@@ -102,6 +102,10 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .children(
             (!friends_tab && !listed.is_empty()).then(footer),
         )
+        // Under the footer, and outside the four panel states: what was held
+        // back is not a conversation, so it shows on the friends tab and on
+        // an empty list too.
+        .children(crate::filtered_contacts::strip(view, cx))
         .into_any_element()
 }
 

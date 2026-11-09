@@ -813,8 +813,45 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       none of, so it says what the real client says on a device with no
       archive — `findings/direct-messages.md` has why that is right rather
       than a stub.
-- [ ] `FriendsPanel`, `FilteredContacts`, `NewMessageDialog` — the three the
-      Messages column leaves holes for.
+- [x] `FilteredContacts`, with `contactFilter.ts`, `contactFilterStore.ts`
+      and `contactPrefs.ts` as `contact_filter.rs` and `contact_prefs.rs` in
+      Core. Three files PORT.md never listed, and the strip is useless
+      without them: it draws what the guard held back.
+      The guard is GRYT-1470's second check. The preferences go to the server
+      on connect and the server is meant to apply them; this runs anyway on
+      what the device knows, because a server that ignores them is the one it
+      exists for. `installContactGuard` wraps `onevent` there, so a failing
+      event reaches no listener — here it is one call at the top of the event
+      loop, and `true` is returned either way so the event is dropped rather
+      than the socket.
+      `direct_conversation_id` is the server's own derivation, sha256 over
+      the sorted pair joined by a ` `, first 32 hex. Pinned in a test
+      against values taken from `packages/server` through node, because it is
+      what makes `mismatch` possible: a `dm:opened` whose id does not derive
+      from the two of you is claiming a conversation that is not the one it
+      says.
+      Thirty-one tests. The flood window slides rather than resetting, a
+      stricter setting covers a conversation already open, the first `dm:list`
+      baselines and later ones do not, a ring from somebody who may not
+      message you cannot ring either, and a conversation and its messages are
+      one row while a call is its own.
+      The strip is `px-2 pb-2` with the toggle at `mt-2 px-2 py-1`: the word,
+      a hairline rule, the count at 70%, the caret. Open, the note and one
+      ghost row each — the name over what they did and which server — then
+      Clear. Under the footer and outside the four panel states, since what
+      was held back is not a conversation.
+      Checked on the dev server with `contact try <name>`, which pushes a
+      stranger's `chat:new` through the same path a real one takes: two held
+      back at the default of friends, four messages collapsed to one row with
+      a count, `contact messages everyone` letting the next one in with calls
+      staying at friends, and the sixth new conversation in the window
+      reading "in a burst" — `findings/contact-filter.md`.
+      One gap. Opening a row admits it and re-asks that server for its list,
+      which is right, but the ring half has no caller: `call:incoming` is a
+      debug verb here rather than an event.
+- [ ] `FriendsPanel` — the friends tab's own panel. 246 lines.
+- [ ] `NewMessageDialog` and `newMessageDialog.ts` — what the New button
+      opens. 431 lines.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`
