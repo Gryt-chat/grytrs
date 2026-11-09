@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod notify_prefs;
 mod user_menu;
 mod confirm_dialog;
 mod titlebar;
@@ -788,6 +789,8 @@ pub struct Shared {
     pub unread: std::collections::HashMap<String, usize>,
     /// `useMentionTracker`'s counts for this server.
     pub mentions: gryt_core::unread::Counts,
+    /// Every server in the rail, host and name, for pages that list them.
+    pub rail_servers: Vec<(String, String)>,
     /// Needed by the SFU's client_join, which wants both and neither is in
     /// the grant.
     pub server_id: String,
@@ -1329,6 +1332,19 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Notify(rest) => {
+                    use gryt_core::notification_prefs::{Level, Scope};
+                    let host = self.shared.lock().expect("ui state").host.clone();
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let mut p = notify_prefs::prefs();
+                    match words.as_slice() {
+                        ["global", l] => p.global = Level::parse(l).unwrap_or_default(),
+                        ["server", l] => p.set_level(&host, &Scope::Server, Level::parse(l)),
+                        ["channel", id, l] => p.set_level(&host, &Scope::Channel(id.to_string()), Level::parse(l)),
+                        ["folder", id, l] => p.set_level(&host, &Scope::Folder(id.to_string()), Level::parse(l)),
+                        _ => println!("notify   usage: global <l> | server <l> | channel|folder <id> <l>"),
+                    }
+                }
                 R::Mentions(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     if let [id, n] = rest.split_whitespace().collect::<Vec<_>>()[..] {
@@ -7400,6 +7416,7 @@ fn sidebar_row(
     open: &Option<String>,
     unread: &std::collections::HashMap<String, usize>,
     mentions: &gryt_core::unread::Counts,
+    muted: &[String],
     in_voice: &Option<String>,
     collapsed: &[String],
     cx: &mut Context<Client>,
@@ -7535,8 +7552,9 @@ fn sidebar_row(
             let voice = c.kind == "voice";
             // Unread only off the open channel; a mention shows even there,
             // since reading clears it rather than having it open.
-            let waiting = if selected { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
-            let named = mentions.get(&c.id).copied().unwrap_or(0);
+            let silent = muted.contains(&c.id);
+            let waiting = if selected || silent { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
+            let named = if silent { 0 } else { mentions.get(&c.id).copied().unwrap_or(0) };
             let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
             // `rowLabel`: a channel row is named by its channel.
@@ -7647,6 +7665,7 @@ fn sidebar(
     let open = view.open.clone();
     let unread = view.unread.clone();
     let mentions = view.mentions.clone();
+    let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
     let in_voice = view.in_voice.clone();
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
@@ -7740,7 +7759,7 @@ fn sidebar(
                 .px(px(6.0))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    sidebar_row(n, &row, &channels, &open, &unread, &mentions, &in_voice, &collapsed, cx)
+                    sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx)
                 })),
                 )
                 .children(pill_above)
@@ -8891,14 +8910,22 @@ impl Render for Client {
                 let st = s.shared.lock().expect("ui state");
                 RailItem {
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
-                    unread: st.unread.values().sum(),
-                    mentions: st.mentions.values().sum(),
+                    // Muted conversations stay out of the rail (GRYT-1465).
+                    unread: notify_prefs::visible_sum(&st, &st.unread),
+                    mentions: notify_prefs::visible_sum(&st, &st.mentions),
                     failed: st.link == gryt_core::server_ring::Link::Down,
                     link: st.link,
                 }
             })
             .collect();
         let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+        {
+            let rail: Vec<(String, String)> = hosts.iter().cloned().zip(items.iter().map(|i| i.name.clone())).collect();
+            let mut st = self.shared.lock().expect("ui state");
+            if st.rail_servers != rail {
+                st.rail_servers = rail;
+            }
+        }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
         let rail = server_rail(
             &items,
