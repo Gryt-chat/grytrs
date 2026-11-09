@@ -1600,7 +1600,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The emoji are four fixed ones from the SAS list. The code has no
       letter spacing, since GPUI has no tracking. Progress with no total
       sits at a third where Gryt's slides.
-- [ ] `AuthLoadingOverlay`, `welcome`, `OnboardingTour`, `TourCursor`
+- [x] `AuthLoadingOverlay` and `welcome` as `first_run.rs` in Core and in
+      the desktop crate, with Gryt's `logo.svg` copied into the assets. The
+      splash covers the window on `--gryt-bg`. It shows the wordmark and the
+      48px owl, a 168px hairline with a runner crossing it every 1.4
+      seconds, and one line under it. That line turns into the slow one
+      after 5 seconds, or names the account service when it's down or
+      you're offline. The welcome is 27rem: Sivert's message in a bubble,
+      the two buttons, and the link to another device, which opens the
+      linking dialog. 1 test.
+      `node scripts/gq.mjs firstrun splash [slow|down|offline]|welcome|off`.
+      Checked the welcome and the splash with accounts down and with the
+      runner moving.
+      `Dialog.Popup`'s 16px gap between children was missing from the
+      shared popup. It's in now, so the identity, pairing and linking
+      dialogs got it too.
+      Blocked in part. There's no account sign-in to wait for and no stored
+      setting for having seen the welcome, so both open from the debug
+      socket. Show me around says the tour isn't ported. The splash line
+      swaps where Gryt crossfades it, and it doesn't fade out. The Norway
+      flag shows as the letters NO, since Windows has no flag emoji.
+- [ ] `OnboardingTour`, `TourCursor` and the tour's `steps.ts`
 - [ ] `termsPrompt`, `vaultUpgradePrompt`, `whatsNew`, `WhatsNewDialog`
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`
 - [ ] `InviteAcceptModal`, `leaveServer`, `discovery`

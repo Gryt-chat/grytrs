@@ -55,6 +55,7 @@ mod forum_tags;
 mod identity_prompts;
 mod pairing;
 mod linking;
+mod first_run;
 mod images;
 mod notices;
 mod states;
@@ -522,6 +523,7 @@ pub struct Shared {
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
     pub linking: linking::State,
+    pub first_run: first_run::State,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1240,6 +1242,26 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::FirstRun(rest) => {
+                    use gryt_core::first_run::Reach;
+                    let now = now_ms();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "splash" => {
+                            let since = if arg == "slow" { now - gryt_core::first_run::SLOW_AFTER_MS } else { now };
+                            let reach = match arg {
+                                "down" => Some(Reach::Unreachable),
+                                "offline" => Some(Reach::Offline),
+                                _ => None,
+                            };
+                            st.first_run.splash = Some((since, reach));
+                        }
+                        "welcome" => st.first_run.welcome = true,
+                        "off" => st.first_run = first_run::State::default(),
+                        _ => println!("firstrun usage: firstrun splash [slow|down|offline] | welcome | off"),
+                    }
+                }
                 R::Link(rest) => {
                     use linking::{Approver, Device, NewDevice};
                     let now = now_ms();
@@ -8730,6 +8752,7 @@ impl Render for Client {
             .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            .children(first_run::welcome(&view, cx))
             .children(linking::link(&view, cx))
             .children(linking::approve(&view, &self.approve_code.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
@@ -8738,6 +8761,8 @@ impl Render for Client {
             // One rung over the toasts, which share this corner: one covered
             // Decline in testing (GRYT-1759).
             .children(incoming_call::card(&view, cx))
+            // `--gryt-z-splash`: over everything, toasts and calls included.
+            .children(first_run::splash(&view))
     }
 }
 

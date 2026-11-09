@@ -19,10 +19,13 @@ pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement 
         .into_any_element()
 }
 
+/// `Dialog.Popup`: a column with 16px between its children, on top of
+/// whatever margins they carry.
 pub(crate) fn popup(width: f32) -> gpui::Div {
     div()
         .flex()
         .flex_col()
+        .gap_4()
         .w(px(width))
         .max_w_full()
         .p(px(20.0))
