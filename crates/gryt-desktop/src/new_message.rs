@@ -285,7 +285,7 @@ fn chip(c: &Candidate, cx: &mut Context<Client>) -> AnyElement {
                 .bg(rgb(t::tile_colour(&c.server_user_id)))
                 .text_size(px(10.0))
                 .text_color(rgb(t::ON_ACCENT))
-                .child(t::initial(&c.nickname)),
+                .child(crate::ui::owl_fill(&c.nickname)),
         )
         .child(emoji::shortcodes(&c.nickname).to_string())
         .child(
@@ -367,7 +367,7 @@ fn face(view: &Shared, c: &Candidate) -> AnyElement {
             .bg(rgb(t::tile_colour(&c.server_user_id)))
             .text_size(px(FACE * 0.4))
             .text_color(rgb(t::ON_ACCENT))
-            .child(t::initial(&c.nickname))
+            .child(crate::ui::owl_fill(&c.nickname))
             .into_any_element(),
     };
     div()

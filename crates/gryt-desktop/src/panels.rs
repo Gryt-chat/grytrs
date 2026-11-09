@@ -245,7 +245,7 @@ fn search(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child(
                             ui::avatar_frame(32.0)
                                 .text_size(px(t::TEXT_XS))
-                                .child(t::initial(&who)),
+                                .child(crate::ui::owl_fill(&who)),
                         )
                         .child(
                             div()

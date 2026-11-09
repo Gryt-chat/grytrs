@@ -69,7 +69,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                 .bg(rgb(t::tile_colour(&call.from_id)))
                                 .text_size(px(AVATAR * 0.4))
                                 .text_color(rgb(t::ON_ACCENT))
-                                .child(t::initial(&call.from_nickname))
+                                .child(crate::ui::owl_fill(&call.from_nickname))
                                 .into_any_element(),
                         },
                     )

@@ -77,6 +77,7 @@ mod moderation;
 mod mobile_sheet;
 mod new_message;
 mod mention_bar;
+mod owls;
 mod panels;
 mod theme;
 mod thread_panel;
@@ -153,11 +154,6 @@ fn bind_keys(cx: &mut App) {
 /// the same number.
 const SIDEBAR_WIDTH: f32 = 200.0;
 
-const AVATAR: f32 = 32.0;
-/// How far past the avatar the member list's disc reaches at full volume.
-/// `SpeakingHalo` is sized by its caller; the member row gives it the
-/// avatar's box plus this.
-const HALO_MAX: f32 = 14.0;
 const ROW_H: f32 = 52.0;
 const PAGE: u32 = 50;
 
@@ -7625,7 +7621,7 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                                     .border_color(rgb(t::SURFACE))
                                     .text_size(px(18.0))
                                     .text_color(rgb(t::TEXT))
-                                    .child(t::initial(&row.name))
+                                    .child(crate::ui::owl_fill(&row.name))
                                     .into_any_element(),
                             }),
                     )
@@ -7963,7 +7959,6 @@ fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
 fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let id = m.id.clone();
     let open = view.card.as_deref() == Some(m.id.as_str());
-    let halo = m.level > 0.25;
     let picture = view
         .avatar_url(&m.id)
         .and_then(|url| images::cache().get(&url));
@@ -7979,32 +7974,12 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-        // `connectedUser.tsx` draws the same halo in the sidebar row. The
-        // disc is sized against `HALO_MAX` past the avatar rather than the
-        // avatar itself, because a row is 24px and a tile is up to 192.
+        // `Avatar size="small"`, at 0.4 when offline. The member list has no
+        // speaking halo; that's the voice channel's rows and tiles.
         .child(
-            div()
-                .relative()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(t::AVATAR_SM + HALO_MAX))
-                .child(voice_view::halo(&m.id, m.level, t::AVATAR_SM + HALO_MAX))
-                .child(match picture {
-                    Some(image) => gpui::img(image)
-                        .flex_none()
-                        .size(px(t::AVATAR_SM))
-                        .rounded(px(t::RADIUS_FULL))
-                        .border_1()
-                        .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
-                        .into_any_element(),
-                    None => ui::avatar_frame(t::AVATAR_SM)
-                        .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
-                        .text_size(px(t::TEXT_XS))
-                        .child(t::initial(&m.name))
-                        .into_any_element(),
-                }),
+            ui::avatar(&m.name, picture, 32.0)
+                .text_size(px(t::TEXT_XS))
+                .when(m.presence == "offline", |d| d.opacity(0.4)),
         )
         .child(
             div()
@@ -8019,7 +7994,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                         .items_baseline()
                         .gap(px(2.0))
                         .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(if halo { t::ACCENT_11 } else { t::TEXT }))
+                        .text_color(rgb(t::TEXT))
                         .child(m.name.clone())
                         .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, t::TEXT_SM))),
                 )
