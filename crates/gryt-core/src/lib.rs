@@ -87,6 +87,7 @@ pub mod planets_data;
 pub mod qr;
 pub mod terms;
 pub mod theme;
+pub mod token_refresh;
 pub mod tour;
 pub mod update_toast;
 pub mod user_settings;

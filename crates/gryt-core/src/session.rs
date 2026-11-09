@@ -232,6 +232,10 @@ pub enum Event {
 /// holds the access token.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    /// `token:refresh`, as Gryt's per-server timer sends it: the refresh token if
+    /// there is one, else the access token. Gryt's third branch is its invite
+    /// rejoin; here the join handshake does that, so with neither it sends nothing.
+    RefreshToken,
     FetchHistory { conversation_id: String, limit: u32 },
     /// Older than a message id, for scrollback.
     FetchBefore { conversation_id: String, limit: u32, before: String },
@@ -743,6 +747,16 @@ impl Session {
                 )))
             }
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
+            Command::RefreshToken => {
+                let refresh = self.refresh_token.as_deref().filter(|t| !t.is_empty());
+                let access = self.access_token.as_deref().filter(|t| !t.is_empty());
+                let payload = match (refresh, access) {
+                    (Some(t), _) => json!({ "refreshToken": t }),
+                    (None, Some(t)) => json!({ "accessToken": t }),
+                    (None, None) => return None,
+                };
+                Some(Action::Send(socketio::encode_event(events::TOKEN_REFRESH, &[payload])))
+            }
             Command::Deliver(event) => Some(Action::Event(*event)),
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
@@ -2025,6 +2039,19 @@ mod tests {
         let out = s.on_frame(r#"42["server:challenge",{"nonce":"n"}]"#);
         assert_eq!(s.state(), State::Failed);
         assert!(matches!(events(&out)[0], Event::Refused(_, _)));
+    }
+
+    #[test]
+    fn a_refresh_sends_the_refresh_token_then_the_access_token() {
+        let mut s = session();
+        assert!(s.apply(Command::RefreshToken).is_none());
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["token:refresh",{"refreshToken":"rt"}]"#);
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["token:refresh",{"accessToken":"at"}]"#);
     }
 
     #[test]
