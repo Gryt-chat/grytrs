@@ -23,6 +23,8 @@ const OUT = path.join(import.meta.dirname, "..", "crates", "gryt-desktop", "asse
 /** The icons the ported components name, as `Icon:weight`. */
 const WANTED = [
   "ChatsTeardrop:fill",
+  "CornersOut:fill",
+  "CornersIn:fill",
   "ChatTeardropText:fill",
   "ChatTeardropDots:fill",
   "SpeakerHigh:fill",

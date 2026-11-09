@@ -8,11 +8,16 @@
 //! not wired, so the speaking halos run off voice.rs's synthetic feeder at its
 //! real 20Hz. There is no composer yet: this reads.
 
+// `debug.rs` builds the whole shared state as one `json!` literal, and the
+// default 128 steps ran out as the state grew.
+#![recursion_limit = "256"]
+
 mod chat;
 mod composer;
 mod icons;
 mod ui;
 mod voice_layout;
+mod voice_view;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
@@ -195,6 +200,16 @@ pub struct Shared {
     /// field rather than `menu`'s, because the two draw different items and a
     /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
+    /// `voiceGrip`: where the call panel's grip has put it.
+    pub voice_stop: gryt_core::voice_grip::Stop,
+    /// How long this window has been the only one in the call, in whole
+    /// seconds, or `None` when it is not alone. `useAloneInCall`'s interval.
+    pub alone_since: Option<i64>,
+    /// What the warning bar shows, or `None` while there is nothing to say.
+    pub alone_countdown: Option<i64>,
+    /// What the SFU said its own timeout is. Zero means it does not end calls
+    /// at all, and nothing said falls back to `ALONE_SECONDS`.
+    pub alone_seconds: Option<i64>,
     /// `react-hot-toast`'s stack, bottom right.
     pub toasts: Vec<toasts::Toast>,
     /// `hiddenConversations`: what this device holds back from the Messages
@@ -726,6 +741,22 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::Fake(rest) => {
+                    let mut parts = rest.split_whitespace();
+                    let count: usize =
+                        parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    let muted: usize =
+                        parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    self.set_fake_participants(count, muted);
+                }
+                R::Grip => self.cycle_voice_stop(voice_view::ROOM),
+                R::Alone(rest) => {
+                    let secs: Option<i64> = rest.trim().parse().ok();
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.alone_seconds = secs;
+                    st.alone_since = None;
+                    st.alone_countdown = None;
+                }
                 R::MarkRead(what) => {
                     let scope = if what.trim() == "server" {
                         Some(gryt_core::mark_read::Scope::Server)
@@ -1104,6 +1135,7 @@ impl Client {
                 toasts::expire(&mut st, now_ms());
             }
         }
+        self.tick_alone();
         let mut levels: Vec<f32> = Vec::new();
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             // Route >= 0 is the engine saying one of the offered addresses
@@ -1302,6 +1334,89 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.menu = None;
         st.row_menu = Some(open);
+    }
+
+    /// `fakeParticipantOptionsFromSettings`, as the Developer panel builds
+    /// it. The rows go in the member list in voice, which is where the grid
+    /// reads them from, and nothing is sent to the server.
+    pub fn set_fake_participants(&self, count: usize, muted: usize) {
+        use gryt_core::fake_participants as fake;
+        let mut st = self.shared.lock().expect("ui state");
+        st.members.retain(|m| !m.id.starts_with("fake-"));
+        let Some(o) = fake::options(count, 0, muted, false, false, true) else {
+            return;
+        };
+        for ix in 0..o.count {
+            st.members.push(Row {
+                id: fake::participant_id(ix),
+                name: fake::participant_name(ix).to_string(),
+                tag: None,
+                role: "member".into(),
+                presence: "in_voice".into(),
+                // Everyone who is not muted talks on and off; the level is
+                // stepped by index rather than driven, so a shot is stable.
+                level: if ix < o.muted { 0.0 } else { ((ix % 3) as f32) * 0.2 },
+                target: 0.0,
+                avatar: None,
+                activity: None,
+                game: None,
+            });
+        }
+    }
+
+    pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
+        self.shared.lock().expect("ui state").voice_stop = stop;
+    }
+
+    /// The grip's click, which is the only way to this in the port so far:
+    /// hidden, preset 1, preset 2, full, hidden.
+    pub fn cycle_voice_stop(&self, room: i64) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.voice_stop = gryt_core::voice_grip::next_stop(st.voice_stop, room);
+    }
+
+    /// `stay`. Back to zero, not to the start of the warning window: the SFU
+    /// restarts its whole clock on `still_here`, so a countdown that
+    /// reappeared would count to nothing.
+    pub fn stay_in_call(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.alone_since.is_some() {
+            st.alone_since = Some(now_ms());
+            st.alone_countdown = None;
+        }
+    }
+
+    /// `useAloneInCall`'s effect and interval in one, run off the frame
+    /// clock. Hanging up is done here rather than inside the count, so the
+    /// frame that drew "0s" has already gone out.
+    fn tick_alone(&mut self) {
+        use gryt_core::voice_call::{call_countdown, ALONE_SECONDS};
+        let (ended, alone_now) = {
+            let mut st = self.shared.lock().expect("ui state");
+            // A call, not a voice channel. A channel is never ended for being
+            // quiet, which is why this counts people rather than seats.
+            let in_call = st.in_voice.is_some();
+            let others = st
+                .members
+                .iter()
+                .filter(|m| m.presence == "in_voice" && m.id != st.me)
+                .count();
+            let alone = in_call && others == 0;
+            if !alone {
+                st.alone_since = None;
+                st.alone_countdown = None;
+                (false, false)
+            } else {
+                let since = *st.alone_since.get_or_insert_with(now_ms);
+                let limit = st.alone_seconds.unwrap_or(ALONE_SECONDS);
+                let count = call_countdown((now_ms() - since) / 1000, limit);
+                st.alone_countdown = count.seconds_left;
+                (count.ended, true)
+            }
+        };
+        if ended && alone_now {
+            self.leave_voice();
+        }
     }
 
     pub fn close_row_menu(&self) {
@@ -4527,6 +4642,11 @@ impl Render for Client {
             self.new_below = 0;
         }
 
+        let voice_panel = voice_view::panel(
+            &view,
+            gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32,
+            cx,
+        );
         let panel = panels::pane(self, &view, cx);
         let chat = chat::pane(
             &view,
@@ -4588,6 +4708,10 @@ impl Render for Client {
                 Some(state) => vec![state],
                 None => vec![
                     sidebar(&view, self.channels.clone(), cx).into_any_element(),
+                    // Left of the chat, the way `serverView` lays the middle
+                    // out: the call panel, then the chat it shares the row
+                    // with.
+                    voice_panel.unwrap_or_else(|| div().into_any_element()),
                     div()
                         .relative()
                         .flex()

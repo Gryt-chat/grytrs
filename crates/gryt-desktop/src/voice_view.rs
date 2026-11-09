@@ -1,0 +1,523 @@
+//! `VoiceView.tsx`: the call panel, which is what the voice view actually is.
+//!
+//! This port drew the tiles as a band above the chat. The real one is a panel
+//! beside it, at a width the grip sets, with its own header and its own
+//! controls floating over the grid. The band was the grid with nothing around
+//! it, so the panel is this row and the band is gone.
+//!
+//! Geometry. The panel is `--gryt-neutral-3` at `--gryt-radius-lg` with
+//! `p-3`. The header is `h-10 shrink-0 items-baseline gap-2.5 px-2 pt-2`,
+//! with the channel name at 17px weight 800 and the count at 13px on
+//! `--gryt-muted`, then the text-chat button on the end. The alone-in-call
+//! bar is `mb-2 px-3 py-2 text-xs` on `--gryt-neutral-4` under
+//! `--gryt-neutral-11`, with Stay in the call on the right. The grid takes
+//! `GRID_PADDING` all round and `CONTROLS_HEIGHT` at the bottom, because the
+//! bar floats over it and a full-height tile would put a name behind the mute
+//! button. The bar itself reaches 12px past the panel's padding on each side,
+//! since at preset 1 it needs 334 of its 352.
+//!
+//! Four things are not here, each with a row of its own. The bento rule is
+//! the default tile layout and `lib/bentoLayout.ts` has not been ported, so
+//! this draws the `meet` grid the port already had — `findings/voice-view.md`
+//! has what that means. `FocusedVideoView`, screen shares and the dnd-kit
+//! reordering are their own rows. And `Controls` is `packages/webRTC`'s, so
+//! the bar here carries the three buttons this client already has rather than
+//! the camera and share controls.
+
+use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+
+use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
+
+/// A row the panel draws a tile for.
+struct Tile {
+    id: String,
+    name: String,
+    level: f32,
+}
+
+pub fn panel(view: &Shared, width: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let open = view.open.as_deref()?;
+    let channel = view.channels.iter().find(|c| c.id == open)?;
+    if channel.kind != "voice" {
+        return None;
+    }
+    let here: Vec<Tile> = view
+        .members
+        .iter()
+        .filter(|m| m.presence == "in_voice")
+        .map(|m| Tile { id: m.id.clone(), name: m.name.clone(), level: m.level })
+        .collect();
+    let connected = view.in_voice.as_deref() == Some(open);
+
+    // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
+    // nobody to draw but are about to.
+    let body = if here.is_empty() && connected {
+        crate::skeletons::voice_view()
+    } else if here.is_empty() {
+        empty(connected)
+    } else {
+        grid(view, &here, width, cx)
+    };
+
+    Some(
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .w(px(width))
+            .h_full()
+            // `paddingRight: 16` while the chat is beside it.
+            .pr_4()
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .h_full()
+                    .w_full()
+                    .p_3()
+                    .rounded(px(t::RADIUS_LG))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .child(header(view, &channel.name, here.len(), cx))
+                    .children(alone_bar(view, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .child(body)
+                            .children(connected.then(|| bar(view, cx))),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+fn header(
+    view: &Shared,
+    channel_name: &str,
+    people: usize,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let _ = view;
+    div()
+        .flex()
+        .flex_none()
+        .h(px(40.0))
+        .items_baseline()
+        .gap(px(10.0))
+        .overflow_hidden()
+        .px_2()
+        .pt_2()
+        .child(
+            div()
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(px(17.0))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                .text_color(rgb(t::TEXT))
+                .child(crate::emoji::shortcodes(channel_name).into_owned()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .whitespace_nowrap()
+                .text_size(px(13.0))
+                .text_color(rgb(t::MUTED))
+                .child(gryt_core::voice_call::people_line(people)),
+        )
+        // `onShowChat` swaps the call for its channel's text chat where the
+        // two cannot share the middle. Here the chat is always beside it, so
+        // there is nothing to swap to, and this takes the grip's click
+        // instead: preset 1, preset 2, full, hidden, round again. The grip is
+        // a drag handle on the panel's edge and is its own row.
+        .child(
+            ui::icon_button("voice-grip", ui::Tone::Ghost, ui::Size::XSmall)
+                .flex_none()
+                .child(icons::icon(icons::CORNERS_OUT_FILL, 16.0, t::MUTED))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.cycle_voice_stop(ROOM);
+                        cx.notify();
+                    }),
+                ),
+        )
+        .into_any_element()
+}
+
+/// `useAloneInCall`'s warning. Nothing above `WARN_SECONDS`, so the bar is
+/// absent rather than empty for most of the wait.
+fn alone_bar(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let left = view.alone_countdown?;
+    Some(
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .mb_2()
+            .px_3()
+            .py_2()
+            .rounded(px(4.0))
+            .bg(rgb(t::NEUTRAL_4))
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::NEUTRAL_11))
+            // The line wraps rather than pushing the button off the edge:
+            // at preset 1 the panel is 352 and the sentence does not fit on
+            // one line.
+            .child(
+                div()
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .child(gryt_core::voice_call::alone_line(left)),
+            )
+            .child(
+                ui::button("voice-stay", ui::Tone::Ghost, ui::Size::XSmall)
+                    .flex_none()
+                    .child(gryt_core::voice_call::STAY_LABEL)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.stay_in_call();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+fn empty(connected: bool) -> AnyElement {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgba(0xffffff99))
+                .child(if connected {
+                    "You are the only one here"
+                } else {
+                    "Nobody is in this channel"
+                }),
+        )
+        .into_any_element()
+}
+
+/// The middle area the call and the chat share, which the real client
+/// measures with a `ResizeObserver`. A GPUI tree is built before it is laid
+/// out, so this is the window's width less the rail, the channel column and
+/// the member list.
+pub const ROOM: i64 = 1282 - 56 - 200 - 200 - 48;
+
+/// The panel's height is not known while the tree is built either, so the
+/// grid is laid out against the window's own: the panel runs the full height of the
+/// row, minus the app's `p-4` gutters and the panel's own `p-3`.
+const WINDOW_HEIGHT: f32 = 832.0;
+const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
+
+fn grid(view: &Shared, here: &[Tile], width: f32, cx: &mut Context<Client>) -> AnyElement {
+    let box_h = (WINDOW_HEIGHT - CHROME_ABOVE).max(0.0);
+    let (usable_w, area_h, padding, controls) =
+        voice_layout::grid_area(width - 24.0, box_h, false);
+    let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len());
+    let slots = voice_layout::plan_slots(here.len(), capacity, false);
+
+    // `isHeroPip`: two people, nothing shared, so the one you are talking to
+    // gets the stage and you get the corner.
+    if slots.laid_out == 2 && here.len() == 2 {
+        return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
+    }
+
+    let layout = voice_layout::compute_grid_layout(usable_w, area_h, slots.laid_out);
+    let mut faces = here.iter().take(slots.visible);
+    let rows: Vec<AnyElement> = layout
+        .rows
+        .iter()
+        .map(|row| {
+            div()
+                .flex()
+                .justify_center()
+                .gap(px(voice_layout::GRID_GAP))
+                .h(px(row.height))
+                .children((0..row.count).map(|_| match faces.next() {
+                    Some(m) => tile(view, m, row.width, row.height, None, cx),
+                    None => overflow(slots.hidden, row.width, row.height),
+                }))
+                .into_any_element()
+        })
+        .collect();
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .items_center()
+        .justify_center()
+        .gap(px(voice_layout::GRID_GAP))
+        .overflow_hidden()
+        .pt(px(padding))
+        .px(px(padding))
+        .pb(px(controls))
+        .children(rows)
+        .into_any_element()
+}
+
+/// The hero takes a one-tile grid so its shape is the ordinary one, and the
+/// PiP anchors to the box rather than to the hero's own corner.
+#[allow(clippy::too_many_arguments)]
+fn hero_pip(
+    view: &Shared,
+    here: &[Tile],
+    usable_w: f32,
+    area_h: f32,
+    padding: f32,
+    controls: f32,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let hero = voice_layout::compute_grid_layout(usable_w, area_h, 1);
+    let (w, h) = hero
+        .rows
+        .first()
+        .map(|r| (r.width, r.height))
+        .unwrap_or((usable_w, area_h));
+    div()
+        .relative()
+        .flex()
+        .flex_1()
+        .min_h(px(0.0))
+        .items_center()
+        .justify_center()
+        .pt(px(padding))
+        .px(px(padding))
+        .pb(px(controls))
+        .child(tile(view, &here[0], w, h, None, cx))
+        .child(
+            div()
+                .absolute()
+                .right(px(voice_layout::PIP_INSET))
+                .bottom(px(voice_layout::PIP_INSET + controls))
+                .child(tile(
+                    view,
+                    &here[1],
+                    voice_layout::PIP_WIDTH,
+                    voice_layout::PIP_HEIGHT,
+                    Some(voice_layout::PIP_RADIUS),
+                    cx,
+                )),
+        )
+        .into_any_element()
+}
+
+/// `VoiceParticipantCard`: a black box at `tileRadius(height)` with the
+/// avatar centred and the name at `bottom: 9, left: 12`. Whoever is speaking
+/// gets a 2.5px `--gryt-accent-9` ring drawn inside the tile rather than
+/// outside it, because the tile fills its cell and an outline drawn outside
+/// lands in the gap.
+fn tile(
+    view: &Shared,
+    m: &Tile,
+    w: f32,
+    h: f32,
+    radius: Option<f32>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let _ = cx;
+    let speaking = m.level > 0.25;
+    let me = m.id == view.me;
+    let avatar = voice_layout::avatar_size_for_height(h);
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(w))
+        .h(px(h))
+        .overflow_hidden()
+        .rounded(px(radius.unwrap_or_else(|| voice_layout::tile_radius(h))))
+        .bg(rgb(0x000000))
+        .border(px(voice_layout::SPEAKING_RING))
+        .border_color(if speaking {
+            rgb(t::ACCENT_9)
+        } else {
+            rgba(0x00000000)
+        })
+        .child(
+            match view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)) {
+                Some(image) => img(image)
+                    .flex_none()
+                    .size(px(avatar))
+                    .rounded(px(avatar / 2.0))
+                    .into_any_element(),
+                None => div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_none()
+                    .size(px(avatar))
+                    .rounded(px(avatar / 2.0))
+                    .bg(rgb(t::tile_colour(&m.id)))
+                    .text_size(px(avatar * 0.4))
+                    .text_color(rgb(t::ON_ACCENT))
+                    .child(t::initial(&m.name))
+                    .into_any_element(),
+            },
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(9.0))
+                .left(px(12.0))
+                .right(px(12.0))
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(16.0))
+                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(0xffffff))
+                        .child(m.name.clone()),
+                )
+                .children((me && (view.muted || view.deafened)).then(|| {
+                    icons::icon(icons::MICROPHONE_SLASH_FILL, 14.0, t::DANGER_9)
+                })),
+        )
+        .into_any_element()
+}
+
+/// `renderOverflowTile`: a real slot rather than something floating, so the
+/// geometry is unchanged. Not sortable there — there is no participant
+/// behind it.
+fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
+    let (count, word) = gryt_core::voice_call::overflow_lines(hidden);
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(voice_layout::tile_radius(h)))
+        .bg(rgb(t::NEUTRAL_4))
+        .child(
+            div()
+                .text_size(px(20.0))
+                .font_family(t::FONT_BODY_MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(t::NEUTRAL_12))
+                .child(count),
+        )
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(word),
+        )
+        .into_any_element()
+}
+
+/// The call bar, floating over the bottom of the grid. It reaches 12px past
+/// the panel's padding on each side: at preset 1 it needs 334 of its 352.
+///
+/// `Controls` proper is `packages/webRTC`'s, with the camera and share split
+/// buttons and the preset row. These three are what this client can do, at
+/// the bar's own size: 44px square, `gap-1.5` between, `--gryt-neutral-5`
+/// under 20px glyphs, and the leave button on `--gryt-danger`.
+fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let (muted, deafened) = (view.muted, view.deafened);
+    div()
+        .absolute()
+        .bottom(px(0.0))
+        .left(px(-12.0))
+        .right(px(-12.0))
+        .flex()
+        .items_end()
+        .justify_center()
+        .gap_3()
+        .py_3()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(bar_button(
+                    "call-mute",
+                    if muted { icons::MICROPHONE_SLASH_FILL } else { icons::MICROPHONE_FILL },
+                    muted,
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_muted(!muted);
+                        cx.notify();
+                    }),
+                ))
+                .child(bar_button(
+                    "call-deafen",
+                    if deafened { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL },
+                    deafened,
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_deafened(!deafened);
+                        cx.notify();
+                    }),
+                ))
+                .child(bar_button(
+                    "call-leave",
+                    icons::PHONE_DISCONNECT_FILL,
+                    false,
+                    true,
+                    cx.listener(|this, _, _, cx| {
+                        this.leave_voice();
+                        cx.notify();
+                    }),
+                )),
+        )
+        .into_any_element()
+}
+
+fn bar_button(
+    id: &'static str,
+    glyph: &'static str,
+    on: bool,
+    leave: bool,
+    click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    let (fill, colour) = match (leave, on) {
+        (true, _) => (t::DANGER, t::ON_DANGER),
+        (false, true) => (t::DANGER, t::ON_DANGER),
+        (false, false) => (t::NEUTRAL_5, t::NEUTRAL_12),
+    };
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(44.0))
+        .rounded(px(22.0))
+        .cursor_pointer()
+        .bg(rgb(fill))
+        .child(icons::icon(glyph, 20.0, colour))
+        .on_mouse_down(MouseButton::Left, click)
+        .into_any_element()
+}

@@ -36,6 +36,9 @@ pub enum Request {
     Fold(String),
     RowMenu(String),
     MarkRead(String),
+    Fake(String),
+    Alone(String),
+    Grip,
     Hide(String),
     NewChannel(String),
     Create(String),
@@ -156,6 +159,8 @@ fn snapshot(st: &Shared) -> Value {
             "action": t.action.as_ref().map(|(label, _)| label.clone()),
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
+        "voiceStop": format!("{:?}", st.voice_stop),
+        "aloneCountdown": st.alone_countdown,
         "rowMenu": st.row_menu.as_ref().map(|m| json!({
             "itemId": m.item_id, "channelId": m.channel_id,
             "folder": m.folder, "name": m.name,
@@ -321,6 +326,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "rowmenu" => send(Request::RowMenu(rest.trim().into())),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
+        // fake <n> [muted]: dev voice participants, as ?fake=n does there
+        "fake" => send(Request::Fake(rest.trim().into())),
+        // alone <seconds>: what the SFU says its call-alone timeout is
+        "alone" => send(Request::Alone(rest.trim().into())),
+        // grip: the call panel's next stop
+        "grip" => send(Request::Grip),
         // hide <conversation id> [name]: hide it with the Undo toast
         "hide" => send(Request::Hide(rest.trim().into())),
         // newchannel [chat|voice|forum|automated] [folder id]
