@@ -36,6 +36,7 @@ mod markdown;
 mod mention_bar;
 mod panels;
 mod theme;
+mod thread_panel;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -216,6 +217,9 @@ pub struct Shared {
     /// dropdown is open.
     pub scope: scope_picker::State,
     pub scope_menu: bool,
+    /// `ThreadPanel`: one thread at a time, the way one picker is open at a
+    /// time.
+    pub thread: Option<thread_panel::Open>,
     /// `server_info.roles`, which is where the matrix gets its columns.
     pub roles: Vec<gryt_core::protocol::Role>,
     /// `CreateChannelDialog`: whether it is up, and everything it holds that
@@ -458,6 +462,7 @@ struct Client {
     /// `UnreadScroller` measures where its rows sit. This is what it measures
     /// against: the channel list's own scroller.
     channels: gpui::ScrollHandle,
+    thread_scroll: gpui::ScrollHandle,
     /// What `messages` has been told about, so the splice each frame is the
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
@@ -534,14 +539,21 @@ impl Client {
                 R::Open(id) => self.open_channel(&id),
                 R::Send(text) => {
                     let open = self.shared.lock().expect("ui state").open.clone();
-                    let (editing, reply_to) = {
+                    let (editing, reply_to, thread_id) = {
                         let mut st = self.shared.lock().expect("ui state");
-                        (st.editing.take(), st.replying_to.take().map(|m| m.message_id))
+                        (
+                            st.editing.take(),
+                            st.replying_to.take().map(|m| m.message_id),
+                            // The panel's composer is the channel's, so a
+                            // send while it is open belongs to the thread.
+                            st.thread.as_ref().map(|o| o.thread.thread_id.clone()),
+                        )
                     };
                     if let Some(conversation_id) = open {
                         let _ = self.commands.send(match editing {
                             Some(message_id) => Command::Edit { conversation_id, message_id, text },
                             None => Command::Send {
+                                thread_id,
                                 conversation_id,
                                 text,
                                 reply_to,
@@ -594,6 +606,7 @@ impl Client {
                         self.shared.lock().expect("ui state").open.clone()
                     {
                         let _ = self.commands.send(Command::Send {
+                                thread_id: None,
                             conversation_id,
                             text,
                             reply_to: None,
@@ -693,6 +706,18 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::Thread(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    match verb {
+                        "open" => self.open_thread(rest.trim(), None),
+                        "status" => self.set_thread_status(rest.trim()),
+                        "tag" => self.toggle_thread_tag(rest.trim()),
+                        "expand" => self.toggle_thread_expanded(),
+                        "close" => self.close_thread(),
+                        "retry" => self.reload_thread(),
+                        _ => {}
+                    }
+                }
                 R::Tag(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -2340,6 +2365,109 @@ impl Client {
             forum_tags::Owner::Edit => &mut st.edit_tags,
         };
         tags.retain(|t| t.id != id);
+    }
+
+    /// Open a thread on a message, or the one it already has. `thread:create`
+    /// is idempotent there, so this sends it either way and the reply names
+    /// the thread.
+    pub fn open_thread(&mut self, message_id: &str, title: Option<String>) {
+        let conversation_id = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(id) = st.open.clone() else { return };
+            st.thread = Some(thread_panel::Open {
+                loading: true,
+                ..Default::default()
+            });
+            id
+        };
+        let _ = self.commands.send(Command::CreateThread {
+            conversation_id,
+            root_message_id: message_id.to_string(),
+            title,
+        });
+    }
+
+    /// Once the summary is in, its replies.
+    pub fn load_thread(&mut self, thread_id: &str, conversation_id: &str, before: Option<String>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if let Some(open) = st.thread.as_mut() {
+                if before.is_some() {
+                    open.loading_older = true;
+                } else {
+                    open.loading = true;
+                }
+            }
+        }
+        let _ = self.commands.send(Command::FetchThread {
+            conversation_id: conversation_id.to_string(),
+            thread_id: thread_id.to_string(),
+            limit: 50,
+            before,
+        });
+    }
+
+    pub fn reload_thread(&mut self) {
+        let about = {
+            let st = self.shared.lock().expect("ui state");
+            st.thread
+                .as_ref()
+                .map(|o| (o.thread.thread_id.clone(), o.thread.conversation_id.clone()))
+        };
+        if let Some((thread_id, conversation_id)) = about {
+            self.load_thread(&thread_id, &conversation_id, None);
+        }
+    }
+
+    pub fn close_thread(&self) {
+        self.shared.lock().expect("ui state").thread = None;
+    }
+
+    pub fn toggle_thread_expanded(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if let Some(open) = st.thread.as_mut() {
+            open.expanded = !open.expanded;
+        }
+    }
+
+    pub fn set_thread_status(&self, status: &str) {
+        let about = {
+            let st = self.shared.lock().expect("ui state");
+            st.thread
+                .as_ref()
+                .map(|o| (o.thread.thread_id.clone(), o.thread.conversation_id.clone()))
+        };
+        let Some((thread_id, conversation_id)) = about else { return };
+        let _ = self.commands.send(Command::SetThreadStatus {
+            conversation_id,
+            thread_id,
+            status: status.to_string(),
+            answer_message_id: None,
+        });
+    }
+
+    /// The whole set goes back each time, which is what `onSetTags` sends.
+    pub fn toggle_thread_tag(&self, id: &str) {
+        let about = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(open) = st.thread.as_mut() else { return };
+            match open.thread.tags.iter().position(|t| t == id) {
+                Some(at) => {
+                    open.thread.tags.remove(at);
+                }
+                None => open.thread.tags.push(id.to_string()),
+            }
+            (
+                open.thread.thread_id.clone(),
+                open.thread.conversation_id.clone(),
+                open.thread.tags.clone(),
+            )
+        };
+        let _ = self.commands.send(Command::SetThreadTags {
+            conversation_id: about.1,
+            thread_id: about.0,
+            tag_ids: about.2,
+        });
     }
 
     /// `toggleCollapsed`. A view preference there, kept per server in local
@@ -4028,7 +4156,22 @@ impl Render for Client {
                 Some(state) => vec![state],
                 None => vec![
                     sidebar(&view, self.channels.clone(), cx).into_any_element(),
-                    chat,
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(chat)
+                        .children(thread_panel::panel(
+                            &view,
+                            true,
+                            &self.thread_scroll,
+                            &self.actions,
+                            &self.emoji_search,
+                            &self.composer,
+                            cx,
+                        ))
+                        .into_any_element(),
                     members_pane_or_panel(&view, panel, self.voice_state(), cx),
                 ],
             })
@@ -4261,6 +4404,54 @@ fn spawn_session(
                             }
                             st.status = "joined".into();
                         }
+                        // `thread:created` and `thread:updated` are the same
+                        // summary, and both land on whatever is open.
+                        Event::ThreadChanged(t) => {
+                            if let Some(open) = st.thread.as_mut() {
+                                // `thread:create` answers with the summary
+                                // and nothing else, so the replies are asked
+                                // for on the back of it.
+                                if open.thread.thread_id.is_empty() {
+                                    open.thread = t.clone();
+                                    let _ = auto_tx.send(Command::FetchThread {
+                                        conversation_id: t.conversation_id,
+                                        thread_id: t.thread_id,
+                                        limit: 50,
+                                        before: None,
+                                    });
+                                } else if open.thread.thread_id == t.thread_id {
+                                    open.thread = t;
+                                }
+                            }
+                        }
+                        Event::ThreadHistory(h) => {
+                            let fresh = st
+                                .thread
+                                .as_ref()
+                                .is_none_or(|o| o.thread.thread_id != h.thread.thread_id);
+                            let open = st.thread.get_or_insert_with(Default::default);
+                            open.thread = h.thread;
+                            open.loading = false;
+                            open.loading_older = false;
+                            open.error = None;
+                            open.has_older = h.has_more;
+                            if h.before.is_some() && !fresh {
+                                // A page goes in above what is there.
+                                let mut older = h.items;
+                                older.extend(open.replies.drain(..));
+                                open.replies = older;
+                            } else {
+                                open.replies = h.items;
+                                open.root = h.root;
+                            }
+                        }
+                        Event::ThreadError(said) => {
+                            if let Some(open) = st.thread.as_mut() {
+                                open.loading = false;
+                                open.loading_older = false;
+                                open.error = Some(said);
+                            }
+                        }
                         Event::Scope(state) => {
                             // The reply names the item it is about: without
                             // this, opening one row and quickly opening
@@ -4430,7 +4621,17 @@ fn spawn_session(
                         }
                         Event::Message(m) => {
                             st.revision += 1;
-                            if st.open.as_deref() == Some(m.conversation_id.as_str()) {
+                            // A reply in a thread belongs to the panel, not
+                            // to the channel's stream. Drawn in both is what
+                            // the web client filters out in `ChatView`.
+                            let in_thread = m.thread_id.clone().filter(|id| !id.is_empty());
+                            if let Some(thread_id) = in_thread {
+                                if let Some(open) = st.thread.as_mut() {
+                                    if open.thread.thread_id == thread_id {
+                                        open.replies.push(m);
+                                    }
+                                }
+                            } else if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 st.messages.push(m);
                                 st.appended += 1;
                             } else {
@@ -4683,6 +4884,7 @@ fn main() {
                     messages: ListState::new(0, ListAlignment::Bottom, px(400.0)),
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
+                    thread_scroll: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     composer,

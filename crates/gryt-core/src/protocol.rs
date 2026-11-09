@@ -32,6 +32,17 @@ pub mod events {
     pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
     /// What is still converting. Asked for with the access token, then
     /// broadcast on its own as jobs move.
+    /// Threads. A thread hangs off one message, and `thread:create` is
+    /// idempotent: a double click resolves to one thread.
+    pub const THREAD_CREATE: &str = "thread:create";
+    pub const THREAD_FETCH: &str = "thread:fetch";
+    pub const THREAD_STATUS_SET: &str = "thread:status:set";
+    pub const THREAD_TAGS_SET: &str = "thread:tags:set";
+    pub const THREAD_CREATED: &str = "thread:created";
+    pub const THREAD_UPDATED: &str = "thread:updated";
+    pub const THREAD_DELETED: &str = "thread:deleted";
+    pub const THREAD_HISTORY: &str = "thread:history";
+    pub const THREAD_ERROR: &str = "thread:error";
     /// Who may use a channel or a folder. Asked for and set separately from
     /// the fields, so a rename can never change who can see anything.
     pub const CHANNEL_SCOPE_GET: &str = "server:channels:scope:get";
@@ -219,6 +230,54 @@ impl Member {
             _ => None,
         }
     }
+}
+
+/// `toThreadSummary`: one thread as the list and the panel header read it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct Thread {
+    pub thread_id: String,
+    #[serde(default)]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub root_message_id: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    /// `open`, `solved` or `closed`.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub reply_count: usize,
+    /// Locked to new replies, the way closed is. `chat:send` refuses both.
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub answer_message_id: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub last_message_at: Option<String>,
+}
+
+/// `thread:history`. The root rides along on the first page only: sending it
+/// with every page would redraw the topic above the divider on each scroll.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ThreadHistory {
+    #[serde(default)]
+    pub conversation_id: String,
+    pub thread: Thread,
+    #[serde(default)]
+    pub root: Option<Message>,
+    #[serde(default)]
+    pub items: Vec<Message>,
+    #[serde(default)]
+    pub has_more: bool,
+    /// Present when this was a page rather than the first load.
+    #[serde(default)]
+    pub before: Option<String>,
 }
 
 /// The reply to a scope get. It names the item it is about: without that,

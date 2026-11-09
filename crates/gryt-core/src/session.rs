@@ -83,6 +83,12 @@ pub enum Event {
     /// One message's pin state changed.
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
+    /// A thread was started, or its count or status moved.
+    ThreadChanged(protocol::Thread),
+    /// Its replies, and the root on the first page.
+    ThreadHistory(protocol::ThreadHistory),
+    /// `thread:error`, which is sometimes a bare string.
+    ThreadError(String),
     /// The reply to a scope get, for a channel or a folder.
     Scope(protocol::ScopeState),
     /// This server's custom emoji changed, for anybody.
@@ -119,6 +125,32 @@ pub enum Command {
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
     EmojiQueue,
+    /// `thread:create`. Idempotent at the server: a double click, or two
+    /// people at once, resolves to one thread.
+    CreateThread {
+        conversation_id: String,
+        root_message_id: String,
+        title: Option<String>,
+    },
+    /// `thread:fetch`. `before` pages backwards; without it the reply
+    /// carries the root as well.
+    FetchThread {
+        conversation_id: String,
+        thread_id: String,
+        limit: u32,
+        before: Option<String>,
+    },
+    SetThreadStatus {
+        conversation_id: String,
+        thread_id: String,
+        status: String,
+        answer_message_id: Option<String>,
+    },
+    SetThreadTags {
+        conversation_id: String,
+        thread_id: String,
+        tag_ids: Vec<String>,
+    },
     /// `server:channels:scope:get` or `server:folders:scope:get`.
     GetScope { channel_id: Option<String>, folder_id: Option<String> },
     /// The `scopeSetPayload` for whichever it is about.
@@ -188,6 +220,8 @@ pub enum Command {
         choices: Vec<usize>,
     },
     Send {
+        /// The thread a reply belongs to, where the panel is open.
+        thread_id: Option<String>,
         conversation_id: String,
         text: String,
         /// The message being replied to, if any.
@@ -607,6 +641,45 @@ impl Session {
                 events::CHANNEL_SCOPE_FOLLOW,
                 json!({ "channelId": channel_id }),
             ),
+            Command::CreateThread { conversation_id, root_message_id, title } => self.emit(
+                events::THREAD_CREATE,
+                json!({
+                    "conversationId": conversation_id,
+                    "rootMessageId": root_message_id,
+                    "title": title,
+                }),
+            ),
+            Command::FetchThread { conversation_id, thread_id, limit, before } => self.emit(
+                events::THREAD_FETCH,
+                json!({
+                    "conversationId": conversation_id,
+                    "threadId": thread_id,
+                    "limit": limit,
+                    "before": before,
+                }),
+            ),
+            Command::SetThreadStatus {
+                conversation_id,
+                thread_id,
+                status,
+                answer_message_id,
+            } => self.emit(
+                events::THREAD_STATUS_SET,
+                json!({
+                    "conversationId": conversation_id,
+                    "threadId": thread_id,
+                    "status": status,
+                    "answerMessageId": answer_message_id,
+                }),
+            ),
+            Command::SetThreadTags { conversation_id, thread_id, tag_ids } => self.emit(
+                events::THREAD_TAGS_SET,
+                json!({
+                    "conversationId": conversation_id,
+                    "threadId": thread_id,
+                    "tagIds": tag_ids,
+                }),
+            ),
             Command::EmojiQueue => {
                 let token = self.access_token.clone().unwrap_or_default();
                 self.emit(events::EMOJI_QUEUE_GET, json!({ "accessToken": token }))
@@ -619,10 +692,15 @@ impl Session {
                     "choices": choices
                 }),
             ),
-            Command::Send { conversation_id, text, reply_to, attachments } => {
+            Command::Send { conversation_id, text, reply_to, attachments, thread_id } => {
                 let mut payload = json!({ "conversationId": conversation_id, "text": text });
                 if let Some(id) = reply_to {
                     payload["replyToMessageId"] = json!(id);
+                }
+                // A reply in the panel goes to the thread rather than the
+                // channel's own stream.
+                if let Some(id) = thread_id {
+                    payload["threadId"] = json!(id);
                 }
                 if !attachments.is_empty() {
                     payload["attachments"] = json!(attachments);
@@ -751,6 +829,32 @@ impl Session {
             },
             // No payload: it only says the list moved.
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
+            events::THREAD_CREATED | events::THREAD_UPDATED => {
+                match serde_json::from_value::<protocol::Thread>(first) {
+                    Ok(t) => vec![Action::Event(Event::ThreadChanged(t))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "{name} unreadable: {e}"
+                    )))],
+                }
+            }
+            events::THREAD_HISTORY => {
+                match serde_json::from_value::<protocol::ThreadHistory>(first) {
+                    Ok(h) => vec![Action::Event(Event::ThreadHistory(h))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "thread:history unreadable: {e}"
+                    )))],
+                }
+            }
+            // Sometimes an object with a message, sometimes a bare string.
+            events::THREAD_ERROR => {
+                let said = first
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .or_else(|| first.as_str())
+                    .unwrap_or("Thread failed")
+                    .to_string();
+                vec![Action::Event(Event::ThreadError(said))]
+            }
             events::CHANNEL_SCOPE | events::FOLDER_SCOPE => {
                 match serde_json::from_value::<protocol::ScopeState>(first) {
                     Ok(state) => vec![Action::Event(Event::Scope(state))],
