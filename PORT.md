@@ -1898,9 +1898,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in local storage. Nothing makes a noise yet, so the level only
       changes what's drawn. The right-click level menu on a channel and a
       folder is in the channel-menu row.
-- [ ] `serverPreferencesSettings`. Blocked. Its one switch hides the
-      server Gryt runs from the add-server dialog, and that offer isn't
-      ported.
+- [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
+      Adding servers heading and one switch, which hides the offer in the
+      add-server dialog. Gryt keeps that in local storage, and here it
+      lives in memory. Checked with `usersettings servers/adding-servers`.
 - [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
       `@gryt/ui`'s `Switch` as `ui::switch`, in `user_settings.rs`. The
       switch is Gryt's: 40 by 24 with a 1px border on surface-raised and an
@@ -1981,9 +1982,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dialog's Join and each discovery card's Join. `node scripts/gq.mjs
       adddialog <address> [refused] | join | off` drives it, and
       `parse_server_input` has tests. Checked by starting on server A
-      alone and joining Bokhylla from the dialog.
-      Not done: the offer of the server Gryt runs, and the replies a join
-      gets. Gryt shows the code field when a join gets turned away for
+      alone and joining Bokhylla from the dialog. When the field's empty,
+      it offers community.gryt.chat, the server Gryt runs, once that
+      answers `/info`. Picking it fills the field in, and Hide forever
+      hides it. A lookup that's redirected on http tries https, which is
+      where `fetch` ends up. Checked: the offer showed Gryt Chat with 42
+      members.
+      Not done: the replies a join gets. Gryt shows the code field when a join gets turned away for
       having no code. It shows an alert while a join waits for approval.
       The port's session doesn't report either back, so the code field
       only shows from the debug verb. What's typed in Say who you are

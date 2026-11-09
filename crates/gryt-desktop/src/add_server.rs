@@ -6,6 +6,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, App, Context, Entity, MouseButton, Window};
 use gryt_core::add_server::{self as a, Join};
 use gryt_core::invite_dialog::Lookup;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,31 @@ pub struct AddServer {
 
 type Field = Entity<crate::composer::Composer>;
 
+/// `useOfficialServer`'s cache: only a server that answered is kept, so one
+/// bad minute doesn't hide the offer until a restart.
+static OFFICIAL: Mutex<Option<Option<gryt_core::invite_dialog::Info>>> = Mutex::new(None);
+static PROBING: AtomicBool = AtomicBool::new(false);
+/// `officialServerHidden`. Gryt keeps it in local storage; this is memory.
+pub static OFFICIAL_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+fn probe_official() {
+    if OFFICIAL.lock().expect("official").is_some() || PROBING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let found = match crate::invite_accept::fetch_info(a::OFFICIAL_SERVER_HOST) {
+            Lookup::Info(i) => Some(Some(i)),
+            Lookup::Private => Some(None),
+            _ => None,
+        };
+        if found.is_some() {
+            *OFFICIAL.lock().expect("official") = found;
+            crate::wake();
+        }
+        PROBING.store(false, Ordering::SeqCst);
+    });
+}
+
 pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     for f in [&c.add_address, &c.add_note, &c.invite_code] {
         f.update(cx, |f, cx| f.clear(window, cx));
@@ -30,6 +56,7 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     let opened = Instant::now();
     c.shared.lock().expect("ui state").add_server = Some(AddServer { host: String::new(), code: String::new(), lookup: None, invite_required: false, opened });
     window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
+    probe_official();
     // `PLACEHOLDER_ROTATE_MS`: a redraw every 3 seconds while it's open.
     let shared = c.shared.clone();
     std::thread::spawn(move || loop {
@@ -161,6 +188,72 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
         .into_any_element()
 }
 
+/// `OfficialServerOffer`: "Hide forever" above the card rather than a cross
+/// inside it, which would put hiding and joining a few pixels apart.
+fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context<Client>) -> AnyElement {
+    let host = a::OFFICIAL_SERVER_HOST;
+    let name = info.as_ref().map(|i| i.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| a::OFFICIAL_FALLBACK_NAME.into());
+    let line = a::official_line(host, info.as_ref().and_then(|i| i.members.as_deref()), info.is_some());
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div().flex().justify_end().child(
+                div()
+                    .id("official-hide")
+                    .cursor_pointer()
+                    .text_size(px(t::TEXT_XS))
+                    .text_color(rgb(t::MUTED))
+                    .underline()
+                    .child(a::HIDE_FOREVER)
+                    .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        OFFICIAL_HIDDEN.store(true, Ordering::Relaxed);
+                        cx.notify();
+                    })),
+            ),
+        )
+        .child(
+            div()
+                .id("official-pick")
+                .flex()
+                .w_full()
+                .cursor_pointer()
+                .items_center()
+                .gap_3()
+                .rounded(px(t::RADIUS_MD))
+                .p_3()
+                .border_1()
+                .border_color(rgb(t::ACCENT_9))
+                .bg(rgba(t::ACCENT_A3))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(36.0))
+                        .rounded(px(t::RADIUS_MD))
+                        .bg(rgb(t::SURFACE))
+                        .child(icons::icon(icons::USERS_THREE_FILL, 18.0, t::ACCENT_11)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(name))
+                        .child(div().text_size(px(t::TEXT_SM)).truncate().child(line)),
+                )
+                .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED)))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    this.add_address.update(cx, |f, cx| f.set_text(a::OFFICIAL_SERVER_HOST, window, cx));
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
 fn labelled(label: &'static str, field: &Field, gap: f32) -> gpui::Div {
     div()
         .flex()
@@ -199,6 +292,14 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
 
     let mut body = div().flex().flex_col().gap_4().child(c.add_address.clone());
+    // Only while the field is empty: after that the preview answers the same
+    // question about the server they picked.
+    let official = OFFICIAL.lock().expect("official").clone();
+    if let Some(info) = official.filter(|_| s.host.is_empty() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed)) {
+        if !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST) {
+            body = body.child(official_offer(info, cx));
+        }
+    }
     if !s.host.is_empty() {
         body = body.child(preview(s, already_member));
     }
