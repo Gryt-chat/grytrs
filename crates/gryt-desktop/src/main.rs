@@ -39,6 +39,7 @@ mod doctor;
 mod emoji;
 mod format_bar;
 mod forum;
+mod friend_button;
 mod friends;
 mod forum_tags;
 mod images;
@@ -314,6 +315,12 @@ pub struct Shared {
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; only this says where.
     pub clients: Vec<gryt_core::protocol::PublicClient>,
+    /// A friend step waiting on its confirm dialog. Only outgoing's cancel
+    /// has one today.
+    pub friend_pending: Option<(String, String, gryt_core::friend_button::Step)>,
+    /// `useOpenFriendRequest`: whose request the dialog is showing, opened
+    /// from the toast rather than from a row.
+    pub friend_request_open: Option<(String, String)>,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -919,6 +926,19 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::FriendStep(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["close"] => self.clear_friend_pending(),
+                    ["request", id] => {
+                        let host = self.shared.lock().expect("ui state").host.clone();
+                        self.open_friend_request(&host, id);
+                    }
+                    ["requestclose"] => self.close_friend_request(),
+                    ["step", id] | [id] => self.take_friend_step(id, 0),
+                    [n, id] => {
+                        self.take_friend_step(id, n.parse().unwrap_or(0))
+                    }
+                    _ => println!("fb       usage: step <id>|<n> <id>|request <id>|close"),
+                },
                 R::NewMessage(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["open"] => self.open_new_message(),
                     ["close"] => self.close_new_message(),
@@ -2263,6 +2283,78 @@ impl Client {
         let _ = self.commands.send(Command::CreateGroup { member_ids: picked });
     }
 
+    /// `activate`: a step that asks first goes to the dialog, the rest fire.
+    pub fn friend_step(
+        &self,
+        host: &str,
+        server_user_id: &str,
+        step: &gryt_core::friend_button::Step,
+    ) {
+        if step.asks_first() {
+            let mut st = self.shared.lock().expect("ui state");
+            st.friend_pending =
+                Some((host.to_string(), server_user_id.to_string(), step.clone()));
+            return;
+        }
+        self.run_friend_step(host, server_user_id, step);
+    }
+
+    /// `run`: confirm is this device's own, the rest go to the server.
+    pub fn run_friend_step(
+        &self,
+        host: &str,
+        server_user_id: &str,
+        step: &gryt_core::friend_button::Step,
+    ) {
+        if step.action == "confirm" {
+            self.confirm_server_friend(host, server_user_id);
+        } else {
+            self.friend_action(host, step.action, server_user_id);
+        }
+    }
+
+    /// The nth step a person's state offers, taken as a click would take it.
+    fn take_friend_step(&self, server_user_id: &str, nth: usize) {
+        let (host, name) = {
+            let st = self.shared.lock().expect("ui state");
+            let name = st
+                .members
+                .iter()
+                .find(|m| m.id == server_user_id)
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            (st.host.clone(), name)
+        };
+        let state = friends::store().state_of(&host, server_user_id);
+        let steps = gryt_core::friend_button::steps(state, &name);
+        match steps.get(nth) {
+            Some(step) => self.friend_step(&host, server_user_id, step),
+            None => println!("fb       {state:?} offers no step {nth}"),
+        }
+    }
+
+    pub fn clear_friend_pending(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.friend_pending = None;
+    }
+
+    pub fn open_friend_request(&self, host: &str, server_user_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.friend_request_open =
+            Some((host.to_string(), server_user_id.to_string()));
+    }
+
+    pub fn close_friend_request(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.friend_request_open = None;
+    }
+
+    /// The dialog's own answer, which closes it either way.
+    pub fn answer_friend_request(&self, host: &str, server_user_id: &str, action: &str) {
+        self.friend_action(host, action, server_user_id);
+        self.close_friend_request();
+    }
+
     pub fn toggle_filtered(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.filtered_expanded = !st.filtered_expanded;
@@ -2545,6 +2637,10 @@ impl Client {
         match action {
             toasts::Action::UnhideConversation { conversation_id } => {
                 gryt_core::hidden::show(&mut st.hidden, conversation_id);
+            }
+            toasts::Action::OpenFriendRequest { host, server_user_id } => {
+                st.friend_request_open =
+                    Some((host.clone(), server_user_id.clone()));
             }
         }
         toasts::dismiss(&mut st, id);
@@ -5096,6 +5192,8 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
     let name_for_mention = row.name.clone();
     let id_for_copy = row.id.clone();
     let id_for_gain = row.id.clone();
+    let id_for_friend = row.id.clone();
+    let host_for_friend = view.host.clone();
 
     Some(
         div()
@@ -5257,6 +5355,16 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                                          matters.",
                                     ),
                             ),
+                    )
+                    .child(
+                        // `MemberIdentityCard` draws the friend step as icon
+                        // buttons above the row of actions.
+                        div()
+                            .flex()
+                            .items_center()
+                            .children((!mine).then(|| {
+                                friend_button::row(view, &host_for_friend, &id_for_friend, false, cx)
+                            }).flatten()),
                     )
                     .child(
                         // `.gmc-acts`: a row at gap 4, with a spacer before
@@ -6026,6 +6134,9 @@ impl Render for Client {
             // Mounted once above the server view, which a conversation on
             // another server moves.
             .children(new_message::dialog(&view, cx))
+            // Both are above the card, since both are opened from one.
+            .children(friend_button::request_dialog(&view, cx))
+            .children(friend_button::confirm(&view, cx))
     }
 }
 
@@ -6621,12 +6732,26 @@ fn spawn_session(
                                     .clone()
                                     .unwrap_or_else(|| p.server_user_id.clone());
                                 let until = now_ms() + toasts::DEFAULT_MS;
+                                let where_ = st.host.clone();
+                                let server =
+                                    dm_feeds::store().name(&where_);
                                 toasts::push(
                                     &mut st,
                                     toasts::Toast {
                                         id: format!("friend-{}", p.server_user_id),
-                                        text: format!("{who} wants to be friends"),
-                                        action: None,
+                                        text: gryt_core::friend_button::toast_line(
+                                            &who, &server,
+                                        ),
+                                        action: Some((
+                                            gryt_core::friend_button::SEE_WHO
+                                                .to_string(),
+                                            toasts::Action::OpenFriendRequest {
+                                                host: where_,
+                                                server_user_id: p
+                                                    .server_user_id
+                                                    .clone(),
+                                            },
+                                        )),
                                         until,
                                         tone: toasts::Tone::Plain,
                                     },

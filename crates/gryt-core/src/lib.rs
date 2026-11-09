@@ -21,6 +21,7 @@ pub mod emote_import;
 pub mod fake_participants;
 pub mod files;
 pub mod forum;
+pub mod friend_button;
 pub mod friend_list;
 pub mod forum_tags;
 pub mod hidden;

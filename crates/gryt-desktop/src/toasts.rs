@@ -40,6 +40,9 @@ pub enum Tone {
 pub enum Action {
     /// `showConversation(host, serverUserId, conversationId)`.
     UnhideConversation { conversation_id: String },
+    /// `setFriendRequestOpen`: the toast's own button, which opens their
+    /// card rather than nothing.
+    OpenFriendRequest { host: String, server_user_id: String },
 }
 
 /// Gone before the next thing you do. `react-hot-toast`'s own default for a

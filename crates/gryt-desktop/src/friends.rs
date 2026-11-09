@@ -125,6 +125,34 @@ impl Books {
     /// Every request and friendship across the servers, for the debug dump
     /// and for the badge the tab will carry.
     #[allow(dead_code)]
+    /// `useFriendState`: the book first, then what the server lists.
+    pub fn state_of(&self, host: &str, server_user_id: &str) -> fl::State {
+        let books = self.books.lock().expect("friend books");
+        let lists = self.lists.lock().expect("friend lists");
+        let empty = Book::default();
+        fl::state(
+            books.get(host).unwrap_or(&empty),
+            lists.get(host),
+            server_user_id,
+        )
+    }
+
+    /// The name the server last carried for them, whichever list it was on.
+    pub fn nickname(&self, host: &str, server_user_id: &str) -> Option<String> {
+        let lists = self.lists.lock().expect("friend lists");
+        let list = lists.get(host)?;
+        list.friends
+            .iter()
+            .chain(list.incoming.iter())
+            .chain(list.outgoing.iter())
+            .find(|p| p.server_user_id == server_user_id)
+            .and_then(|p| p.nickname.clone())
+            .filter(|n| !n.is_empty())
+    }
+
+    /// Every request and friendship across the servers, for the debug dump
+    /// and for the badge the tab will carry.
+    #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.lists
             .lock()
