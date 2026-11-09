@@ -190,3 +190,178 @@ mod tests {
         assert_eq!((versions(&ahead), capped), (vec!["1.3.0"], false));
     }
 }
+
+/* ── WhatsNewDialog ─────────────────────────────────────────────────── */
+
+/// The order kinds are drawn in. Security leads wherever it appears.
+pub const KIND_ORDER: [&str; 4] = ["security", "new", "changed", "fixed"];
+
+pub fn kind_label(kind: &str) -> &str {
+    match kind {
+        "new" => "New",
+        "fixed" => "Fixed",
+        "changed" => "Changed",
+        "security" => "Security",
+        other => other,
+    }
+}
+
+/// The changes in `KIND_ORDER`, written order within a kind, and kinds this
+/// build doesn't know kept on the end.
+pub fn ordered(changes: &[Change]) -> Vec<Change> {
+    let mut kinds: Vec<&str> = Vec::new();
+    for c in changes {
+        if !kinds.contains(&c.kind.as_str()) {
+            kinds.push(&c.kind);
+        }
+    }
+    let order: Vec<&str> = KIND_ORDER
+        .iter()
+        .copied()
+        .filter(|k| kinds.contains(k))
+        .chain(kinds.iter().copied().filter(|k| !KIND_ORDER.contains(k)))
+        .collect();
+    order.into_iter().flat_map(|k| changes.iter().filter(move |c| c.kind == k).cloned()).collect()
+}
+
+/// The site's areas, in the order the headings are drawn.
+pub const AREAS: [(&str, &str); 7] = [
+    ("voice", "Voice & video"),
+    ("chat", "Chat"),
+    ("notifications", "Notifications"),
+    ("servers", "Servers & invites"),
+    ("settings", "Settings & app"),
+    ("phone", "Phone"),
+    ("self-hosting", "Self-hosting"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AreaGroup {
+    /// Empty for the changes that carry no area.
+    pub area: String,
+    pub label: String,
+    pub changes: Vec<Change>,
+}
+
+/// Under their area's heading in `AREAS` order. An unknown area keeps its own
+/// name, and changes with none go last under Other.
+pub fn grouped(changes: &[Change]) -> Vec<AreaGroup> {
+    let area_of = |c: &Change| c.area.clone().unwrap_or_default();
+    let mut present: Vec<String> = Vec::new();
+    for c in changes {
+        let a = area_of(c);
+        if !present.contains(&a) {
+            present.push(a);
+        }
+    }
+    let known: Vec<String> = AREAS.iter().map(|(a, _)| a.to_string()).filter(|a| present.contains(a)).collect();
+    let unknown: Vec<String> = present.iter().filter(|a| !a.is_empty() && !AREAS.iter().any(|(k, _)| k == a)).cloned().collect();
+    let none = present.iter().any(|a| a.is_empty()).then(String::new);
+    known
+        .into_iter()
+        .chain(unknown)
+        .chain(none)
+        .map(|area| AreaGroup {
+            label: AREAS.iter().find(|(k, _)| *k == area).map(|(_, l)| l.to_string()).unwrap_or_else(|| if area.is_empty() { "Other".into() } else { area.clone() }),
+            changes: changes.iter().filter(|c| area_of(c) == area).cloned().collect(),
+            area,
+        })
+        .collect()
+}
+
+/// `readableDate`: the day and month in en-US, from the parts.
+pub fn readable_date(iso: &str) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let parts: Vec<u32> = iso.split('-').filter_map(|p| p.parse().ok()).collect();
+    match parts.as_slice() {
+        [y, m @ 1..=12, d] if *y > 0 && *d > 0 => format!("{} {d}", MONTHS[*m as usize - 1]),
+        _ => iso.to_string(),
+    }
+}
+
+pub fn ahead_line(count: usize, capped: bool, latest: &str) -> String {
+    if count == 0 {
+        format!("The newest is {latest}")
+    } else if capped {
+        format!("The newest {count} releases, up to {latest}")
+    } else {
+        format!("{count} newer {}, up to {latest}", if count == 1 { "release" } else { "releases" })
+    }
+}
+
+pub fn greeting(several: bool, since: Option<&str>) -> String {
+    match since.filter(|_| several) {
+        Some(v) => format!("What\u{2019}s new since {v}"),
+        None => "Here\u{2019}s what\u{2019}s new in Gryt Chat".into(),
+    }
+}
+
+pub fn meta(releases: &[Release], several: bool, capped: bool) -> String {
+    match (several, releases.first()) {
+        (false, Some(r)) => format!("{} \u{b7} {}", r.version, readable_date(&r.date)),
+        _ if capped => format!("The {} newest releases", releases.len()),
+        _ => format!("{} releases", releases.len()),
+    }
+}
+
+pub fn version_heading(r: &Release) -> String {
+    format!("{} \u{b7} {}", r.version, readable_date(&r.date))
+}
+
+pub fn blog_href(post: &str) -> String {
+    format!("https://gryt.chat/blog/{post}")
+}
+
+pub fn foot_link(several: bool, newest: &str, changelog_href: Option<&str>) -> (String, &'static str) {
+    if several {
+        (changelog_href.unwrap_or("https://gryt.chat/changelog").to_string(), "Full changelog")
+    } else {
+        (format!("https://gryt.chat/changelog/{newest}"), "Read more")
+    }
+}
+
+pub const READ_POST: &str = "Read the post";
+pub const DONE: &str = "Done";
+pub const SECURITY: &str = "Security";
+pub const NOT_YET: &str = "Not on this server yet";
+
+pub fn server_runs(running: &str) -> String {
+    format!("This server runs {running}")
+}
+
+pub fn ahead_lead(latest: &str) -> String {
+    format!("None of this is on the server yet. Updating to {latest} adds all of it.")
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+
+    fn c(kind: &str, area: Option<&str>, text: &str) -> Change {
+        Change { kind: kind.into(), area: area.map(Into::into), text: text.into(), thanks: None }
+    }
+
+    #[test]
+    fn kinds_order_security_first_and_keep_unknowns_last() {
+        let list = [c("fixed", None, "a"), c("odd", None, "b"), c("security", None, "c"), c("new", None, "d")];
+        let texts: Vec<String> = ordered(&list).into_iter().map(|c| c.text).collect();
+        assert_eq!(texts, ["c", "d", "a", "b"]);
+    }
+
+    #[test]
+    fn areas_follow_the_site_order_with_other_last() {
+        let list = [c("new", None, "x"), c("new", Some("mystery"), "y"), c("new", Some("chat"), "z"), c("new", Some("voice"), "w")];
+        let labels: Vec<String> = grouped(&list).into_iter().map(|g| g.label).collect();
+        assert_eq!(labels, ["Voice & video", "Chat", "mystery", "Other"]);
+    }
+
+    #[test]
+    fn dates_and_lines() {
+        assert_eq!(readable_date("2026-09-08"), "September 8");
+        assert_eq!(readable_date("soon"), "soon");
+        assert_eq!(ahead_line(0, false, "1.2.0"), "The newest is 1.2.0");
+        assert_eq!(ahead_line(1, false, "1.2.0"), "1 newer release, up to 1.2.0");
+        assert_eq!(greeting(true, Some("1.1.0")), "What\u{2019}s new since 1.1.0");
+        assert_eq!(greeting(false, Some("1.1.0")), "Here\u{2019}s what\u{2019}s new in Gryt Chat");
+    }
+}

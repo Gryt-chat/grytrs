@@ -27,6 +27,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrows-left-right-fill.svg", include_bytes!("../assets/icons/arrows-left-right-fill.svg")),
     ("icons/arrows-out-simple-bold.svg", include_bytes!("../assets/icons/arrows-out-simple-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
+    ("icons/bell-simple-fill.svg", include_bytes!("../assets/icons/bell-simple-fill.svg")),
     ("icons/boot-fill.svg", include_bytes!("../assets/icons/boot-fill.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
     ("icons/bug-fill.svg", include_bytes!("../assets/icons/bug-fill.svg")),
@@ -54,9 +55,11 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/copy-simple-regular.svg", include_bytes!("../assets/icons/copy-simple-regular.svg")),
     ("icons/corners-in-fill.svg", include_bytes!("../assets/icons/corners-in-fill.svg")),
     ("icons/corners-out-fill.svg", include_bytes!("../assets/icons/corners-out-fill.svg")),
+    ("icons/device-mobile-fill.svg", include_bytes!("../assets/icons/device-mobile-fill.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-six-vertical-fill.svg", include_bytes!("../assets/icons/dots-six-vertical-fill.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
+    ("icons/dots-three-circle-fill.svg", include_bytes!("../assets/icons/dots-three-circle-fill.svg")),
     ("icons/dots-three-vertical-bold.svg", include_bytes!("../assets/icons/dots-three-vertical-bold.svg")),
     ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
     ("icons/eye-slash-fill.svg", include_bytes!("../assets/icons/eye-slash-fill.svg")),
@@ -79,6 +82,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/headphones-fill.svg", include_bytes!("../assets/icons/headphones-fill.svg")),
     ("icons/heart-bold.svg", include_bytes!("../assets/icons/heart-bold.svg")),
     ("icons/heart-fill.svg", include_bytes!("../assets/icons/heart-fill.svg")),
+    ("icons/house-line-fill.svg", include_bytes!("../assets/icons/house-line-fill.svg")),
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
     ("icons/info-bold.svg", include_bytes!("../assets/icons/info-bold.svg")),
     ("icons/info-fill.svg", include_bytes!("../assets/icons/info-fill.svg")),
@@ -164,6 +168,7 @@ pub const ARROWS_IN_SIMPLE_BOLD: &str = "icons/arrows-in-simple-bold.svg";
 pub const ARROWS_LEFT_RIGHT_FILL: &str = "icons/arrows-left-right-fill.svg";
 pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
+pub const BELL_SIMPLE_FILL: &str = "icons/bell-simple-fill.svg";
 pub const BOOT_FILL: &str = "icons/boot-fill.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
 pub const BUG_FILL: &str = "icons/bug-fill.svg";
@@ -191,9 +196,11 @@ pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const COPY_SIMPLE_REGULAR: &str = "icons/copy-simple-regular.svg";
 pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";
 pub const CORNERS_OUT_FILL: &str = "icons/corners-out-fill.svg";
+pub const DEVICE_MOBILE_FILL: &str = "icons/device-mobile-fill.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
+pub const DOTS_THREE_CIRCLE_FILL: &str = "icons/dots-three-circle-fill.svg";
 pub const DOTS_THREE_VERTICAL_BOLD: &str = "icons/dots-three-vertical-bold.svg";
 pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
 pub const EYE_SLASH_FILL: &str = "icons/eye-slash-fill.svg";
@@ -216,6 +223,7 @@ pub const HASH_BOLD: &str = "icons/hash-bold.svg";
 pub const HEADPHONES_FILL: &str = "icons/headphones-fill.svg";
 pub const HEART_BOLD: &str = "icons/heart-bold.svg";
 pub const HEART_FILL: &str = "icons/heart-fill.svg";
+pub const HOUSE_LINE_FILL: &str = "icons/house-line-fill.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
 pub const INFO_BOLD: &str = "icons/info-bold.svg";
 pub const INFO_FILL: &str = "icons/info-fill.svg";

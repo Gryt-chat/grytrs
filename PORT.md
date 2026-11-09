@@ -1505,9 +1505,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       with `1.4.2`, which drew. See `findings/server-notice.md`.
       One gap. Dismissals last until the app closes, like the security
       banner's.
-- [ ] `ServerReleaseNotes` — blocked until `WhatsNewDialog`, its own row below.
-      It's that dialog with the server's release lines and a "How to update"
-      section added, opened from the version chip in Server settings.
+- [ ] `ServerReleaseNotes`. It's `WhatsNewDialog` with the server's release
+      lines and a "How to update" section added, opened from the version
+      chip in Server settings. The dialog is ported now, and
+      `whats_new::open_ahead` already draws the part above How to update.
 - [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
       and in the desktop crate, with `pluginCapabilityWording.ts`, the
       `server_info.plugins` parsing and `readPanel`. The dialog lists every
@@ -1655,8 +1656,26 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       account, so there's nothing to port until accounts are.
       Blocked in part. The terms dialog doesn't focus Not now when it
       opens. Search isn't gated, the same as in Gryt.
-- [ ] `whatsNew` and `WhatsNewDialog`. The dialog is 473 lines.
-      `ServerReleaseNotes` waits on it too.
+- [x] `whatsNew` and `WhatsNewDialog` as `whats_new.rs` in Core and in the
+      desktop crate. The releases are the `app` and `server` lists from the
+      `changelog.json` fetch the security notice already made. Core has the
+      kind order with security first, the labels, the area headings in the
+      site's order with Other last, the dates, and every line the dialog
+      says. The dialog is 28.75rem and at most 38rem tall, with the body
+      scrolling between the greeting and the foot. It has the logo mark,
+      the newest release's picture when it's on gryt.chat, a pill per
+      change, the security block in danger red, and an area heading with
+      its icon. Read the post sits inline at the end of the line, and the
+      foot has Read more or Full changelog with Done. The same dialog does a server
+      that's behind. 3 tests, on top of `whatsNewSince`'s 4.
+      `node scripts/gq.mjs whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off`.
+      Checked 1.15.5 alone, 1.15.5 since 1.15.2, and a server on 1.12.4,
+      all with the real changelog.
+      Blocked in part. The port's own version is 0.1.0, which has no line,
+      so it never opens by itself after an update. The area headings don't
+      stick while you scroll, since GPUI has no sticky positioning. The pill
+      column is sized from a table of label widths, not from the widest
+      pill. The pills don't stack under 380px.
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`
 - [ ] `InviteAcceptModal`, `leaveServer`, `discovery`
 

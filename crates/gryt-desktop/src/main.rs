@@ -58,6 +58,7 @@ mod linking;
 mod first_run;
 mod tour;
 mod terms;
+mod whats_new;
 mod images;
 mod notices;
 mod states;
@@ -529,6 +530,7 @@ pub struct Shared {
     pub tour: Option<tour::State>,
     /// A send waiting on `TermsPrompt`.
     pub terms_queued: Option<Command>,
+    pub whats_new: Option<whats_new::Shown>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1247,6 +1249,24 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::WhatsNew(rest) => {
+                    notices::load();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let result = match words.as_slice() {
+                        ["off"] => {
+                            st.whats_new = None;
+                            Ok(())
+                        }
+                        ["ahead", running] => whats_new::open_ahead(&mut st, running),
+                        [running, seen] => whats_new::open(&mut st, Some(running), Some(seen)),
+                        [running] => whats_new::open(&mut st, Some(running), None),
+                        _ => whats_new::open(&mut st, None, None),
+                    };
+                    if let Err(why) = result {
+                        println!("whatsnew {why}");
+                    }
+                }
                 R::Terms(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     match rest.trim() {
@@ -8800,6 +8820,7 @@ impl Render for Client {
             .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            .children(whats_new::dialog(&view, cx))
             .children(terms::prompt(&view, cx))
             .children(first_run::welcome(&view, cx))
             .children(linking::link(&view, cx))
