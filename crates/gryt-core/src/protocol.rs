@@ -30,6 +30,7 @@ pub mod events {
     pub const DM_OPENED: &str = "dm:opened";
     pub const DM_LEFT: &str = "dm:left";
     pub const DM_ERROR: &str = "dm:error";
+    pub const SERVER_CLIENTS: &str = "server:clients";
     pub const DM_GROUP_CREATE: &str = "dm:group:create";
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const FRIEND_LIST: &str = "friend:list";
@@ -962,6 +963,22 @@ mod tests {
         assert_eq!(m.nickname, "Sivert");
         assert!(m.avatar_file_id.is_none());
     }
+}
+
+/// `publicClientRecord`: what another member may read off a connection,
+/// keyed by socket id in `server:clients`.
+///
+/// Only the voice fields are taken here. The member list already carries the
+/// name and the presence, and this is the one place that says *which* voice
+/// channel somebody is in — the member list says only that they are in one.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct PublicClient {
+    #[serde(rename = "serverUserId", default)]
+    pub server_user_id: String,
+    #[serde(rename = "voiceChannelId", default)]
+    pub voice_channel_id: String,
+    #[serde(rename = "hasJoinedChannel", default)]
+    pub has_joined_channel: bool,
 }
 
 /// The pinned messages of one conversation, newest pin first.
