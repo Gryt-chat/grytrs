@@ -546,11 +546,55 @@ the size of the job is written down rather than discovered.
       window, but there is no container to portal into and no app-region
       drag, so this is a rewrite rather than a port. `MiniControls
       direction="popout"` goes with it.
-- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`
-- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`
-- [ ] `CameraControl`, `CameraPreview`, `cameraFields`
-- [ ] `MicMenu`, `HeadsetMenu`, `DeviceSwitchModal`
-- [ ] `SpeakingHalo`, `VoiceGrip`, `VoiceSheetButton`, `controls`
+- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
+      The first two are chrome over a `<video>`: a title, a volume slider, a
+      fullscreen toggle and a Stop watching over a picture that is not there.
+      The third is Electron's `desktopCapturer` behind a split button. Drawing
+      any of them would be the dead button this port has avoided elsewhere.
+- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal` — blocked. A
+      grid of window thumbnails from `getDesktopSources`, and the
+      per-application audio picker that only Windows has. Both are Electron
+      APIs with nothing behind them here.
+- [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
+      `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
+      the settings half and goes with them.
+- [ ] `MicMenu`, `HeadsetMenu` — blocked, but not on a browser API. Both
+      fill a `Select` from `enumerateDevices`. The voice engine here takes a
+      device *name* and matches it with `strstr` in `gv_device_start`, and
+      never lists what it found. One engine command away rather than a wall;
+      `findings/speaking-halo.md` has the detail.
+- [ ] `DeviceSwitchModal` — not a device picker, which is why it has its own
+      row now: the "you have been disconnected because you joined from
+      another device" notice, off a `voice:device:disconnect` event. Nothing
+      about it is blocked.
+- [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
+      avatar that grows with how loudly somebody is talking, in the voice
+      tiles and in the member list.
+      This is a fix as much as a port. The client had invented its own
+      loudness curve — `(db + 60) / 60`, a -60 floor and a 0 ceiling — where
+      Gryt's is `(db + 55) / 43`, floor -55 and ceiling **-12**. Ordinary
+      speech at -20 dBFS read 0.67 here and 0.81 there, and nothing ever
+      reached full, because 0 dBFS is a clipped signal. The smoothing was a
+      flat 0.35 both ways against `SpeakingHalo`'s 0.45 up and 0.1 down.
+      Checked on the dev server at four levels across the grid and the member
+      list.
+      One difference stated rather than guessed: the disc's colour is
+      `hsl(hueFromId(id) 60% 62%)` out of `TILE_HUES`, which now lives in
+      `@gryt/owl` and is not in this checkout. The shared checkout's working
+      tree still has an old copy of the array, which is the kind of confident
+      wrong answer `findings/speaking-halo.md` is about. The disc uses this
+      port's own per-person colour instead.
+- [ ] `VoiceGrip` — the drag handle on the call panel's edge.
+      `voice_grip.rs` already has every stop and the snap arithmetic, and
+      the panel's header button takes its click; what is missing is the
+      3px strip you can drag.
+- [ ] `VoiceSheetButton` — the floating phone button that opens the call in
+      a `MobileSheet`. Waits on `MobileSheet`, in the shell section.
+- [ ] `controls` — `packages/webRTC`'s call bar. Most of it is drawn
+      already, in `voice_view::bar`: the 44px buttons, the `gap-1.5`, the
+      leave button on `--gryt-danger`. What is left is the camera and share
+      split buttons and the arrows that open `MicMenu` and `HeadsetMenu`,
+      all of which are blocked above.
 - [ ] `useVoiceLifecycle`, `VoiceProvider`
 
 ## Client — direct messages

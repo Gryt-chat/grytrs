@@ -105,6 +105,9 @@ fn bind_keys(cx: &mut App) {
 const SIDEBAR_WIDTH: f32 = 200.0;
 
 const AVATAR: f32 = 32.0;
+/// How far past the avatar the member list's disc reaches at full volume.
+/// `SpeakingHalo` is sized by its caller; the member row gives it the
+/// avatar's box plus this.
 const HALO_MAX: f32 = 14.0;
 const ROW_H: f32 = 52.0;
 const PAGE: u32 = 50;
@@ -585,8 +588,11 @@ struct Client {
     new_below: u64,
 }
 
+/// `volumeToLevel`, which this client had its own version of: a -60 floor
+/// and a 0 ceiling, where Gryt's are -55 and -12. See
+/// `findings/speaking-halo.md`.
 fn unit(db: f32) -> f32 {
-    ((db + 60.0) / 60.0).clamp(0.0, 1.0)
+    gryt_core::speaking::volume_to_level(db)
 }
 
 impl Client {
@@ -1262,7 +1268,10 @@ impl Client {
             if let Some(target) = levels.get(ix) {
                 row.target = *target;
             }
-            row.level += (row.target - row.level) * 0.35;
+            // `SpeakingHalo`'s own step: 0.45 up, 0.1 down. A flat 0.35
+            // both ways made a syllable slower to show and the gap between
+            // two quicker to close.
+            row.level = gryt_core::speaking::smooth(row.level, row.target);
         }
     }
 
@@ -1459,10 +1468,13 @@ impl Client {
                 tag: None,
                 role: "member".into(),
                 presence: "in_voice".into(),
-                // Everyone who is not muted talks on and off; the level is
-                // stepped by index rather than driven, so a shot is stable.
-                level: if ix < o.muted { 0.0 } else { ((ix % 3) as f32) * 0.2 },
-                target: 0.0,
+                // `fakeSpeech` has everyone who is not muted talking on and
+                // off. Stepped by index rather than driven, so a shot is
+                // stable and one of them shows the halo at full.
+                level: if ix < o.muted { 0.0 } else { (ix % 4) as f32 / 3.0 },
+                // The target too, or `tick`'s smoothing pulls it straight
+                // back to silence on the next frame.
+                target: if ix < o.muted { 0.0 } else { (ix % 4) as f32 / 3.0 },
                 avatar: None,
                 activity: None,
                 game: None,
@@ -4546,20 +4558,33 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-        .child(match picture {
-            Some(image) => gpui::img(image)
+        // `connectedUser.tsx` draws the same halo in the sidebar row. The
+        // disc is sized against `HALO_MAX` past the avatar rather than the
+        // avatar itself, because a row is 24px and a tile is up to 192.
+        .child(
+            div()
+                .relative()
+                .flex()
                 .flex_none()
-                .size(px(t::AVATAR_SM))
-                .rounded(px(t::RADIUS_FULL))
-                .border_1()
-                .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
-                .into_any_element(),
-            None => ui::avatar_frame(t::AVATAR_SM)
-                .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
-                .text_size(px(t::TEXT_XS))
-                .child(t::initial(&m.name))
-                .into_any_element(),
-        })
+                .items_center()
+                .justify_center()
+                .size(px(t::AVATAR_SM + HALO_MAX))
+                .child(voice_view::halo(&m.id, m.level, t::AVATAR_SM + HALO_MAX))
+                .child(match picture {
+                    Some(image) => gpui::img(image)
+                        .flex_none()
+                        .size(px(t::AVATAR_SM))
+                        .rounded(px(t::RADIUS_FULL))
+                        .border_1()
+                        .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
+                        .into_any_element(),
+                    None => ui::avatar_frame(t::AVATAR_SM)
+                        .border_color(rgb(if halo { t::ACCENT_9 } else { t::BORDER }))
+                        .text_size(px(t::TEXT_XS))
+                        .child(t::initial(&m.name))
+                        .into_any_element(),
+                }),
+        )
         .child(
             div()
                 .flex()

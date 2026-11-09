@@ -28,6 +28,7 @@ pub mod protocol;
 pub mod permission_labels;
 pub mod scope;
 pub mod security_notices;
+pub mod speaking;
 pub mod sidebar;
 pub mod session;
 pub mod sfu;
