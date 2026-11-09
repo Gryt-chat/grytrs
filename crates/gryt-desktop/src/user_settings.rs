@@ -653,6 +653,12 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
+        ("servers", Some("my-servers")) => {
+            return container()
+                .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(us::MY_SERVERS_TITLE))
+                .child(div().text_size(px(t::TEXT_SM)).child(us::NO_BUNDLED_SERVER))
+                .into_any_element()
+        }
         _ => {}
     }
     let d = us::DESTINATIONS.iter().find(|d| d.value == active);

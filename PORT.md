@@ -1874,9 +1874,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       three characters or fewer. A switched-off chip is dimmed, and that
       smiley stays as typed. The same
       script ran Gryt's `preprocessSmileys` on 14 cases, and the Rust
-      matches all of them.
-      Not done: replies' preview line, which Gryt also converts. Both
-      settings live in memory.
+      matches all of them. A reply's preview line converts them too, the
+      way `ReplyPreviewText` does. Both settings live in memory.
 - [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
@@ -1963,8 +1962,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
       `watchedPrograms`, `UpdatesSettings` from `aboutSettings`,
       `howItWorks`. `gameDetectPrompt` was ported with its own row.
-- [ ] servers: `addServer`, `createServer`, `myServersSettings`,
-      `embeddedServerLogs`
+- [x] `myServersSettings`, as the page Gryt shows on a build with no server
+      bundled, which this port is. It has the "My servers" heading and the
+      line saying there's nothing to run here and joining somebody else's
+      works as normal.
+      Checked with `usersettings servers/my-servers`.
+- [ ] `createServer`, `embeddedServerLogs`. Blocked. Both are about the
+      server Gryt can run on this machine, and the port has none.
+- [ ] `addServer`
 
 ## Client — the shell around it
 

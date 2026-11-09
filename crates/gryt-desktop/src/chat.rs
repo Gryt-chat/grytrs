@@ -534,7 +534,8 @@ fn reply_preview(
         if cut.chars().count() < text.chars().count() {
             cut.push_str("...");
         }
-        return crate::emoji::shortcodes(&cut).into_owned();
+        // `ReplyPreviewText`: smileys drawn the way the message draws them.
+        return crate::emoji::shortcodes(&crate::smiley_prefs::convert(&cut)).into_owned();
     }
     // `getAttachmentPreview`: the file names, else the word.
     let names: Vec<String> = q
