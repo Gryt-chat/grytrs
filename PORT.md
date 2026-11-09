@@ -1892,7 +1892,25 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and the glyphs are guesses at what Electron draws. The 0.5px letter
       spacing isn't there, since GPUI has none.
 - [ ] `trayVoiceState`, `FullscreenChrome`, `MobileServerView`
-- [ ] `ErrorBoundary`, `NoticeDialog`, `ConfirmDialog`, `ServerConfirmDialogs`
+- [x] `ConfirmDialog`, in `confirm_dialog.rs`, on `@gryt/ui`'s
+      AlertDialog. It's a 512px popup with 20px padding and a 16px gap, over
+      black at 60%. The TSX's `mt-2` and `mt-4` add to that gap, so the
+      description sits 8px further down and the extra fields and buttons
+      16px further. Cancel, an optional second answer and the
+      confirm button wrap to the right, and the confirm button can be
+      danger or primary. The typed phrase is there too. `phraseMatches`
+      moved to Core's `confirm_phrase.rs` with 2 tests. A click outside does
+      nothing, as in Gryt. The reports confirmations used their own copy and
+      now use this one. Checked with `reports confirm ban m-spam`.
+      Not done: the backdrop blur, since GPUI has none.
+- [ ] `ErrorBoundary`, `NoticeDialog`, `ServerConfirmDialogs`. Blocked.
+      `ErrorBoundary` catches a render error and offers Reload. In GPUI a
+      panic ends the process, and nothing can catch it. Both of
+      `NoticeDialog`'s callers are the notification and voice settings
+      pages, which aren't ported yet, so it waits for them.
+      `ServerConfirmDialogs` confirms a kick, ban, voice disconnect, channel
+      delete or folder move, and the port sends none of those. The menu
+      that opens most of them is `UserContextMenu`, which has its own row.
 - [x] `connectionToasts`, `friendRequestToast`. The connect loop now
       gives up the way `useSockets` does. The wait doubles up to 10s, and
       after 15 misses in a row it stops. Then a red toast says "Gave up

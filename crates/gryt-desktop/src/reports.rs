@@ -507,64 +507,11 @@ fn dialog(
     on_confirm: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    div()
-        .id("report-confirm")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgba(0x00000099))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .w(px(512.0))
-                .max_w_full()
-                .p(px(20.0))
-                .rounded(px(t::RADIUS_SURFACE))
-                .bg(rgb(t::SURFACE))
-                .border_1()
-                .border_color(rgb(t::BORDER))
-                .text_color(rgb(t::TEXT))
-                .child(
-                    div()
-                        .text_size(px(t::TEXT_LG))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .text_size(px(t::TEXT_SM))
-                        .line_height(px(24.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(description),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_3()
-                        .child(
-                            ui::button("report-confirm-no", ui::Tone::Neutral, ui::Size::Small)
-                                .child("Cancel")
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.close_report_confirms();
-                                        cx.notify();
-                                    }),
-                                ),
-                        )
-                        .child(
-                            ui::button("report-confirm-yes", ui::Tone::Danger, ui::Size::Small)
-                                .child(label)
-                                .on_mouse_down(MouseButton::Left, on_confirm),
-                        ),
-                ),
-        )
-        .into_any_element()
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        this.close_report_confirms();
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("report-confirm", title, label, Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(description);
+    crate::confirm_dialog::confirm(c)
 }
