@@ -45,6 +45,21 @@ pub enum State {
 pub enum Action {
     Send(String),
     Event(Event),
+    /// Write `frame` after `delay_ms`, replacing whatever was waiting.
+    SendLater { delay_ms: u64, frame: String },
+    /// Drop whatever `SendLater` left waiting.
+    CancelLater,
+}
+
+/// What came of one `token:revoked`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Revocation {
+    /// A refresh or a fresh join is waiting. `retry` counts from 1.
+    Retrying { retry: u32 },
+    /// Signed out on purpose, elsewhere. Retrying would undo it.
+    Ended,
+    /// Ended too many times in a row to keep trying.
+    GaveUp,
 }
 
 /// What the app should know.
@@ -68,6 +83,10 @@ pub enum Event {
     /// `token:error` that a refresh can't fix, or with nothing to refresh with.
     /// `message` is the server's, if it sent one.
     TokenError { message: Option<String>, terminal: bool },
+    /// `token:refreshed`. The new token and file key are on the session.
+    TokenRefreshed,
+    /// `token:revoked`. The access token is gone. `message` is the server's.
+    Revoked { message: Option<String>, outcome: Revocation },
     /// `chat:merge_user`.
     MergeUser { from: String, to: String },
     /// `chat:purge_user`.
@@ -532,6 +551,7 @@ pub struct Session {
     sfu_hosts: Vec<String>,
     heartbeat_ms: u64,
     file_access: crate::files::Access,
+    recovery: crate::session_recovery::RecoveryState,
 }
 
 impl Session {
@@ -548,6 +568,7 @@ impl Session {
             sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
             heartbeat_ms: 25_000,
+            recovery: crate::session_recovery::idle_recovery(),
         }
     }
 
@@ -1298,11 +1319,44 @@ impl Session {
         }
     }
 
+    /// `token:revoked`, planned by `sessionRecovery`. The retry's frame is fixed
+    /// now, with the refresh token as it stands, as Gryt's timer closes over it.
+    fn on_token_revoked(&mut self, info: &Value, now: i64) -> Vec<Action> {
+        use crate::session_recovery::{plan_recovery, RecoveryPlan, Stop};
+        let reason = info.get("reason").and_then(Value::as_str);
+        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from);
+        self.access_token = None;
+        // Its refresh token names a membership another tab merged away.
+        if reason == Some("identity_merged") {
+            self.refresh_token = None;
+        }
+        let (plan, state) = plan_recovery(self.recovery, reason, now);
+        self.recovery = state;
+        match plan {
+            RecoveryPlan::Stop(why) => {
+                self.refresh_token = None;
+                let outcome = if why == Stop::Deliberate { Revocation::Ended } else { Revocation::GaveUp };
+                vec![Action::CancelLater, Action::Event(Event::Revoked { message, outcome })]
+            }
+            RecoveryPlan::Retry { delay_ms, retry } => {
+                let frame = match self.refresh_token.as_deref().filter(|t| !t.is_empty()) {
+                    Some(t) => socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]),
+                    None => socketio::encode_event(events::JOIN, &[self.join_payload()]),
+                };
+                vec![
+                    Action::SendLater { delay_ms, frame },
+                    Action::Event(Event::Revoked { message, outcome: Revocation::Retrying { retry } }),
+                ]
+            }
+        }
+    }
+
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
         let first = data.into_iter().next().unwrap_or(Value::Null);
         match name {
             events::CHALLENGE => self.answer_challenge(first),
             events::JOINED => {
+                self.recovery = crate::session_recovery::idle_recovery();
                 self.absorb_file_access(&first);
                 match serde_json::from_value::<Tokens>(first) {
                     Ok(t) => {
@@ -1315,14 +1369,16 @@ impl Session {
                 }
             }
             events::TOKEN_REFRESHED => {
+                self.recovery = crate::session_recovery::idle_recovery();
                 if let Some(t) = first.get("accessToken").and_then(Value::as_str) {
                     self.access_token = Some(t.to_string());
                 }
                 // The key is renewed with the access token, and the old one
                 // stops working the moment either version counter moves.
                 self.absorb_file_access(&first);
-                Vec::new()
+                vec![Action::Event(Event::TokenRefreshed)]
             }
+            events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
             events::DETAILS => self.absorb_details(first),
             events::MEMBERS_LIST => {
                 match serde_json::from_value::<Vec<Member>>(first) {
@@ -2110,6 +2166,49 @@ mod tests {
         assert!(matches!(&out[..], [Action::Event(Event::TokenError { message: Some(m), terminal: true })] if m == "You were banned."));
         let out = s.on_frame(r#"42["token:error",{"error":"token_expired","message":""}]"#);
         assert!(matches!(&out[..], [Action::Event(Event::TokenError { message: None, terminal: false })]));
+    }
+
+    #[test]
+    fn a_revoked_token_backs_off_then_gives_up() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let info = json!({ "reason": "session_replaced", "message": "Signed in somewhere else." });
+        for (i, delay) in [1000, 2000, 4000, 8000, 16000].into_iter().enumerate() {
+            let out = s.on_token_revoked(&info, 10_000 + i as i64);
+            assert!(s.access_token().is_none());
+            assert!(matches!(&out[..], [
+                Action::SendLater { delay_ms, frame },
+                Action::Event(Event::Revoked { message: Some(_), outcome: Revocation::Retrying { retry } }),
+            ] if *delay_ms == delay && *retry == i as u32 + 1 && frame == r#"42["token:refresh",{"refreshToken":"rt"}]"#));
+        }
+        let out = s.on_token_revoked(&info, 10_010);
+        assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { outcome: Revocation::GaveUp, .. })]));
+        // Counted from the last retry, not the last refusal, and with the refresh token gone.
+        let out = s.on_token_revoked(&info, 10_004 + 120_000);
+        assert!(matches!(&out[..], [
+            Action::SendLater { delay_ms: 1000, frame },
+            Action::Event(Event::Revoked { outcome: Revocation::Retrying { retry: 1 }, .. }),
+        ] if frame.starts_with(r#"42["server:join""#)));
+    }
+
+    #[test]
+    fn a_deliberate_revocation_ends_and_a_merge_rejoins() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_token_revoked(&json!({ "reason": "identity_merged" }), 1);
+        assert!(matches!(&out[..], [
+            Action::SendLater { delay_ms: 1000, frame },
+            Action::Event(Event::Revoked { message: None, outcome: Revocation::Retrying { retry: 1 } }),
+        ] if frame.starts_with(r#"42["server:join""#)));
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_token_revoked(&json!({}), 2);
+        assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, .. }, _]));
+        let out = s.on_frame(r#"42["token:refreshed",{"accessToken":"at2"}]"#);
+        assert_eq!(out, vec![Action::Event(Event::TokenRefreshed)]);
+        let out = s.on_token_revoked(&json!({ "reason": "signed_out_elsewhere", "message": "" }), 3);
+        assert!(matches!(&out[..], [Action::CancelLater, Action::Event(Event::Revoked { message: None, outcome: Revocation::Ended })]));
+        let out = s.on_frame(r#"42["token:revoked"]"#);
+        assert!(matches!(&out[..], [Action::SendLater { delay_ms: 1000, frame }, _] if frame.starts_with(r#"42["server:join""#)));
     }
 
     #[test]

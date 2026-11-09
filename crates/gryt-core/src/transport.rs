@@ -68,6 +68,10 @@ pub async fn run(
     let refresh = tokio::time::sleep_until(refresh_at(host, token_seen.as_deref()));
     tokio::pin!(refresh);
 
+    let later = tokio::time::sleep(std::time::Duration::ZERO);
+    tokio::pin!(later);
+    let mut later_frame: Option<String> = None;
+
     let mut pending = session.start();
     loop {
         for action in pending.drain(..) {
@@ -82,6 +86,11 @@ pub async fn run(
                         return Ok(());
                     }
                 }
+                Action::SendLater { delay_ms, frame } => {
+                    later.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(delay_ms));
+                    later_frame = Some(frame);
+                }
+                Action::CancelLater => later_frame = None,
             }
         }
 
@@ -121,6 +130,9 @@ pub async fn run(
                 if let Some(c) = command {
                     pending = session.apply(c).into_iter().collect();
                 }
+            }
+            _ = &mut later, if later_frame.is_some() => {
+                pending = later_frame.take().map(Action::Send).into_iter().collect();
             }
             _ = &mut refresh => {
                 // Answered or not, look again later. An answer re-plans before this is due.
