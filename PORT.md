@@ -73,7 +73,9 @@ here, ahead of everything else, against the TSX.
       to another, in the channel and the open thread. A purge drops the
       account's messages and takes its reactions off everyone else's. 40
       lists match Gryt's `mergeSenders` and the purge handler's own code.
-      Built and tested, not run yet.
+      `chat:attachments` puts a message's settled attachments in place, so
+      a picture that finished processing shows without a reload. Text and
+      edit time stay as they were. Built and tested, not run yet.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets
@@ -2409,7 +2411,12 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       token when there's none. 69 rows from Gryt's own files match, with the
       real `jwt-decode` under `getTokenExpiryTime`. With no token at all
       Gryt sends `server:join` there, and the port leaves that to its own
-      join. Built and tested, not run yet.
+      join. Built and tested, not run yet. `token:error` is handled too, as
+      `useSocketEvents` does. The access token goes, and a refresh follows
+      when there's a refresh token. For `refresh_token_invalid`,
+      `refresh_token_expired`, `membership_required` and `banned` the
+      refresh token goes as well, with a toast, since sending it back would
+      loop. `token:revoked` and `token:invalid` aren't handled yet.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
