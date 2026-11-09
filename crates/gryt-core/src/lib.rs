@@ -69,6 +69,7 @@ pub mod update_toast;
 pub mod user_settings;
 pub mod report_user;
 pub mod reports;
+pub mod role_color;
 pub mod role_grid;
 pub mod role_order;
 pub mod role_settings;
