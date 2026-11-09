@@ -26,6 +26,7 @@ const WANTED = [
   "CornersOut:fill",
   "Heart:fill",
   "Phone:fill",
+  "PhoneCall:fill",
   "PhoneX:fill",
   "CornersIn:fill",
   "ChatTeardropText:fill",

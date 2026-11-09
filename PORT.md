@@ -620,8 +620,31 @@ the size of the job is written down rather than discovered.
       window's width less the columns, forgetting the root's own `p-4` and
       two of the three `gap-4` gutters, so the middle was 24px wider than it
       is. Both it and `MIDDLE_LEFT` are walked across the row now.
-- [ ] `VoiceSheetButton` — the floating phone button that opens the call in
-      a `MobileSheet`. Waits on `MobileSheet`, in the shell section.
+- [x] `VoiceSheetButton` and `MobileSheet`, with `narrow_layout.rs` in
+      Core. The way back to a call from a layout with no room to draw one: a
+      56px phone button at `bottom: 80, right: 16`, and a sheet that comes up
+      from the bottom at 75% of the window with 12px top corners, over a
+      `rgba(0,0,0,0.5)` backdrop on `--gryt-neutral-1`.
+      `MobileSheet` came forward out of the shell row, because it is 107
+      lines of chrome and the row in front of it could not land without it.
+      All three sides are ported; only the bottom has a caller yet.
+      `narrowLayout.ts` came with it and was on no row at all, like
+      `bentoLayout.ts` before it: 203 lines that decide when the channel list
+      folds to icons, when the member list goes to a strip of faces and then
+      away, whether a thread sits beside the chat or over it, and whether the
+      call panel fits at all. Eleven tests.
+      Checked with `sheet` on the debug socket while the chat was on another
+      channel: the call drew in the sheet, the button went while it was open,
+      and the backdrop closed it.
+      It caught a shortcut in this port: `voice_view::panel` keyed on the
+      open channel, so the sheet drew empty from anywhere but the voice
+      channel itself. The panel takes its channel, its box and whether there
+      is a chat beside it as arguments now.
+      The window here is wider than every step in `narrow_layout`, so none of
+      it changes what is drawn yet — `MobileServerView` is the row that acts
+      on it. The one worth knowing now is in `findings/narrow-layout.md`:
+      `isTinyWindow` is guarded by `pointerFine`, so one-channel mode is a
+      narrow *desktop* window and a phone takes a different view entirely.
 - [ ] `controls` — `packages/webRTC`'s call bar. Most of it is drawn
       already, in `voice_view::bar`: the 44px buttons, the `gap-1.5`, the
       leave button on `--gryt-danger`. What is left is the camera and share
@@ -688,7 +711,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 ## Client — the shell around it
 
 - [ ] `titlebar` — Gryt draws its own; this port uses the OS one
-- [ ] `trayVoiceState`, `FullscreenChrome`, `MobileSheet`, `MobileServerView`
+- [ ] `trayVoiceState`, `FullscreenChrome`, `MobileServerView`
 - [ ] `ErrorBoundary`, `NoticeDialog`, `ConfirmDialog`, `ServerConfirmDialogs`
 - [ ] `connectionToasts`, `friendRequestToast`
 - [ ] `debugOverlay`, `networkDebugOverlay`, `microphoneDebugOverlay`,
