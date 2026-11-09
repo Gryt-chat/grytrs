@@ -70,6 +70,13 @@ pub enum Event {
     /// The server put us out of the channel: another device took over, an
     /// admin disconnected us, or the channel went away.
     VoiceLeft(String),
+    /// `voice:device:disconnect`: the same account joined voice somewhere
+    /// else, so this device was put out. The server's own wording and the
+    /// device it says took over, neither of which the web client draws.
+    DeviceSwitch {
+        message: String,
+        new_device: Option<String>,
+    },
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
     /// The server does not consider us properly registered.
@@ -982,6 +989,26 @@ impl Session {
                 let why = Refusal::from_value(&first);
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
+            events::VOICE_DEVICE_DISCONNECT => {
+                // `data.type === "device_switch"` there. The server has sent
+                // no other kind, and a client that assumed so would draw the
+                // wrong modal for the next one.
+                if first.get("type").and_then(|t| t.as_str()) != Some("device_switch") {
+                    return Vec::new();
+                }
+                vec![Action::Event(Event::DeviceSwitch {
+                    message: first
+                        .get("message")
+                        .and_then(|m| m.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    new_device: first
+                        .get("newDevice")
+                        .and_then(|d| d.get("nickname"))
+                        .and_then(|n| n.as_str())
+                        .map(str::to_string),
+                })]
+            }
             events::VOICE_ROOM_LEAVE => {
                 vec![Action::Event(Event::VoiceLeft("the server ended it".into()))]
             }
@@ -1101,6 +1128,49 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_device_switch_carries_the_servers_own_wording() {
+        let mut s = session();
+        let out = s.on_frame(
+            r#"42["voice:device:disconnect",{"type":"device_switch","message":"Disconnected: you connected from another device."}]"#,
+        );
+        assert_eq!(
+            events(&out),
+            vec![Event::DeviceSwitch {
+                message: "Disconnected: you connected from another device.".into(),
+                new_device: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_device_switch_reads_a_new_device_the_server_does_not_send() {
+        // The field is in the web client's type and nothing fills it. Read
+        // here so the day something does, this carries it rather than
+        // dropping it.
+        let mut s = session();
+        let out = s.on_frame(
+            r#"42["voice:device:disconnect",{"type":"device_switch","message":"m","newDevice":{"clientId":"c1","nickname":"the phone"}}]"#,
+        );
+        assert_eq!(
+            events(&out),
+            vec![Event::DeviceSwitch {
+                message: "m".into(),
+                new_device: Some("the phone".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn another_kind_of_device_disconnect_draws_nothing() {
+        // `data.type === "device_switch"` is the only one the modal is for.
+        let mut s = session();
+        let out = s.on_frame(
+            r#"42["voice:device:disconnect",{"type":"something_else","message":"m"}]"#,
+        );
+        assert!(events(&out).is_empty());
     }
 
     #[test]

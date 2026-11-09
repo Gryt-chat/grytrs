@@ -563,10 +563,24 @@ the size of the job is written down rather than discovered.
       device *name* and matches it with `strstr` in `gv_device_start`, and
       never lists what it found. One engine command away rather than a wall;
       `findings/speaking-halo.md` has the detail.
-- [ ] `DeviceSwitchModal` — not a device picker, which is why it has its own
-      row now: the "you have been disconnected because you joined from
-      another device" notice, off a `voice:device:disconnect` event. Nothing
-      about it is blocked.
+- [x] `DeviceSwitchModal` — not a device picker: the "you have been
+      disconnected because you joined from another device" notice. A 450px
+      dialog over the backdrop, the orange warning glyph, Got it and a ✕.
+      The event is wired for real rather than only drawable:
+      `voice:device:disconnect` is in `protocol.rs` and
+      `Event::DeviceSwitch` in `session.rs`, gated on
+      `type == "device_switch"` the way the web client gates it. Three
+      session tests cover the wire, including the gate and the `newDevice`
+      field.
+      Checked on the dev server with `switched` on the debug socket. Joining
+      voice twice from one identity does trigger the server's own path, but
+      which connection loses is a race, so the frame is asserted in a test
+      rather than chased with two processes.
+      Two things in `findings/device-switch.md`: the modal reads `message`
+      and never draws it, so the server's own wording is discarded, and the
+      "New connection from" panel is fed by a `newDevice` the server never
+      sends. The port draws both, because the component is already right the
+      day something fills them.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.
