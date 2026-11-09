@@ -20,9 +20,6 @@ pub struct AddServer {
     pub invite_required: bool,
     pub opened: Instant,
     pub joining: bool,
-    /// The code the join went out with, for the session that follows it.
-    pub join_code: Option<String>,
-    pub outcome: Option<Result<(), (a::Refused, String)>>,
     pub join_error: String,
     pub awaiting: bool,
     /// The code field as last drawn, so typing in it clears the error.
@@ -69,8 +66,6 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
         invite_required: false,
         opened,
         joining: false,
-        join_code: None,
-        outcome: None,
         join_error: String::new(),
         awaiting: false,
         typed_code: String::new(),
@@ -92,40 +87,111 @@ pub fn close(c: &Client) {
     c.shared.lock().expect("ui state").add_server = None;
 }
 
+/// Which Join pressed it: the three that `useServerJoin` serves.
+#[derive(Debug, Clone)]
+pub enum Origin {
+    Dialog,
+    Invite,
+    /// The discovery card, by its key.
+    Discovery(String),
+}
+
+pub struct Answer {
+    origin: Origin,
+    host: String,
+    code: Option<String>,
+    result: Result<(), (a::Refused, String)>,
+}
+
+/// Answers wait here rather than in a server's state, which the window may
+/// have switched away from while the join was out.
+static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
+
+/// `join` from `useServerJoin`, on its own thread.
+pub fn start_join(c: &mut Client, origin: Origin, host: String, code: Option<String>, note: String) {
+    let key = c.join_key();
+    let (secure, nickname) = (c.session.secure, c.session.nickname.clone());
+    std::thread::spawn(move || {
+        // Discovery looks the server up first, and a lookup that fails is the line its card shows.
+        let looked_up = match &origin {
+            Origin::Discovery(_) => match crate::invite_accept::fetch_info(&host) {
+                Lookup::Error(message) => Err((a::Refused::Error, message)),
+                _ => Ok(()),
+            },
+            _ => Ok(()),
+        };
+        let result = looked_up.and_then(|()| join_once(&host, secure, &nickname, &key, code.clone(), &note));
+        ANSWERS.lock().expect("answers").push(Answer { origin, host, code, result });
+        crate::wake();
+    });
+}
+
+/// Lands each answer where its Join was. Getting in adds the server and goes
+/// to it. Waiting for approval adds it and stays put, the way Gryt does.
+fn land_answers(c: &mut Client) {
+    let answers: Vec<Answer> = std::mem::take(&mut *ANSWERS.lock().expect("answers"));
+    for Answer { origin, host, code, result } in answers {
+        let error = match &result {
+            Ok(()) => None,
+            Err((kind, message)) => Some((*kind, message.clone())),
+        };
+        match &result {
+            Ok(()) => {}
+            Err((a::Refused::ApprovalPending, _)) => {
+                c.add_server_quietly(&host, code.clone());
+            }
+            Err(_) => {}
+        }
+        let mut st = c.shared.lock().expect("ui state");
+        match origin {
+            Origin::Dialog => {
+                let Some(s) = st.add_server.as_mut().filter(|s| s.host == host) else { continue };
+                s.joining = false;
+                match error {
+                    None => st.add_server = None,
+                    Some((a::Refused::ApprovalPending, _)) => s.awaiting = true,
+                    Some((kind, message)) => {
+                        s.invite_required |= kind == a::Refused::InviteRequired;
+                        s.join_error = message;
+                    }
+                }
+            }
+            Origin::Invite => {
+                let Some(i) = st.invite.as_mut().filter(|i| i.host == host) else { continue };
+                i.joining = false;
+                match error {
+                    None => st.invite = None,
+                    Some((a::Refused::ApprovalPending, _)) => i.awaiting = true,
+                    Some((kind, message)) => {
+                        i.invite_required |= kind == a::Refused::InviteRequired;
+                        i.account_required |= kind == a::Refused::AccountRequired;
+                        i.join_error = message;
+                    }
+                }
+            }
+            Origin::Discovery(key) => {
+                if error.is_none() {
+                    st.discovery_opened = None;
+                }
+                crate::discovery::joined(&key, error.map(|(_, m)| m));
+            }
+        }
+        drop(st);
+        if result.is_ok() {
+            c.add_server(&host, code);
+        }
+    }
+}
+
 /// Runs before the frame's snapshot. A changed address clears what the last
 /// one found and looks the new one up after `LOOKUP_DEBOUNCE_MS`.
 pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
+    land_answers(c);
     let Some(opened) = c.shared.lock().expect("ui state").add_server.as_ref().map(|s| s.opened) else { return };
     let typed = c.invite_code.read(cx).text().to_string();
-    let answered = {
-        let mut st = c.shared.lock().expect("ui state");
-        let s = st.add_server.as_mut().expect("checked above");
-        if s.typed_code != typed {
-            s.typed_code = typed;
-            s.join_error.clear();
-        }
-        s.outcome.take().map(|o| (o, s.host.clone(), s.join_code.clone()))
-    };
-    match answered {
-        Some((Ok(()), host, code)) => {
-            close(c);
-            c.add_server(&host, code);
-            return;
-        }
-        // On the list and waiting, the way Gryt keeps it, with the window left here.
-        Some((Err((a::Refused::ApprovalPending, _)), host, code)) => {
-            c.add_server_quietly(&host, code);
-            if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
-                s.awaiting = true;
-            }
-        }
-        Some((Err((kind, message)), _, _)) => {
-            if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
-                s.invite_required |= kind == a::Refused::InviteRequired;
-                s.join_error = message;
-            }
-        }
-        None => {}
+    if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut().filter(|s| s.typed_code != typed) {
+        s.typed_code = typed;
+        s.join_error.clear();
     }
     let text = c.add_address.read(cx).text().to_string();
     if text.is_empty() {
@@ -373,21 +439,11 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
         (Join::SignIn, _) => c.say_not_ported("Signing in to a Gryt account"),
         (Join::Join { disabled: false, .. }, invite) => {
             let note = c.add_note.read(cx).text().to_string();
-            let key = c.join_key();
-            let (host, secure, nickname, shared) = (s.host.clone(), c.session.secure, c.session.nickname.clone(), c.shared.clone());
-            if let Some(s) = shared.lock().expect("ui state").add_server.as_mut() {
+            if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
                 s.joining = true;
                 s.join_error.clear();
-                s.join_code = invite.clone();
             }
-            std::thread::spawn(move || {
-                let outcome = join_once(&host, secure, &nickname, &key, invite, &note);
-                if let Some(s) = shared.lock().expect("ui state").add_server.as_mut().filter(|s| s.host == host) {
-                    s.joining = false;
-                    s.outcome = Some(outcome);
-                }
-                crate::wake();
-            });
+            start_join(c, Origin::Dialog, s.host.clone(), invite, note);
         }
         _ => {}
     }
@@ -453,7 +509,10 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
                 ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        close(this);
+                        let joining = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining);
+                        if !joining {
+                            close(this);
+                        }
                         cx.notify();
                     })),
             ),

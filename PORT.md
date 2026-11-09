@@ -1736,8 +1736,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and `node scripts/gq.mjs leaveserver leave|remove|off`. Checked an
       invite with a code, one to a server you're in, one to an address
       that never answers, and the leave dialog.
-      Join adds the server with the invite's code and switches to it.
-      Servers can be added while the port runs now. Blocked in part.
+      Join does one join first, like the add-server dialog's. Getting in
+      adds the server with the code and switches to it. A refusal shows
+      the server's message under the code field. An approval wait shows
+      Gryt's alert. Checked with a wrong code against an invite-only
+      server, which answered "Invalid invite code." `node scripts/gq.mjs
+      accept join` presses Join. Blocked in part.
       Signing in says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
       real emit. Nothing opens these yet: Gryt opens the invite from a link
       and the leave from the server's menu, and neither is ported. The code
@@ -1760,8 +1764,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked it live: both local servers turned up over mDNS. They show
       as not joined, since the port reaches them on 127.0.0.1 and mDNS
       gives the LAN address. Gryt compares addresses the same way.
-      Join adds the server and switches to it. Add a server opens the
-      add-server dialog. Blocked in part. There's no IPv6 browse,
+      Join looks the server up, then does one join first. Getting in adds
+      the server and switches to it. A refusal shows on that card. When
+      it's about an invite, Use an invite next to it opens the add-server
+      dialog. Checked against an invite-only server on the LAN, and the
+      card said "Invite required to join this server." `node
+      scripts/gq.mjs discoveryjoin <name>` presses it. Add a server opens
+      the add-server dialog. Blocked in part. There's no IPv6 browse,
       and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
       so a short last row stretches where Gryt's grid keeps the column
       width.
@@ -1997,9 +2006,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       invite-only and owned by another key. The dialog showed the code
       field and "Invite required to join this server." Approval is only
       covered by the tests.
-      Not done: the rail doesn't mark a server as waiting. The invite
-      dialog's Join and each discovery card's Join still add the server
-      without joining once first. The Create step is blocked with
+      Not done: the rail doesn't mark a server as waiting. The Create step is blocked with
       `createServer`. Added servers live in memory, and every session uses
       `--secure` as given at start.
 

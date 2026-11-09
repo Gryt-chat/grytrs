@@ -17,6 +17,8 @@ pub struct Invite {
     pub invite_required: bool,
     pub account_required: bool,
     pub awaiting: bool,
+    pub joining: bool,
+    pub join_error: String,
 }
 
 /// `fetchServerInfo`: plain first, the other scheme only when nothing
@@ -62,23 +64,47 @@ pub fn fetch_info(host: &str) -> Lookup {
 }
 
 fn close(c: &Client) {
-    c.shared.lock().expect("ui state").invite = None;
+    let mut st = c.shared.lock().expect("ui state");
+    if !st.invite.as_ref().is_some_and(|i| i.joining) {
+        st.invite = None;
+    }
 }
 
-/// `InviteAcceptModal`, 26.25rem.
-pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let invite = view.invite.as_ref()?;
-    let typed = gryt_core::invites::normalize_code(code.read(cx).text());
-    let v = id::view(&id::Input {
+fn input<'a>(invite: &'a Invite, typed: &'a str) -> id::Input<'a> {
+    id::Input {
         link_code: &invite.code,
-        typed_code: &typed,
+        typed_code: typed,
         lookup: &invite.lookup,
         signed_in: Some(false),
         already_member: invite.already_member,
         invite_required: invite.invite_required,
         account_required: invite.account_required,
         awaiting_approval: invite.awaiting,
-    });
+    }
+}
+
+/// The Join button: `onJoin` with the view's code and the note.
+pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
+    let Some(invite) = c.shared.lock().expect("ui state").invite.clone() else { return };
+    let typed = gryt_core::invites::normalize_code(c.invite_code.read(cx).text());
+    let v = id::view(&input(&invite, &typed));
+    if !matches!(v.action, Action::Join { disabled: false, .. }) || invite.joining {
+        return;
+    }
+    let note = c.invite_note.read(cx).text().to_string();
+    if let Some(i) = c.shared.lock().expect("ui state").invite.as_mut() {
+        i.joining = true;
+        i.join_error.clear();
+    }
+    let code = (!v.code.is_empty()).then_some(v.code);
+    crate::add_server::start_join(c, crate::add_server::Origin::Invite, invite.host, code, note);
+}
+
+/// `InviteAcceptModal`, 26.25rem.
+pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let invite = view.invite.as_ref()?;
+    let typed = gryt_core::invites::normalize_code(code.read(cx).text());
+    let v = id::view(&input(invite, &typed));
     let info = match &invite.lookup {
         Lookup::Info(i) => Some(i.clone()),
         _ => None,
@@ -155,6 +181,12 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
     if invite.awaiting {
         p = p.child(crate::pairing::alert(crate::pairing::Severity::Info, id::ASKED));
     }
+    if !invite.already_member && !invite.join_error.is_empty() && !v.needs_account {
+        p = p.child(crate::pairing::alert(
+            crate::pairing::Severity::Error,
+            div().flex().items_start().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(invite.join_error.clone()),
+        ));
+    }
 
     let mut buttons = div().flex().flex_wrap().justify_end().gap_2().child(
         ui::button("invite-cancel", ui::Tone::Neutral, ui::Size::Small)
@@ -186,14 +218,9 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         Action::Join { label, disabled } => buttons.child(
             ui::button("invite-join", ui::Tone::Primary, ui::Size::Small)
                 .child(label)
-                .when(disabled, |b| b.opacity(0.5))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    if !disabled {
-                        let invite = this.shared.lock().expect("ui state").invite.take();
-                        if let Some(invite) = invite {
-                            this.add_server(&invite.host, Some(invite.code));
-                        }
-                    }
+                .when(disabled || invite.joining, |b| b.opacity(0.5))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    press_join(this, cx);
                     cx.notify();
                 })),
         ),
