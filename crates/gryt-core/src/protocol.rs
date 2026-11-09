@@ -63,6 +63,8 @@ pub mod events {
     pub const USER_BLOCKED: &str = "user:blocked";
     pub const USER_UNBLOCKED: &str = "user:unblocked";
     pub const USER_UNBLOCK: &str = "user:unblock";
+    pub const SERVER_VERSION_CHECK: &str = "server:version:check";
+    pub const SERVER_VERSION_STATUS: &str = "server:version:status";
     pub const REPORTS_LIST: &str = "reports:list";
     pub const REPORTS_RESOLVE: &str = "reports:resolve";
     pub const REPORTS_RESOLVED: &str = "reports:resolved";
@@ -233,6 +235,31 @@ pub struct ServerInfo {
     /// `server_info.plugins`, left raw. `server_plugins::announced` reads it.
     #[serde(default)]
     pub plugins: serde_json::Value,
+}
+
+/// One component of `server:version:status`. `current` is null for an SFU
+/// or worker that didn't say.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentVersion {
+    #[serde(default)]
+    pub current: Option<String>,
+    #[serde(default)]
+    pub latest: String,
+    #[serde(default)]
+    pub update_available: bool,
+    #[serde(default)]
+    pub channel: String,
+}
+
+/// `VersionStatus` from `useVersionStatus`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct VersionStatus {
+    pub server: ComponentVersion,
+    #[serde(default)]
+    pub sfu: Option<ComponentVersion>,
+    #[serde(default)]
+    pub worker: Option<ComponentVersion>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

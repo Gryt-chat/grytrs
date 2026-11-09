@@ -217,7 +217,7 @@ fn rail(
             .font_family(t::FONT_MONO)
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
-            .children(version_lines(view)),
+            .children(version_lines(view, cx)),
     )
     .into_any_element()
 }
@@ -225,17 +225,55 @@ fn rail(
 /// One set of lines for both layouts. A server without a media worker is a
 /// normal deployment, so that line is absent rather than dashed — a
 /// permanent "—" would read as something being broken.
-fn version_lines(view: &Shared) -> Vec<AnyElement> {
+fn version_lines(view: &Shared, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let status = view.version_status.as_ref();
+    let line = |label: String, chip: Option<String>| div().flex().items_center().gap_2().child(div().opacity(0.5).child(label)).children(chip.map(warning_chip));
     let mut out = Vec::new();
     if let Some(version) = view.version.as_deref().filter(|v| !v.is_empty()) {
-        out.push(
-            div()
-                .opacity(0.5)
-                .child(format!("Server v{version}"))
-                .into_any_element(),
-        );
+        let server = status.filter(|s| s.server.update_available).map(|s| gryt_core::whats_new::chip(&s.server.latest));
+        let mut row = div().flex().items_center().gap_2().child(div().opacity(0.5).child(format!("Server v{version}")));
+        if let Some(chip) = server {
+            row = row.child(
+                div()
+                    .id("server-version-chip")
+                    .cursor_pointer()
+                    .child(warning_chip(chip))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.open_server_notes();
+                        cx.notify();
+                    })),
+            );
+        }
+        out.push(row.into_any_element());
+    }
+    let other = |name: &str, c: &gryt_core::protocol::ComponentVersion| {
+        let current = c.current.as_deref().map(|v| format!("v{v}")).unwrap_or_else(|| "\u{2014}".into());
+        line(format!("{name} {current}"), c.update_available.then(|| gryt_core::whats_new::chip(&c.latest))).into_any_element()
+    };
+    if let Some(sfu) = status.and_then(|s| s.sfu.as_ref()) {
+        out.push(other("SFU", sfu));
+    }
+    if let Some(worker) = status.and_then(|s| s.worker.as_ref()) {
+        out.push(other("Media worker", worker));
     }
     out
+}
+
+/// `Chip tone="warning"`: `px-3 py-1 text-xs font-medium` in the warning
+/// steps, at `--gryt-radius-control`.
+fn warning_chip(text: String) -> gpui::Div {
+    div()
+        .px_3()
+        .py_1()
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        .border_color(rgb(t::WARNING_6))
+        .bg(rgb(t::WARNING_3))
+        .text_color(rgb(t::WARNING_11))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_size(px(t::TEXT_XS))
+        .child(text)
 }
 
 fn page(

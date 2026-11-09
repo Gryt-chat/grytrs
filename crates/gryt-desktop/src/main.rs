@@ -367,6 +367,8 @@ pub struct Shared {
     pub row_menu: Option<sidebar_menu::Open>,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
+    /// `useVersionStatus`, asked for each time Server settings opens.
+    pub version_status: Option<gryt_core::protocol::VersionStatus>,
     /// `customOrder`: where a drag put each tile. Ids a drag has never
     /// touched are not in here; `voice_order::ordered` merges the two.
     pub tile_order: Vec<String>,
@@ -1410,6 +1412,10 @@ impl Client {
                         service_banner::feed(&mut st, status, now_ms());
                     }
                 }
+                R::WhatsNew(rest) if rest.trim() == "server" => {
+                    notices::load();
+                    self.open_server_notes();
+                }
                 R::WhatsNew(rest) => {
                     notices::load();
                     let mut st = self.shared.lock().expect("ui state");
@@ -1419,7 +1425,7 @@ impl Client {
                             st.whats_new = None;
                             Ok(())
                         }
-                        ["ahead", running] => whats_new::open_ahead(&mut st, running),
+                        ["ahead", running] => whats_new::open_ahead(&mut st, running, None, false),
                         [running, seen] => whats_new::open(&mut st, Some(running), Some(seen)),
                         [running] => whats_new::open(&mut st, Some(running), None),
                         _ => whats_new::open(&mut st, None, None),
@@ -3647,6 +3653,21 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
         st.server_settings_tab = if tab.is_empty() { "overview".into() } else { tab.into() };
+        // The server refuses this without the permission, so asking without it
+        // would be an error toast on every open.
+        if st.permissions.iter().any(|p| p == "view_server_status") {
+            let _ = self.commands.send(Command::CheckVersion);
+        }
+    }
+
+    /// The server version chip: `ServerReleaseNotes`.
+    pub fn open_server_notes(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(server) = st.version_status.as_ref().map(|v| v.server.clone()) else { return };
+        let Some(running) = server.current.clone() else { return };
+        if let Err(why) = whats_new::open_ahead(&mut st, &running, Some(&server.latest), server.channel == "beta") {
+            println!("notes    {why}");
+        }
     }
 
     pub fn close_server_settings(&self) {
@@ -9801,6 +9822,7 @@ fn spawn_session(
                             st.report_confirm = None;
                         }
                         Event::Blocks(list) => st.blocked = list,
+                        Event::VersionStatus(status) => st.version_status = Some(status),
                         Event::ServerNotice(payload) => {
                             let host = st.host.clone();
                             st.server_notices.set(&host, &payload);

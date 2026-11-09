@@ -528,6 +528,10 @@ async fn main() {
             println!("blocks   {}", list.len());
             true
         }
+        Event::VersionStatus(v) => {
+            println!("version  server {:?} latest {} update {}", v.server.current, v.server.latest, v.server.update_available);
+            true
+        }
         Event::UserReportSubmitted(id) | Event::UserReportAlready(id) => {
             println!("report   about {id} answered");
             true

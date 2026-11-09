@@ -134,6 +134,7 @@ pub enum Event {
     /// `user:blocks`. Absent on a server from before blocking, so the list
     /// just stays empty.
     Blocks(Vec<crate::report_user::BlockedPerson>),
+    VersionStatus(crate::protocol::VersionStatus),
     /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
     /// `report:user_submitted`, about this person.
@@ -354,6 +355,8 @@ pub enum Command {
     ListReports,
     ReportUser { server_user_id: String, reason: String },
     ListBlocks,
+    /// `server:version:check`. Refused without `view_server_status`.
+    CheckVersion,
     Block(String),
     Unblock(String),
     ResolveReport(serde_json::Value),
@@ -856,6 +859,7 @@ impl Session {
                 json!({ "serverUserId": server_user_id, "reason": reason }),
             ),
             Command::ListBlocks => self.emit(events::USER_BLOCKS_LIST, json!({})),
+            Command::CheckVersion => self.emit(events::SERVER_VERSION_CHECK, json!({})),
             Command::Block(server_user_id) => {
                 self.emit(events::USER_BLOCK, json!({ "serverUserId": server_user_id }))
             }
@@ -1492,6 +1496,10 @@ impl Session {
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
+            events::SERVER_VERSION_STATUS => match serde_json::from_value(first.clone()) {
+                Ok(status) => vec![Action::Event(Event::VersionStatus(status))],
+                Err(_) => vec![],
+            },
             events::USER_BLOCKS => match first.get("blocked").cloned() {
                 Some(v @ Value::Array(_)) => vec![Action::Event(Event::Blocks(
                     serde_json::from_value(v).unwrap_or_default(),
