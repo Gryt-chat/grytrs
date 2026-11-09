@@ -11,6 +11,7 @@ pub mod call_bubbles;
 pub mod call_clock;
 pub mod call_controls;
 pub mod channel_kind;
+pub mod chat_view;
 pub mod contact_filter;
 pub mod contact_prefs;
 pub mod discord_import;
