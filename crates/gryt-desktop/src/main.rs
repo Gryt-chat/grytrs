@@ -52,6 +52,7 @@ mod sidebar_menu;
 mod skeletons;
 mod markdown;
 mod mobile_sheet;
+mod new_message;
 mod mention_bar;
 mod panels;
 mod theme;
@@ -290,6 +291,25 @@ pub struct Shared {
     /// `pendingFiltered`: a conversation admitted from the strip that the
     /// directory has not heard of yet, opened once the re-asked list lands.
     pub pending_filtered: Option<(String, String)>,
+    /// `newMessageDialog.ts`: whether the + next to Messages is up. A store
+    /// there rather than state, because a group made on another server moves
+    /// the view underneath and the step after it has to survive.
+    pub new_message_open: bool,
+    pub new_message_mode: gryt_core::new_message::Mode,
+    pub new_message_query: String,
+    /// Who is picked for a group, and the server it goes on — fixed by the
+    /// first person picked.
+    pub new_message_picked: Vec<String>,
+    pub new_message_group_host: Option<String>,
+    /// The host and person a `dm:open` is out for. A `dm:group:create` puts
+    /// its host here with an empty id.
+    pub new_message_waiting: Option<(String, String)>,
+    /// What a create is waiting to recognise: the people picked and every
+    /// conversation that server had already sent.
+    pub new_message_before: Option<(Vec<String>, std::collections::BTreeSet<String>)>,
+    /// When the wait gives up, in epoch milliseconds.
+    pub new_message_deadline: Option<i64>,
+    pub new_message_problem: Option<String>,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -895,6 +915,24 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::NewMessage(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["open"] => self.open_new_message(),
+                    ["close"] => self.close_new_message(),
+                    ["create"] => self.create_group(),
+                    ["mode", which] => self.set_new_message_mode(which == "group"),
+                    ["find", ..] => {
+                        self.set_new_message_query(rest.trim_start().trim_start_matches("find").trim())
+                    }
+                    ["pick", id] => {
+                        let host = self.shared.lock().expect("ui state").host.clone();
+                        self.toggle_new_message_pick(&host, id);
+                    }
+                    ["go", id] => {
+                        let host = self.shared.lock().expect("ui state").host.clone();
+                        self.start_direct_message(&host, id);
+                    }
+                    _ => println!("newmsg   usage: open|close|create|mode|find|pick|go"),
+                },
                 R::Friend(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["list"] => {
                         let _ = self.commands.send(Command::ListFriends);
@@ -1460,6 +1498,12 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             if !st.toasts.is_empty() {
                 toasts::expire(&mut st, now_ms());
+            }
+            // The dialog's `setTimeout(ANSWER_MS)`. On a frame rather than a
+            // timer, like the toasts: the window redraws while the dialog is
+            // up, and a dead server has nothing else to wake this.
+            if st.new_message_deadline.is_some() {
+                settle_new_message(&mut st);
             }
         }
         {
@@ -2094,6 +2138,110 @@ impl Client {
         let _ = self.commands.send(Command::OpenDirectMessage {
             target_server_user_id: server_user_id.to_string(),
         });
+    }
+
+    /// `setNewMessageOpen(true)`, with the reset the dialog's own effect
+    /// does on open.
+    pub fn open_new_message(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.new_message_open = true;
+        st.new_message_mode = gryt_core::new_message::Mode::Message;
+        st.new_message_query.clear();
+        st.new_message_picked.clear();
+        st.new_message_group_host = None;
+        st.new_message_waiting = None;
+        st.new_message_before = None;
+        st.new_message_deadline = None;
+        st.new_message_problem = None;
+    }
+
+    /// Cancelling while a server is still answering drops the answer, or the
+    /// conversation would open by itself after the dialog had gone.
+    pub fn close_new_message(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.new_message_open = false;
+        st.new_message_waiting = None;
+        st.new_message_before = None;
+        st.new_message_deadline = None;
+    }
+
+    /// `switchTo`: the mode changing clears what was picked, since a group
+    /// and a message do not pick the same way.
+    pub fn set_new_message_mode(&self, group: bool) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.new_message_mode = if group {
+            gryt_core::new_message::Mode::Group
+        } else {
+            gryt_core::new_message::Mode::Message
+        };
+        st.new_message_picked.clear();
+        st.new_message_group_host = None;
+        st.new_message_problem = None;
+    }
+
+    pub fn set_new_message_query(&self, query: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.new_message_query = query.to_string();
+    }
+
+    pub fn toggle_new_message_pick(&self, host: &str, server_user_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let (picked, group_host) =
+            gryt_core::new_message::toggle(&st.new_message_picked, host, server_user_id);
+        st.new_message_picked = picked;
+        st.new_message_group_host = group_host;
+    }
+
+    /// A row in the Message tab. An existing one-to-one opens straight away;
+    /// anything else asks the server and waits for the conversation to turn
+    /// up in the directory, since neither `dm:open` nor `dm:group:create`
+    /// answers the asker with anything else.
+    pub fn start_direct_message(&self, host: &str, server_user_id: &str) {
+        let existing = gryt_core::new_message::direct_with(
+            &dm_feeds::store().all(),
+            host,
+            server_user_id,
+        )
+        .map(|c| c.conversation_id.clone());
+        if let Some(id) = existing {
+            self.open_dm(&id);
+            self.close_new_message();
+            return;
+        }
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.new_message_problem = None;
+            st.new_message_waiting =
+                Some((host.to_string(), server_user_id.to_string()));
+            st.new_message_deadline =
+                Some(now_ms() + gryt_core::new_message::ANSWER_MS);
+        }
+        self.note_opening(server_user_id);
+        let _ = self.commands.send(Command::OpenDirectMessage {
+            target_server_user_id: server_user_id.to_string(),
+        });
+    }
+
+    pub fn create_group(&self) {
+        let (host, picked) = {
+            let st = self.shared.lock().expect("ui state");
+            match st.new_message_group_host.clone() {
+                Some(host) if st.new_message_picked.len() >= 2 => {
+                    (host, st.new_message_picked.clone())
+                }
+                _ => return,
+            }
+        };
+        let before = new_message::conversations_on(&host);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.new_message_problem = None;
+            st.new_message_waiting = Some((host.clone(), String::new()));
+            st.new_message_before = Some((picked.clone(), before));
+            st.new_message_deadline =
+                Some(now_ms() + gryt_core::new_message::ANSWER_MS);
+        }
+        let _ = self.commands.send(Command::CreateGroup { member_ids: picked });
     }
 
     pub fn toggle_filtered(&self) {
@@ -4860,6 +5008,46 @@ fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
     );
 }
 
+/// The dialog's own effect: `dm:open` and `dm:group:create` answer the asker
+/// with nothing but the conversation arriving, so this looks for it every
+/// time the directory changes.
+///
+/// A create also opens the name-and-picture step there. `GroupFaceFields` is
+/// `GroupDialog`'s row, so this opens the group and stops.
+fn settle_new_message(st: &mut Shared) {
+    let Some((host, server_user_id)) = st.new_message_waiting.clone() else {
+        return;
+    };
+    let entries = dm_feeds::store().all();
+    let found = if server_user_id.is_empty() {
+        let Some((picked, before)) = st.new_message_before.clone() else {
+            return;
+        };
+        gryt_core::new_message::created_group(&entries, &host, &before, &picked)
+            .map(|c| c.conversation_id.clone())
+    } else {
+        gryt_core::new_message::direct_with(&entries, &host, &server_user_id)
+            .map(|c| c.conversation_id.clone())
+    };
+    let Some(id) = found else {
+        // Not here yet, and the deadline is what gives up.
+        if st.new_message_deadline.is_some_and(|at| now_ms() > at) {
+            let name = dm_feeds::store().name(&host);
+            st.new_message_waiting = None;
+            st.new_message_before = None;
+            st.new_message_deadline = None;
+            st.new_message_problem = Some(gryt_core::new_message::no_answer(&name));
+        }
+        return;
+    };
+    st.new_message_waiting = None;
+    st.new_message_before = None;
+    st.new_message_deadline = None;
+    st.new_message_open = false;
+    st.dm_open = Some(id.clone());
+    st.unread.remove(&id);
+}
+
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
@@ -5802,6 +5990,9 @@ impl Render for Client {
                 &self.poll_options,
                 cx,
             ))
+            // Mounted once above the server view, which a conversation on
+            // another server moves.
+            .children(new_message::dialog(&view, cx))
     }
 }
 
@@ -6349,6 +6540,7 @@ fn spawn_session(
                                 st.dm_open = Some(id.clone());
                                 st.unread.remove(&id);
                             }
+                            settle_new_message(&mut st);
                             // An older server never says, and is heard from
                             // when it refuses one.
                             if let Some(allow) = allow_dms {
@@ -6368,6 +6560,7 @@ fn spawn_session(
                                 None => held.push(*c),
                             }
                             dm_feeds::store().set_host(&host, held);
+                            settle_new_message(&mut st);
                         }
                         Event::Friends(list) => {
                             // Reconciled into the book rather than taken as

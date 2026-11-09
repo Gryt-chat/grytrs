@@ -30,6 +30,7 @@ pub mod links;
 pub mod mark_read;
 pub mod mentions;
 pub mod narrow_layout;
+pub mod new_message;
 pub mod name_tags;
 pub mod polls;
 pub mod protocol;

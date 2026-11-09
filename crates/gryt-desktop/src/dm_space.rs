@@ -136,9 +136,7 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
-                        // `setNewMessageOpen(true)`. The dialog is its own
-                        // row, so this says so rather than opening nothing.
-                        this.say_not_ported("New message");
+                        this.open_new_message();
                         cx.notify();
                     }),
                 ),

@@ -47,6 +47,7 @@ pub enum Request {
     Reencrypt(String),
     Contact(String),
     Friend(String),
+    NewMessage(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -209,6 +210,15 @@ fn snapshot(st: &Shared) -> Value {
             "summary": gryt_core::contact_filter::summary(f),
         })).collect::<Vec<_>>(),
         "filteredExpanded": st.filtered_expanded,
+        "newMessage": json!({
+            "open": st.new_message_open,
+            "mode": format!("{:?}", st.new_message_mode),
+            "query": st.new_message_query,
+            "picked": st.new_message_picked,
+            "groupHost": st.new_message_group_host,
+            "waiting": st.new_message_waiting.as_ref().map(|(h, i)| format!("{h}/{i}")),
+            "problem": st.new_message_problem,
+        }),
         "friends": json!({
             "incoming": books.0.len(),
             "unconfirmed": books.1.len(),
@@ -421,6 +431,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | friend fake — the panel with rows, since the dev server has no
         // second account to be friends with
         "friend" => send(Request::Friend(rest.trim().into())),
+        // newmsg open|close | newmsg mode message|group | newmsg find <text>
+        // | newmsg pick <id> | newmsg go <id> | newmsg create
+        "newmsg" => send(Request::NewMessage(rest.trim().into())),
         // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
         // servermute mic|headset|off: an admin's no on the call bar
