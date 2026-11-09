@@ -30,6 +30,10 @@ pub mod events {
     pub const POLL_UPDATED: &str = "poll:updated";
     /// Broadcast after every emoji upload, rename and delete.
     pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
+    /// What is still converting. Asked for with the access token, then
+    /// broadcast on its own as jobs move.
+    pub const EMOJI_QUEUE_GET: &str = "server:emojiQueue:get";
+    pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
     pub const CHAT_REACTION: &str = "chat:reaction";
@@ -154,6 +158,25 @@ impl Member {
             _ => None,
         }
     }
+}
+
+/// One staged emoji on its way through the worker.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct EmojiJob {
+    pub job_id: String,
+    pub name: String,
+    /// `queued`, `processing`, `done`, `error` or `superseded`.
+    pub status: String,
+    #[serde(default)]
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct EmojiQueue {
+    #[serde(default)]
+    pub pending_count: usize,
+    #[serde(default)]
+    pub jobs: Vec<EmojiJob>,
 }
 
 /// `poll:updated`: the poll alone, not the whole message, so a vote patches

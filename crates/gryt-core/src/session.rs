@@ -81,6 +81,9 @@ pub enum Event {
     PollUpdated(protocol::PollUpdate),
     /// This server's custom emoji changed, for anybody.
     EmojisUpdated,
+    /// What is still converting, which only somebody who may manage emoji
+    /// is sent.
+    EmojiQueue(protocol::EmojiQueue),
     /// A page of search hits, answering Search.
     SearchResults(protocol::SearchResults),
     /// A frame we could not read. Worth surfacing rather than dropping, since it
@@ -109,6 +112,7 @@ pub enum Command {
     },
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
+    EmojiQueue,
     Vote {
         conversation_id: String,
         message_id: String,
@@ -412,6 +416,13 @@ impl Session {
                     }
                 }),
             ),
+            // The only command that carries the token in its payload: the
+            // handler checks `manage_emojis` against it rather than against
+            // the socket.
+            Command::EmojiQueue => {
+                let token = self.access_token.clone().unwrap_or_default();
+                self.emit(events::EMOJI_QUEUE_GET, json!({ "accessToken": token }))
+            }
             Command::Vote { conversation_id, message_id, choices } => self.emit(
                 events::POLL_VOTE,
                 json!({
@@ -552,6 +563,14 @@ impl Session {
             },
             // No payload: it only says the list moved.
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
+            events::EMOJI_QUEUE_STATE => {
+                match serde_json::from_value::<protocol::EmojiQueue>(first) {
+                    Ok(q) => vec![Action::Event(Event::EmojiQueue(q))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "server:emojiQueue:state unreadable: {e}"
+                    )))],
+                }
+            }
             events::POLL_UPDATED => match serde_json::from_value::<protocol::PollUpdate>(first) {
                 Ok(p) => vec![Action::Event(Event::PollUpdated(p))],
                 Err(e) => vec![Action::Event(Event::Undecodable(format!(
