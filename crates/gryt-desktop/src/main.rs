@@ -85,15 +85,25 @@ const PAGE: u32 = 50;
 /// so this is a dependency rather than arithmetic: a tz database is not ours.
 fn clock(m: &Message) -> String {
     match m.created_at_ms() {
-        Some(ms) => chrono::DateTime::from_timestamp_millis(ms)
-            .map(|utc| {
-                chrono::DateTime::<chrono::Local>::from(utc)
-                    .format("%H:%M")
-                    .to_string()
-            })
-            .unwrap_or_default(),
+        Some(ms) => at(ms, "%H:%M"),
         None => String::new(),
     }
+}
+
+/// `defaultTimestamp`: a date and a time, which is what a webhook card's
+/// footer shows rather than the bare clock a chat line does.
+pub fn clock_at(ms: i64) -> String {
+    at(ms, "%-d %b %Y, %H:%M")
+}
+
+fn at(ms: i64, format: &str) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|utc| {
+            chrono::DateTime::<chrono::Local>::from(utc)
+                .format(format)
+                .to_string()
+        })
+        .unwrap_or_default()
 }
 
 #[derive(Default, Clone)]

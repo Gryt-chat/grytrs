@@ -133,6 +133,62 @@ impl Member {
     }
 }
 
+/// `StoredWebhookCard`: one card a webhook posted. Pictures are file ids,
+/// which the client turns into URLs it can load.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct WebhookCard {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// `#rrggbb`. Anything else is ignored.
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub author: Option<CardAuthor>,
+    #[serde(default)]
+    pub fields: Option<Vec<CardField>>,
+    #[serde(rename = "image_file_id", alias = "imageFileId", default)]
+    pub image_file_id: Option<String>,
+    #[serde(rename = "thumbnail_file_id", alias = "thumbnailFileId", default)]
+    pub thumbnail_file_id: Option<String>,
+    #[serde(default)]
+    pub footer: Option<CardFooter>,
+    /// ISO 8601.
+    #[serde(default)]
+    pub timestamp: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct CardAuthor {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(rename = "icon_file_id", alias = "iconFileId", default)]
+    pub icon_file_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct CardField {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub inline: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct CardFooter {
+    #[serde(default)]
+    pub text: String,
+    #[serde(rename = "icon_file_id", alias = "iconFileId", default)]
+    pub icon_file_id: Option<String>,
+}
+
 /// Where the profanity filter matched, when the server is set to flag rather
 /// than block. Both ends inclusive, in bytes of `text`.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
@@ -200,6 +256,12 @@ pub struct Message {
     pub pinned_at: Option<serde_json::Value>,
     #[serde(rename = "senderIsBot", alias = "sender_is_bot", default)]
     pub sender_is_bot: bool,
+    /// What a webhook posted, in order. `text` is then a summary the server
+    /// wrote for a client that cannot draw them.
+    #[serde(default)]
+    pub cards: Option<Vec<WebhookCard>>,
+    #[serde(rename = "textFallback", alias = "text_fallback", default)]
+    pub text_fallback: bool,
     /// Where the server's profanity filter matched, when it is set to flag
     /// rather than block. Both ends inclusive, in bytes of `text`.
     #[serde(rename = "profanityMatches", alias = "profanity_matches", default)]
@@ -346,7 +408,7 @@ impl Message {
 
 /// `2026-11-08T17:41:32.123Z` and the forms around it, to epoch milliseconds.
 /// Days-from-civil is Howard Hinnant's algorithm, which is the standard one.
-fn iso_to_ms(s: &str) -> Option<i64> {
+pub fn iso_to_ms(s: &str) -> Option<i64> {
     let bytes = s.as_bytes();
     if bytes.len() < 19 {
         return None;

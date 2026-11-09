@@ -90,7 +90,16 @@ the size of the job is written down rather than discovered.
       could be drawn.
 - [ ] `EmbedConsent` — the gate that holds a third-party embed back until the
       reader says yes. Nothing to gate until `EmbedRenderers` draws something.
-- [ ] `MessageCards` — webhook cards
+- [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
+      inside a hairline box so the row's hover stops at the border, the
+      payload colour as one dot and never behind text, fields on
+      `--gryt-surface-raised` with a non-inline one taking its own row, and
+      `drawsMessageText`, so the summary the server writes for a client that
+      cannot draw cards is hidden by one that can. Two gaps: `url` makes the
+      whole card a link there and here the title is the click target, because
+      a card-wide handler would eat the author link and the picture; and a
+      Markdown image inside a description draws as its alt text, since a GPUI
+      text run takes no inline picture.
 - [ ] `PollCard`, `PollDialog`
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and

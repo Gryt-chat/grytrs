@@ -962,6 +962,283 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
         .into_any_element()
 }
 
+/// `@gryt/ui`'s `WebhookCard`, drawn by `MessageCards`: what a webhook posted.
+///
+/// The app background inside a hairline box, so the row's hover stops at the
+/// border. `--gryt-radius-sm`, `px-3 py-2.5`, gap 2, 512px wide at most. The
+/// payload colour is one 8px dot beside the author or the title and never
+/// behind text, which is the whole point of the shape. Fields sit on
+/// `--gryt-surface-raised` at `px-2 py-1 text-xs`, a non-inline one taking a
+/// row of its own. The big picture is 1.91:1 and 288px tall at most.
+///
+/// Two gaps. `url` makes the whole card a link there; here the title is the
+/// click target, because a card-wide handler would eat the clicks on the
+/// author link and the picture. And the description is drawn through the same
+/// Markdown parser as a message, which is right, but a picture inside it
+/// cannot be inline in a GPUI text run, so a Markdown image in a card's
+/// description draws as its alt text.
+fn webhook_cards(
+    ix: usize,
+    m: &Message,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let cards = m.cards.as_ref()?;
+    if cards.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .mt(px(4.0))
+            // A width of its own: a card-only message has no text to size it.
+            .w(px(512.0))
+            .max_w_full()
+            .children(
+                cards
+                    .iter()
+                    .enumerate()
+                    .map(|(n, card)| webhook_card(ix, n, card, &m.message_id, actions, view, cx)),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `#rrggbb` and nothing else, which is what `HEX_COLOR` allows.
+fn card_colour(colour: Option<&str>) -> Option<u32> {
+    let hex = colour?.strip_prefix('#')?;
+    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+}
+
+/// `openableUrl`: only http(s) becomes a link.
+fn openable(url: Option<&str>) -> Option<String> {
+    let url = url?.trim();
+    (url.starts_with("http://") || url.starts_with("https://"))
+        .then(|| url.to_string())
+}
+
+/// The 8px dot that carries the payload colour, which is the only place it
+/// goes.
+fn card_dot(colour: u32) -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(8.0))
+        .rounded(px(4.0))
+        .bg(rgb(colour))
+        .into_any_element()
+}
+
+fn webhook_card(
+    ix: usize,
+    n: usize,
+    card: &gryt_core::protocol::WebhookCard,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let colour = card_colour(card.color.as_deref()).unwrap_or(t::BORDER);
+    let card_url = card.title.as_ref().and_then(|_| openable(card.url.as_deref()));
+    let thumbnail = card
+        .thumbnail_file_id
+        .as_deref()
+        .and_then(|id| view.file_url(id, false))
+        .and_then(|url| images::cache().get(&url));
+    let picture = card
+        .image_file_id
+        .as_deref()
+        .and_then(|id| view.file_url(id, false))
+        .and_then(|url| images::cache().get(&url));
+
+    let mut head = div().flex().min_w(px(0.0)).gap_3();
+    if let Some(thumb) = thumbnail {
+        head = head.child(
+            div()
+                .flex_none()
+                .size(px(40.0))
+                .rounded(px(t::RADIUS_SM))
+                .overflow_hidden()
+                .child(gpui::img(thumb).size_full().object_fit(gpui::ObjectFit::Cover)),
+        );
+    }
+    let mut lines = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .justify_center()
+        .gap(px(2.0));
+    if let Some(author) = &card.author {
+        lines = lines.child(
+            div()
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .child(card_dot(colour))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(author.name.clone()),
+                ),
+        );
+    }
+    if let Some(title) = card.title.clone() {
+        let open = card_url.clone();
+        lines = lines.child(
+            div()
+                .id(("card-title", (ix * 8 + n) as u64))
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(if card_url.is_some() { t::ACCENT_11 } else { t::TEXT }))
+                .when(card_url.is_some(), |d| d.cursor_pointer())
+                .children(card.author.is_none().then(|| card_dot(colour)))
+                .child(div().min_w(px(0.0)).child(title))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        if let Some(url) = &open {
+                            cx.open_url(url);
+                        }
+                    }),
+                ),
+        );
+    }
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .max_w(px(512.0))
+        .min_w(px(0.0))
+        .gap_2()
+        .rounded(px(t::RADIUS_SM))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::BG))
+        .px_3()
+        .py(px(10.0))
+        .text_color(rgb(t::TEXT));
+
+    if card.author.is_some() || card.title.is_some() || card.thumbnail_file_id.is_some() {
+        body = body.child(head.child(lines));
+    }
+
+    if let Some(description) = card.description.clone() {
+        body = body.child(
+            div()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(24.0))
+                .children(
+                    markdown::parse(&description)
+                        .iter()
+                        .enumerate()
+                        .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, actions, cx))
+                        .collect::<Vec<_>>(),
+                ),
+        );
+    }
+
+    if let Some(fields) = card.fields.as_ref().filter(|f| !f.is_empty()) {
+        body = body.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.0))
+                .children(fields.iter().map(|field| {
+                    div()
+                        .flex()
+                        .min_w(px(0.0))
+                        .max_w_full()
+                        .items_baseline()
+                        .gap(px(6.0))
+                        .rounded(px(t::RADIUS_SM))
+                        .bg(rgb(t::SURFACE_RAISED))
+                        .px_2()
+                        .py_1()
+                        .text_size(px(t::TEXT_XS))
+                        .when(!field.inline, |d| d.w_full())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(rgb(t::MUTED))
+                                .child(field.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .text_color(rgb(t::TEXT))
+                                .child(field.value.clone()),
+                        )
+                })),
+        );
+    }
+
+    if let Some(picture) = picture {
+        body = body.child(
+            div()
+                .w_full()
+                .max_h(px(288.0))
+                .overflow_hidden()
+                .rounded(px(t::RADIUS_SM))
+                .child(gpui::img(picture).w_full()),
+        );
+    }
+
+    let time = card.timestamp.as_deref().and_then(card_time);
+    if card.footer.is_some() || time.is_some() {
+        let text = match (card.footer.as_ref().map(|f| f.text.clone()), time) {
+            (Some(text), Some(time)) => format!("{text} \u{b7} {time}"),
+            (Some(text), None) => text,
+            (None, Some(time)) => time,
+            (None, None) => String::new(),
+        };
+        body = body.child(
+            div()
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(text),
+                ),
+        );
+    }
+
+    body.into_any_element()
+}
+
+/// `defaultTimestamp`: a medium date and a short time, or nothing when the
+/// string does not parse.
+fn card_time(iso: &str) -> Option<String> {
+    let ms = gryt_core::protocol::iso_to_ms(iso)?;
+    Some(crate::clock_at(ms))
+}
+
 /// `LinkPreviewCard.tsx` and `.link-embed-card` in `style.css`: a link drawn
 /// as a card, in the shape the page gave us rather than one fixed template.
 ///
@@ -1767,7 +2044,13 @@ pub fn row(
         suppress_everyone: false,
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
     };
-    let lines: Vec<AnyElement> = if system || markdown::is_plain(&marked) {
+    // `drawsMessageText`: a fallback line is the summary the server wrote for
+    // a client that cannot draw the cards, so a client that can draws the
+    // cards instead. (The poll and system cases join it in their own rows.)
+    let draws_text = !m.text_fallback && !m.body().trim().is_empty();
+    let lines: Vec<AnyElement> = if !draws_text {
+        Vec::new()
+    } else if system || markdown::is_plain(&marked) {
         marked
             .lines()
             .map(|line| {
@@ -1989,6 +2272,8 @@ pub fn row(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
+        // `MessageCards`: what a webhook posted, before the link cards.
+        .children(webhook_cards(ix, &m, actions, view, cx))
         // `LinkEmbed` mounts one per link, under the text and the
         // attachments. Four, because that is where a wall of cards starts
         // being worse than the message.
