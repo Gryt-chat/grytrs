@@ -588,6 +588,13 @@ impl Composer {
         let Some(command) = command else {
             return;
         };
+        // `termsGate.postAfterAgreeing`: the draft stays in the box while it asks.
+        if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
+            self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
+            crate::wake();
+            cx.notify();
+            return;
+        }
         let _ = self.target.lock().expect("active target").commands.send(command);
         self.content = "".into();
         crate::wake();

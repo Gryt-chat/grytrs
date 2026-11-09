@@ -72,6 +72,7 @@ pub enum Request {
     Link(String),
     FirstRun(String),
     Tour(String),
+    Terms(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -569,6 +570,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "firstrun" => send(Request::FirstRun(rest.trim().into())),
         // tour [n|off]: OnboardingTour from step one, or from step n
         "tour" => send(Request::Tour(rest.trim().into())),
+        // terms [off]: TermsPrompt over a waiting "hello". Agree really sends it.
+        "terms" => send(Request::Terms(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

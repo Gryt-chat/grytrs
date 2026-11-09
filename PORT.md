@@ -1639,7 +1639,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       corners are square where Gryt's shadow follows the ring's radius. The
       cursor glides on an ease-out where Gryt's springs, and it doesn't
       bounce on a press. Escape doesn't end the tour yet.
-- [ ] `termsPrompt`, `vaultUpgradePrompt`, `whatsNew`, `WhatsNewDialog`
+- [x] `termsPrompt` as `terms.rs` in Core and in the desktop crate, with
+      `@gryt/core`'s `termsAgreement` from the published 0.32.0. Sending
+      from the composer waits on it, the way `ChatEditor` does: the draft
+      stays in the box while the 32rem dialog asks. Agree stores the
+      agreement in `gryt-rs/terms-agreement.json` next to the install id,
+      then sends and empties the box. Not now leaves the draft. Newer terms
+      cover older ones. 2 tests. `node scripts/gq.mjs terms [off]`, and
+      Agree there really sends "hello". Checked the dialog.
+      `whatsNewSince` is `whats_new.rs` in Core, using the
+      `compare_versions` that `security_notices.rs` already had. It covers
+      which releases to show after an update, betas folded into one entry,
+      and a server's releases ahead. 4 tests.
+      `vaultUpgradePrompt` draws nothing and only acts for a signed-in
+      account, so there's nothing to port until accounts are.
+      Blocked in part. The terms dialog doesn't focus Not now when it
+      opens. Search isn't gated, the same as in Gryt.
+- [ ] `whatsNew` and `WhatsNewDialog`. The dialog is 473 lines.
+      `ServerReleaseNotes` waits on it too.
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`
 - [ ] `InviteAcceptModal`, `leaveServer`, `discovery`
 
