@@ -1427,7 +1427,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] `ServerReleaseNotes` — blocked until `WhatsNewDialog`, its own row below.
       It's that dialog with the server's release lines and a "How to update"
       section added, opened from the version chip in Server settings.
-- [ ] `ServerPluginsModal`, `PluginPanels`
+- [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
+      and in the desktop crate, with `pluginCapabilityWording.ts`, the
+      `server_info.plugins` parsing and `readPanel`. The dialog lists every
+      plugin and what it may do, in words. It marks a `messaging` plugin
+      with no copy here and drops a homepage that isn't http(s). Panels draw
+      under the member list, sorted by addon id.
+      7 tests. `node scripts/gq.mjs plugins open|close|set|panel|nopanels`
+      drives both.
+      Checked against the dev server, which names no plugins, then with four
+      fake ones and two fake panels on Bokhylla, where the member list is
+      short enough to see them. See `findings/server-plugins.md`.
+      Three gaps. The server header menu that opens the dialog isn't ported.
+      The list is read on the first `server:details` only. And nothing fills
+      the panels but the debug verb, because the port has no plugin host.
 - [ ] `EmoteImport`, `EmoteRow`
 - [ ] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt`
 

@@ -229,6 +229,9 @@ pub struct ServerInfo {
     /// its columns and every role name on screen.
     #[serde(default)]
     pub roles: Vec<Role>,
+    /// `server_info.plugins`, left raw. `server_plugins::announced` reads it.
+    #[serde(default)]
+    pub plugins: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
