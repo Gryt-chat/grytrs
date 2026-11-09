@@ -285,7 +285,7 @@ fn chip(c: &Candidate, cx: &mut Context<Client>) -> AnyElement {
                 .bg(rgb(t::tile_colour(&c.server_user_id)))
                 .text_size(px(10.0))
                 .text_color(rgb(t::ON_ACCENT))
-                .child(crate::ui::owl_fill(&c.nickname)),
+                .child(crate::ui::owl_fill_for(&c.nickname, c.avatar_worn.as_deref())),
         )
         .child(emoji::shortcodes(&c.nickname).to_string())
         .child(
@@ -348,9 +348,8 @@ fn list(
 }
 
 fn face(view: &Shared, c: &Candidate) -> AnyElement {
-    let disc = match view
-        .avatar_url(&c.server_user_id)
-        .and_then(|url| images::cache().get(&url))
+    let disc = match crate::owls::designed_for(&c.nickname, c.avatar_worn.as_deref())
+        .or_else(|| view.avatar_url(&c.server_user_id).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()

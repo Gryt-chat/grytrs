@@ -72,14 +72,10 @@ fn one(view: &Shared, p: &Participant, cell: gf::Cell) -> AnyElement {
         .h(px(cell.height))
         .overflow_hidden();
 
-    match view
-        .avatar_url(&p.server_user_id)
-        .and_then(|url| images::cache().get(&url))
+    match crate::owls::designed_for(&p.nickname, p.avatar_worn.as_deref())
+        .or_else(|| view.avatar_url(&p.server_user_id).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => slot.child(img(image).size_full()).into_any_element(),
-        // `resolveAvatarSrc` draws an owl here. `@gryt/owl` is a TypeScript
-        // package this crate does not carry, so a letter on their own colour
-        // stands in, as it does everywhere else.
         None => slot
             .flex()
             .items_center()
