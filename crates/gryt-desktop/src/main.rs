@@ -57,6 +57,7 @@ mod pairing;
 mod linking;
 mod first_run;
 mod tour;
+mod terms;
 mod images;
 mod notices;
 mod states;
@@ -526,6 +527,8 @@ pub struct Shared {
     pub linking: linking::State,
     pub first_run: first_run::State,
     pub tour: Option<tour::State>,
+    /// A send waiting on `TermsPrompt`.
+    pub terms_queued: Option<Command>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1244,6 +1247,22 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Terms(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    match rest.trim() {
+                        "off" => st.terms_queued = None,
+                        _ => {
+                            let conversation_id = st.open.clone().unwrap_or_default();
+                            st.terms_queued = Some(Command::Send {
+                                thread_id: None,
+                                conversation_id,
+                                text: "hello".into(),
+                                reply_to: None,
+                                attachments: Vec::new(),
+                            });
+                        }
+                    }
+                }
                 R::Tour(rest) => {
                     let size = window.viewport_size();
                     let mut st = self.shared.lock().expect("ui state");
@@ -5229,6 +5248,16 @@ impl Client {
         toasts::dismiss(&mut st, id);
     }
 
+    /// `termsGate.agree`: stored, then the waiting send goes and the box empties.
+    fn agree_to_terms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        terms::agree();
+        let queued = self.shared.lock().expect("ui state").terms_queued.take();
+        if let Some(command) = queued {
+            let _ = self.commands.send(command);
+            self.composer.update(cx, |c, cx| c.clear(window, cx));
+        }
+    }
+
     fn close_menu(&self) {
         self.shared.lock().expect("ui state").menu = None;
     }
@@ -8771,6 +8800,7 @@ impl Render for Client {
             .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            .children(terms::prompt(&view, cx))
             .children(first_run::welcome(&view, cx))
             .children(linking::link(&view, cx))
             .children(linking::approve(&view, &self.approve_code.clone(), cx))
