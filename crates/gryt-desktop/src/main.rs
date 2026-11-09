@@ -59,6 +59,7 @@ mod first_run;
 mod tour;
 mod terms;
 mod whats_new;
+mod service_banner;
 mod images;
 mod notices;
 mod states;
@@ -531,6 +532,10 @@ pub struct Shared {
     /// A send waiting on `TermsPrompt`.
     pub terms_queued: Option<Command>,
     pub whats_new: Option<whats_new::Shown>,
+    pub service_banner: Option<gryt_core::service_status::Banner>,
+    /// Keyed on the text, so dismissing one notice doesn't hide the next.
+    pub service_dismissed: Option<String>,
+    pub update_toast: Option<gryt_core::update_toast::Shown>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1249,6 +1254,52 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Banner(rest) => {
+                    use gryt_core::service_status::{Announcement, Banner, Kind};
+                    let mut st = self.shared.lock().expect("ui state");
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    st.service_banner = match words.as_slice() {
+                        ["unreachable"] => Some(Banner::Unreachable),
+                        ["offline"] => Some(Banner::Offline),
+                        [kind, message @ ..] if !message.is_empty() => Some(Banner::Announced(Announcement {
+                            message: message.join(" "),
+                            kind: match *kind {
+                                "outage" => Kind::Outage,
+                                "warning" => Kind::Warning,
+                                "information" => Kind::Information,
+                                _ => Kind::None,
+                            },
+                            timestamp: String::new(),
+                        })),
+                        _ => None,
+                    };
+                }
+                R::Update(rest) => {
+                    use gryt_core::update_toast::Status;
+                    let mut st = self.shared.lock().expect("ui state");
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let status = match words.as_slice() {
+                        ["announce", v, how @ ..] => Some(Status::Announced {
+                            version: Some(v.to_string()),
+                            reannounce: false,
+                            store_managed: how.first() == Some(&"store"),
+                            auto_download: how.first() != Some(&"waiting") && how.first() != Some(&"store"),
+                            install_when_ready: false,
+                        }),
+                        ["download", pct] => Some(Status::Downloading { version: None, percent: pct.parse().ok() }),
+                        ["ready"] => Some(Status::Downloaded { version: None }),
+                        ["installing"] => Some(Status::Installing { version: None }),
+                        ["failed"] => Some(Status::Error { message: Some("net::ERR_FAILED".into()) }),
+                        ["uptodate"] => Some(Status::UpToDate),
+                        _ => {
+                            st.update_toast = None;
+                            None
+                        }
+                    };
+                    if let Some(status) = status {
+                        service_banner::feed(&mut st, status, now_ms());
+                    }
+                }
                 R::WhatsNew(rest) => {
                     notices::load();
                     let mut st = self.shared.lock().expect("ui state");
@@ -8699,10 +8750,14 @@ impl Render for Client {
             .size_full()
             .gap_4()
             .p_4()
+            // `ServiceStatusBanner` is a strip above the app, so the panels
+            // start under it.
+            .when(service_banner::shown(&view).is_some(), |d| d.pt(px(16.0 + service_banner::HEIGHT)))
             .overflow_hidden()
             .bg(rgb(t::BG))
             .font(t::font())
             .text_color(rgb(t::TEXT))
+            .children(service_banner::strip(&view, cx))
             .child(rail)
             .children(match states::pane(&view, cx) {
                 // `ServerLoadingStates` and `UnreachableServer` replace the
