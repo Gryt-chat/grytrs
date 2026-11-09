@@ -441,6 +441,12 @@ pub struct Shared {
     pub grid_query: String,
     pub grid_compare: bool,
     pub grid_pair: Option<(String, String)>,
+    /// "When somebody joins", and the tiers that decide whether the guest
+    /// side means anything.
+    pub role_defaults: gryt_core::role_settings::Defaults,
+    pub identity_tiers: Option<Vec<String>>,
+    /// What the two auto-grant fields hold for a role, before they commit.
+    pub role_auto: std::collections::HashMap<String, (String, String)>,
     /// `ServerPermissionTemplatesTab`: the list, what the server lets a
     /// template set, the roles for the matrix's columns, and the template
     /// being edited. The draft is replaced, not merged, by a fresh list.
@@ -1134,6 +1140,15 @@ impl Client {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
                         ["fake"] => self.fake_grid(),
+                        // What the server says about guests: none, account, both.
+                        ["tiers", which] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.identity_tiers = match which {
+                                "account" => Some(vec!["account".into()]),
+                                "both" => Some(vec!["account".into(), "local".into()]),
+                                _ => None,
+                            };
+                        }
                         ["compare", on] => self.set_grid_compare(on == "on"),
                         ["pair", l, r] => {
                             let mut st = self.shared.lock().expect("ui state");
@@ -3358,6 +3373,51 @@ impl Client {
             .map(|d| gryt_core::role_grid::GridRole { id: d.id.clone(), name: d.name.clone(), color: d.color.clone(), rank: d.rank, permissions: d.permissions.clone() })
             .collect();
         st.grid_pair = gryt_core::role_grid::default_pair(&roles, &[gryt_core::role_order::OWNER_ROLE]);
+        let mut defs = defs;
+        for d in defs.iter_mut() {
+            match d.id.as_str() {
+                "trusted" => {
+                    d.mentionable = Some(true);
+                    d.grantable_by_invite = true;
+                    d.auto_grant_after_days = Some(7);
+                    d.auto_grant_after_messages = Some(50);
+                }
+                "mod" | "member" => d.mentionable = Some(false),
+                _ => {}
+            }
+        }
+        st.role_auto = defs
+            .iter()
+            .map(|d| {
+                (
+                    d.id.clone(),
+                    (
+                        gryt_core::role_settings::count_text(d.auto_grant_after_days),
+                        gryt_core::role_settings::count_text(d.auto_grant_after_messages),
+                    ),
+                )
+            })
+            .collect();
+        st.role_defaults = gryt_core::role_settings::Defaults {
+            account: "member".into(),
+            local: "guest".into(),
+        };
+        st.identity_tiers = None;
+        // The list beside the panel comes from the handshake, which has no
+        // Trusted. Add one, not built in, so its panel can be opened.
+        if !st.roles.iter().any(|r| r.id == "trusted") {
+            let mut trusted = st.roles.iter().find(|r| r.id == "member").cloned();
+            if let Some(r) = trusted.as_mut() {
+                r.id = "trusted".into();
+                r.name = "Trusted".into();
+                r.rank = 45;
+                r.is_system = false;
+                r.color = Some("#4ea954".into());
+                r.auto_grant_after_days = Some(7);
+                r.auto_grant_after_messages = Some(50);
+            }
+            st.roles.extend(trusted);
+        }
         st.role_defs = defs;
     }
 
@@ -3455,6 +3515,69 @@ impl Client {
         if left { l = role_id.to_string() } else { r = role_id.to_string() }
         st.grid_pair = Some((l, r));
         st.grid_compare = true;
+    }
+
+    /// One change to a role's settings, saved whole. Editing an existing
+    /// role commits as you go, the way the panel does there.
+    fn save_role_def(&self, change: impl FnOnce(&mut gryt_core::invites::Definition)) {
+        let payload = {
+            let mut st = self.shared.lock().expect("ui state");
+            let token = st.token.clone();
+            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
+                toasts::push(&mut st, toasts::line("roles", refused.text(), toasts::Tone::Bad, now_ms()));
+                return;
+            }
+            let Some(id) = st.role_editing.clone() else { return };
+            let drafts = st.role_drafts.get(&id).cloned();
+            let Some(def) = st.role_defs.iter_mut().find(|d| d.id == id) else { return };
+            change(def);
+            let permissions = drafts.unwrap_or_else(|| def.permissions.clone());
+            let payload = gryt_core::role_grid::save_payload(def, &permissions);
+            st.role_saves += 1;
+            payload
+        };
+        let _ = self.commands.send(Command::SaveRole(payload));
+    }
+
+    pub fn toggle_role_mention(&self) {
+        self.save_role_def(|d| d.mentionable = d.mentionable.map(|m| !m));
+    }
+
+    pub fn toggle_role_invite(&self) {
+        self.save_role_def(|d| d.grantable_by_invite = !d.grantable_by_invite);
+    }
+
+    /// `onBlur`: both fields go together, blank as none.
+    pub fn commit_role_auto(&self) {
+        let typed = {
+            let st = self.shared.lock().expect("ui state");
+            st.role_editing.as_ref().and_then(|id| st.role_auto.get(id).cloned())
+        };
+        let Some((days, messages)) = typed else { return };
+        self.save_role_def(move |d| {
+            d.auto_grant_after_days = gryt_core::role_settings::parse_count(&days);
+            d.auto_grant_after_messages = gryt_core::role_settings::parse_count(&messages);
+        });
+    }
+
+    pub fn set_role_default(&self, account: bool, role_id: &str) {
+        let ok = {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.failed || st.token.is_empty() {
+                false
+            } else {
+                if account {
+                    st.role_defaults.account = role_id.to_string();
+                } else {
+                    st.role_defaults.local = role_id.to_string();
+                }
+                true
+            }
+        };
+        if ok {
+            let payload = gryt_core::role_settings::defaults_payload(account, role_id);
+            let _ = self.commands.send(Command::SetRoleDefault(payload));
+        }
     }
 
     /// The list and the role definitions together: the matrix needs both,
@@ -8379,7 +8502,22 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListRoleDefinitions);
                             }
                         }
-                        Event::RoleDefinitions { roles: defs, permissions } => {
+                        Event::RoleDefinitions { roles: defs, permissions, defaults, identity_tiers } => {
+                            st.role_defaults = defaults;
+                            st.identity_tiers = identity_tiers;
+                            // The auto-grant fields start from what the server holds.
+                            st.role_auto = defs
+                                .iter()
+                                .map(|d| {
+                                    (
+                                        d.id.clone(),
+                                        (
+                                            gryt_core::role_settings::count_text(d.auto_grant_after_days),
+                                            gryt_core::role_settings::count_text(d.auto_grant_after_messages),
+                                        ),
+                                    )
+                                })
+                                .collect();
                             if !permissions.is_empty() {
                                 st.role_catalogue = permissions;
                             }

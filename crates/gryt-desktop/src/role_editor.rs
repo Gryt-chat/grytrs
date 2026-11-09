@@ -14,8 +14,8 @@
 //!
 //! Gaps. Dragging a role is `dnd-kit` there; `ranks_after_move` is ported
 //! and tested, and no row is draggable here yet. The name field draws its
-//! text rather than taking the caret. The panel's mention, invite and
-//! auto-grant sections and "When somebody joins" aren't ported yet.
+//! text rather than taking the caret, and so do the two auto-grant fields.
+//! Creating a role isn't ported, so "Create role" never draws.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 
@@ -66,6 +66,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(panel(view, picked.as_deref(), cx)),
         )
         .child(crate::role_grid::section(view, cx))
+        .children(joins(view))
         .into_any_element()
 }
 
@@ -265,7 +266,221 @@ fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
     )
     .child(label("Colour"))
     .child(swatches(role.color.as_deref(), cx))
+    .children(settings(view, &role.id, role.is_system, cx))
     .into_any_element()
+}
+
+/// Mention, invite and auto-grant, from the role definition. Without the
+/// definitions there is nothing true to draw, so nothing is.
+fn settings(view: &Shared, id: &str, is_system: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::role_settings as rs;
+    let Some(def) = view.role_defs.iter().find(|d| d.id == id) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+
+    if let Some(on) = def.mentionable.filter(|_| rs::shows_mention(def.mentionable)) {
+        out.push(
+            div()
+                .flex()
+                .w_full()
+                .flex_col()
+                .gap_1()
+                .child(check_row("role-mention", on, rs::MENTION_LABEL, cx.listener(|this, _, _, cx| {
+                    this.toggle_role_mention();
+                    cx.notify();
+                })))
+                .child(note(&rs::mention_note(&def.name)))
+                .into_any_element(),
+        );
+    }
+
+    if rs::shows_invite_and_auto(is_system) {
+        let (days, messages) = view.role_auto.get(id).cloned().unwrap_or_default();
+        out.push(
+            div()
+                .flex()
+                .w_full()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .flex_col()
+                        .gap_1()
+                        .child(check_row("role-invite", def.grantable_by_invite, rs::INVITE_LABEL, cx.listener(|this, _, _, cx| {
+                            this.toggle_role_invite();
+                            cx.notify();
+                        })))
+                        .child(note(&rs::invite_note(is_system))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .w_full()
+                        .flex_col()
+                        .child(bold(rs::AUTO_TITLE))
+                        // `<em>and</em>`.
+                        .child(
+                            div()
+                                .w_full()
+                                .text_size(px(t::TEXT_XS))
+                                .line_height(px(t::TEXT_XS * 1.5))
+                                .text_color(rgb(t::MUTED))
+                                .child(ui::with_italic(rs::AUTO_NOTE_BEFORE, rs::AUTO_NOTE_AND, rs::AUTO_NOTE_AFTER)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(count_field(rs::AFTER_DAYS, &days))
+                        .child(count_field(rs::AFTER_MESSAGES, &messages)),
+                )
+                .child(note(rs::AUTO_PROMOTES))
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+fn check_row(
+    id: &'static str,
+    on: bool,
+    text: &str,
+    on_click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_3()
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(18.0))
+                .rounded(px(5.0))
+                .border_1()
+                .border_color(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_7 }))
+                .when(on, |d| d.bg(rgb(t::ACCENT_9)))
+                .children(on.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT))),
+        )
+        .child(text.to_string())
+        .on_mouse_down(MouseButton::Left, on_click)
+        .into_any_element()
+}
+
+/// `w-20` with a bottom border, the way the number inputs are drawn.
+fn count_field(name: &str, value: &str) -> AnyElement {
+    let empty = value.is_empty();
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(t::TEXT_SM))
+        .child(div().text_color(rgb(t::MUTED)).child(name.to_string()))
+        .child(
+            div()
+                .w(px(80.0))
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
+                .child(if empty {
+                    gryt_core::role_settings::COUNT_PLACEHOLDER.to_string()
+                } else {
+                    value.to_string()
+                }),
+        )
+        .into_any_element()
+}
+
+fn note(text: &str) -> AnyElement {
+    div()
+        .w_full()
+        .text_size(px(t::TEXT_XS))
+        .line_height(px(t::TEXT_XS * 1.5))
+        .text_color(rgb(t::MUTED))
+        .child(text.to_string())
+        .into_any_element()
+}
+
+fn bold(text: &str) -> AnyElement {
+    div()
+        .text_size(px(t::TEXT_SM))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(text.to_string())
+        .into_any_element()
+}
+
+/// "When somebody joins": the role a new member starts in, by how they
+/// signed in. Its own Surface under the grid.
+fn joins(view: &Shared) -> Option<AnyElement> {
+    use gryt_core::role_settings as rs;
+    if view.role_defs.is_empty() {
+        return None;
+    }
+    let name = |id: &str| {
+        view.role_defs.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default()
+    };
+    let tiers = view.identity_tiers.as_deref();
+    let refused = rs::guests_refused(tiers);
+    let picker = |label: &str, current: String, disabled: bool| {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_size(px(t::TEXT_SM))
+            .child(div().text_color(rgb(t::MUTED)).child(label.to_string()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .h(px(32.0))
+                    .px_3()
+                    .rounded(px(t::RADIUS_MD))
+                    .border_1()
+                    .border_color(rgb(t::BORDER))
+                    .bg(rgb(t::SURFACE_RAISED))
+                    .when(disabled, |d| d.opacity(0.5))
+                    .child(current)
+                    .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED)),
+            )
+    };
+
+    let mut guest = picker(rs::AS_GUEST, name(&view.role_defaults.local), refused);
+    if refused {
+        guest = guest.child(div().max_w(px(260.0)).child(note(rs::NO_GUESTS)));
+    }
+
+    let mut body = div()
+        .flex()
+        .w_full()
+        .flex_col()
+        .gap_3()
+        .child(div().flex().w_full().flex_col().child(bold(rs::JOINS_TITLE)).child(note(rs::JOINS_NOTE)))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_4()
+                .child(picker(rs::WITH_ACCOUNT, name(&view.role_defaults.account), false))
+                .child(guest),
+        );
+    if rs::shows_tier_note(tiers) {
+        body = body.child(note(rs::TIER_NOTE));
+    }
+    Some(ui::surface(false).child(body).into_any_element())
 }
 
 fn label(text: &str) -> AnyElement {

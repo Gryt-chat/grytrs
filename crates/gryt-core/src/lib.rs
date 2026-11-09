@@ -47,6 +47,7 @@ pub mod protocol;
 pub mod permission_labels;
 pub mod role_grid;
 pub mod role_order;
+pub mod role_settings;
 pub mod scope;
 pub mod security_notices;
 pub mod speaking;

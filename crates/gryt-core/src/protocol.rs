@@ -50,6 +50,7 @@ pub mod events {
     /// Hands a membership to another identity. Needs `replace_identity`.
     /// A role and everything about it, every time. One tick is a whole save.
     pub const SERVER_ROLE_DEFINITION_SAVE: &str = "server:roles:definitions:save";
+    pub const SERVER_ROLE_DEFAULTS_SET: &str = "server:roles:defaults:set";
     /// Answers a save with the saved role, not a fresh list.
     pub const SERVER_ROLE_DEFINITION_UPDATED: &str = "server:roles:definition:updated";
     pub const SERVER_PERMISSION_TEMPLATES_LIST: &str = "server:permissions:templates:list";

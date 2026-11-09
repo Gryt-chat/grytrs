@@ -1349,10 +1349,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       See `findings/role-grid.md`.
       Two gaps. The filter draws its text, and the role pickers draw their
       current option with the menus their own row.
-- [ ] `ServerRoleEditorTab`'s other panels — "Anyone can mention this role",
-      "Can be given out by an invite", "Given out automatically" with its two
-      fields, the "Create role" button, and the "When somebody joins" Surface
-      under the grid. The role editor row didn't list them as gaps.
+- [x] `ServerRoleEditorTab`'s other panels as `role_settings.rs` in Core and
+      in `role_editor.rs`: mention, invite, auto-grant, and "When somebody
+      joins" under the grid. The first role-editor row didn't list them.
+      Editing an existing role commits as you go, each change saving the
+      whole role. A new role waits for "Create role", because its id comes
+      from the name.
+      The invite note has a sentence for a built-in role, and the checkbox
+      has a `disabled` for one. Neither can show, because the whole block is
+      hidden for a built-in role.
+      Auto-grant needs both numbers, says the copy, but a blank field saves as
+      null and nothing stops you filling in only one.
+      The guest default is disabled with a reason when the server says it
+      takes no guests. When the server doesn't say, it stays live with a
+      footnote, because the server might take guests.
+      10 tests. `ui::with_italic` sets the *and* in the auto-grant note in the
+      italic face.
+      Checked with filled definitions: Trusted's panel with both checkboxes
+      and the 7 days and 50 messages, and "When somebody joins" with the tier
+      unknown and with accounts only. See `findings/role-settings.md`.
+      Two gaps. Creating a role isn't ported, so "Create role" never draws, and
+      the fields and pickers draw their values rather than taking input.
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
 - [ ] `ServerPluginsModal`, `PluginPanels`
