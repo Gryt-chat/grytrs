@@ -542,6 +542,9 @@ fn tile(
         } else {
             rgba(0x00000000)
         })
+        // `SpeakingHalo`: the disc behind the avatar that grows with how
+        // loudly somebody is talking. Before the avatar, so it is behind it.
+        .child(halo(&m.id, m.level, avatar))
         .child(
             match view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)) {
                 Some(image) => img(image)
@@ -727,5 +730,26 @@ fn bar_button(
         .bg(rgb(fill))
         .child(icons::icon(glyph, 20.0, colour))
         .on_mouse_down(MouseButton::Left, click)
+        .into_any_element()
+}
+
+/// `SpeakingHalo`: a disc the avatar's own size, scaled and faded by how loud
+/// somebody is. Never off — at rest it is 18% of the colour, which is what
+/// makes it part of the avatar rather than something that appears.
+///
+/// The colour is `hsl(hueFromId(id) 60% 62%)` there, out of `TILE_HUES` in
+/// `@gryt/owl`. That package is not in this checkout, so this uses the
+/// port's own per-person colour instead; `findings/speaking-halo.md` has
+/// why that is not a guess waiting to be corrected.
+pub fn halo(id: &str, level: f32, avatar: f32) -> AnyElement {
+    use gryt_core::speaking;
+    let size = avatar * speaking::halo_scale(level);
+    div()
+        .absolute()
+        .flex_none()
+        .size(px(size))
+        .rounded(px(size / 2.0))
+        .bg(rgb(t::tile_colour(id)))
+        .opacity(speaking::halo_opacity(level))
         .into_any_element()
 }
