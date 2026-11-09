@@ -1944,7 +1944,29 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       are round. GPUI's stroke has no cap option.
 - [x] `LabelledDivider`. Already drawn where Gryt uses it: the date
       separator in the chat and the separator in the channel list.
-- [ ] `UserContextMenu`, `ServerChip`
+- [x] `UserContextMenu`, in `user_menu.rs`, with the item list in Core's
+      `user_menu.rs`. A right-click on a member row opens it at the
+      pointer, in the same popup as the channel menu. For someone else it's
+      their name, their role underneath, then Message, the friend step,
+      Mention, Copy ID, Block or Unblock, and Report. Block and Report are
+      red, and Unblock isn't. Message needs `send_direct_messages` and
+      Report needs `report_messages`. For you it's your name, a rule, Edit
+      Profile and Copy ID. Copy ID shows a "Copied user ID" toast. Unblock
+      is a new
+      `user:unblock` emit. 3 tests. `node scripts/gq.mjs usermenu <id>`
+      opens it from the debug socket, and both versions were checked that
+      way.
+      Blocked in part. The volume slider and Reset volume need a slider and
+      a per-person volume the port doesn't have. Gryt's volume is per
+      person, and the port's is per voice slot. Pop out video and
+      Disconnect from voice aren't there, since the port has no popout and
+      sends no disconnect. The moderator section isn't there either: server
+      mute and deafen, the Roles submenu, Kick and Ban. Only the member list opens
+      it so far. Gryt also opens it from voice tiles and from a name in the
+      chat. The popup doesn't flip at the window's edge the way Base UI's
+      positioner does.
+- [ ] `ServerChip`. Blocked with the DM section. Its only caller is the
+      DM conversation header, and the port has no DM conversation view.
 
 ## Core — the logic the client and the phone share
 
