@@ -50,6 +50,8 @@ pub mod events {
     /// Hands a membership to another identity. Needs `replace_identity`.
     /// A role and everything about it, every time. One tick is a whole save.
     /// The queue: asked for and answered under the same name.
+    /// A kind and a version, never text. See `server_notice`.
+    pub const SERVER_NOTICE: &str = "server:notice";
     pub const USER_REPORT: &str = "user:report";
     pub const REPORT_USER_SUBMITTED: &str = "report:user_submitted";
     pub const REPORT_USER_ALREADY: &str = "report:user_already_reported";

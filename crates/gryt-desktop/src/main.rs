@@ -57,6 +57,7 @@ mod states;
 mod poll_dialog;
 mod previews;
 mod scope_picker;
+mod server_notice;
 mod server_overview;
 mod role_editor;
 mod report_user;
@@ -449,6 +450,8 @@ pub struct Shared {
     pub report_waiting: gryt_core::report_user::Waiting,
     /// `ReportDialog`, and where it posts when a debug verb has said.
     pub bug_report: Option<bug_report::Form>,
+    /// `useServerNotice`, every server's. Dismissals last until the app closes.
+    pub server_notices: gryt_core::server_notice::Store,
     pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
@@ -1159,6 +1162,17 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Notice(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    let host = st.host.clone();
+                    match rest.trim() {
+                        "off" => st.server_notices.clear(&host),
+                        json => match serde_json::from_str::<serde_json::Value>(json) {
+                            Ok(v) => println!("notice   kept: {}", st.server_notices.set(&host, &v)),
+                            Err(e) => println!("notice   usage: notice <json>|off ({e})"),
+                        },
+                    }
+                }
                 R::BugReport(rest) => {
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     match verb {
@@ -3673,6 +3687,13 @@ impl Client {
         self.shared.lock().expect("ui state").report_user = None;
         let handle = self.composer.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
+    }
+
+    /// The server isn't told.
+    pub fn dismiss_server_notice(&self, kind: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let host = st.host.clone();
+        st.server_notices.dismiss(&host, kind);
     }
 
     pub fn toggle_report_user_block(&self) {
@@ -8952,6 +8973,10 @@ fn spawn_session(
                             st.report_confirm = None;
                         }
                         Event::Blocks(list) => st.blocked = list,
+                        Event::ServerNotice(payload) => {
+                            let host = st.host.clone();
+                            st.server_notices.set(&host, &payload);
+                        }
                         Event::UserReportSubmitted(id) => {
                             if st.report_waiting.settle(&id) {
                                 let line = toasts::line("report-user", gryt_core::report_user::SENT, toasts::Tone::Good, now_ms());

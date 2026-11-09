@@ -520,6 +520,10 @@ async fn main() {
             println!("roles    {} definitions", defs.len());
             true
         }
+        Event::ServerNotice(payload) => {
+            println!("notice   {payload}");
+            true
+        }
         Event::Blocks(list) => {
             println!("blocks   {}", list.len());
             true

@@ -143,6 +143,7 @@ const WANTED = [
   "CircleNotch:bold",
   "Boot:fill",
   "Bug:fill",
+  "X:regular",
   "ArrowCircleUp:fill",
   "Check:regular",
   "WarningCircle:regular",

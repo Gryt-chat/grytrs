@@ -3434,6 +3434,7 @@ pub fn pane(
             .p_3()
             .children(crate::notices::banner(view, cx))
             .child(header(view, cx))
+            .children(crate::server_notice::panel(view, cx))
             .child(crate::forum::view(view, &palette, crate::now_ms(), may_post, cx))
             .children(crate::forum::composer(view, &palette, topic_title, topic_body, cx))
             .into_any_element();
@@ -3452,6 +3453,7 @@ pub fn pane(
         // above the server's own view.
         .children(crate::notices::banner(view, cx))
         .child(header(view, cx))
+        .children(crate::server_notice::panel(view, cx))
         .child(if !view.exhausted && !empty {
             div()
                 .id("older")

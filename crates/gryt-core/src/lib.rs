@@ -56,6 +56,7 @@ pub mod security_notices;
 pub mod speaking;
 pub mod templates;
 pub mod sidebar;
+pub mod server_notice;
 pub mod server_overview;
 pub mod server_roles;
 pub mod server_settings;
