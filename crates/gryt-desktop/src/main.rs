@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod smiley_prefs;
 mod display;
+mod message_style;
 mod notify_prefs;
 mod user_menu;
 mod confirm_dialog;
@@ -1364,6 +1365,16 @@ impl Client {
                 }
                 R::Discovery => self.toggle_discovery(),
                 R::DiscoveryJoin(name) => discovery::press_join_named(self, &name),
+                R::MessageStyle(rest) => {
+                    for word in rest.split_whitespace() {
+                        if let Some(s) = gryt_core::message_style::parse_style(word) {
+                            message_style::set_style(s);
+                        }
+                        if let Some(s) = gryt_core::message_style::parse_side(word) {
+                            message_style::set_side(s);
+                        }
+                    }
+                }
                 R::AddServerDialog(rest) => {
                     if rest.trim() == "off" {
                         add_server::close(self);

@@ -43,6 +43,7 @@ pub mod hotkeys;
 pub mod identity_prompts;
 pub mod add_server;
 pub mod invite_dialog;
+pub mod message_style;
 pub mod lan_discovery;
 pub mod invites;
 pub mod links;

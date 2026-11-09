@@ -274,18 +274,18 @@ fn picker_row(value: String, label: &'static str, icon: &'static str, on: bool, 
 }
 
 /// `SettingsContainer`: a page's settings, 32px apart.
-fn container() -> gpui::Div {
+pub(crate) fn container() -> gpui::Div {
     div().flex().flex_col().gap_8().pb_4()
 }
 
 /// A page's own heading, `h2 text-lg`.
-fn heading(text: &'static str) -> gpui::Div {
+pub(crate) fn heading(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(text)
 }
 
 /// `SettingGroup`: the title, the line under it, then the control. Gryt
 /// passes advanced ones `color="cyan"` on a plain span, which does nothing.
-fn group(title: &'static str, description: &'static str) -> gpui::Div {
+pub(crate) fn group(title: &'static str, description: &'static str) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -645,6 +645,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("appearance", Some("display")) => return crate::display::page(cx),
+        ("appearance", Some("messages")) => return crate::message_style::page(cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
