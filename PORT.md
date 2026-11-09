@@ -1190,9 +1190,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       actor kinds, the audit log with its pretty-printed `meta`, two people
       waiting, one row mid-decision, and the empty queue. See
       `findings/moderation-tabs.md`.
-      Two gaps. The note's "Who can join" is bold in the TSX and draws
-      unbolded here, because a GPUI text run is styled whole. And unban has
-      no command in this POC, so that button says so.
+      One gap. Unban has no command in this POC, so that button says so.
+      The note's "Who can join" is bold, through `ui::with_bold`, which
+      came with the user replace row.
 - [x] `ServerBotsTab` as `bots.rs` in Core and in the client. 448 lines on
       its own, so `ServerWebhooksTab` is the row under this one.
       You are agreeing to a list and the list is the bot's. The operator can
