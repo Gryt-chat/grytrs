@@ -126,6 +126,18 @@ pub fn start_join(c: &mut Client, origin: Origin, host: String, code: Option<Str
     });
 }
 
+/// Greys it in the rail and asks again every minute until a join works.
+fn wait_for_approval(shared: &Arc<Mutex<Shared>>, commands: tokio::sync::mpsc::UnboundedSender<crate::Command>) {
+    shared.lock().expect("ui state").awaiting_approval = true;
+    let shared = shared.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(a::REJOIN_EVERY_MS));
+        if !shared.lock().expect("ui state").awaiting_approval || commands.send(crate::Command::Rejoin).is_err() {
+            return;
+        }
+    });
+}
+
 /// Lands each answer where its Join was. Getting in adds the server and goes
 /// to it. Waiting for approval adds it and stays put, the way Gryt does.
 fn land_answers(c: &mut Client) {
@@ -138,7 +150,8 @@ fn land_answers(c: &mut Client) {
         match &result {
             Ok(()) => {}
             Err((a::Refused::ApprovalPending, _)) => {
-                c.add_server_quietly(&host, code.clone());
+                let ix = c.add_server_quietly(&host, code.clone());
+                wait_for_approval(&c.servers[ix].shared, c.servers[ix].commands.clone());
             }
             Err(_) => {}
         }
