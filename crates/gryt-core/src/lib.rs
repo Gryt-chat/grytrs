@@ -27,6 +27,8 @@ pub mod emoji_files;
 pub mod emoji_query;
 pub mod emote_import;
 pub mod developer_settings;
+pub mod banner_colours;
+pub mod card_builtins;
 pub mod card_colour;
 pub mod card_patterns_data;
 pub mod card_style;
