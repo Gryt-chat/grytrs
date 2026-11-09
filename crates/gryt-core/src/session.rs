@@ -71,7 +71,9 @@ pub enum Event {
     /// The server does not consider us properly registered.
     Stale,
     /// The server refused something. Fatal only during the handshake.
-    Refused(String),
+    /// The description, and the parts it was made from: a card has to tell
+    /// a refusal from a failure, and only the code says which.
+    Refused(String, protocol::Refusal),
     /// A conversation's pinned messages, answering FetchPins.
     Pins(protocol::Pins),
     /// One message's pin state changed.
@@ -266,7 +268,7 @@ impl Session {
             Packet::ConnectError(v) => {
                 self.state = State::Failed;
                 let why = v.as_ref().map(Refusal::from_value).unwrap_or_default();
-                vec![Action::Event(Event::Refused(why.describe()))]
+                vec![Action::Event(Event::Refused(why.describe(), why))]
             }
             Packet::Event { name, data } => self.on_event(&name, data),
         }
@@ -574,9 +576,10 @@ impl Session {
                 }
             }
             // Sometimes an object, sometimes a bare string, like server:error.
-            events::VOICE_ROOM_ERROR => vec![Action::Event(Event::Refused(
-                Refusal::from_value(&first).describe(),
-            ))],
+            events::VOICE_ROOM_ERROR => {
+                let why = Refusal::from_value(&first);
+                vec![Action::Event(Event::Refused(why.describe(), why))]
+            }
             events::VOICE_ROOM_LEAVE => {
                 vec![Action::Event(Event::VoiceLeft("the server ended it".into()))]
             }
@@ -584,18 +587,18 @@ impl Session {
                 Refusal::from_value(&first).describe(),
             ))],
             events::SERVER_ERROR => {
-                let why = Refusal::from_value(&first).describe();
+                let refusal = Refusal::from_value(&first);
+                let why = refusal.describe();
                 // Fatal before the tokens arrive, a report afterwards.
                 if self.state == State::Joined {
-                    vec![Action::Event(Event::Refused(why))]
+                    vec![Action::Event(Event::Refused(why, refusal))]
                 } else {
-                    self.fail(why)
+                    self.fail_with(why, refusal)
                 }
             }
             events::CHAT_ERROR => {
-                vec![Action::Event(Event::Refused(
-                    Refusal::from_value(&first).describe(),
-                ))]
+                let why = Refusal::from_value(&first);
+                vec![Action::Event(Event::Refused(why.describe(), why))]
             }
             _ => Vec::new(),
         }
@@ -650,8 +653,12 @@ impl Session {
     }
 
     fn fail(&mut self, why: String) -> Vec<Action> {
+        self.fail_with(why, protocol::Refusal::default())
+    }
+
+    fn fail_with(&mut self, why: String, refusal: protocol::Refusal) -> Vec<Action> {
         self.state = State::Failed;
-        vec![Action::Event(Event::Refused(why))]
+        vec![Action::Event(Event::Refused(why, refusal))]
     }
 }
 
@@ -747,16 +754,32 @@ mod tests {
         let mut s = session();
         let out = s.on_frame(r#"42["server:error",{"error":"banned","message":"you are not welcome"}]"#);
         assert_eq!(s.state(), State::Failed);
+        // The code travels beside the description: a card has to tell a
+        // refusal from a failure, and only the code says which.
         assert_eq!(
             events(&out),
-            vec![Event::Refused("banned: you are not welcome".into())]
+            vec![Event::Refused(
+                "banned: you are not welcome".into(),
+                protocol::Refusal {
+                    error: Some("banned".into()),
+                    message: Some("you are not welcome".into()),
+                    ..Default::default()
+                }
+            )]
         );
 
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let out = s.on_frame(r#"42["server:error","something"]"#);
         assert_eq!(s.state(), State::Joined);
-        assert_eq!(events(&out), vec![Event::Refused("something".into())]);
+        // A bare string is the error, which `from_value` already handles.
+        assert_eq!(
+            events(&out),
+            vec![Event::Refused(
+                "something".into(),
+                protocol::Refusal { error: Some("something".into()), ..Default::default() }
+            )]
+        );
     }
 
     #[test]
@@ -787,7 +810,7 @@ mod tests {
         let mut s = session();
         let out = s.on_frame(r#"42["server:challenge",{"nonce":"n"}]"#);
         assert_eq!(s.state(), State::Failed);
-        assert!(matches!(events(&out)[0], Event::Refused(_)));
+        assert!(matches!(events(&out)[0], Event::Refused(_, _)));
     }
 
     #[test]

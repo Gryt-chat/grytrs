@@ -175,7 +175,18 @@ the size of the job is written down rather than discovered.
       encryption state: the line above the composer for a conversation on
       MLS, and "Not encrypted" in its header. Blocked with the DM section
       below, which needs MLS.
-- [ ] `LocalHistoryProblem`, `UnreachableServer`, `ServerLoadingStates`
+- [x] `UnreachableServer` — the 200px column with "Can't reach it" and the
+      72px plug beside it. "Try now" is real: the connect loop waits on a
+      `Notify` as well as its backoff, so the button cuts the wait short.
+      "Check the connection" opens `ServerDoctor`, which is its own row, so
+      it is drawn dimmed rather than drawn dead.
+- [x] `ServerLoadingStates` — the 380px cards: the session ones, the
+      refusal, the failure with its Retry. The `REFUSALS` set is carried over
+      unchanged, which means two codes the server really sends get a Retry
+      that can never work: `findings/refusals-missing-two-codes.md`.
+- [ ] `ServerDoctor` — the network checks "Check the connection" opens.
+- [ ] `LocalHistoryProblem` — the local MLS archive failing to open. Blocked
+      with the DM section, which needs MLS.
 - [ ] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
       `VoiceViewSkeleton`
 
