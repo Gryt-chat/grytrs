@@ -492,9 +492,16 @@ here, ahead of everything else, against the TSX.
       Rust from `gryt-connect`: Mark as read on the Build log folder cleared
       Design and Rust and left Random alone, and `read_markers` in the
       server's own SQLite had rows for both by the time the badge went.
-      Two gaps. `NotificationLevelMenu` is a submenu over the per-channel
-      level and nothing has ported that yet. Move up, Move down and Delete
-      need a reorder and a delete emit this client does not send, though
+      `NotificationLevelMenu` came later, with the notification prefs. It's
+      the Notifications row under the label, on a channel or a folder, and
+      it opens on hover. Beside it are Everything, Only mentions, Nothing
+      and "Default (everything)", with the current one ticked. The Default
+      label says what the scope inherits. When the global level beats the choice, a line
+      under them says "Settings limits this to mentions" or "Everything is
+      muted in settings". `rowmenu <id> notify` opens it from the debug
+      socket. Checked with Random set to Nothing.
+      The one gap left is Move up, Move down and Delete, which need a
+      reorder and a delete emit this client doesn't send.
       `sidebar::move_among_drawn` and `reorder_payload` already do the
       arithmetic for the first two.
       `hideConversation` is here whole — the store, the clamp, the split, the
@@ -1840,9 +1847,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sounds need OS notifications and sound playback the port doesn't
       have, so they're not drawn. The prefs live in memory. Gryt keeps them
       in local storage. Nothing makes a noise yet, so the level only
-      changes what's drawn. The right-click level menu on a channel is
-      still to come with `NotificationLevelMenu`.
-- [ ] `serverPreferencesSettings`
+      changes what's drawn. The right-click level menu on a channel and a
+      folder is in the channel-menu row.
+- [ ] `serverPreferencesSettings`. Blocked. Its one switch hides the
+      server Gryt runs from the add-server dialog, and `addServer` isn't
+      ported.
 - [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
       `@gryt/ui`'s `Switch` as `ui::switch`, in `user_settings.rs`. The
       switch is Gryt's: 40 by 24 with a 1px border on surface-raised and an

@@ -16,14 +16,25 @@
 //! separator is `my-1 h-px bg-gryt-border`. The positioner sits 2px off the
 //! pointer rather than Menu's 8, because it anchors to the cursor.
 //!
-//! Three rows are not here. `NotificationLevelMenu` is a submenu over the
-//! per-channel level, which no row has ported yet. Move up, Move down and
-//! Delete need a reorder and a delete emit this client does not send; the
-//! arithmetic for the first two is already in `sidebar::move_among_drawn`.
+//! Move up, Move down and Delete are not here: they need a reorder and a
+//! delete emit this client does not send. The arithmetic for the first two
+//! is already in `sidebar::move_among_drawn`.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Window};
+use gryt_core::notification_prefs as np;
 
-use crate::{emoji, theme as t, Client, Shared};
+use crate::{emoji, icons, theme as t, Client, Shared};
+
+/// Whether the Notifications submenu is out. Base UI opens it on hover.
+static SUB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn open_sub() {
+    SUB.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn close_sub() {
+    SUB.store(false, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Which row was right-clicked, and what it is.
 #[derive(Clone, Debug)]
@@ -65,6 +76,11 @@ fn item(
     row.id(id)
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+            if *hovered && SUB.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                cx.notify();
+            }
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -105,6 +121,15 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let waiting = gryt_core::mark_read::waiting_in(&scope, &tallies(view));
 
     let mut items: Vec<AnyElement> = vec![group_label(&open.name)];
+    // A separator carries nothing; a channel and a folder always do.
+    let level_scope = match (&open.channel_id, open.folder) {
+        (Some(id), _) => Some(np::Scope::Channel(id.clone())),
+        (None, true) => Some(np::Scope::Folder(open.item_id.clone())),
+        _ => None,
+    };
+    if let Some(level_scope) = level_scope {
+        items.push(level_menu(view, level_scope, cx));
+    }
 
     // Under how loud it is in the real menu, because they are the same kind
     // of thing. A folder has nothing to read of its own, so it stands for its
@@ -214,6 +239,91 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+/// `NotificationLevelMenu`: "Notifications" with a caret, and beside it the
+/// four choices with the current one ticked.
+fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyElement {
+    use std::sync::atomic::Ordering;
+    let p = crate::notify_prefs::prefs().clone();
+    let host = view.host.clone();
+    let own = p.own_level(&host, &scope);
+    // What "Default" comes out as: a channel its folder or server, quietened
+    // by its default; a folder the server; the server everything.
+    let inherited = match &scope {
+        np::Scope::Channel(id) => p.inherited(&host, Some(&crate::notify_prefs::placement(view, id))),
+        _ => p.own_level(&host, &np::Scope::Server).unwrap_or_default(),
+    };
+    let overruled = np::global_overrules(p.global, own.unwrap_or(inherited));
+    let open = SUB.load(Ordering::Relaxed);
+    let trigger = div()
+        .id("row-menu-notify")
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .text_size(px(t::TEXT_SM))
+        .cursor_pointer()
+        .when(open, |d| d.bg(rgb(t::SURFACE_RAISED)))
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .child("Notifications")
+        .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
+        .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+            if *hovered && !SUB.swap(true, Ordering::Relaxed) {
+                cx.notify();
+            }
+        }));
+    let mut wrap = div().relative().child(trigger);
+    if open {
+        let rows = np::menu_choices(inherited).into_iter().enumerate().map(|(n, (label, level))| {
+            let (host, scope) = (host.clone(), scope.clone());
+            div()
+                .id(("notify-choice", n))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(px(t::RADIUS_MD))
+                .text_size(px(t::TEXT_SM))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                .child(div().w(px(14.0)).flex_none().children((own == level).then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::TEXT))))
+                .child(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        crate::notify_prefs::prefs().set_level(&host, &scope, level);
+                        this.close_row_menu();
+                        cx.notify();
+                    }),
+                )
+        });
+        let mut popup = div()
+            .absolute()
+            .left_full()
+            .top(px(-8.0))
+            .ml_2()
+            .flex()
+            .flex_col()
+            .min_w(px(176.0))
+            .p_2()
+            .rounded(px(t::RADIUS_POPUP))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg()
+            .text_color(rgb(t::TEXT))
+            .children(rows);
+        if overruled {
+            popup = popup.child(rule()).child(group_label(np::menu_overruled(p.global)));
+        }
+        wrap = wrap.child(popup);
+    }
+    wrap.into_any_element()
 }
 
 /// A folder stands for the channels under it, read off the sidebar items the
