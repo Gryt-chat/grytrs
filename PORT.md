@@ -1737,8 +1737,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       invite with a code, one to a server you're in, one to an address
       that never answers, and the leave dialog.
       Join adds the server with the invite's code and switches to it.
-      Servers can be added while the port runs now. Blocked in part. Signing in
-      says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
+      Servers can be added while the port runs now. Blocked in part.
+      Signing in says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
       real emit. Nothing opens these yet: Gryt opens the invite from a link
       and the leave from the server's menu, and neither is ported. The code
       field doesn't normalise as you type, only when it's read.
@@ -1971,8 +1971,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server Gryt can run on this machine, and the port has none.
 - [ ] `addServer`. The session half is in. `add_server` starts a session
       for a host while the port runs, with an invite code when there is
-      one. It puts the server in the rail and switches to it. A host already in the
-      rail is switched to instead. The invite dialog's Join and each
+      one. It puts the server in the rail and switches to it. A host
+      already in the rail is switched to instead. The invite dialog's Join and each
       discovery card's Join use it, and `node scripts/gq.mjs addserver
       <host> [code]` drives it. Checked by starting on server A alone and
       adding Bokhylla, which connected and drew its channels and members.
