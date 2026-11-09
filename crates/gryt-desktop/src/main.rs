@@ -160,10 +160,47 @@ const PAGE: u32 = 50;
 /// Local wall-clock, which is what a chat line wants. The offset is the OS's,
 /// so this is a dependency rather than arithmetic: a tz database is not ours.
 fn clock(m: &Message) -> String {
-    match m.created_at_ms() {
-        Some(ms) => at(ms, "%H:%M"),
-        None => String::new(),
+    m.created_at_ms().map(|ms| message_time(ms, now_ms())).unwrap_or_default()
+}
+
+fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    chrono::DateTime::from_timestamp_millis(ms).map(chrono::DateTime::<chrono::Local>::from)
+}
+
+/// `formatMessageTime`, in en-US as the Gryt this is compared with renders
+/// it: the time today, "Yesterday at" the time, "N days ago" under a week,
+/// then the date.
+pub fn message_time(ms: i64, now: i64) -> String {
+    let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
+    let time = d.format("%-I:%M %p").to_string();
+    if d.date_naive() == n.date_naive() {
+        return time;
     }
+    if n.date_naive().pred_opt() == Some(d.date_naive()) {
+        return format!("Yesterday at {time}");
+    }
+    let days = (now - ms).div_euclid(86_400_000);
+    if days < 7 {
+        return format!("{days} day{} ago", if days != 1 { "s" } else { "" });
+    }
+    d.format("%b %-d, %Y").to_string()
+}
+
+/// `formatDateSeparator`: "Today", "Yesterday", or the whole date.
+pub fn day_label(ms: i64, now: i64) -> String {
+    let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
+    if d.date_naive() == n.date_naive() {
+        "Today".into()
+    } else if n.date_naive().pred_opt() == Some(d.date_naive()) {
+        "Yesterday".into()
+    } else {
+        d.format("%A, %B %-d, %Y").to_string()
+    }
+}
+
+/// The local calendar day, which is what starts a new `DateSeparator`.
+pub fn local_day(ms: i64) -> Option<chrono::NaiveDate> {
+    local(ms).map(|d| d.date_naive())
 }
 
 /// `defaultTimestamp`: a date and a time, which is what a webhook card's
@@ -9784,5 +9821,32 @@ fn hide_dm_with(st: &mut Shared, server_user_id: &str) {
         gryt_core::hidden::hide(&mut st.hidden, &id, now_ms());
         st.unread.remove(&id);
         st.first_unread.remove(&id);
+    }
+}
+
+#[cfg(test)]
+mod message_time_tests {
+    use super::{day_label, message_time};
+    use chrono::{Local, TimeZone};
+
+    fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
+        Local.with_ymd_and_hms(y, mo, d, h, mi, 0).single().expect("a local time").timestamp_millis()
+    }
+
+    #[test]
+    fn today_is_the_time_and_yesterday_says_so() {
+        let now = at(2026, 11, 9, 14, 0);
+        assert_eq!(message_time(at(2026, 11, 9, 13, 5), now), "1:05 PM");
+        assert_eq!(message_time(at(2026, 11, 8, 9, 30), now), "Yesterday at 9:30 AM");
+        assert_eq!(day_label(at(2026, 11, 9, 1, 0), now), "Today");
+        assert_eq!(day_label(at(2026, 11, 8, 23, 0), now), "Yesterday");
+    }
+
+    #[test]
+    fn under_a_week_counts_days_and_after_that_the_date() {
+        let now = at(2026, 11, 9, 14, 0);
+        assert_eq!(message_time(at(2026, 11, 6, 14, 0), now), "3 days ago");
+        assert_eq!(message_time(at(2026, 10, 30, 12, 0), now), "Oct 30, 2026");
+        assert_eq!(day_label(at(2026, 11, 6, 10, 0), now), "Friday, November 6, 2026");
     }
 }

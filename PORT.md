@@ -40,8 +40,22 @@ here, ahead of everything else, against the TSX.
       channel's More menu is ported. And the placeholder takes the server's
       word on posting for the whole server, since the port has no
       per-channel read or post check.
-- [ ] `MessageRow` again: the avatar size, relative times ("3 days ago"),
-      names in their role colour, grouping, reaction chips, the reply quote.
+- [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
+      how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
+      "3 days ago", then "Oct 30, 2026". Each new local day gets
+      `DateSeparator`, "Today", "Yesterday" or "Friday, November 6, 2026".
+      Names take the role's colour, then the accent for your own. The
+      timestamp is 12px `neutral-11` and "(edited)" is 10px `neutral-8`.
+      The 51px avatar, `gap-3`, the 63px indent and the 5-minute grouping
+      already matched. 2 tests.
+      Join and leave lines were drawn as messages from "Unknown". The server
+      marks them with `sender_server_id: "system"` and never sends
+      `isSystem`. The port only looked at `isSystem`. They're event rows
+      now, with their arrow, and their mention renders as a pill.
+      Not re-checked here: the reaction chips and the reply quote, which
+      have their own ticked rows. Role colours are used as the server sends
+      them, where Gryt adjusts them for contrast against the theme, and an
+      event row's text is 16px where Gryt's sits in a `text-sm` span.
 - [ ] `MemberSidebar` again: role groups ("OWNER — 1"), owls with no ring,
       names in role colours. The engine-state line at the bottom is the
       port's own and goes behind the debug socket.
