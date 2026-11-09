@@ -7301,18 +7301,12 @@ impl Render for Client {
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
-            // Under a menu and a dialog, which `main.tsx` puts above the
-            // toast layer: whoever opened one is looking at that.
-            // Above the toasts, which share this corner: one covered
-            // Decline in testing (GRYT-1759).
-            // The marks span the whole middle, so they are drawn here
-            // rather than by the zero-width grip.
             .children(mobile_sheet::button(&view, cx))
             .children(mobile_sheet::voice_sheet(&view, cx))
+            // The marks span the whole middle, so they are drawn here
+            // rather than by the zero-width grip.
             .children(voice_grip::marks(&view, cx))
-            .children(toasts::stack(&view, cx))
             .children(call_capsule::card(&view, cx))
-            .children(incoming_call::card(&view, cx))
             .children(device_switch::dialog(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
@@ -7352,6 +7346,12 @@ impl Render for Client {
             .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
+            // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
+            // a toast from inside the settings dialog shows above it.
+            .children(toasts::stack(&view, cx))
+            // One rung over the toasts, which share this corner: one covered
+            // Decline in testing (GRYT-1759).
+            .children(incoming_call::card(&view, cx))
     }
 }
 
