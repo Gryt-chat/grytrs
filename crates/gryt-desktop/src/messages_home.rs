@@ -266,9 +266,8 @@ fn section(title: &str, count: usize, items: Vec<AnyElement>) -> AnyElement {
 /// without a second colour.
 fn face(view: &Shared, f: &Friend, size: f32, ring: u32) -> AnyElement {
     let offline = f.status.as_deref().is_none_or(|s| s == "offline");
-    let disc = match view
-        .avatar_url(&f.server_user_id)
-        .and_then(|url| images::cache().get(&url))
+    let disc = match crate::owls::designed_for(&f.name, view.worn_of(&f.server_user_id))
+        .or_else(|| view.avatar_url(&f.server_user_id).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()

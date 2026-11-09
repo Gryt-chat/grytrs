@@ -139,6 +139,10 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         st.file_url(&file, true)
     });
     let picture = avatar_file.as_deref().and_then(|url| crate::images::cache().get(url));
+    let worn = c.servers.iter().find(|s| s.host == tab).and_then(|s| {
+        let st = s.shared.lock().expect("ui state");
+        st.worn_of(&st.me).map(String::from)
+    });
     div()
         .flex()
         .flex_col()
@@ -157,7 +161,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                         .id("profile-avatar")
                         .relative()
                         .cursor_pointer()
-                        .child(ui::avatar(&draft, picture, 96.0))
+                        .child(ui::avatar_for(&draft, worn.as_deref(), picture, 96.0))
                         .child(
                             div()
                                 .absolute()

@@ -880,6 +880,11 @@ impl Shared {
     }
 
     /// The avatar for a member, if they have one and the server will serve it.
+    /// `avatarWorn` off the member list, read the way `avatar_url` reads the picture.
+    pub fn worn_of(&self, id: &str) -> Option<&str> {
+        self.members.iter().find(|m| m.id == id)?.worn.as_deref()
+    }
+
     pub fn avatar_url(&self, id: &str) -> Option<String> {
         let row = self.members.iter().find(|m| m.id == id)?;
         self.file_url(row.avatar.as_deref()?, true)
@@ -8846,6 +8851,7 @@ fn server_rail(
     muted: bool,
     deafened: bool,
     me_name: &str,
+    me_worn: Option<&str>,
     discovery_button: gpui::AnyElement,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
@@ -8968,7 +8974,7 @@ fn server_rail(
                 }))
                 // The settings-and-account menu's trigger: your own `Avatar`,
                 // at its default 40px. The menu isn't ported yet.
-                .child(div().relative().child(ui::avatar(me_name, None, 40.0)).child(tour::anchor("profile"))),
+                .child(div().relative().child(ui::avatar_for(me_name, me_worn, None, 40.0)).child(tour::anchor("profile"))),
         )
         .into_any_element()
 }
@@ -9162,6 +9168,7 @@ impl Render for Client {
                 .find(|m| m.id == view.me)
                 .map(|m| m.name.clone())
                 .unwrap_or_default(),
+            view.worn_of(&view.me),
             discovery_button,
             cx,
         );

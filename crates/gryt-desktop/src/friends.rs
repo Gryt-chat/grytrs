@@ -300,9 +300,9 @@ fn face(view: &Shared, r: &Row) -> AnyElement {
                 .map(|m| m.presence.clone())
         })
         .flatten();
-    let disc = match view
-        .avatar_url(&r.server_user_id)
-        .and_then(|url| images::cache().get(&url))
+    let worn = (view.host == r.host).then(|| view.worn_of(&r.server_user_id)).flatten();
+    let disc = match crate::owls::designed_for(&r.name, worn)
+        .or_else(|| view.avatar_url(&r.server_user_id).and_then(|url| images::cache().get(&url)))
     {
         Some(image) => img(image)
             .flex_none()

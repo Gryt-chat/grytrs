@@ -37,9 +37,12 @@ here, ahead of everything else, against the TSX.
       first, then the picture, then the name's owl, as `resolveAvatarSrc`
       does. `owl_avatar.rs` holds that order. Like Gryt's
       `getSenderAvatarUrl`, chat takes the picture and the look from the
-      member list before the message. A webhook gets no owl. DMs, friends,
-      groups, calls, typing and your own face don't have a worn code to
-      pass yet. Built and tested, not shot yet.
+      member list before the message. A webhook gets no owl. DMs and
+      groups now take the look from the participant, as Gryt does.
+      Friends, the home page, new message, the group picker, incoming
+      calls, search, the friend dialog and your own face take it from the
+      member list. Only a friend request still draws the name's owl, since
+      that row has no member list to read. Built and checked, not shot yet.
       Servers are eggs in Gryt, which is the rail's row below.
 - [x] `ChatView` as a card: `--gryt-neutral-3` at `--gryt-radius-lg`. The
       old row's note said "on the page background: no card", which was
