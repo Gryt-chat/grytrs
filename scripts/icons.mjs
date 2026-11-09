@@ -151,6 +151,7 @@ const WANTED = [
   "HouseLine:fill",
   "Envelope:fill",
   "SignIn:fill",
+  "ArrowsClockwise:bold",
   "CopySimple:regular",
   "Pause:fill",
   "UploadSimple:regular",

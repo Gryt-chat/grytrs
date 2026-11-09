@@ -61,6 +61,7 @@ mod terms;
 mod whats_new;
 mod service_banner;
 mod invite_accept;
+mod discovery;
 mod images;
 mod notices;
 mod states;
@@ -540,6 +541,8 @@ pub struct Shared {
     pub invite: Option<invite_accept::Invite>,
     /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
+    /// `showDiscovery`, with when it opened, which the empty state counts from.
+    pub discovery_opened: Option<i64>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1282,6 +1285,7 @@ impl Client {
                         invite_accept::look_up(host, self.shared.clone());
                     }
                 }
+                R::Discovery => self.toggle_discovery(),
                 R::LeaveServer(rest) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
                     self.shared.lock().expect("ui state").leave_server = match rest.trim() {
@@ -2709,6 +2713,21 @@ impl Client {
             None => 0,
         };
         self.open_channel(&ids[next]);
+    }
+
+    /// `setShowDiscovery(!showDiscovery)`. Opening starts the browse if it
+    /// isn't running, and asks the network again.
+    pub fn toggle_discovery(&mut self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.discovery_opened = match st.discovery_opened {
+            Some(_) => None,
+            None => {
+                discovery::start();
+                discovery::rescan();
+                discovery::new_visit();
+                Some(now_ms())
+            }
+        };
     }
 
     /// Switches to the server at `host`, if it's one of this client's.
@@ -8390,6 +8409,7 @@ fn server_rail(
     muted: bool,
     deafened: bool,
     me_name: &str,
+    discovery_button: gpui::AnyElement,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     div()
@@ -8475,7 +8495,8 @@ fn server_rail(
                         .relative()
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
                         .child(tour::anchor("add-server")),
-                ),
+                )
+                .child(discovery_button),
         )
         .child(
             div()
@@ -8643,6 +8664,8 @@ impl Render for Client {
                 }
             })
             .collect();
+        let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+        let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
         let rail = server_rail(
             &items,
             self.active,
@@ -8657,6 +8680,7 @@ impl Render for Client {
                 .find(|m| m.id == view.me)
                 .map(|m| m.name.clone())
                 .unwrap_or_default(),
+            discovery_button,
             cx,
         );
 
@@ -8802,7 +8826,8 @@ impl Render for Client {
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx))
             .child(rail)
-            .children(match states::pane(&view, cx) {
+            // `Discovery` takes the server view's place, next to the rail.
+            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else { match states::pane(&view, cx) {
                 // `ServerLoadingStates` and `UnreachableServer` replace the
                 // whole view, sidebar included: there are no channels to show
                 // from a server that has not answered.
@@ -8842,7 +8867,7 @@ impl Render for Client {
                     members_pane_or_panel(&view, panel, cx),
                 ])
                 .collect(),
-            })
+            }})
             // The member card is a popover in the real client, so it is drawn
             // over the layout rather than inside the 200px column it opens
             // from: at 320 it would wrap a name one character per line. After

@@ -1721,7 +1721,29 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       real emit. Nothing opens these yet: Gryt opens the invite from a link
       and the leave from the server's menu, and neither is ported. The code
       field doesn't normalise as you type, only when it's read.
-- [ ] `discovery` and `useLanDiscovery`
+- [x] `discovery` and `useLanDiscovery`, with the raw mDNS browse from
+      `electron/lanDiscovery.ts`, as `lan_discovery.rs` in Core and
+      `discovery.rs` in the desktop crate. Core builds the `_gryt._tcp` PTR
+      query and reads replies, compression pointers included, into servers
+      from their PTR, SRV, TXT and A records. One instance seen on loopback
+      and on the LAN keeps the LAN address. The desktop binds 5353 with
+      SO_REUSEADDR, set through a few lines of Winsock since std can't, and
+      joins the multicast group. It queries every 15 seconds. The broadcast
+      button under the rail's + opens the pane, with a count of new servers
+      on it. The pane takes the server view's place and has the header with
+      Look again and the intro. It searches for 4 seconds before the empty
+      state. Each card has the server's icon at radius-md, the name, a New
+      chip for this visit, the address and Join. Servers already in the
+      rail are left out by address, the way Gryt does. 4 tests, and the
+      parser read a real capture from Bokhylla. `node scripts/gq.mjs discovery`.
+      Checked it live: both local servers turned up over mDNS. They show
+      as not joined, since the port reaches them on 127.0.0.1 and mDNS
+      gives the LAN address. Gryt compares addresses the same way.
+      Blocked in part. Join and Add a server say they aren't ported,
+      because the server list is fixed at start. There's no IPv6 browse,
+      and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
+      so a short last row stretches where Gryt's grid keeps the column
+      width.
 
 ## Client — settings (52 components)
 
