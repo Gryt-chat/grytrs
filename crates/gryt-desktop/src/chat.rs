@@ -263,6 +263,7 @@ fn grid_tile(
     file: &gryt_core::protocol::Attachment,
     more: usize,
     gallery: &[String],
+    message: &str,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> AnyElement {
@@ -270,6 +271,8 @@ fn grid_tile(
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url));
     let gallery = gallery.to_vec();
+    let menu_file = file.file_id.clone();
+    let menu_message = message.to_string();
     div()
         .id(("tile", (ix * 16 + a) as u64))
         .relative()
@@ -304,6 +307,14 @@ fn grid_tile(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
                 this.open_lightbox(gallery.clone(), a);
+                cx.notify();
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
+                cx.stop_propagation();
                 cx.notify();
             }),
         )
@@ -398,6 +409,7 @@ fn file_card(
 fn single_image(
     ix: usize,
     file: &gryt_core::protocol::Attachment,
+    message: &str,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -405,6 +417,8 @@ fn single_image(
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url))?;
     let id = file.file_id.clone();
+    let menu_file = file.file_id.clone();
+    let menu_message = message.to_string();
     Some(
         div()
             .id(("single", ix as u64))
@@ -422,6 +436,14 @@ fn single_image(
                     cx.notify();
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .into_any_element(),
     )
 }
@@ -434,6 +456,8 @@ fn attachment_elements(
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Vec<AnyElement> {
+    // The right-click menu on a picture is about the message it is in.
+    let message = m.message_id.as_str();
     let files = m.files();
     let mut out: Vec<AnyElement> = Vec::new();
 
@@ -474,7 +498,7 @@ fn attachment_elements(
     match pictures.len() {
         0 => {}
         1 => {
-            if let Some(el) = single_image(ix, pictures[0], view, cx) {
+            if let Some(el) = single_image(ix, pictures[0], message, view, cx) {
                 out.push(el);
             } else {
                 // Nothing decodable: a card says what it is rather than
@@ -493,7 +517,7 @@ fn attachment_elements(
                     .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
                     .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
                         let more = if a + 1 == shown { hidden } else { 0 };
-                        grid_tile(ix, a, f, more, &gallery, view, cx)
+                        grid_tile(ix, a, f, more, &gallery, message, view, cx)
                     }))
                     .into_any_element(),
             );
@@ -935,6 +959,270 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+/// `MediaContextMenu.tsx`, over `@gryt/ui`'s `ContextMenu`: the right-click
+/// menu on a message, and on a picture inside one.
+///
+/// `Menu.Popup` is `min-w-44` at `--gryt-radius-popup` with `p-2`, on
+/// `--gryt-surface` behind a `--gryt-border` border; `MessageContextMenu`
+/// widens it to `min-w-45`. An item is `px-3 py-2 text-sm` at
+/// `--gryt-radius-md` with `gap-2`, and `--gryt-surface-raised` under the
+/// pointer. A separator is `my-1 h-px bg-gryt-border`. The positioner sits
+/// 2px off the pointer rather than Menu's 8, because it anchors to the
+/// cursor.
+///
+/// Two things it cannot do here. "Copy Image" wants image bytes on the
+/// clipboard and GPUI writes text only, so that row is left out rather than
+/// drawn dead. And the emoji submenu is a whole picker nested in the menu;
+/// the smiley opens this client's own picker instead.
+const MENU_ITEM_ICON: f32 = 14.0;
+
+fn menu_item(
+    id: &'static str,
+    glyph: &'static str,
+    label: String,
+    colour: u32,
+    on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        // `gap-2` from `menuItem`, then `gap-1` inside its own flex row. The
+        // icon and the label are that inner row, so they sit 4px apart.
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(colour))
+        .child(icons::icon(glyph, MENU_ITEM_ICON, colour))
+        .child(label)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on(this, window, cx);
+                this.close_menu();
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+fn menu_rule() -> AnyElement {
+    div()
+        .my_1()
+        .h(px(1.0))
+        .bg(rgb(t::BORDER))
+        .into_any_element()
+}
+
+pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let menu = view.menu.clone()?;
+    let m = view
+        .messages
+        .iter()
+        .find(|m| m.message_id == menu.message)
+        .cloned()?;
+    let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
+    let pinned = m.is_pinned();
+    let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
+
+    let id = m.message_id.clone();
+    let body = m.body().to_string();
+    let (reply_id, edit_id, pin_id, delete_id, picker_id) =
+        (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+
+    let mut items: Vec<AnyElement> = Vec::new();
+
+    // Media first, the way `MediaItems` comes before the message actions.
+    if let Some(url) = url.clone() {
+        let save = url.clone();
+        items.push(menu_item(
+            "menu-save",
+            icons::CLOUD_ARROW_DOWN_FILL,
+            "Save As".into(),
+            t::TEXT,
+            move |_, _, cx| cx.open_url(&save),
+            cx,
+        ));
+        let copy = url.clone();
+        items.push(menu_item(
+            "menu-copy-link",
+            icons::COPY_FILL,
+            "Copy Link".into(),
+            t::TEXT,
+            move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+            },
+            cx,
+        ));
+        items.push(menu_rule());
+        items.push(menu_item(
+            "menu-open",
+            icons::ARROW_SQUARE_OUT_FILL,
+            "Open in Browser".into(),
+            t::TEXT,
+            move |_, _, cx| cx.open_url(&url),
+            cx,
+        ));
+        items.push(menu_rule());
+    }
+
+    if !body.is_empty() {
+        items.push(menu_item(
+            "menu-copy",
+            icons::COPY_FILL,
+            "Copy Message".into(),
+            t::TEXT,
+            move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(body.clone())),
+            cx,
+        ));
+    }
+    items.push(menu_item(
+        "menu-reply",
+        icons::ARROW_BEND_UP_LEFT_FILL,
+        "Reply".into(),
+        t::TEXT,
+        move |this, _, _| this.reply_to(&reply_id),
+        cx,
+    ));
+    if mine || may_moderate {
+        items.push(menu_item(
+            "menu-pin",
+            if pinned { icons::PUSH_PIN_SLASH_FILL } else { icons::PUSH_PIN_FILL },
+            if pinned { "Unpin Message".into() } else { "Pin Message".into() },
+            t::TEXT,
+            move |this, _, _| this.pin(&pin_id, !pinned),
+            cx,
+        ));
+    }
+    if mine {
+        items.push(menu_item(
+            "menu-edit",
+            icons::PENCIL_SIMPLE_FILL,
+            "Edit Message".into(),
+            t::TEXT,
+            move |this, window, cx| this.start_edit(&edit_id, window, cx),
+            cx,
+        ));
+    }
+    if mine || may_moderate {
+        items.push(menu_item(
+            "menu-delete",
+            icons::TRASH_SIMPLE_FILL,
+            "Delete Message".into(),
+            t::DANGER_11,
+            move |this, _, _| this.delete(&delete_id),
+            cx,
+        ));
+    }
+
+    Some(
+        div()
+            .id("menu-backdrop")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.close_menu();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.close_menu();
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    // `sideOffset: 2` from the pointer.
+                    .left(menu.at.x + px(2.0))
+                    .top(menu.at.y + px(2.0))
+                    .flex()
+                    .flex_col()
+                    .min_w(px(180.0))
+                    .p_2()
+                    .rounded(px(t::RADIUS_POPUP))
+                    .bg(rgb(t::SURFACE))
+                    .border_1()
+                    .border_color(rgb(t::BORDER))
+                    .shadow_lg()
+                    .text_color(rgb(t::TEXT))
+                    // `QuickReactions`: the same four as the hover bar, 36px
+                    // square at `--gryt-radius-sm`, then the picker.
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .gap_1()
+                            .px_2()
+                            .py_1()
+                            .children(QUICK_REACTIONS.iter().map(|src| {
+                                let on = id.clone();
+                                let src = src.to_string();
+                                div()
+                                    .id(gpui::SharedString::from(format!("menu-react-{src}")))
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(36.0))
+                                    .rounded(px(t::RADIUS_SM))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                                    .text_size(px(22.0))
+                                    .child(src.clone())
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.react(&on, &src);
+                                            this.close_menu();
+                                            cx.notify();
+                                        }),
+                                    )
+                            }))
+                            .child(
+                                div()
+                                    .id("menu-picker")
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(36.0))
+                                    .rounded(px(t::RADIUS_SM))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                                    .child(icons::icon(
+                                        icons::SMILEY_WINK_FILL,
+                                        20.0,
+                                        t::NEUTRAL_10,
+                                    ))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.close_menu();
+                                            this.toggle_picker(&picker_id, window, cx);
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
+                    )
+                    // `QuickReactions` ends with a separator of its own.
+                    .child(menu_rule())
+                    .children(items),
+            )
+            .into_any_element(),
+    )
 }
 
 /// `ImageLightbox.tsx` and `.rml.gryt-lightbox`: the picture over a
@@ -1486,6 +1774,7 @@ pub fn row(
                 .child(column),
         );
 
+    let menu_for = m.message_id.clone();
     div()
         .id(ix)
         .group(group)
@@ -1495,6 +1784,16 @@ pub fn row(
         .pr(px(14.0))
         .mt(px(if first_in_group { 12.0 } else { 0.0 }))
         .child(hovered)
+        // `ContextMenu.Trigger` around the row. A picture inside stops the
+        // event first and adds its own half, the way `media && e.stopPropagation()`
+        // does there.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &menu_for, None);
+                cx.notify();
+            }),
+        )
         .into_any_element()
 }
 

@@ -26,6 +26,7 @@ pub enum Request {
     Attach { ids: Vec<String>, text: String },
     Reveal { message: String, at: usize },
     Type(String),
+    Menu { message: String, file: Option<String> },
     Suggest(i32),
     Panel(String),
     Switch(usize),
@@ -55,7 +56,8 @@ messages [n]              the last n messages (default 20)
 open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
-type <text>               put text in the composer without sending it
+type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message
+menu <id> [file id]       open the right-click menu on a message
 suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
 edit <message id> <text>  rewrite a message
@@ -192,6 +194,16 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
+        "menu" => {
+            let mut parts = rest.split_whitespace();
+            match parts.next() {
+                Some(message) => send(Request::Menu {
+                    message: message.into(),
+                    file: parts.next().map(str::to_string),
+                }),
+                None => json!({"ok": false, "error": "menu <message id> [file id]"}).to_string(),
+            }
+        }
         "suggest" => match rest.trim() {
             "up" => send(Request::Suggest(-1)),
             "down" => send(Request::Suggest(1)),

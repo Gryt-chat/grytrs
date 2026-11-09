@@ -58,6 +58,13 @@ const WANTED = [
   "ArrowUp:bold",
 
   "SmileyWink:fill",
+  "Copy:fill",
+  "ArrowSquareOut:fill",
+  "ArrowBendUpLeft:fill",
+  "PushPinSlash:fill",
+  "PencilSimple:fill",
+  "TrashSimple:fill",
+  "Flag:fill",
   "Image:fill",
   "FilePlus:fill",
   "ChartBar:fill",
@@ -147,3 +154,32 @@ for (const entry of WANTED) {
 
 console.log(`wrote ${written} icons to ${OUT}`);
 if (missing.length) console.error(`missing: ${missing.join(", ")}`);
+
+// The Rust side, so the table and the constants cannot drift from the files on
+// disk. Everything between the markers in icons.rs is this script's; the rest
+// of the module, the fonts included, is hand-written.
+const RS = path.join(import.meta.dirname, "..", "crates", "gryt-desktop", "src", "icons.rs");
+const files = fs.readdirSync(OUT).filter((f) => f.endsWith(".svg")).sort();
+const CONST = (f) => f.replace(/\.svg$/, "").replace(/-/g, "_").toUpperCase();
+
+const block = [
+  "// GENERATED BEGIN",
+  "/// Every icon, by the path `svg()` asks for.",
+  "pub const ICONS: &[(&str, &[u8])] = &[",
+  ...files.map((f) => `    ("icons/${f}", include_bytes!("../assets/icons/${f}")),`),
+  "];",
+  "",
+  ...files.map((f) => `pub const ${CONST(f)}: &str = "icons/${f}";`),
+  "",
+  "",
+].join("\n");
+
+const src = fs.readFileSync(RS, "utf8");
+const begin = src.indexOf("// GENERATED BEGIN");
+const end = src.indexOf("// GENERATED END");
+if (begin === -1 || end === -1) {
+  console.error("icons.rs has no GENERATED markers; not touching it");
+  process.exit(1);
+}
+fs.writeFileSync(RS, src.slice(0, begin) + block + src.slice(end));
+console.log(`wrote ${files.length} constants into ${RS}`);
