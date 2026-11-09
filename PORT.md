@@ -1962,9 +1962,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       theme with `lightHue: null` comes back from storage or a link with
       Gryt's violet light hues, so a saved Ember is violet in light mode. 39
       of the 47 presets have a null `lightHue`. The port keeps the bug,
-      since the fix belongs in `@gryt/theme`.
+      since the fix belongs in `@gryt/theme`. `theme/settings.rs` is the
+      client's `useTheme`: appearance, accent, grey, radius, the emoji and
+      chat font sizes, message style and UI scale. It reads from any store,
+      with Gryt's defaults and clamps. 67 rows from Gryt's own hook match,
+      odd stored values among them. An appearance of `blue` stays `blue`,
+      and an emoji size of 500 stays 500 until somebody moves the slider.
       Not done: the pages, and the window itself. Its colours are still the
       constants in `theme.rs`, so picking a theme has nothing to change yet.
+      And the port still stores none of these settings between runs.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
