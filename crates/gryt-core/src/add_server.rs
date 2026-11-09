@@ -18,6 +18,13 @@ pub const NOTE_PLACEHOLDER: &str = "Optional";
 pub const JOINED: &str = "Joined";
 pub const NO_ACCOUNT: &str = "No account needed";
 pub const JOINING: &str = "Joining\u{2026}";
+/// How often a waiting server asks again. A minute, because approval is a
+/// human action.
+pub const REJOIN_EVERY_MS: u64 = 60_000;
+
+pub fn let_in(name: &str) -> String {
+    format!("You were let in to {name}")
+}
 pub const ASKED: &str = "Asked. Somebody who runs this server has to let you in. It is in your server list now, marked as waiting, and opens on its own once they do. You can close this.";
 pub const ACCOUNT_REQUIRED: &str = "Account required";
 

@@ -480,6 +480,8 @@ pub enum Command {
     /// stays current. Also what `presence:stale` answers if we are not properly
     /// registered.
     Heartbeat,
+    /// `server:join` again, for a server waiting on a moderator.
+    Rejoin,
     /// Round trip, answered by `diagnostics:pong` carrying our own t0 back.
     Ping,
 }
@@ -631,6 +633,10 @@ impl Session {
 
     fn send_join(&mut self) -> Vec<Action> {
         self.state = State::Joining;
+        vec![Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))]
+    }
+
+    fn join_payload(&self) -> Value {
         let mut payload = json!({ "nickname": self.nickname });
         if let (Some(code), Value::Object(map)) = (&self.invite_code, &mut payload) {
             map.insert("inviteCode".into(), json!(code));
@@ -638,7 +644,7 @@ impl Session {
         if let (Some(note), Value::Object(map)) = (&self.join_note, &mut payload) {
             map.insert("note".into(), json!(note));
         }
-        vec![Action::Send(socketio::encode_event(events::JOIN, &[payload]))]
+        payload
     }
 
     /// Asks for a channel's recent messages. The answer arrives as
@@ -732,6 +738,7 @@ impl Session {
                 )))
             }
             Command::Heartbeat => self.emit(events::PRESENCE_HEARTBEAT, json!({})),
+            Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Ping => self.emit(
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),

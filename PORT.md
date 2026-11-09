@@ -518,7 +518,9 @@ here, ahead of everything else, against the TSX.
       `serverView`'s effect does.
       One thing that came with it: a toast stack, since Undo lives inside a
       toast. `react-hot-toast`'s own geometry as `main.tsx` configures it,
-      bottom right, dropped on a frame rather than on a timer.
+      bottom right, dropped on a frame rather than on a timer. A background
+      server's toasts move to the one on screen, since Gryt has one toaster
+      for every server.
 
 ## Client — voice and video
 
@@ -2004,10 +2006,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       with tests. Checked by starting on server A alone and joining
       Bokhylla from the dialog. Also checked against a third server that's
       invite-only and owned by another key. The dialog showed the code
-      field and "Invite required to join this server." Approval is only
-      covered by the tests.
-      Not done: the rail doesn't mark a server as waiting. The Create step is blocked with
-      `createServer`. Added servers live in memory, and every session uses
+      field and "Invite required to join this server." A server waiting
+      for approval is greyed in the rail at 0.4 with no ring, and asks
+      again every minute. Once it gets in, a toast says "You were let in
+      to" and its name. Checked against a second throwaway server set to
+      admit by request. Approving the request in its database let the
+      next ask in.
+      Not done: the Create step is blocked with `createServer`. Added servers live in memory, and every session uses
       `--secure` as given at start.
 
 ## Client — the shell around it
