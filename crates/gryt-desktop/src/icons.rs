@@ -57,6 +57,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/corners-in-fill.svg", include_bytes!("../assets/icons/corners-in-fill.svg")),
     ("icons/corners-out-fill.svg", include_bytes!("../assets/icons/corners-out-fill.svg")),
     ("icons/device-mobile-fill.svg", include_bytes!("../assets/icons/device-mobile-fill.svg")),
+    ("icons/devices-fill.svg", include_bytes!("../assets/icons/devices-fill.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-six-vertical-fill.svg", include_bytes!("../assets/icons/dots-six-vertical-fill.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
@@ -65,6 +66,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
     ("icons/envelope-fill.svg", include_bytes!("../assets/icons/envelope-fill.svg")),
     ("icons/eye-slash-fill.svg", include_bytes!("../assets/icons/eye-slash-fill.svg")),
+    ("icons/faders-horizontal-fill.svg", include_bytes!("../assets/icons/faders-horizontal-fill.svg")),
     ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
     ("icons/file-fill.svg", include_bytes!("../assets/icons/file-fill.svg")),
     ("icons/file-plus-fill.svg", include_bytes!("../assets/icons/file-plus-fill.svg")),
@@ -77,6 +79,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/fork-knife-bold.svg", include_bytes!("../assets/icons/fork-knife-bold.svg")),
     ("icons/gear-fill.svg", include_bytes!("../assets/icons/gear-fill.svg")),
     ("icons/gear-six-fill.svg", include_bytes!("../assets/icons/gear-six-fill.svg")),
+    ("icons/gift-fill.svg", include_bytes!("../assets/icons/gift-fill.svg")),
     ("icons/hand-waving-bold.svg", include_bytes!("../assets/icons/hand-waving-bold.svg")),
     ("icons/hand-waving-fill.svg", include_bytes!("../assets/icons/hand-waving-fill.svg")),
     ("icons/hard-drives-fill.svg", include_bytes!("../assets/icons/hard-drives-fill.svg")),
@@ -97,10 +100,12 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/lock-fill.svg", include_bytes!("../assets/icons/lock-fill.svg")),
     ("icons/lock-simple-fill.svg", include_bytes!("../assets/icons/lock-simple-fill.svg")),
     ("icons/magnifying-glass-bold.svg", include_bytes!("../assets/icons/magnifying-glass-bold.svg")),
+    ("icons/magnifying-glass-fill.svg", include_bytes!("../assets/icons/magnifying-glass-fill.svg")),
     ("icons/microphone-fill.svg", include_bytes!("../assets/icons/microphone-fill.svg")),
     ("icons/microphone-slash-fill.svg", include_bytes!("../assets/icons/microphone-slash-fill.svg")),
     ("icons/minus-bold.svg", include_bytes!("../assets/icons/minus-bold.svg")),
     ("icons/minus-circle-fill.svg", include_bytes!("../assets/icons/minus-circle-fill.svg")),
+    ("icons/palette-fill.svg", include_bytes!("../assets/icons/palette-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/pause-fill.svg", include_bytes!("../assets/icons/pause-fill.svg")),
     ("icons/paw-print-bold.svg", include_bytes!("../assets/icons/paw-print-bold.svg")),
@@ -119,6 +124,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/pulse-bold.svg", include_bytes!("../assets/icons/pulse-bold.svg")),
     ("icons/push-pin-fill.svg", include_bytes!("../assets/icons/push-pin-fill.svg")),
     ("icons/push-pin-slash-fill.svg", include_bytes!("../assets/icons/push-pin-slash-fill.svg")),
+    ("icons/puzzle-piece-fill.svg", include_bytes!("../assets/icons/puzzle-piece-fill.svg")),
     ("icons/quotes-bold.svg", include_bytes!("../assets/icons/quotes-bold.svg")),
     ("icons/robot-fill.svg", include_bytes!("../assets/icons/robot-fill.svg")),
     ("icons/shield-check-fill.svg", include_bytes!("../assets/icons/shield-check-fill.svg")),
@@ -145,6 +151,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/trash-simple-fill.svg", include_bytes!("../assets/icons/trash-simple-fill.svg")),
     ("icons/upload-simple-fill.svg", include_bytes!("../assets/icons/upload-simple-fill.svg")),
     ("icons/upload-simple-regular.svg", include_bytes!("../assets/icons/upload-simple-regular.svg")),
+    ("icons/user-fill.svg", include_bytes!("../assets/icons/user-fill.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
     ("icons/users-bold.svg", include_bytes!("../assets/icons/users-bold.svg")),
     ("icons/users-three-fill.svg", include_bytes!("../assets/icons/users-three-fill.svg")),
@@ -201,6 +208,7 @@ pub const COPY_SIMPLE_REGULAR: &str = "icons/copy-simple-regular.svg";
 pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";
 pub const CORNERS_OUT_FILL: &str = "icons/corners-out-fill.svg";
 pub const DEVICE_MOBILE_FILL: &str = "icons/device-mobile-fill.svg";
+pub const DEVICES_FILL: &str = "icons/devices-fill.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
@@ -209,6 +217,7 @@ pub const DOTS_THREE_VERTICAL_BOLD: &str = "icons/dots-three-vertical-bold.svg";
 pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
 pub const ENVELOPE_FILL: &str = "icons/envelope-fill.svg";
 pub const EYE_SLASH_FILL: &str = "icons/eye-slash-fill.svg";
+pub const FADERS_HORIZONTAL_FILL: &str = "icons/faders-horizontal-fill.svg";
 pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";
 pub const FILE_FILL: &str = "icons/file-fill.svg";
 pub const FILE_PLUS_FILL: &str = "icons/file-plus-fill.svg";
@@ -221,6 +230,7 @@ pub const FOLDER_FILL: &str = "icons/folder-fill.svg";
 pub const FORK_KNIFE_BOLD: &str = "icons/fork-knife-bold.svg";
 pub const GEAR_FILL: &str = "icons/gear-fill.svg";
 pub const GEAR_SIX_FILL: &str = "icons/gear-six-fill.svg";
+pub const GIFT_FILL: &str = "icons/gift-fill.svg";
 pub const HAND_WAVING_BOLD: &str = "icons/hand-waving-bold.svg";
 pub const HAND_WAVING_FILL: &str = "icons/hand-waving-fill.svg";
 pub const HARD_DRIVES_FILL: &str = "icons/hard-drives-fill.svg";
@@ -241,10 +251,12 @@ pub const LIST_NUMBERS_BOLD: &str = "icons/list-numbers-bold.svg";
 pub const LOCK_FILL: &str = "icons/lock-fill.svg";
 pub const LOCK_SIMPLE_FILL: &str = "icons/lock-simple-fill.svg";
 pub const MAGNIFYING_GLASS_BOLD: &str = "icons/magnifying-glass-bold.svg";
+pub const MAGNIFYING_GLASS_FILL: &str = "icons/magnifying-glass-fill.svg";
 pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";
 pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
 pub const MINUS_BOLD: &str = "icons/minus-bold.svg";
 pub const MINUS_CIRCLE_FILL: &str = "icons/minus-circle-fill.svg";
+pub const PALETTE_FILL: &str = "icons/palette-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
 pub const PAUSE_FILL: &str = "icons/pause-fill.svg";
 pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
@@ -263,6 +275,7 @@ pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";
 pub const PULSE_BOLD: &str = "icons/pulse-bold.svg";
 pub const PUSH_PIN_FILL: &str = "icons/push-pin-fill.svg";
 pub const PUSH_PIN_SLASH_FILL: &str = "icons/push-pin-slash-fill.svg";
+pub const PUZZLE_PIECE_FILL: &str = "icons/puzzle-piece-fill.svg";
 pub const QUOTES_BOLD: &str = "icons/quotes-bold.svg";
 pub const ROBOT_FILL: &str = "icons/robot-fill.svg";
 pub const SHIELD_CHECK_FILL: &str = "icons/shield-check-fill.svg";
@@ -289,6 +302,7 @@ pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
 pub const UPLOAD_SIMPLE_FILL: &str = "icons/upload-simple-fill.svg";
 pub const UPLOAD_SIMPLE_REGULAR: &str = "icons/upload-simple-regular.svg";
+pub const USER_FILL: &str = "icons/user-fill.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
 pub const USERS_THREE_FILL: &str = "icons/users-three-fill.svg";

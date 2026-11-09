@@ -1,0 +1,214 @@
+//! The user settings dialog's shell: `settings.tsx`'s destinations and how a
+//! saved tab resolves, `settingsSearch.ts`'s index and `settingsMatch.ts`.
+//! The index is generated into `settings_index_data.rs`.
+
+pub use crate::settings_index_data::INDEX;
+
+/// `SettingsIndexEntry`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub destination: &'static str,
+    pub page: Option<&'static str>,
+    pub section: &'static str,
+    pub panel: bool,
+    pub advanced: bool,
+    pub keywords: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    pub value: &'static str,
+    pub label: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Destination {
+    pub value: &'static str,
+    pub label: &'static str,
+    /// The rail's heading above it. The pinned one has none.
+    pub section: Option<&'static str>,
+    /// A category shows one of these at a time; without them it's one page.
+    pub pages: &'static [Page],
+    pub pin_bottom: bool,
+}
+
+const fn p(value: &'static str, label: &'static str) -> Page {
+    Page { value, label }
+}
+
+/// As the desktop release build has them: Desktop and My servers are there,
+/// and Developer isn't.
+pub const DESTINATIONS: [Destination; 11] = [
+    Destination { value: "profile", label: "Profile", section: Some("You"), pages: &[p("profile", "Profile"), p("card", "Edit my card")], pin_bottom: false },
+    Destination { value: "devices", label: "Your devices", section: Some("You"), pages: &[p("devices", "Your devices")], pin_bottom: false },
+    Destination { value: "account", label: "Account & security", section: Some("You"), pages: &[p("account", "Account"), p("security", "Security"), p("privacy", "Privacy")], pin_bottom: false },
+    Destination { value: "chat-notifications", label: "Chat & notifications", section: Some("App"), pages: &[p("chat", "Chat"), p("notifications", "Notifications")], pin_bottom: false },
+    Destination { value: "sound-video", label: "Voice & video", section: Some("App"), pages: &[p("audio", "Audio"), p("voice", "Voice"), p("camera", "Camera"), p("screen", "Screen share")], pin_bottom: false },
+    Destination { value: "appearance", label: "Appearance", section: Some("App"), pages: &[p("theme", "Theme"), p("display", "Display"), p("messages", "Messages")], pin_bottom: false },
+    Destination { value: "behaviour", label: "General", section: Some("App"), pages: &[p("desktop", "Desktop"), p("hotkeys", "Hotkeys"), p("advanced", "Advanced")], pin_bottom: false },
+    Destination { value: "extensions", label: "Addons", section: Some("App"), pages: &[], pin_bottom: false },
+    Destination { value: "about", label: "About", section: Some("App"), pages: &[p("about", "About"), p("updates", "Updates")], pin_bottom: false },
+    Destination { value: "servers", label: "Your servers", section: Some("Servers"), pages: &[p("my-servers", "My servers"), p("adding-servers", "Adding servers"), p("identities", "Server identities")], pin_bottom: false },
+    Destination { value: "support", label: "Support Gryt", section: None, pages: &[], pin_bottom: true },
+];
+
+pub const DEFAULT_DESTINATION: &str = "profile";
+pub const TITLE: &str = "Settings";
+pub const SEARCH_PLACEHOLDER: &str = "Search settings";
+pub const NOTHING_MATCHES: &str = "Nothing matches. Try the name of the control, or a word from its description.";
+
+/// Where a saved tab points, as a destination and a page in it. A bare
+/// destination resolves, and so does a bare page name like "audio".
+pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
+    let mut parts = tab.split('/');
+    let first = parts.next().unwrap_or("");
+    let second = parts.next();
+    let found = DESTINATIONS
+        .iter()
+        .find(|d| d.value == first)
+        .or_else(|| DESTINATIONS.iter().find(|d| d.pages.iter().any(|p| p.value == first)));
+    let Some(d) = found else { return (DEFAULT_DESTINATION, None) };
+    if d.pages.is_empty() {
+        return (d.value, None);
+    }
+    let wanted = if d.value == first { second } else { Some(first) };
+    let page = wanted.and_then(|w| d.pages.iter().find(|p| p.value == w)).unwrap_or(&d.pages[0]);
+    (d.value, Some(page.value))
+}
+
+/// `settingAnchorId`: lowercased, runs of anything else to one dash, the part
+/// before any colon.
+pub fn anchor_id(title: &str) -> String {
+    let base = title.split(':').next().unwrap_or("").trim().to_lowercase();
+    let mut out = String::new();
+    let mut dash = false;
+    for c in base.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+            dash = false;
+        } else if !dash {
+            out.push('-');
+            dash = true;
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase().split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit())).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// Levenshtein distance, giving up once a row passes `max`.
+fn within(a: &str, b: &str, max: usize) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > max {
+        return false;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let v = (prev[j] + 1).min(row[j - 1] + 1).min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            row.push(v);
+        }
+        if row.iter().copied().min().unwrap_or(0) > max {
+            return false;
+        }
+        prev = row;
+    }
+    prev[b.len()] <= max
+}
+
+/// A typo in a word, or in the start of one still being typed.
+fn fuzzy(term: &str, text: &str) -> bool {
+    let n = term.chars().count();
+    if n < 4 {
+        return false;
+    }
+    let max = if n >= 8 { 2 } else { 1 };
+    words(text).iter().any(|w| within(term, w, max) || (w.chars().count() > n && within(term, &w.chars().take(n).collect::<String>(), max)))
+}
+
+fn term_score(term: &str, e: &Entry) -> u32 {
+    let keywords = e.keywords.join(" ").to_lowercase();
+    let title = e.title.to_lowercase();
+    let section = e.section.to_lowercase();
+    if title.contains(term) {
+        8
+    } else if keywords.contains(term) {
+        6
+    } else if section.contains(term) {
+        4
+    } else if e.description.to_lowercase().contains(term) {
+        2
+    } else if fuzzy(term, &title) {
+        5
+    } else if fuzzy(term, &keywords) {
+        3
+    } else if fuzzy(term, &section) {
+        1
+    } else {
+        0
+    }
+}
+
+/// `matchSettings`: every word has to hit, best first, ties in index order.
+pub fn search(query: &str) -> Vec<&'static Entry> {
+    let terms = words(query);
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(&'static Entry, u32)> = INDEX
+        .iter()
+        .filter_map(|e| {
+            let mut score = 0;
+            for t in &terms {
+                let s = term_score(t, e);
+                if s == 0 {
+                    return None;
+                }
+                score += s;
+            }
+            Some((e, score))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.cmp(&a.1));
+    scored.into_iter().map(|(e, _)| e).collect()
+}
+
+/// Where a search hit lands: its destination, and its page when it has one.
+pub fn hit_tab(e: &Entry) -> String {
+    match e.page {
+        Some(page) => format!("{}/{page}", e.destination),
+        None => e.destination.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabs_resolve_like_settings_tsx() {
+        assert_eq!(resolve(""), ("profile", None));
+        assert_eq!(resolve("sound-video"), ("sound-video", Some("audio")));
+        assert_eq!(resolve("audio"), ("sound-video", Some("audio")));
+        assert_eq!(resolve("security"), ("account", Some("security")));
+        assert_eq!(resolve("account/privacy"), ("account", Some("privacy")));
+        assert_eq!(resolve("account/nope"), ("account", Some("account")));
+        assert_eq!(resolve("support"), ("support", None));
+        assert_eq!(resolve("developer"), ("profile", None));
+    }
+
+    #[test]
+    fn anchors_match_the_index() {
+        assert_eq!(anchor_id("Push to talk key: F1"), "push-to-talk-key");
+        // A whole panel has an id of its own; a control's is its anchor.
+        for e in INDEX.iter().filter(|e| !e.panel) {
+            assert_eq!(anchor_id(e.title), e.id, "{}", e.title);
+        }
+    }
+}

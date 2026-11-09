@@ -311,7 +311,10 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                     Severity::Info,
                     col(8.0)
                         .children(full.iter().map(|s| div().child(p::device_cap_line(s))))
-                        .child(row().child(button("approve-devices", ui::Tone::Neutral, ui::Size::XSmall, p::LINKED_YOUR_DEVICES, |c| c.say_not_ported("Settings, Security"), cx))),
+                        .child(row().child(button("approve-devices", ui::Tone::Neutral, ui::Size::XSmall, p::LINKED_YOUR_DEVICES, |c| {
+                            c.shared.lock().expect("ui state").linking.approve = None;
+                            c.open_user_settings("security");
+                        }, cx))),
                 )
             });
             let approve = ui::button("approve-yes", ui::Tone::Primary, ui::Size::Small)
