@@ -262,6 +262,9 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
         }
+        Some("bots") => {
+            return page.child(crate::bots::tab(view, cx)).into_any_element()
+        }
         Some("bans") => {
             return page.child(crate::moderation::bans(view, cx)).into_any_element()
         }

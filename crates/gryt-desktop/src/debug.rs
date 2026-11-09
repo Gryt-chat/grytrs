@@ -54,6 +54,7 @@ pub enum Request {
     Overview(String),
     Role(String),
     Moderation(String),
+    Bots(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -486,6 +487,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | mod empty bans|requests: the list arrived with nothing in it
         // | mod deciding <id>|none: a join request mid-decision
         "mod" => send(Request::Moderation(rest.trim().into())),
+        // bots fill | bots empty | bots token | bots busy on|off
+        // | bots policy on|off: the bots tab without a real bot
+        "bots" => send(Request::Bots(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

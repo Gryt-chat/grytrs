@@ -1193,8 +1193,39 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Two gaps. The note's "Who can join" is bold in the TSX and draws
       unbolded here, because a GPUI text run is styled whole. And unban has
       no command in this POC, so that button says so.
-- [ ] `ServerBotsTab`, `ServerWebhooksTab` — the two Integrations tabs. 783
-      lines together.
+- [x] `ServerBotsTab` as `bots.rs` in Core and in the client. 448 lines on
+      its own, so `ServerWebhooksTab` is the row under this one.
+      You are agreeing to a list and the list is the bot's. The operator can
+      untick what a bot asked for and there's no control for adding
+      anything else, so the approve payload is a subset of `requested` and
+      never a superset. Every tick starts on, so taking one away is the
+      only work.
+      Seeded once per registration. `server:bots` arrives again after every
+      emit, and without the guard each arrival would put back every tick
+      that had been taken off.
+      A bot already in that asks for more sends its granted set plus the
+      ticked half of the new ask. Sending only the new half would take away
+      everything it holds as the price of answering. That's GRYT-2006, and
+      `rank` only goes with that second kind of answer.
+      A bot asking for more is drawn twice: a card at the top asking, and a
+      row below saying what it holds.
+      Two keys for the same bot. `decide` is keyed by `botId` and `revoke`
+      by `registrationId`, because a registration made in advance has no bot
+      id until somebody claims the token. The tick map is keyed the same
+      way.
+      The claim token arrives on `server:bot:registered` rather than in the
+      list, so the card is the only place it exists. The policy switch reads
+      only the exact word `request`, so an unexpected answer leaves the door
+      shut.
+      16 tests. `scripts/permissions.mjs` now carries the description as
+      well, because the tab draws it under every label.
+      Checked on the dev server: Automod asking for two more with its
+      granted pair ticked and dead, Welcomebot's three, the claim token
+      card, and the answered list with its truncated ids and "waiting to be
+      deployed". See `findings/bots.md`.
+      Two gaps. The copy button writes nothing to the clipboard, and the
+      name field draws its text rather than taking the caret.
+- [ ] `ServerWebhooksTab` — the other Integrations tab. 335 lines.
 - [ ] `ServerEmojisTab`, `ServerUserReplaceTab`, `ServerInvitesTab`,
       `ServerPermissionTemplatesTab` — the four the shell names that no row
       covers yet.

@@ -351,7 +351,7 @@ fn chip(label: &str, border: u32, fill: u32, text: u32) -> AnyElement {
 
 /// A date that will not parse is shown as it came, rather than as the
 /// "Invalid Date" `toLocaleString` would give.
-fn stamp(value: &Option<serde_json::Value>) -> String {
+pub fn stamp(value: &Option<serde_json::Value>) -> String {
     let raw = protocol::stamp_text(value.as_ref());
     md::stamp(&raw, protocol::stamp_ms(value.as_ref()).map(crate::clock_at))
 }

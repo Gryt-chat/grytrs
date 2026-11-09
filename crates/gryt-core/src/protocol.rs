@@ -47,6 +47,15 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS: &str = "server:joinRequests";
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
+    pub const SERVER_BOTS_LIST: &str = "server:bots:list";
+    pub const SERVER_BOTS: &str = "server:bots";
+    pub const SERVER_BOTS_POLICY_SET: &str = "server:bots:policy:set";
+    pub const SERVER_BOTS_DECIDE: &str = "server:bots:decide";
+    pub const SERVER_BOTS_REGISTER: &str = "server:bots:register";
+    pub const SERVER_BOTS_REVOKE: &str = "server:bots:revoke";
+    /// The claim token, once. The server leaves it out of the list, so
+    /// there is nowhere to go back and read it.
+    pub const SERVER_BOT_REGISTERED: &str = "server:bot:registered";
     pub const DM_GROUP_CREATE: &str = "dm:group:create";
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const DM_GROUP_ADD: &str = "dm:group:add";
@@ -1121,6 +1130,40 @@ pub fn stamp_ms(value: Option<&serde_json::Value>) -> Option<i64> {
         serde_json::Value::String(text) => iso_to_ms(text),
         _ => None,
     }
+}
+
+/// One bot registration, as `server:bots` carries it.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct BotEntry {
+    #[serde(rename = "registrationId", alias = "registration_id", default)]
+    pub registration_id: String,
+    /// None until a bot has claimed the token, which is why
+    /// `server:bots:revoke` is keyed by the registration and
+    /// `server:bots:decide` by this.
+    #[serde(rename = "botId", alias = "bot_id", default)]
+    pub bot_id: Option<String>,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub requested: Vec<String>,
+    #[serde(default)]
+    pub granted: Vec<String>,
+    #[serde(default)]
+    pub rank: i64,
+    #[serde(default)]
+    pub status: String,
+    #[serde(rename = "awaitingClaim", alias = "awaiting_claim", default)]
+    pub awaiting_claim: bool,
+    #[serde(rename = "createdAt", alias = "created_at", default)]
+    pub created_at: Option<serde_json::Value>,
+    #[serde(rename = "decidedAt", alias = "decided_at", default)]
+    pub decided_at: Option<serde_json::Value>,
+    /// Asked for since it was let in (GRYT-2006). An older server sends
+    /// none, which is the same answer as asking for nothing.
+    #[serde(default)]
+    pub more: Vec<String>,
 }
 
 /// The pinned messages of one conversation, newest pin first.
