@@ -206,6 +206,19 @@ pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the
 pub const KNOWN_SERVERS: &str = "Known servers";
 pub const NO_IDENTITIES: &str = "No server identities remembered yet";
 
+pub const CHAT_TITLE: &str = "Chat";
+pub const BLUR_PROFANITY: &str = "Blur profanity";
+pub const BLUR_PROFANITY_TEXT: &str = "Blurs profane words when the server has profanity filtering set to flag. Click a blurred word to reveal it.";
+pub const AUTO_EMBEDS: &str = "Load link embeds automatically";
+pub const AUTO_EMBEDS_TEXT: &str = "Players from YouTube, Spotify, Twitch and the like, and pictures and videos linked from other sites, load from those sites, which can see that you opened them. Off, they wait for you to press Load. On an up-to-date server, pictures on link previews come through the server and show either way.";
+pub const TRUSTED_SITES: &str = "Sites you chose to always load from:";
+pub const FORGET: &str = "Forget";
+
+/// `ToggleSetting`'s label beside the switch.
+pub fn enable_label(title: &str) -> String {
+    format!("Enable {title}")
+}
+
 /// `Fingerprint`: a key id in groups of eight, the way SSH shows them.
 pub fn fingerprint(key_id: &str) -> String {
     key_id.chars().collect::<Vec<_>>().chunks(8).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join(" ")

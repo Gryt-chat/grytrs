@@ -209,6 +209,33 @@ pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
         .into_any_element()
 }
 
+/// `Switch`: a 40x24 pill with a 1px border on surface-raised, and an 18px
+/// thumb in the text colour. On, the border goes, the track takes the
+/// accent and the thumb moves 16px and takes the background colour.
+pub fn switch(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .w(px(40.0))
+        .h(px(24.0))
+        .p(px(2.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if on { gpui::transparent_black() } else { rgb(t::BORDER).into() })
+        .bg(rgb(if on { t::ACCENT_9 } else { t::SURFACE_RAISED }))
+        .cursor_pointer()
+        .when(!on, |d| d.hover(|h| h.border_color(rgb(t::ACCENT_LIGHT))))
+        .child(
+            div()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(rgb(if on { t::BG } else { t::TEXT }))
+                .when(on, |d| d.ml(px(16.0))),
+        )
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))

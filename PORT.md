@@ -1810,7 +1810,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
 - [ ] notifications: `notificationSettings`, `notificationOverrideList`,
       `serverNotificationList`, `serverPreferencesSettings`
-- [ ] the rest: `chatSettings`, `privacySettings`, `securitySettings`,
+- [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
+      `@gryt/ui`'s `Switch` as `ui::switch`, in `user_settings.rs`. The
+      switch is Gryt's: 40 by 24 with a 1px border on surface-raised and an
+      18px thumb, which moves 16px and takes the background colour when on.
+      Blur profanity is on by default, as in Gryt, and turning it off stops
+      the chat blurring flagged words. Load link embeds automatically is the
+      flag the embed cards already read. With it off, the sites you chose to
+      always load from are listed, each with Forget. Checked the page with
+      gryt.chat and youtube.com trusted, via
+      `node scripts/gq.mjs embed trust <host>` and `usersettings chat-notifications/chat`.
+      Blocked in part. `SmileySettings` under the divider is the appearance
+      row's. Like the rest of the port's settings, these two live in memory
+      for the server on screen, where Gryt saves them for every server.
+- [ ] the rest: `privacySettings`, `securitySettings`,
       `hotkeySettings`, `desktopSettings`, `advancedSettings`,
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
       `watchedPrograms`, `gameDetectPrompt`, `supportSettings`,
