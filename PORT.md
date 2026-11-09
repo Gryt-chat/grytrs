@@ -1399,8 +1399,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Two gaps. The field is one line where Gryt's wraps over three rows, and
       nothing opens the dialog until the member card's Report button is
       ported.
-- [ ] `reportDialog` — the in-app bug report and feedback form, which posts to
-      `packages/reports`. 249 lines.
+- [x] `reportDialog` as `bug_report.rs` in Core and in the desktop crate,
+      with `buildReport` and `describeAttached` from `@gryt/core` and the
+      status messages from `submit.ts`. Both kinds, the two folds, the log
+      box with its changing line, the error box and the thanks screen.
+      `http.rs` gained `post_with_headers` for `X-Gryt-App` and reads
+      `Retry-After`.
+      11 tests. `node scripts/gq.mjs bugreport open|fill|logs|attached|json|send|url|close`
+      drives it, and `url` points it somewhere other than the real service.
+      Checked against a local stand-in answering 429, 413 and 202.
+      Nothing went to the real service. See `findings/bug-report.md`.
+      Four gaps. Reports go unsigned, since the port can't derive the
+      reports key yet. The field is one line where Gryt's has five rows. The
+      log box attaches nothing, because the port keeps no log. And nothing
+      opens the form until the sidebar, About and game-detection rows that
+      do are ported.
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
 - [ ] `ServerPluginsModal`, `PluginPanels`
 - [ ] `EmoteImport`, `EmoteRow`

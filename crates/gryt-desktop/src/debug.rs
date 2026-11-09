@@ -62,6 +62,7 @@ pub enum Request {
     Grid(String),
     Reports(String),
     ReportUser(String),
+    BugReport(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -531,6 +532,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // reportuser open <id> <nick> | block <id> | unblock | tick | fill <text>
         // | submit | close: the dialog a member card's Report opens
         "reportuser" => send(Request::ReportUser(rest.trim().into())),
+        // bugreport open bug|feedback [draft] | fill <text> | logs | attached | json
+        // | send | url [base] | close: the bug report and feedback form
+        "bugreport" => send(Request::BugReport(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
