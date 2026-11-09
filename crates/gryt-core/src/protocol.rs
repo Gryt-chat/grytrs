@@ -30,6 +30,8 @@ pub mod events {
     pub const DM_OPENED: &str = "dm:opened";
     pub const DM_LEFT: &str = "dm:left";
     pub const DM_ERROR: &str = "dm:error";
+    pub const DM_GROUP_CREATE: &str = "dm:group:create";
+    pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const FRIEND_LIST: &str = "friend:list";
     pub const FRIEND_REQUEST: &str = "friend:request";
     pub const FRIEND_ACCEPT: &str = "friend:accept";

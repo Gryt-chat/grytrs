@@ -885,8 +885,38 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       in a popover; here the row opens the card this client already draws.
       And the right-click menu is a `ContextMenu` there, which this port has
       no equivalent for yet.
-- [ ] `NewMessageDialog` and `newMessageDialog.ts` — what the New button
-      opens. 431 lines.
+- [x] `NewMessageDialog`, with `lib/newMessage.ts` as `new_message.rs` in
+      Core. The + next to Messages, and `dm:group:create` and
+      `dm:group:update` with it.
+      The server never answers the asker: neither `dm:open` nor
+      `dm:group:create` replies with anything but the conversation turning up
+      in the directory. A one-to-one is found by the derived pair id; a group
+      takes a before-and-after, since it is the one on that host that was not
+      there before carrying exactly the people picked. Ten seconds is the
+      only way out if nothing comes, and closing drops the wait — otherwise
+      the conversation opens by itself after the dialog has gone.
+      Eighteen tests. A bot is never offered, nor you; a server that has not
+      answered `contact:reachable` offers everybody rather than nobody; and
+      `noOneText` has four sentences for four reasons, each pointing at a
+      different thing to do.
+      The card is 440px at `--gryt-radius-popup`: the title and close, the
+      two tabs where a server takes a group, the field holding the people
+      picked as chips with the search on the end, the list at `max-h-80`,
+      then the note and the Create group footer in group mode. A group row is
+      a `px-2.5 py-2` label with a checkbox, `--gryt-neutral-3` when picked
+      and 45% when they are on another server, with the line saying why.
+      Checked on the dev server: the list sorted by name with the quiet ones
+      reading "Gryt Rust POC · Offline", two picked showing as chips with
+      Create group live, one picked reading "Pick one more. With only two of
+      you, it's a direct message.", and a `dm:open` the server never answers
+      giving up after ten seconds with "Gryt Rust POC didn't answer. Try
+      again in a moment." — `findings/new-message.md`.
+      Three gaps. The name-and-picture step is `GroupFaceFields` from
+      `GroupDialog`, its own row, so a create opens the group and stops. The
+      search draws its text rather than taking the caret, as the Messages
+      column's does. And only the server being looked at offers people: one
+      `Shared` is one server, and member lists do not cross the way the DM
+      directory does.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`

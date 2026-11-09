@@ -237,6 +237,15 @@ pub enum Command {
     /// `openDm`: open one with this person, or bring the existing one
     /// forward. The server answers with `dm:opened` either way.
     OpenDirectMessage { target_server_user_id: String },
+    /// `dm:group:create`. The server answers with a `dm:opened` carrying no
+    /// request id, so the caller works out which one it was.
+    CreateGroup { member_ids: Vec<String> },
+    /// `dm:group:update`: the name and the picture, both optional.
+    UpdateGroup {
+        conversation_id: String,
+        name: Option<String>,
+        icon_file_id: Option<String>,
+    },
     ListFriends,
     /// One of `friend:request`, `friend:accept`, `friend:decline`,
     /// `friend:cancel` or `friend:remove`.
@@ -613,6 +622,22 @@ impl Session {
                 json!({
                     "accessToken": self.access_token,
                     "targetServerUserId": target_server_user_id,
+                }),
+            ),
+            Command::CreateGroup { member_ids } => self.emit(
+                events::DM_GROUP_CREATE,
+                json!({
+                    "accessToken": self.access_token,
+                    "memberIds": member_ids,
+                }),
+            ),
+            Command::UpdateGroup { conversation_id, name, icon_file_id } => self.emit(
+                events::DM_GROUP_UPDATE,
+                json!({
+                    "accessToken": self.access_token,
+                    "conversationId": conversation_id,
+                    "name": name,
+                    "iconFileId": icon_file_id,
                 }),
             ),
             Command::ListFriends => {
