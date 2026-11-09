@@ -249,6 +249,104 @@ impl Composer {
         Some(q)
     }
 
+    /// `QUERY["@"]` and `QUERY["#"]` over the field, unless Escape has closed
+    /// this one. A `#` beats an `@`, which is the order `updateQueries` asks
+    /// in.
+    pub fn mention_query(&self) -> Option<(char, String, usize)> {
+        if self.role != Role::Composer {
+            return None;
+        }
+        let q = crate::mention_bar::query_at(&self.content, self.cursor())?;
+        if self.dismissed.as_deref() == Some(q.1.as_str()) {
+            return None;
+        }
+        Some(q)
+    }
+
+    /// Who and what the `@` and `#` lists offer: the members of this server
+    /// with their name tags, then @everyone and @here, then the channels.
+    ///
+    /// Read off the window state rather than passed in, because a GPUI entity
+    /// outlives any one frame's view of it.
+    fn candidates(&self, sigil: char) -> Vec<crate::mention_bar::Candidate> {
+        use crate::mention_bar::{Candidate, Kind};
+        let target = self.target.lock().expect("active target");
+        let st = target.shared.lock().expect("ui state");
+        if sigil == '#' {
+            return st
+                .channels
+                .iter()
+                .map(|c| Candidate {
+                    name: c.name.clone(),
+                    id: c.id.clone(),
+                    kind: Kind::Channel,
+                    hint: None,
+                    tag: None,
+                })
+                .collect();
+        }
+        let mut out: Vec<Candidate> = st
+            .members
+            .iter()
+            .map(|m| Candidate {
+                name: m.name.clone(),
+                id: m.id.clone(),
+                kind: Kind::Member,
+                hint: None,
+                tag: m.tag.clone(),
+            })
+            .collect();
+        out.push(Candidate {
+            name: "everyone".into(),
+            id: "everyone".into(),
+            kind: Kind::Everyone,
+            hint: Some("Everyone here".into()),
+            tag: None,
+        });
+        out.push(Candidate {
+            name: "here".into(),
+            id: "here".into(),
+            kind: Kind::Here,
+            hint: Some("Everyone online".into()),
+            tag: None,
+        });
+        out
+    }
+
+    /// `filterMembers` over whichever list the sigil asked for.
+    pub fn mentions(&self) -> Vec<crate::mention_bar::Candidate> {
+        let Some((sigil, query, _)) = self.mention_query() else {
+            return Vec::new();
+        };
+        let all = self.candidates(sigil);
+        crate::mention_bar::filter(&all, &query)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// `handleMentionSelect`: the query and its sigil go, what the pick writes
+    /// takes their place, and the caret lands after it.
+    pub fn pick_mention(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, _, start)) = self.mention_query() else {
+            return;
+        };
+        let hits = self.mentions();
+        let Some(hit) = hits.get(at) else { return };
+        let insert = hit.insert();
+        let end = self.cursor();
+        let mut next = self.content.to_string();
+        next.replace_range(start..end, &insert);
+        let to = start + insert.len();
+        self.content = next.into();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        self.suggestion = (String::new(), 0);
+        self.dismissed = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
     /// `EmojiAutocomplete`'s list. Eight, which is what the recents branch
     /// asks for and about what fits above the field.
     pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
@@ -260,10 +358,29 @@ impl Composer {
 
     /// Which row is highlighted. Zero whenever the query has changed.
     pub fn highlighted(&self) -> usize {
-        match self.emoji_query() {
-            Some(q) if self.suggestion.0 == q.name => self.suggestion.1,
+        match self.open_query() {
+            Some(q) if self.suggestion.0 == q => self.suggestion.1,
             _ => 0,
         }
+    }
+
+    /// The query whichever list is open belongs to, so the highlighted row
+    /// resets when it changes. A mention beats a shortcode: a name can carry
+    /// a colon, and `updateQueries` asks in that order too.
+    fn open_query(&self) -> Option<String> {
+        if let Some((sigil, query, _)) = self.mention_query() {
+            return Some(format!("{sigil}{query}"));
+        }
+        self.emoji_query().map(|q| q.name)
+    }
+
+    /// How many rows the open list has, whichever it is.
+    fn open_len(&self) -> usize {
+        let mentions = self.mentions().len();
+        if mentions > 0 {
+            return mentions;
+        }
+        self.suggestions().len()
     }
 
     /// The debug socket's way in, so the list can be driven without the
@@ -273,13 +390,13 @@ impl Composer {
     }
 
     fn step_suggestion(&mut self, by: i32, cx: &mut Context<Self>) -> bool {
-        let n = self.suggestions().len();
+        let n = self.open_len();
         if n == 0 {
             return false;
         }
-        let Some(q) = self.emoji_query() else { return false };
+        let Some(q) = self.open_query() else { return false };
         let at = self.highlighted() as i32;
-        self.suggestion = (q.name, (at + by).rem_euclid(n as i32) as usize);
+        self.suggestion = (q, (at + by).rem_euclid(n as i32) as usize);
         cx.notify();
         true
     }
@@ -305,7 +422,11 @@ impl Composer {
 
     fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.highlighted();
-        self.pick_suggestion(at, window, cx);
+        if !self.mentions().is_empty() {
+            self.pick_mention(at, window, cx);
+        } else {
+            self.pick_suggestion(at, window, cx);
+        }
     }
 
     fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
@@ -345,8 +466,13 @@ impl Composer {
         if self.role == Role::Field {
             return;
         }
-        // The suggestion list takes Enter while it is up, which is what the
-        // real one does by stopping the event before the editor sees it.
+        // Whichever list is up takes Enter, which is what both of them do
+        // there by stopping the event before the editor sees it.
+        if !self.mentions().is_empty() {
+            let at = self.highlighted();
+            self.pick_mention(at, window, cx);
+            return;
+        }
         if !self.suggestions().is_empty() {
             let at = self.highlighted();
             self.pick_suggestion(at, window, cx);
@@ -406,8 +532,15 @@ impl Composer {
             cx.notify();
             return;
         }
-        // Same order as there: the suggestions close first and nothing else
+        // Same order as there: the open list closes first and nothing else
         // sees the key.
+        if let Some((_, query, _)) = self.mention_query() {
+            if !self.mentions().is_empty() {
+                self.dismissed = Some(query);
+                cx.notify();
+                return;
+            }
+        }
         if let Some(q) = self.emoji_query() {
             if !self.suggestions().is_empty() {
                 self.dismissed = Some(q.name);
