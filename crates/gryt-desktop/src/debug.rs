@@ -64,6 +64,7 @@ pub enum Request {
     ReportUser(String),
     BugReport(String),
     Notice(String),
+    Plugins(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -538,6 +539,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "bugreport" => send(Request::BugReport(rest.trim().into())),
         // notice <json> | notice off: what `server:notice` would hand the panel
         "notice" => send(Request::Notice(rest.trim().into())),
+        // plugins open | close | set <json> | panel <addon id> <json> | nopanels:
+        // what a server runs, and a client plugin's panel under the members
+        "plugins" => send(Request::Plugins(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

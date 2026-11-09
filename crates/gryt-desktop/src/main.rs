@@ -59,6 +59,7 @@ mod previews;
 mod scope_picker;
 mod server_notice;
 mod server_overview;
+mod server_plugins;
 mod role_editor;
 mod report_user;
 mod reports;
@@ -452,6 +453,11 @@ pub struct Shared {
     pub bug_report: Option<bug_report::Form>,
     /// `useServerNotice`, every server's. Dismissals last until the app closes.
     pub server_notices: gryt_core::server_notice::Store,
+    /// What `server:details` says this server runs, and whether the list is open.
+    pub plugins: Vec<gryt_core::server_plugins::Announced>,
+    pub plugins_open: bool,
+    /// `PluginPanels`. Nothing fills it but the debug verb: the port runs no client plugins.
+    pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
@@ -1162,6 +1168,28 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Plugins(rest) => {
+                    use gryt_core::server_plugins as sp;
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "open" => st.plugins_open = true,
+                        "close" => st.plugins_open = false,
+                        "set" => match serde_json::from_str::<serde_json::Value>(arg) {
+                            Ok(v) => st.plugins = sp::announced(&v),
+                            Err(e) => println!("plugins  bad json: {e}"),
+                        },
+                        "panel" => {
+                            let (id, json) = arg.split_once(' ').unwrap_or((arg, ""));
+                            match serde_json::from_str::<serde_json::Value>(json).map_err(|e| e.to_string()).and_then(|v| sp::read_panel(&v).map_err(str::to_string)) {
+                                Ok(p) => st.panels.show(id, &format!("{id} (fake)"), p),
+                                Err(e) => println!("plugins  not a panel: {e}"),
+                            }
+                        }
+                        "nopanels" => st.panels.forget(),
+                        _ => println!("plugins  usage: open|close|set <json>|panel <id> <json>|nopanels"),
+                    }
+                }
                 R::Notice(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     let host = st.host.clone();
@@ -7685,7 +7713,8 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
                                     ),
                                 )
                         }),
-                ),
+                )
+                .children(server_plugins::panels(view)),
         )
         .child(
             // Not in the TSX: three states of the voice engine, which is the
@@ -8304,6 +8333,7 @@ impl Render for Client {
             .children(reports::confirms(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
             .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
+            .children(server_plugins::modal(&view, cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -8509,6 +8539,7 @@ fn spawn_session(
                                     info.permissions.clone().unwrap_or_default();
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
+                                st.plugins = gryt_core::server_plugins::announced(&info.plugins);
                                 st.sfu_hosts = s.sfu_hosts().to_vec();
                                 st.is_owner = info.is_owner;
                             }
