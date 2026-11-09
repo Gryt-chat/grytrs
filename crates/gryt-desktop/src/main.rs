@@ -2342,6 +2342,15 @@ impl Client {
                     }
                 }
                 R::RowMenu(id) => {
+                    // `rowmenu <id> notify` opens the Notifications submenu
+                    // too, which a pointer does by hovering.
+                    let id = match id.strip_suffix(" notify") {
+                        Some(bare) => {
+                            sidebar_menu::open_sub();
+                            bare.to_string()
+                        }
+                        None => id,
+                    };
                     let open = {
                         let st = self.shared.lock().expect("ui state");
                         let rows = gryt_core::sidebar::flatten(&st.sidebar, &[], false);
@@ -5391,6 +5400,7 @@ impl Client {
     }
 
     pub fn close_row_menu(&self) {
+        sidebar_menu::close_sub();
         let mut st = self.shared.lock().expect("ui state");
         st.row_menu = None;
         st.user_menu = None;
