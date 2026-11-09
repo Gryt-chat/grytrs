@@ -66,9 +66,8 @@ here, ahead of everything else, against the TSX.
       under every name.
       The engine-state line is gone from the list, and `state` on the debug
       socket reports it as `engine`.
-      Role colours are used as the server sends them. Gryt clamps their
-      lightness with `readableRoleColor` so they stay legible on the theme.
-      And the headings aren't sticky, since GPUI has no sticky positioning.
+      Role colours go through `readableRoleColor`, ported later with the
+      Core row for it. And the headings aren't sticky, since GPUI has no sticky positioning.
 - [x] The server rail and `ServerHeader`. Gryt draws a server with no
       icon as DiceBear's Planets (`generatedServerIconUrl`). This row said
       eggs, which was wrong. `planets.rs` in Core is the part of `@dicebear/core` 10
@@ -1992,7 +1991,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [x] the SFU's own signalling
 - [x] signed file URLs — `utils/fileUrl.ts`
 - [x] `voiceLayout.ts`
-- [ ] `groupMembersByRole` and the role colour band
+- [x] `groupMembersByRole` and the role colour band. The grouping was
+      ported with `MemberSidebar`. The band is `readableRoleColor`, as
+      Core's `role_color.rs`. Gryt writes it as CSS: the colour in OKLCH,
+      its lightness clamped to 0.68 to 0.95 on the dark theme (0 to 0.48 on
+      light) and its chroma capped at 0.16. Here it's the same maths, from
+      sRGB to OKLab and back, with each channel clipped. Names in the member
+      list and in the chat go through it. To check it, 15 colours went
+      through the same CSS on app.gryt.chat, on both themes. Chrome's
+      results are in `tests/role_color_fixtures.tsv`. Lightness and chroma match to
+      0.0001, hue to 0.05 degrees, and the painted pixel to one step per
+      channel. The port only has the dark theme, so the light band isn't
+      used yet.
 - [ ] `useUnreadTracker` — and GRYT-2047, the server-side read position
 - [ ] mentions — parsing, rendering and counting
 - [ ] the permission catalogue and `mayHere`

@@ -8427,10 +8427,11 @@ fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
     )
 }
 
-/// A role's `#rrggbb`, off the server's role list.
+/// A role's colour, through `readableRoleColor` for the dark theme.
 fn role_colour(view: &Shared, role: &str) -> Option<u32> {
     let hex = view.roles.iter().find(|r| r.id == role)?.color.clone()?;
-    u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()
+    let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    Some(gryt_core::role_color::readable(rgb, true))
 }
 
 fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
