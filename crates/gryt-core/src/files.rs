@@ -99,6 +99,22 @@ impl Access {
         let sep = if query.is_empty() { "" } else { "?" };
         format!("{scheme}://{host}/api/uploads/files/{}{sep}{query}", escape(file_id))
     }
+
+    /// `getPreviewImageUrl`: a link card's picture, which the server keeps a
+    /// copy of under its own id. The same access parameters, a different
+    /// route — these are not uploads.
+    pub fn preview_image_url(
+        &self,
+        host: &str,
+        secure: bool,
+        id: &str,
+        now_ms: i64,
+    ) -> String {
+        let scheme = if secure { "https" } else { "http" };
+        let query = self.params(id, false, now_ms);
+        let sep = if query.is_empty() { "" } else { "?" };
+        format!("{scheme}://{host}/api/link-preview/image/{}{sep}{query}", escape(id))
+    }
 }
 
 /// Percent-encoding for the characters a file id or a user id could carry. Not

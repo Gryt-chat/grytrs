@@ -66,10 +66,14 @@ fn split(url: &str) -> Result<Parts<'_>, Error> {
     Ok(Parts { secure, host, port, authority, path })
 }
 
-fn request(host: &str, path: &str) -> Vec<u8> {
+fn request(host: &str, path: &str, bearer: Option<&str>) -> Vec<u8> {
+    let auth = match bearer {
+        Some(token) => format!("Authorization: Bearer {token}\r\n"),
+        None => String::new(),
+    };
     // Connection: close, so the body ends at EOF and there is no pool to keep.
     format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: gryt-desktop\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: gryt-desktop\r\nAccept: */*\r\n{auth}Connection: close\r\n\r\n"
     )
     .into_bytes()
 }
@@ -158,6 +162,12 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
 /// The whole body in memory. Avatars and thumbnails are small; this is not for
 /// a video, and `cap` is the ceiling that keeps it honest.
 pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
+    get_with(url, cap, None).await
+}
+
+/// The same, with an access token. `GET /api/link-preview` wants one, and
+/// unlike a signed upload URL it takes it in the header rather than the query.
+pub async fn get_with(url: &str, cap: usize, bearer: Option<&str>) -> Result<Response, Error> {
     let parts = split(url)?;
     let socket = TcpStream::connect((parts.host, parts.port))
         .await
@@ -170,14 +180,14 @@ pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
             .await
             .map_err(err)?;
         stream
-            .write_all(&request(parts.authority, parts.path))
+            .write_all(&request(parts.authority, parts.path, bearer))
             .await
             .map_err(err)?;
         read_capped(&mut stream, &mut raw, cap).await?;
     } else {
         let mut stream = socket;
         stream
-            .write_all(&request(parts.authority, parts.path))
+            .write_all(&request(parts.authority, parts.path, bearer))
             .await
             .map_err(err)?;
         read_capped(&mut stream, &mut raw, cap).await?;
@@ -214,8 +224,12 @@ mod tests {
         assert_eq!(p.port, 5099);
         // The header keeps the port: a signed Gryt file URL is bound to it.
         assert_eq!(p.authority, "127.0.0.1:5099");
-        assert!(String::from_utf8_lossy(&request(p.authority, p.path))
+        assert!(String::from_utf8_lossy(&request(p.authority, p.path, None))
             .contains("Host: 127.0.0.1:5099\r\n"));
+        // The token goes in a header, which is what the link-preview route
+        // wants; a signed upload URL carries its access in the query instead.
+        let signed = String::from_utf8_lossy(&request(p.authority, p.path, Some("tok"))).to_string();
+        assert!(signed.contains("Authorization: Bearer tok\r\n"));
         assert_eq!(p.path, "/api/uploads/files/x?t=1");
 
         let p = split("https://chat.example.com/a").unwrap();

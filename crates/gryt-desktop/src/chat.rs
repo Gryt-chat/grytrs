@@ -15,6 +15,7 @@ use gryt_core::protocol::Message;
 use crate::icons;
 use crate::voice_layout;
 use crate::images;
+use crate::previews;
 use crate::markdown::{self, Kind};
 
 /// `--chat-font-size`, which the slider moves and which defaults to 16. Every
@@ -961,6 +962,253 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
         .into_any_element()
 }
 
+/// `LinkPreviewCard.tsx` and `.link-embed-card` in `style.css`: a link drawn
+/// as a card, in the shape the page gave us rather than one fixed template.
+///
+/// `--gryt-neutral-2` behind a `--gryt-neutral-5` border at
+/// `--gryt-radius-md`, capped at 420px wide, with a 4px accent rule down the
+/// left in the site's own brand colour. The body is `10px 14px` at gap 4;
+/// a thumbnail is 80px square with `10px 14px 10px 0` of margin; a large
+/// image goes under both, 200px tall at most on `--gryt-neutral-3`.
+///
+/// Two things are not here. The site's logo is SVG path data in
+/// `@gryt/core`'s `logos.ts`, which this port has not vendored, so the line
+/// above the title is the brand colour and the name rather than the mark. And
+/// nothing dismisses a card: `DismissButton` hangs off a hover state that
+/// would have to be per-URL rather than per-row.
+fn link_card(
+    ix: usize,
+    n: usize,
+    url: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::links::{self, Layout};
+    let _ = cx;
+    let base = format!(
+        "{}://{}",
+        if view.secure { "https" } else { "http" },
+        view.host
+    );
+    let Some(data) = previews::cache().get(&base, &view.token, url) else {
+        // Refused is nothing to draw. Not yet asked is the skeleton.
+        if previews::cache().refused(url) {
+            return None;
+        }
+        return Some(card_skeleton(url, view));
+    };
+
+    let provider = links::provider_for(url);
+    let detail = links::provider_detail(url);
+    let failure = links::describe_failure(data.status);
+    let layout = links::layout(&data);
+
+    // Nothing came back and nothing can be said about why. A page that is
+    // merely quiet does not earn a card, unless we recognise the site.
+    if layout == Layout::Bare && failure.is_none() && provider.is_none() {
+        return None;
+    }
+
+    let accent = links::accent(url, data.theme_color.as_deref()).unwrap_or(t::ACCENT_9);
+    let title = data.title.clone().or_else(|| detail.clone());
+    let subtitle = links::card_subtitle(data.title.as_deref(), detail.as_deref());
+    let description = data.description.as_ref().map(|d| {
+        if d.chars().count() > 240 {
+            format!("{}\u{2026}", d.chars().take(240).collect::<String>())
+        } else {
+            d.clone()
+        }
+    });
+    // The server's own copy where it kept one, so the card's picture does not
+    // tell the linked site who is reading. `autoLoadEmbeds` and the trusted
+    // host list decide that there; here the remote URL is simply the
+    // fallback, which is what a server that kept no copy leaves.
+    let picture = data
+        .image_id
+        .as_deref()
+        .and_then(|id| view.preview_image_url(id))
+        .or_else(|| data.image.clone())
+        .and_then(|src| images::cache().get(&src));
+    let show_image = picture.is_some() && !matches!(layout, Layout::Text | Layout::Bare);
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_1()
+        .px(px(14.0))
+        .py(px(if layout == Layout::Bare { 8.0 } else { 10.0 }))
+        .child(card_site(url, data.site_name.as_deref(), accent));
+
+    if let Some(title) = title.clone() {
+        body = body.child(
+            div()
+                .text_size(px(14.0))
+                .line_height(px(14.0 * 1.35))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(t::ACCENT_11))
+                .child(title),
+        );
+    }
+    if let Some(subtitle) = subtitle {
+        body = body.child(card_detail(subtitle));
+    }
+    if let Some(description) = description.clone() {
+        body = body.child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(13.0 * 1.4))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(description),
+        );
+    }
+    if let Some(failure) = failure {
+        body = body.child(
+            div()
+                .text_size(px(12.5))
+                .italic()
+                .font_family(t::FONT_BODY_ITALIC)
+                .text_color(rgb(t::NEUTRAL_10))
+                .child(failure),
+        );
+    }
+    if title.is_none() && description.is_none() && failure.is_none() {
+        body = body.child(card_detail(links::hostname_of(url)));
+    }
+
+    let mut main = div().flex().items_start().gap_3().min_w(px(0.0)).child(body);
+    if layout == Layout::Thumbnail && show_image {
+        main = main.child(
+            div()
+                .flex_none()
+                .size(px(80.0))
+                .my(px(10.0))
+                .mr(px(14.0))
+                .rounded(px(t::RADIUS_SM))
+                .overflow_hidden()
+                .bg(rgb(t::NEUTRAL_3))
+                .child(
+                    gpui::img(picture.clone().expect("shown"))
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Cover),
+                ),
+        );
+    }
+
+    let mut inner = div().flex().flex_col().flex_1().min_w(px(0.0)).child(main);
+    if layout == Layout::Large && show_image {
+        inner = inner.child(
+            div()
+                .w_full()
+                .max_h(px(200.0))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(t::NEUTRAL_3))
+                .child(gpui::img(picture.expect("shown")).w_full()),
+        );
+    }
+
+    let open = url.to_string();
+    Some(
+        div()
+            .id(("link-card", (ix * 8 + n) as u64))
+            .max_w(px(420.0))
+            .overflow_hidden()
+            .rounded(px(t::RADIUS_MD))
+            .flex()
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_5))
+            .cursor_pointer()
+            .hover(|d| d.border_color(rgb(t::NEUTRAL_7)).bg(rgb(t::NEUTRAL_3)))
+            .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+            .child(inner)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| cx.open_url(&open)),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `.link-embed-card-detail`: 12.5px `--gryt-neutral-11` on one line.
+fn card_detail(text: String) -> gpui::Div {
+    div()
+        .text_size(px(12.5))
+        .text_color(rgb(t::NEUTRAL_11))
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .child(text)
+}
+
+/// `CardSite`: the line above the title. The real one draws the site's own
+/// mark from `logos.ts`; without that path data this is the brand colour on a
+/// link glyph, then the name.
+fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
+    let label = gryt_core::links::provider_for(url)
+        .map(|p| p.label.to_string())
+        .or_else(|| site_name.map(str::to_string))
+        .unwrap_or_else(|| gryt_core::links::hostname_of(url));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(icons::icon(icons::LINK_SIMPLE_BOLD, 15.0, accent))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(rgb(t::NEUTRAL_9))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .into_any_element()
+}
+
+/// `LinkPreviewSkeleton`: the card's shape while the server unfurls the page,
+/// with `@gryt/ui`'s `Skeleton` bars at 70%, 90% and 60%.
+fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
+    let _ = view;
+    let accent = gryt_core::links::accent(url, None).unwrap_or(t::ACCENT_9);
+    let bar = |w: f32, h: f32| {
+        div()
+            .w(gpui::relative(w))
+            .h(px(h))
+            .rounded(px(4.0))
+            .bg(rgb(t::NEUTRAL_4))
+    };
+    div()
+        .max_w(px(420.0))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_MD))
+        .flex()
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1()
+                .px(px(14.0))
+                .py(px(10.0))
+                .child(card_site(url, None, accent))
+                .child(bar(0.7, 15.0))
+                .child(bar(0.9, 12.0))
+                .child(bar(0.6, 12.0)),
+        )
+        .into_any_element()
+}
+
 /// `MediaContextMenu.tsx`, over `@gryt/ui`'s `ContextMenu`: the right-click
 /// menu on a message, and on a picture inside one.
 ///
@@ -1741,6 +1989,20 @@ pub fn row(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
+        // `LinkEmbed` mounts one per link, under the text and the
+        // attachments. Four, because that is where a wall of cards starts
+        // being worse than the message.
+        .children({
+            let cards: Vec<AnyElement> = gryt_core::links::extract_urls(m.body())
+                .iter()
+                .take(4)
+                .enumerate()
+                .filter_map(|(n, url)| link_card(ix, n, url, view, cx))
+                .collect();
+            (!cards.is_empty()).then(|| {
+                div().flex().flex_col().gap_1().py(px(2.0)).children(cards)
+            })
+        })
         .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
         .children(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
