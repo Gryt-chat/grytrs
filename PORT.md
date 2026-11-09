@@ -645,11 +645,33 @@ the size of the job is written down rather than discovered.
       on it. The one worth knowing now is in `findings/narrow-layout.md`:
       `isTinyWindow` is guarded by `pointerFine`, so one-channel mode is a
       narrow *desktop* window and a phone takes a different view entirely.
-- [ ] `controls` — `packages/webRTC`'s call bar. Most of it is drawn
-      already, in `voice_view::bar`: the 44px buttons, the `gap-1.5`, the
-      leave button on `--gryt-danger`. What is left is the camera and share
-      split buttons and the arrows that open `MicMenu` and `HeadsetMenu`,
-      all of which are blocked above.
+- [x] `controls` — `packages/webRTC`'s call bar, with `call_controls.rs` in
+      Core for its state language. The bar was approximated here; this is the
+      real thing: `flex-wrap items-center justify-center gap-1.5`, 44px
+      buttons with 20px glyphs, and the four states `CallControlButton` has
+      rather than the two this port had.
+      Idle rests on `--gryt-neutral-5`, off is `--gryt-danger-4` under
+      `--gryt-danger-11`, live is `--gryt-success-6` under
+      `--gryt-success-11`, and blocked keeps the *neutral* fill with danger
+      text at 60% and a 9px padlock in the corner. That last one is the part
+      the port had wrong by not having: red would read as muting yourself,
+      and the padlock is what says an admin did it.
+      Pressing a blocked control refuses out loud rather than doing nothing,
+      with a toast that has an id so five presses leave one.
+      Leave says two words for two things: Hang up with the phone glyph in a
+      call, Leave with the sign-out glyph in a voice channel (GRYT-1785).
+      Checked with `mute true` and `servermute mic` on the debug socket.
+      Two halves stay out. The camera and share buttons are their own blocked
+      rows. The split arrows go with `MicMenu` and `HeadsetMenu`, because a
+      split pill exists to make an arrow and a button read as one control —
+      drawing it with no arrow is a shape that means nothing.
+      `findings/call-bar.md` has that, and why hanging up stops the camera
+      inside `disconnect` rather than beside it (GRYT-305).
+      It also fixed something from the last row: `VoiceSheetButton` drew at
+      any width. `MobileServerView` is what renders it and that view is only
+      used at a tiny window, so it is gated on `is_tiny_window` now, with
+      `width <px>` on the debug socket to reach the narrow steps from a wide
+      window.
 - [ ] `useVoiceLifecycle`, `VoiceProvider`
 
 ## Client — direct messages

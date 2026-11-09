@@ -686,8 +686,31 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
 /// buttons and the preset row. These three are what this client can do, at
 /// the bar's own size: 44px square, `gap-1.5` between, `--gryt-neutral-5`
 /// under 20px glyphs, and the leave button on `--gryt-danger`.
+/// `Controls`: the call bar, as `controls.tsx` lays it out.
+///
+/// `flex flex-wrap items-center justify-center gap-1.5`, 48px targets that
+/// wrap and close up under 400px, where an Electron window can go. Every
+/// button is `BAR_BUTTON_STYLE`'s 44 square with a 20px glyph.
+///
+/// The state language is `CallControlButton`'s four: idle rests on
+/// `BAR_SOLO_CLASS`'s `--gryt-neutral-5`, off is `--gryt-danger-4` under
+/// `--gryt-danger-11`, live is `--gryt-success-6` under `--gryt-success-11`,
+/// and blocked is danger text at 60% with a 9px lock in the corner and no
+/// press. Leave is the only solid red, so it reads as leaving rather than as
+/// another toggle.
+///
+/// Three things are not here. The camera and the share are their own blocked
+/// rows. The split arrows that open `MicMenu` and `HeadsetMenu` go with those
+/// menus: a split control exists because there is a menu behind it, so
+/// drawing the pill with no arrow would be a shape that means nothing. And
+/// `isServerMuted` is an admin's mute, which this client has no event for —
+/// the blocked state is ported and reachable from the debug socket.
 fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::call_controls::{control_state, State};
     let (muted, deafened) = (view.muted, view.deafened);
+    let mic = control_state(view.server_muted, muted);
+    let headset = control_state(view.server_deafened, deafened);
+    let in_a_call = view.in_voice.is_some();
     div()
         .absolute()
         .bottom(px(0.0))
@@ -701,32 +724,43 @@ fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .justify_center()
                 .gap(px(6.0))
                 .child(bar_button(
                     "call-mute",
-                    if muted { icons::MICROPHONE_SLASH_FILL } else { icons::MICROPHONE_FILL },
-                    muted,
+                    if matches!(mic, State::Off | State::Blocked) {
+                        icons::MICROPHONE_SLASH_FILL
+                    } else {
+                        icons::MICROPHONE_FILL
+                    },
+                    mic,
                     false,
                     cx.listener(move |this, _, _, cx| {
-                        this.set_muted(!muted);
+                        this.press_mic();
                         cx.notify();
                     }),
                 ))
                 .child(bar_button(
                     "call-deafen",
-                    if deafened { icons::SPEAKER_SLASH_FILL } else { icons::SPEAKER_HIGH_FILL },
-                    deafened,
+                    if matches!(headset, State::Off | State::Blocked) {
+                        icons::SPEAKER_SLASH_FILL
+                    } else {
+                        icons::SPEAKER_HIGH_FILL
+                    },
+                    headset,
                     false,
                     cx.listener(move |this, _, _, cx| {
-                        this.set_deafened(!deafened);
+                        this.press_headset();
                         cx.notify();
                     }),
                 ))
                 .child(bar_button(
                     "call-leave",
-                    icons::PHONE_DISCONNECT_FILL,
-                    false,
+                    // A call is hung up; a voice channel is only left.
+                    if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
+                    State::Idle,
                     true,
                     cx.listener(|this, _, _, cx| {
                         this.leave_voice();
@@ -740,26 +774,42 @@ fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 fn bar_button(
     id: &'static str,
     glyph: &'static str,
-    on: bool,
+    state: gryt_core::call_controls::State,
     leave: bool,
     click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let (fill, colour) = match (leave, on) {
+    use gryt_core::call_controls::State;
+    let (fill, colour) = match (leave, state) {
         (true, _) => (t::DANGER, t::ON_DANGER),
-        (false, true) => (t::DANGER, t::ON_DANGER),
-        (false, false) => (t::NEUTRAL_5, t::NEUTRAL_12),
+        (false, State::Off) => (t::DANGER_4, t::DANGER_11),
+        (false, State::Live) => (t::SUCCESS_6, t::SUCCESS_11),
+        // `blocked` keeps the neutral rest fill and only reddens the glyph.
+        (false, State::Blocked) => (t::NEUTRAL_5, t::DANGER_11),
+        (false, State::Idle) => (t::NEUTRAL_5, t::NEUTRAL_12),
     };
+    let blocked = !leave && state == State::Blocked;
     div()
         .id(id)
+        .relative()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
         .size(px(44.0))
         .rounded(px(22.0))
-        .cursor_pointer()
         .bg(rgb(fill))
+        .when(blocked, |d| d.opacity(0.6).cursor_not_allowed())
+        .when(!blocked, |d| d.cursor_pointer())
         .child(icons::icon(glyph, 20.0, colour))
+        // A 9px padlock in the corner, so the refusal reads without the
+        // colour alone having to carry it.
+        .children(blocked.then(|| {
+            div()
+                .absolute()
+                .right(px(2.0))
+                .bottom(px(2.0))
+                .child(icons::icon(icons::LOCK_SIMPLE_FILL, 9.0, t::DANGER_11))
+        }))
         .on_mouse_down(MouseButton::Left, click)
         .into_any_element()
 }

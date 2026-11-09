@@ -45,6 +45,8 @@ pub enum Request {
     Bubble(String),
     Capsule,
     Sheet(String),
+    ServerMute(String),
+    Width(String),
     Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
@@ -169,6 +171,7 @@ fn snapshot(st: &Shared) -> Value {
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
+        "windowWidth": st.window_width(),
         "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
         "tileOrder": st.tile_order,
@@ -364,6 +367,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "capsule" => send(Request::Capsule),
         // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
+        // servermute mic|headset|off: an admin's no on the call bar
+        "servermute" => send(Request::ServerMute(rest.trim().into())),
+        // width <px> | width off: what narrow_layout is asked about
+        "width" => send(Request::Width(rest.trim().into())),
         // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
