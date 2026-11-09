@@ -143,6 +143,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/webhooks-logo-fill.svg", include_bytes!("../assets/icons/webhooks-logo-fill.svg")),
     ("icons/wifi-slash-fill.svg", include_bytes!("../assets/icons/wifi-slash-fill.svg")),
     ("icons/x-bold.svg", include_bytes!("../assets/icons/x-bold.svg")),
+    ("icons/x-regular.svg", include_bytes!("../assets/icons/x-regular.svg")),
     ("icons/xcircle-fill.svg", include_bytes!("../assets/icons/xcircle-fill.svg")),
 ];
 
@@ -275,6 +276,7 @@ pub const WARNING_FILL: &str = "icons/warning-fill.svg";
 pub const WEBHOOKS_LOGO_FILL: &str = "icons/webhooks-logo-fill.svg";
 pub const WIFI_SLASH_FILL: &str = "icons/wifi-slash-fill.svg";
 pub const X_BOLD: &str = "icons/x-bold.svg";
+pub const X_REGULAR: &str = "icons/x-regular.svg";
 pub const XCIRCLE_FILL: &str = "icons/xcircle-fill.svg";
 
 // GENERATED END

@@ -1414,7 +1414,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       log box attaches nothing, because the port keeps no log. And nothing
       opens the form until the sidebar, About and game-detection rows that
       do are ported.
-- [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
+- [x] `ServerNoticePanel` as `server_notice.rs` in Core and in the desktop
+      crate, with `useServerNotice` behind it. `ServerDoctor` was already
+      ticked further up. The server sends a kind and a version, and every
+      word shown is in the client. The version is checked against `x.y.z`
+      again on the way in, and anything else is dropped without a word.
+      6 tests. `node scripts/gq.mjs notice <json>|off` hands it a payload.
+      Checked with a version carrying a hostname, which was dropped, and
+      with `1.4.2`, which drew. See `findings/server-notice.md`.
+      One gap. Dismissals last until the app closes, like the security
+      banner's.
+- [ ] `ServerReleaseNotes` — blocked until `WhatsNewDialog`, its own row below.
+      It's that dialog with the server's release lines and a "How to update"
+      section added, opened from the version chip in Server settings.
 - [ ] `ServerPluginsModal`, `PluginPanels`
 - [ ] `EmoteImport`, `EmoteRow`
 - [ ] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt`

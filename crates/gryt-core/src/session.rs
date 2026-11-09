@@ -134,6 +134,8 @@ pub enum Event {
     /// `user:blocks`. Absent on a server from before blocking, so the list
     /// just stays empty.
     Blocks(Vec<crate::report_user::BlockedPerson>),
+    /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
+    ServerNotice(Value),
     /// `report:user_submitted`, about this person.
     UserReportSubmitted(String),
     /// `report:user_already_reported`.
@@ -1485,6 +1487,7 @@ impl Session {
                 })]
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
+            events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
             events::USER_BLOCKS => match first.get("blocked").cloned() {
                 Some(v @ Value::Array(_)) => vec![Action::Event(Event::Blocks(
                     serde_json::from_value(v).unwrap_or_default(),

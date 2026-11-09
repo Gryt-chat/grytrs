@@ -63,6 +63,7 @@ pub enum Request {
     Reports(String),
     ReportUser(String),
     BugReport(String),
+    Notice(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -535,6 +536,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // bugreport open bug|feedback [draft] | fill <text> | logs | attached | json
         // | send | url [base] | close: the bug report and feedback form
         "bugreport" => send(Request::BugReport(rest.trim().into())),
+        // notice <json> | notice off: what `server:notice` would hand the panel
+        "notice" => send(Request::Notice(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
