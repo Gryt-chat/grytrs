@@ -109,6 +109,7 @@ const WANTED = [
   "Heart:bold",
   "Flag:bold",
   "Sparkle:bold",
+  "Play:fill",
   "FileAudio:fill",
   "FileVideo:fill",
   "FileText:fill",

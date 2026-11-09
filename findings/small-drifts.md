@@ -69,3 +69,20 @@ own row, not part of custom emoji.
 Two things the footer also doesn't do yet: name whatever the pointer is over
 (`pointed`, a 32px glyph and `:name:` in bold), and drop back to the count when
 it leaves. The count and the search-result count are there.
+
+## A YouTube link here draws a preview card, not a consent card
+
+`getEmbedType` runs before anything else in `MessageEmbeds`, and eight of its
+twelve kinds are iframes. The Rust port knows the kind now, but has nothing to
+draw for those eight, so they fall through to `LinkPreviewCard` — which is
+what `type === "link"` means there, not what a YouTube link means.
+
+So the port is wrong in both directions at once: it shows a card the real
+client would not show, and it skips the consent question the real client would
+ask. The second half is the one that matters, because the point of the consent
+card is that the reader's app does not fetch from another company before they
+say so. A preview card is fetched by our own server, so nothing leaks either
+way — but the behaviour is not the same.
+
+Fixing it properly needs a web view. Showing the consent card and then nothing
+would be a dead button.

@@ -76,6 +76,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
     ("icons/pencil-simple-fill.svg", include_bytes!("../assets/icons/pencil-simple-fill.svg")),
     ("icons/phone-disconnect-fill.svg", include_bytes!("../assets/icons/phone-disconnect-fill.svg")),
+    ("icons/play-fill.svg", include_bytes!("../assets/icons/play-fill.svg")),
     ("icons/plugs-fill.svg", include_bytes!("../assets/icons/plugs-fill.svg")),
     ("icons/plus-regular.svg", include_bytes!("../assets/icons/plus-regular.svg")),
     ("icons/prohibit-fill.svg", include_bytes!("../assets/icons/prohibit-fill.svg")),
@@ -175,6 +176,7 @@ pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
 pub const PENCIL_SIMPLE_FILL: &str = "icons/pencil-simple-fill.svg";
 pub const PHONE_DISCONNECT_FILL: &str = "icons/phone-disconnect-fill.svg";
+pub const PLAY_FILL: &str = "icons/play-fill.svg";
 pub const PLUGS_FILL: &str = "icons/plugs-fill.svg";
 pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";
 pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";

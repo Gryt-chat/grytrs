@@ -103,12 +103,25 @@ the size of the job is written down rather than discovered.
       `DismissButton` hangs off a hover state that would have to be per-URL.
 - [x] `LinkEmbed` — the part of it that mounts cards under a message. The
       rest of it picks a player per URL, which is the row below.
-- [ ] `EmbedRenderers` — YouTube, Vimeo, Twitch, SoundCloud, Spotify, TikTok,
-      Instagram and X are iframes, and GPUI has no web view. Video and audio
-      are the same block as `ChatMediaPlayer`. `ImageEmbed` is the one that
-      could be drawn.
-- [ ] `EmbedConsent` — the gate that holds a third-party embed back until the
-      reader says yes. Nothing to gate until `EmbedRenderers` draws something.
+- [x] `EmbedRenderers` — `ImageEmbed` and the `DismissButton`, which is what
+      could be drawn. The 420px container, the 350px ceiling, cover, and the
+      click that opens the URL. Its size comes from the picture rather than
+      from `/api/media/metadata`, which exists so the box is the right shape
+      before the bytes land; GPUI holds the layout to a frame either way.
+      Blocked, and still blocked: YouTube, Vimeo, Twitch, SoundCloud, Spotify,
+      TikTok, Instagram and X are iframes and GPUI has no web view, and
+      `VideoEmbed` and `AudioEmbed` are the same block as `ChatMediaPlayer`.
+      All eight fall through to the link preview card, which is a drift: the
+      real client shows a consent card and then a player.
+- [x] `EmbedConsent` — the gate, and `trustedEmbedHosts` behind it. `embeds.rs`
+      in Core carries `getEmbedType` and all eight detectors, so a kind that
+      cannot be drawn is still known, and `fileFromElsewhere`, so a picture on
+      this server is not asked about and one anywhere else is. Load, "Always
+      load from <host>", and the Remove confirmation at its own 25rem.
+      Two gaps: the trusted list lives with the window rather than in the
+      user's settings, which sync; and the dismiss button is drawn rather than
+      appearing on hover, because GPUI has no hover on an ancestor and a state
+      per URL per message is a lot of bookkeeping for a fade.
 - [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
       inside a hairline box so the row's hover stops at the border, the
       payload colour as one dot and never behind text, fields on

@@ -1554,6 +1554,38 @@ fn card_time(iso: &str) -> Option<String> {
 /// above the title is the brand colour and the name rather than the mark. And
 /// nothing dismisses a card: `DismissButton` hangs off a hover state that
 /// would have to be per-URL rather than per-row.
+/// `renderEmbed` with `AskFirst` around it: what one URL under a message
+/// draws, and whether the reader is asked first.
+///
+/// Only two of the twelve kinds are drawn. A link is the preview card, and a
+/// picture is the picture. The rest are iframes or a media element, so they
+/// fall through to the preview card — see `embeds.rs`.
+fn embed(
+    ix: usize,
+    n: usize,
+    url: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::embeds::{asks_first, embed_type, Embed};
+
+    if view.dismissed_embeds.contains(url) {
+        return None;
+    }
+    let kind = embed_type(url);
+    if kind != Embed::Image {
+        return link_card(ix, n, url, view, cx);
+    }
+    // `URL.host` keeps the port, and the dev servers are told apart by it.
+    let here = view.host.to_lowercase();
+    if let Some(provider) = asks_first(kind, url, &here) {
+        if !crate::embeds::asked(view, url, &provider) {
+            return Some(crate::embeds::consent(n, url, &provider, cx));
+        }
+    }
+    Some(crate::embeds::image(n, url, cx))
+}
+
 fn link_card(
     ix: usize,
     n: usize,
@@ -2587,7 +2619,7 @@ pub fn row(
                 .iter()
                 .take(4)
                 .enumerate()
-                .filter_map(|(n, url)| link_card(ix, n, url, view, cx))
+                .filter_map(|(n, url)| embed(ix, n, url, view, cx))
                 .collect();
             (!cards.is_empty()).then(|| {
                 div().flex().flex_col().gap_1().py(px(2.0)).children(cards)

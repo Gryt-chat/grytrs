@@ -31,6 +31,7 @@ pub enum Request {
     OpenPoll,
     Doctor,
     Emoji(String),
+    Embed(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -283,6 +284,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "card" => send(Request::Card(rest.into())),
         // emoji list | emoji rename <from> <to> | emoji drop <name> | emoji all | emoji yes | emoji no
         "emoji" => send(Request::Emoji(rest.trim().into())),
+        // embed load <url> | embed trust <host> | embed drop <url> | embed auto <on|off>
+        "embed" => send(Request::Embed(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
