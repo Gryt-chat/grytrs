@@ -369,6 +369,8 @@ pub struct Shared {
     pub row_menu: Option<sidebar_menu::Open>,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
+    /// `userVolumes`: how loud each person is, 0 to 200, by member id.
+    pub user_volumes: std::collections::HashMap<String, u32>,
     /// `useVersionStatus`, asked for each time Server settings opens.
     pub version_status: Option<gryt_core::protocol::VersionStatus>,
     /// `customOrder`: where a drag put each tile. Ids a drag has never
@@ -1333,6 +1335,11 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Volume(rest) => {
+                    if let [id, n] = rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        self.set_user_volume(id, n.parse().unwrap_or(100));
+                    }
+                }
                 R::Display(rest) => {
                     if let [font, emoji] = rest.split_whitespace().collect::<Vec<_>>()[..] {
                         display::set_chat_font(font.parse().unwrap_or(16));
@@ -2916,6 +2923,24 @@ impl Client {
 
     /// One step louder for one person, to 2x, then back to 1. The engine takes
     /// the whole table on every change, so this sends all of it.
+    /// `updateUserVolume`, and `resetUserVolume` at 100: one person's gain
+    /// on the engine, by the same slot `bump_gain` uses.
+    pub fn set_user_volume(&mut self, member_id: &str, percent: u32) {
+        let slot = {
+            let mut st = self.shared.lock().expect("ui state");
+            if percent == 100 {
+                st.user_volumes.remove(member_id);
+            } else {
+                st.user_volumes.insert(member_id.to_string(), percent.min(200));
+            }
+            st.members.iter().position(|m| m.id == member_id)
+        };
+        let Some(slot) = slot else { return };
+        self.gains.insert((slot + 1) as u32, percent.min(200) as f32 / 100.0);
+        let line = self.gains.iter().map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ");
+        self.engine.send(&format!("gains {line}"));
+    }
+
     fn bump_gain(&mut self, member_id: &str) {
         let slot = self
             .shared

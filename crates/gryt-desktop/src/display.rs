@@ -52,7 +52,7 @@ pub fn slider(
     min: u32,
     max: u32,
     step: u32,
-    on_change: impl Fn(u32) + Clone + 'static,
+    on_change: impl Fn(&mut Client, u32) + Clone + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let f = if max > min { (value.clamp(min, max) - min) as f32 / (max - min) as f32 } else { 0.0 };
@@ -84,19 +84,21 @@ pub fn slider(
         )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                // A press here is the slider's, not a click outside a menu it sits in.
+                cx.stop_propagation();
                 if let Some(v) = value_at(id, e.position.x, min, max, step) {
-                    down(v);
+                    down(this, v);
                     cx.notify();
                 }
             }),
         )
-        .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+        .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
             if e.pressed_button != Some(MouseButton::Left) {
                 return;
             }
             if let Some(v) = value_at(id, e.position.x, min, max, step) {
-                moved(v);
+                moved(this, v);
                 cx.notify();
             }
         }))
@@ -131,7 +133,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .pb_4()
         .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child("Display"))
         .child(
-            setting("Chat font size", format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, set_chat_font, cx)).child(
+            setting("Chat font size", format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, |_, v| set_chat_font(v), cx)).child(
                 div()
                     .text_size(px(font as f32))
                     .line_height(px(font as f32 * 1.5))
@@ -140,7 +142,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
             ),
         )
         .child(
-            setting("Standalone emoji size", format!("{emoji}px"), slider("standalone-emoji-size", emoji, 12, 96, 4, set_emoji_size, cx)).child(
+            setting("Standalone emoji size", format!("{emoji}px"), slider("standalone-emoji-size", emoji, 12, 96, 4, |_, v| set_emoji_size(v), cx)).child(
                 div()
                     .flex()
                     .items_center()
