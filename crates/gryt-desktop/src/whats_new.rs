@@ -194,6 +194,58 @@ fn release_body(r: &Release, cx: &mut Context<Client>) -> gpui::Div {
     body
 }
 
+/// `.whats-new-command`: a raised block in the code font.
+fn command(text: &str) -> gpui::Div {
+    div()
+        .mt(px(7.0))
+        .py(px(8.0))
+        .px(px(10.0))
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .font_family(t::FONT_MONO)
+        .text_size(px(12.8))
+        .line_height(px(12.8 * 1.6))
+        .children(text.lines().map(|l| div().child(l.to_string())))
+}
+
+/// `UpdateSteps` for a server this app doesn't host, which is every server:
+/// the port has no embedded one.
+fn update_steps() -> gpui::Div {
+    let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
+    let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
+        let mut li = div().child(div().text_size(px(13.44)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
+        if let Some(lead) = lead {
+            li = li.child(small(lead));
+        }
+        if !cmd.is_empty() {
+            li = li.child(command(cmd));
+        }
+        if let Some(code) = after {
+            li = li.child(
+                div()
+                    .mt_1()
+                    .flex()
+                    .text_size(px(13.44))
+                    .text_color(rgb(t::MUTED))
+                    .child(div().font_family(t::FONT_MONO).text_size(px(12.8)).child(code.to_string()))
+                    .child(wn::SHOWS_THE_NAME),
+            );
+        }
+        li
+    });
+    div()
+        .mt_6()
+        .pt(px(18.0))
+        .pb_3()
+        .border_t_1()
+        .border_color(rgb(t::BORDER))
+        .child(area_heading(icons::ARROWS_CLOCKWISE_FILL, wn::HOW_TO_UPDATE, t::TEXT, t::ACCENT_11))
+        .child(text_14(wn::DEPENDS).mt(px(10.0)))
+        .child(div().mt(px(14.0)).flex().flex_col().gap_4().children(routes))
+}
+
 fn release_list(releases: &[Release], cx: &mut Context<Client>) -> gpui::Div {
     div().flex().flex_col().children(releases.iter().enumerate().map(|(i, r)| {
         div()
@@ -284,6 +336,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .child(release_list(&shown.releases, cx)),
                 );
             }
+            pad = pad.child(update_steps());
         }
         None => {
             pad = pad
@@ -292,7 +345,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             pad = if several { pad.child(release_list(&shown.releases, cx)) } else { pad.child(release_body(&newest, cx)) };
         }
     }
-    let (href, label) = wn::foot_link(several, &newest.version, None);
+    let (href, label) = wn::foot_link(several, &newest.version, shown.ahead.as_ref().map(|_| wn::SERVER_CHANGELOG));
     let foot = div()
         .flex_none()
         .flex()
@@ -355,15 +408,18 @@ pub fn open(st: &mut Shared, running: Option<&str>, seen: Option<&str>) -> Resul
 
 /// The same dialog for a server that's behind, the way `ServerReleaseNotes`
 /// opens it.
-pub fn open_ahead(st: &mut Shared, running: &str) -> Result<(), &'static str> {
+pub fn open_ahead(st: &mut Shared, running: &str, latest: Option<&str>, beta: bool) -> Result<(), &'static str> {
     let (_, server) = crate::notices::releases().ok_or("changelog not loaded yet")?;
-    let latest = server.iter().find(|r| r.channel.is_none()).map(|r| r.version.clone()).ok_or("no server releases")?;
-    let (releases, capped) = wn::releases_ahead(&server, running, &latest, false);
+    let latest = match latest {
+        Some(l) => l.to_string(),
+        None => server.iter().find(|r| r.channel.is_none()).map(|r| r.version.clone()).ok_or("no server releases")?,
+    };
+    let (releases, capped) = wn::releases_ahead(&server, running, &latest, beta);
     st.whats_new = Some(Shown {
         releases,
         since: None,
         capped,
-        ahead: Some(Ahead { running: running.into(), latest, empty: String::new() }),
+        ahead: Some(Ahead { running: running.into(), latest, empty: wn::NO_NOTES_YET.into() }),
     });
     Ok(())
 }

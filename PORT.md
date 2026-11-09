@@ -1505,10 +1505,25 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       with `1.4.2`, which drew. See `findings/server-notice.md`.
       One gap. Dismissals last until the app closes, like the security
       banner's.
-- [ ] `ServerReleaseNotes`. It's `WhatsNewDialog` with the server's release
-      lines and a "How to update" section added, opened from the version
-      chip in Server settings. The dialog is ported now, and
-      `whats_new::open_ahead` already draws the part above How to update.
+- [x] `ServerReleaseNotes`, with `useVersionStatus` behind it. Opening
+      Server settings sends `server:version:check` when you hold
+      `view_server_status`, and `server:version:status` comes back into
+      `Shared`. The version lines under the rail show the server, the SFU
+      and the media worker the way Gryt's do, with a warning chip for each
+      one that has an update. The server's chip opens What's new on the
+      releases between the running version and the newest, on that
+      server's channel. How to update sits under them, with three routes:
+      Gryt CLI, Docker Compose and the desktop app. The commands are in a
+      raised code block. The foot links to the server changelog. The copy is in
+      Core's `whats_new.rs`. Checked against the dev server, which runs
+      0.0.0 with 1.12.7 out. `node scripts/gq.mjs whatsnew server` does
+      what the chip does, and the snapshot now carries the version status.
+      Not done: the spinner while the check is out. The notes come from
+      the changelog fetched at launch. Gryt fetches it again when the
+      newest release isn't in it, so here "loading" and "didn't load" never
+      show. The port hosts no server, so the "nothing to do" text for a
+      hosted one never shows either. The commands can't be selected with a
+      click, since GPUI has no `user-select: all`.
 - [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
       and in the desktop crate, with `pluginCapabilityWording.ts`, the
       `server_info.plugins` parsing and `readPanel`. The dialog lists every
