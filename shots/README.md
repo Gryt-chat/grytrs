@@ -12,6 +12,18 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `05-member-card.png` | MemberIdentityCard, floating over the layout, with the fingerprint in groups of four. |
 | `06-voice.png` | A voice channel: the tile grid from voiceLayout.ts, and MiniControls on the rail. |
 | `07-welcome.png` | An empty channel: WelcomeMessage, down to its copy. |
+| `08-toolbar.png` | MessageHoverToolbar held open: quick reactions, the divider, reply and the rest. |
+| `09-markdown.png` | The Markdown subset: bold, italic, strikethrough, inline code, a quote, a bullet, a heading and a link. |
+| `10-emoji-picker.png` | EmojiPicker, with the whole gemoji catalogue behind it. |
+| `11-shortcodes.png` | EmojiText: `:tada:` comes out as a glyph through gemoji's own alias map. |
+| `12-attachments.png` | AttachmentGrid, the 480px single picture, and FileCard with its icon by media type. |
+| `13-fold.png` | CollapsibleText: twenty lines, then the toggle saying how many are hidden. |
+| `14-lightbox.png` | ImageLightbox over the whole window, with save and close. |
+| `15-mentions.png` | MentionView's pills, a channel nobody here can see, and the reply preview under it. |
+| `16-profanity.png` | ProfanityBlur: a flagged word covered in its own background. |
+| `16-profanity-revealed.png` | The same word clicked open, in danger-11 under a rule. |
+| `17-name-tags.png` | NameTag: two people called Sivert, told apart by join order. |
+| `18-unread-scroller.png` | UnreadScroller: the pill under the channel list when an unread channel is out of view. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.
