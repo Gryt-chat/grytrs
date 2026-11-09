@@ -520,6 +520,18 @@ async fn main() {
             println!("roles    {} definitions", defs.len());
             true
         }
+        Event::Reports { reports, user_reports } => {
+            println!("reports  {} messages, {} people", reports.len(), user_reports.len());
+            true
+        }
+        Event::ReportResolved { message_id, .. } => {
+            println!("report   {message_id} resolved");
+            true
+        }
+        Event::UserReportResolved { reported, .. } => {
+            println!("report   {reported} resolved");
+            true
+        }
         Event::RoleSaved => {
             println!("role     saved");
             true

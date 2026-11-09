@@ -60,6 +60,7 @@ pub enum Request {
     Replace(String),
     Templates(String),
     Grid(String),
+    Reports(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -522,6 +523,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // grid fake | grid query <text> | grid compare on|off
         // | grid pair <left> <right> | grid tick <role> <permission> (local only)
         "grid" => send(Request::Grid(rest.trim().into())),
+        // reports fake | reports error <text> | reports loading
+        // | reports confirm ban|delete <message id> | reports confirm kick|ban <user id>
+        // | reports close: the queue without anybody reporting anything
+        "reports" => send(Request::Reports(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

@@ -1370,7 +1370,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       unknown and with accounts only. See `findings/role-settings.md`.
       Two gaps. Creating a role isn't ported, so "Create role" never draws, and
       the fields and pickers draw their values rather than taking input.
-- [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
+- [x] `ReportsPanel` as `reports.rs` in Core and in the desktop crate: the
+      Reports tab, fetched each time it opens. People come first, then
+      messages. Each attachment gets its image or file card. A message card
+      confirms delete, close and ban, and a person card confirms kick and
+      ban. Loading, a refusal, a lost connection and an empty queue each
+      draw their own state.
+      13 tests. `node scripts/gq.mjs reports fake|loading|error|confirm ...`
+      fills it without a real queue.
+      Checked against the dev server, which has no reports, and with a fake
+      queue. With only `view_reports` and `manage_reports` the person card
+      loses kick and ban, and the message card keeps all three, as Gryt does.
+      See `findings/reports.md`.
+      One gap. Clicking an image doesn't open the lightbox.
+- [ ] `ReportUserDialog` — reporting a person rather than a message. 91 lines.
+- [ ] `reportDialog` — the in-app bug report and feedback form, which posts to
+      `packages/reports`. 249 lines.
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`
 - [ ] `ServerPluginsModal`, `PluginPanels`
 - [ ] `EmoteImport`, `EmoteRow`

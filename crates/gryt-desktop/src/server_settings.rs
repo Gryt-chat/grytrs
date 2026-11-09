@@ -276,6 +276,9 @@ fn page(
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
         }
+        Some("reports") => {
+            return page.child(crate::reports::tab(view, cx)).into_any_element()
+        }
         Some("permission-templates") => {
             return page.child(crate::templates::tab(view, cx)).into_any_element()
         }

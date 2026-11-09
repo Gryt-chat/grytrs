@@ -58,6 +58,7 @@ mod previews;
 mod scope_picker;
 mod server_overview;
 mod role_editor;
+mod reports;
 mod role_grid;
 mod server_roles;
 mod server_settings;
@@ -431,6 +432,15 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `ReportsPanel`: the two queues, whether an answer is being waited
+    /// for, why the queue isn't here when it isn't, and which confirmation
+    /// is open.
+    pub reports: Vec<gryt_core::reports::MessageReport>,
+    pub user_reports: Vec<gryt_core::reports::UserReport>,
+    pub reports_loading: bool,
+    pub reports_error: Option<String>,
+    pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
+    pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
     /// the permissions the server knows, a draft per role, and how many
     /// saves are still out. Drafts aren't reset while any are.
@@ -1136,6 +1146,7 @@ impl Client {
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Reports(rest) => self.fake_reports(rest.trim()),
                 R::Grid(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
@@ -2974,6 +2985,7 @@ impl Client {
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
             "role-editor" => send(self, Command::ListRoleDefinitions),
+            "reports" => self.fetch_reports(),
             "permission-templates" => {
                 send(self, Command::ListTemplates);
                 send(self, Command::ListRoleDefinitions);
@@ -3337,6 +3349,88 @@ impl Client {
         );
     }
 
+    /// `reports …`: the queue filled from the debug socket. Nothing is sent.
+    fn fake_reports(&self, rest: &str) {
+        use gryt_core::reports::{MessageAction, MessageReport, Reason, UserAction, UserReport};
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let mut st = self.shared.lock().expect("ui state");
+        match words[..] {
+            ["fake"] => {
+                st.user_reports = vec![UserReport {
+                    reported_server_user_id: "u-troll".into(),
+                    reported_nickname: Some("nightowl".into()),
+                    report_count: 2,
+                    reporters: vec!["u-kari".into(), "u-gone-member".into()],
+                    reasons: vec![
+                        Reason {
+                            reporter_server_user_id: "u-kari".into(),
+                            reporter_nickname: Some("Kari".into()),
+                            reason: "Keeps joining voice just to blast music, then leaves.".into(),
+                            created_at: "2026-11-09T09:00:00Z".into(),
+                        },
+                        Reason {
+                            reporter_server_user_id: "u-gone-member".into(),
+                            reporter_nickname: Some("Jonas (left)".into()),
+                            reason: "DMed me after I muted them. Didn't stop when I asked.".into(),
+                            created_at: "2026-11-09T10:00:00Z".into(),
+                        },
+                    ],
+                    ..Default::default()
+                }];
+                st.reports = vec![
+                    MessageReport {
+                        message_id: "m-spam".into(),
+                        conversation_id: "general".into(),
+                        message_text: Some("FREE NITRO at gryt-giveaway.example, first 50 only".into()),
+                        sender_server_user_id: "u-spam".into(),
+                        sender_nickname: Some("linkbot".into()),
+                        report_count: 3,
+                        reporters: vec!["u-kari".into(), "u-gone-forever".into()],
+                        ..Default::default()
+                    },
+                    MessageReport {
+                        message_id: "m-dm".into(),
+                        conversation_id: "dm-1".into(),
+                        message_text: Some("you'll regret muting me".into()),
+                        sender_server_user_id: "u-troll".into(),
+                        sender_nickname: Some("nightowl".into()),
+                        report_count: 1,
+                        reporters: vec!["u-kari".into()],
+                        unverified: true,
+                        ..Default::default()
+                    },
+                    MessageReport {
+                        message_id: "m-empty".into(),
+                        conversation_id: "general".into(),
+                        sender_server_user_id: "u-quiet".into(),
+                        report_count: 1,
+                        reporters: vec!["u-kari".into()],
+                        ..Default::default()
+                    },
+                ];
+                st.reports_loading = false;
+                st.reports_error = None;
+            }
+            ["loading"] => {
+                st.reports_loading = true;
+                st.reports_error = None;
+            }
+            ["error", ref text @ ..] => {
+                st.reports_loading = false;
+                st.reports_error = Some(text.join(" "));
+            }
+            ["confirm", "ban", id] => st.report_confirm = Some((id.into(), MessageAction::DeleteAllAndBan)),
+            ["confirm", "delete", id] => st.report_confirm = Some((id.into(), MessageAction::Delete)),
+            ["confirm", "kick", id] => st.user_report_confirm = Some((id.into(), UserAction::Kick)),
+            ["confirm", "userban", id] => st.user_report_confirm = Some((id.into(), UserAction::Ban)),
+            ["close"] => {
+                st.report_confirm = None;
+                st.user_report_confirm = None;
+            }
+            _ => println!("reports usage: fake|loading|error|confirm|close"),
+        }
+    }
+
     /// `grid fake`: role definitions as a server would send them, for the
     /// grid without `manage_roles` on the dev server.
     fn fake_grid(&self) {
@@ -3471,6 +3565,84 @@ impl Client {
             },
         ];
         st.tpl_saving = false;
+    }
+
+    /// `fetchReports`. With no socket or no token there is nothing to wait
+    /// for, so it says why at once rather than showing a spinner.
+    pub fn fetch_reports(&self) {
+        use gryt_core::reports as rp;
+        let ask = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.reports_error = None;
+            if st.failed {
+                st.reports_loading = false;
+                st.reports_error = Some(rp::NOT_CONNECTED.to_string());
+                false
+            } else if st.token.is_empty() {
+                st.reports_loading = false;
+                st.reports_error = Some(rp::JOIN_AGAIN.to_string());
+                false
+            } else {
+                st.reports_loading = true;
+                true
+            }
+        };
+        if ask {
+            let _ = self.commands.send(Command::ListReports);
+        }
+    }
+
+    /// A message card's buttons. Dismiss goes straight away; the other two
+    /// open a confirmation first.
+    pub fn report_action(&self, message_id: &str, action: gryt_core::reports::MessageAction) {
+        use gryt_core::reports::MessageAction;
+        if action == MessageAction::Approve {
+            self.resolve_report(message_id, action);
+        } else {
+            self.shared.lock().expect("ui state").report_confirm = Some((message_id.to_string(), action));
+        }
+    }
+
+    pub fn resolve_report(&self, message_id: &str, action: gryt_core::reports::MessageAction) {
+        let payload = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.report_confirm = None;
+            if st.token.is_empty() {
+                return;
+            }
+            let Some(report) = st.reports.iter().find(|r| r.message_id == message_id) else { return };
+            gryt_core::reports::resolve_payload(report, action)
+        };
+        let _ = self.commands.send(Command::ResolveReport(payload));
+    }
+
+    /// A person card's buttons. Dismiss goes straight away; kick and ban
+    /// confirm first.
+    pub fn user_report_action(&self, reported: &str, action: gryt_core::reports::UserAction) {
+        use gryt_core::reports::UserAction;
+        if action == UserAction::Dismiss {
+            self.resolve_user_report(reported, action);
+        } else {
+            self.shared.lock().expect("ui state").user_report_confirm = Some((reported.to_string(), action));
+        }
+    }
+
+    pub fn resolve_user_report(&self, reported: &str, action: gryt_core::reports::UserAction) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.user_report_confirm = None;
+            if st.token.is_empty() {
+                return;
+            }
+        }
+        let payload = gryt_core::reports::resolve_user_payload(reported, action);
+        let _ = self.commands.send(Command::ResolveUserReport(payload));
+    }
+
+    pub fn close_report_confirms(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.report_confirm = None;
+        st.user_report_confirm = None;
     }
 
     /// One tick in the grid. It saves the whole role at once, from the
@@ -7854,6 +8026,7 @@ impl Render for Client {
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
             .children(user_replace::confirm(&view, cx))
+            .children(reports::confirms(&view, cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -8372,6 +8545,15 @@ fn spawn_session(
                             // `socket.once("server:error")` there: any refusal
                             // ends a replace that was out, whatever it was for.
                             st.replace_since = None;
+                            if st.reports_loading {
+                                st.reports_loading = false;
+                                st.reports_error = Some(
+                                    refusal
+                                        .message
+                                        .clone()
+                                        .unwrap_or_else(|| gryt_core::reports::LOAD_FAILED.to_string()),
+                                );
+                            }
                             st.status = format!("refused: {why}");
                             let fatal = s.state() == gryt_core::session::State::Failed;
                             if fatal {
@@ -8493,6 +8675,31 @@ fn spawn_session(
                         }
                         Event::InviteRevoked { code, revoked } => {
                             gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
+                        }
+                        Event::Reports { reports, user_reports } => {
+                            st.reports = reports;
+                            st.user_reports = user_reports;
+                            st.reports_loading = false;
+                            st.reports_error = None;
+                        }
+                        Event::ReportResolved { message_id, action, deleted_count } => {
+                            let unverified = st
+                                .reports
+                                .iter()
+                                .find(|r| r.message_id == message_id)
+                                .is_some_and(|r| r.unverified);
+                            gryt_core::reports::apply_resolved(&mut st.reports, &message_id, action);
+                            if let Some(text) = gryt_core::reports::resolved_toast(action, unverified, deleted_count) {
+                                toasts::push(&mut st, toasts::line("reports", text, toasts::Tone::Good, now_ms()));
+                            }
+                            st.report_confirm = None;
+                        }
+                        Event::UserReportResolved { reported, action } => {
+                            st.user_reports.retain(|r| r.reported_server_user_id != reported);
+                            if let Some(a) = action {
+                                toasts::push(&mut st, toasts::line("reports", a.toast(), toasts::Tone::Good, now_ms()));
+                            }
+                            st.user_report_confirm = None;
                         }
                         Event::RoleSaved => {
                             st.role_saves = st.role_saves.saturating_sub(1);
@@ -8747,6 +8954,10 @@ fn spawn_session(
                         let mut st = shared.lock().expect("ui state");
                         st.status = format!("{e} — retrying in {backoff}s");
                         st.failed = true;
+                        if st.reports_loading {
+                            st.reports_loading = false;
+                            st.reports_error = Some(gryt_core::reports::LOST.to_string());
+                        }
                         // `forgetHost`: a server that is gone stops
                         // contributing rows, rather than leaving a list
                         // nothing can open.

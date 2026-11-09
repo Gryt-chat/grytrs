@@ -49,6 +49,12 @@ pub mod events {
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
     /// Hands a membership to another identity. Needs `replace_identity`.
     /// A role and everything about it, every time. One tick is a whole save.
+    /// The queue: asked for and answered under the same name.
+    pub const REPORTS_LIST: &str = "reports:list";
+    pub const REPORTS_RESOLVE: &str = "reports:resolve";
+    pub const REPORTS_RESOLVED: &str = "reports:resolved";
+    pub const REPORTS_RESOLVE_USER: &str = "reports:resolve_user";
+    pub const REPORTS_USER_RESOLVED: &str = "reports:user_resolved";
     pub const SERVER_ROLE_DEFINITION_SAVE: &str = "server:roles:definitions:save";
     pub const SERVER_ROLE_DEFAULTS_SET: &str = "server:roles:defaults:set";
     /// Answers a save with the saved role, not a fresh list.
