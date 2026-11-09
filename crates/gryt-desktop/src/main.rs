@@ -14,6 +14,7 @@ mod icons;
 mod ui;
 mod voice_layout;
 mod custom_emoji;
+mod emoji_list;
 mod debug;
 mod doctor;
 mod emoji;
@@ -179,6 +180,11 @@ pub struct Shared {
     /// An open right-click menu: where the pointer was, the message it is
     /// about, and the picture under it if there was one.
     pub menu: Option<ContextMenu>,
+    /// `EmojiList`: the emoji being renamed, what the box last refused, and
+    /// what the trash button asked about.
+    pub emoji_editing: Option<String>,
+    pub emoji_error: Option<String>,
+    pub emoji_confirm: Option<emoji_list::Confirm>,
     /// Whether `PollDialog` is up, and what it is holding apart from the
     /// fields themselves.
     pub poll_open: bool,
@@ -303,6 +309,7 @@ pub enum Panel {
     Pins,
     Search,
     Settings,
+    Emoji,
 }
 
 /// `MessageContextMenu`'s state. The real one is Base UI's `ContextMenu.Root`
@@ -382,6 +389,9 @@ struct Client {
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
+    /// `EmojiList`'s rename box. One for whichever row is being renamed,
+    /// since only one ever is.
+    emoji_name: gpui::Entity<composer::Composer>,
     /// `PollDialog`'s fields. Ten option fields exist from the start and the
     /// dialog draws as many as it needs, because a GPUI entity is made once
     /// and lives with the window rather than appearing with a row.
@@ -445,6 +455,7 @@ impl Client {
                         "pins" => Panel::Pins,
                         "search" => Panel::Search,
                         "settings" => Panel::Settings,
+                        "emoji" => Panel::Emoji,
                         _ => Panel::None,
                     };
                     self.shared.lock().expect("ui state").panel = Panel::None;
@@ -515,6 +526,50 @@ impl Client {
                     }
                 }
                 R::OpenPoll => self.open_poll(window, cx),
+                R::Emoji(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    match verb {
+                        "list" => self.open_panel(Panel::Emoji),
+                        "rename" => {
+                            if let Some((from, to)) = rest.split_once(' ') {
+                                self.start_renaming(from, window, cx);
+                                self.emoji_name
+                                    .update(cx, |f, cx| f.set_text(to.to_string(), window, cx));
+                                self.rename_emoji(from, to, cx);
+                            }
+                        }
+                        "drop" => {
+                            self.shared.lock().expect("ui state").emoji_confirm =
+                                Some(emoji_list::Confirm::One(rest.to_string()))
+                        }
+                        "all" => {
+                            self.shared.lock().expect("ui state").emoji_confirm =
+                                Some(emoji_list::Confirm::All)
+                        }
+                        "yes" => self.run_emoji_confirm(cx),
+                        "no" => self.shared.lock().expect("ui state").emoji_confirm = None,
+                        "edit" => self.start_renaming(rest, window, cx),
+                        // What the field's own Enter and Escape post.
+                        "save" => {
+                            if let Some((from, to)) = rest.split_once(' ') {
+                                self.rename_emoji(from, to, cx);
+                            }
+                        }
+                        "cancel" => self.clear_renaming(cx),
+                        "key" => {
+                            let field = self.emoji_name.clone();
+                            field.update(cx, |f, cx| {
+                                f.set_text(rest.to_string(), window, cx);
+                                f.submit_now(window, cx);
+                            });
+                        }
+                        "escape" => {
+                            let field = self.emoji_name.clone();
+                            field.update(cx, |f, cx| f.cancel_now(window, cx));
+                        }
+                        _ => {}
+                    }
+                }
                 R::Doctor => self.run_doctor(),
                 R::PollPost => self.post_poll(window, cx),
                 R::Format(name) => {
@@ -888,6 +943,145 @@ impl Client {
             message_id: message_id.to_string(),
             choices,
         });
+    }
+
+    /// `startEditing`: the box opens holding the name it is about.
+    pub fn start_renaming(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.emoji_editing = Some(name.to_string());
+            st.emoji_error = None;
+        }
+        // Enter saves and Escape cancels, which is what the box binds there.
+        let about = name.to_string();
+        let save = {
+            let post = self.actions.clone();
+            let about = about.clone();
+            std::rc::Rc::new(move |to: &str| {
+                let _ = post.send(debug::Request::Emoji(format!("save {about} {to}")));
+            })
+        };
+        let drop = {
+            let post = self.actions.clone();
+            std::rc::Rc::new(move |_: &str| {
+                let _ = post.send(debug::Request::Emoji("cancel".into()));
+            })
+        };
+        self.emoji_name.update(cx, |f, cx| {
+            f.keys = Some((save, drop));
+            f.set_text(about.clone(), window, cx);
+        });
+        let handle = self.emoji_name.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    /// `cancelEditing`.
+    pub fn stop_renaming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_renaming(cx);
+        self.emoji_name.update(cx, |f, cx| f.clear(window, cx));
+    }
+
+    /// The same, without touching the field. Escape comes from inside the
+    /// field, which is leased while its handler runs, so the next
+    /// `start_renaming` is what resets the text.
+    pub fn clear_renaming(&mut self, cx: &mut Context<Self>) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.emoji_editing = None;
+        st.emoji_error = None;
+        drop(st);
+        cx.notify();
+    }
+
+    /// `handleRename`. The checks are `emoji_list::check`; this is the request
+    /// and what it does to the list afterwards.
+    pub fn rename_emoji(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let (base, token) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.http_base(), st.token.clone())
+        };
+        let taken: Vec<String> = custom_emoji::cache()
+            .get(&base)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        match emoji_list::check(from, to, &taken) {
+            emoji_list::Rename::Unchanged => {
+                self.clear_renaming(cx);
+                return;
+            }
+            emoji_list::Rename::Refused(why) => {
+                self.shared.lock().expect("ui state").emoji_error = Some(why);
+                return;
+            }
+            emoji_list::Rename::Send(to) => {
+                let url = format!("{base}/api/emojis/{}", custom_emoji::escape(from));
+                let body = serde_json::json!({ "name": to }).to_string();
+                self.emoji_request("PATCH", url, token, Some(body), base, cx);
+            }
+        }
+        self.clear_renaming(cx);
+    }
+
+    /// The answer to the confirmation that is up: one delete, or all of them.
+    pub fn run_emoji_confirm(&mut self, cx: &mut Context<Self>) {
+        let (about, base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let about = st.emoji_confirm.take();
+            (about, st.http_base(), st.token.clone())
+        };
+        let url = match about {
+            Some(emoji_list::Confirm::One(name)) => {
+                format!("{base}/api/emojis/{}", custom_emoji::escape(&name))
+            }
+            Some(emoji_list::Confirm::All) => format!("{base}/api/emojis/all"),
+            None => return,
+        };
+        self.emoji_request("DELETE", url, token, None, base, cx);
+    }
+
+    /// One write to the emoji routes, off the UI thread, and a refresh of the
+    /// list when it lands. A refused one leaves the list alone, the way
+    /// `refresh()` only runs after an ok there.
+    fn emoji_request(
+        &mut self,
+        method: &'static str,
+        url: String,
+        token: String,
+        body: Option<String>,
+        base: String,
+        cx: &mut Context<Self>,
+    ) {
+        // The write runs on a thread of its own, and the frame that shows the
+        // result waits on it: a cache refresh with nothing to repaint it
+        // leaves a deleted row on screen until something else happens.
+        let (done, wait) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt,
+                Err(e) => {
+                    eprintln!("emoji    no runtime: {e}");
+                    return;
+                }
+            };
+            let bearer = (!token.is_empty()).then_some(token.as_str());
+            let sent = body.as_deref().map(str::as_bytes);
+            match rt.block_on(gryt_core::http::send(method, &url, 64 * 1024, bearer, sent)) {
+                Ok(r) if (200..300).contains(&r.status) => custom_emoji::cache().refresh(&base),
+                Ok(r) => eprintln!(
+                    "emoji    {method} {url} answered {} {}",
+                    r.status,
+                    String::from_utf8_lossy(&r.body)
+                ),
+                Err(e) => eprintln!("emoji    {method} {url}: {e}"),
+            }
+            let _ = done.send(());
+        });
+        cx.spawn(async move |this, cx| {
+            let _ = wait.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
     }
 
     /// "Check the connection": opens the doctor and runs it at once, which
@@ -2411,6 +2605,7 @@ impl Render for Client {
             .children(chat::lightbox(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
+            .children(emoji_list::confirm(&view, cx))
             .children(poll_dialog::dialog(
                 &view,
                 &self.poll_question,
@@ -2883,6 +3078,8 @@ fn main() {
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
+                let emoji_name =
+                    cx.new(|cx| composer::Composer::bare(cx, target.clone(), "name"));
                 let poll_question = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What are we playing Friday?")
                 });
@@ -2918,6 +3115,7 @@ fn main() {
                     scrolled_at: 0,
                     composer,
                     emoji_search,
+                    emoji_name,
                     poll_question,
                     poll_options,
                     // The helper's own defaults, so the panel shows what the

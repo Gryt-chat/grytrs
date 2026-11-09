@@ -30,6 +30,7 @@ pub enum Request {
     Poll { question: String, options: Vec<String> },
     OpenPoll,
     Doctor,
+    Emoji(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -280,6 +281,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "reply" => send(Request::Reply(rest.into())),
         "delete" => send(Request::Delete(rest.into())),
         "card" => send(Request::Card(rest.into())),
+        // emoji list | emoji rename <from> <to> | emoji drop <name> | emoji all | emoji yes | emoji no
+        "emoji" => send(Request::Emoji(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),

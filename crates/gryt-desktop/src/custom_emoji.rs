@@ -43,7 +43,7 @@ pub fn cache() -> &'static Emojis {
 /// Percent-encoding for a name in a path. `EMOJI_NAME_RE` allows letters,
 /// digits and underscores, so this only ever has work to do on a name from an
 /// older server.
-fn escape(name: &str) -> String {
+pub fn escape(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for byte in name.bytes() {
         match byte {
@@ -103,6 +103,13 @@ impl Emojis {
         Self { held, asked: Mutex::new(HashSet::new()), tx }
     }
 
+    /// `refresh()` after a delete or a rename. Drops what is held so the next
+    /// `get` asks again, rather than drawing a name that is gone.
+    pub fn refresh(&self, base: &str) {
+        self.held.lock().expect("emojis").remove(base);
+        self.asked.lock().expect("emojis").remove(base);
+    }
+
     /// This server's custom emoji. The first call asks and answers empty, so
     /// the picker draws what it has and a later frame has the rest.
     pub fn get(&self, base: &str) -> Vec<Custom> {
@@ -117,6 +124,14 @@ impl Emojis {
         }
         Vec::new()
     }
+}
+
+/// `EMOJI_NAME_RE`, which both the server and the rename box check against.
+pub fn valid_name(name: &str) -> bool {
+    (2..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// `filterEmojiItems` over a custom list: the name is all there is to match
