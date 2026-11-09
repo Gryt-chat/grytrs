@@ -108,9 +108,14 @@ the size of the job is written down rather than discovered.
       thing while the window is drawing; and whether this reader may answer
       checks the role list but not `add_reactions` per channel, because
       nothing here reads channel overrides yet.
-- [ ] `PollDialog` — the composer-side form that builds one. Up to ten
-      option fields, a duration and a role picker. The field exists now
-      (`Role::Field`), so this is a form to lay out rather than a blocker.
+- [x] `PollDialog` — a question, two to ten options with an empty row always
+      waiting at the end, three switches, the role pills and the duration
+      pills. Three gaps: the options cannot be dragged, because GPUI has no
+      HTML drag and drop and the real reorder is `draggable` plus `onDrop`;
+      the role pills are the roles visible on the member list rather than the
+      server's own registry, so a role nobody present holds is not offered;
+      and the `Switch` is drawn here rather than taken from `@gryt/ui`,
+      because nothing else in this client has one yet.
 - [x] `CollapsibleText` — the twenty-line fold and its toggle
 - [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
       `mentionTokens.ts`, which is byte for byte the same in client and mobile.

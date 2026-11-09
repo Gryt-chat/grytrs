@@ -28,6 +28,9 @@ pub enum Request {
     Type(String),
     Menu { message: String, file: Option<String> },
     Poll { question: String, options: Vec<String> },
+    OpenPoll,
+    PollPost,
+    PollFill { question: String, options: Vec<String> },
     Vote { message: String, choices: Vec<usize> },
     Suggest(i32),
     Panel(String),
@@ -59,6 +62,8 @@ open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
 type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message\npoll <q>|<a>|<b>          post a poll to the open channel\nvote <id> [i...]          vote on it; no indices takes the vote back
+newpoll                   open the New poll dialog\npollfill <q>|<a>|<b>      type into the open dialog
+pollpost                  press Post poll
 menu <id> [file id]       open the right-click menu on a message
 suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
@@ -196,6 +201,14 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
+        "pollpost" => send(Request::PollPost),
+        "pollfill" => {
+            let mut parts = rest.split('|').map(str::trim);
+            let question = parts.next().unwrap_or_default().to_string();
+            let options: Vec<String> = parts.map(str::to_string).collect();
+            send(Request::PollFill { question, options })
+        }
+        "newpoll" => send(Request::OpenPoll),
         "vote" => {
             let mut parts = rest.split_whitespace();
             match parts.next() {

@@ -99,6 +99,9 @@ pub enum Command {
         question: String,
         options: Vec<String>,
         multi: bool,
+        anonymous: bool,
+        ends_in_seconds: Option<i64>,
+        allowed_roles: Option<Vec<String>>,
     },
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
@@ -370,7 +373,15 @@ impl Session {
                 events::DIAGNOSTICS_PING,
                 json!({ "t0": now_ms() }),
             ),
-            Command::Poll { conversation_id, question, options, multi } => self.emit(
+            Command::Poll {
+                conversation_id,
+                question,
+                options,
+                multi,
+                anonymous,
+                ends_in_seconds,
+                allowed_roles,
+            } => self.emit(
                 events::CHAT_SEND,
                 json!({
                     "conversationId": conversation_id,
@@ -379,9 +390,9 @@ impl Session {
                         "question": question,
                         "options": options,
                         "multi": multi,
-                        "anonymous": false,
-                        "ends_in_seconds": serde_json::Value::Null,
-                        "allowed_roles": serde_json::Value::Null
+                        "anonymous": anonymous,
+                        "ends_in_seconds": ends_in_seconds,
+                        "allowed_roles": allowed_roles
                     }
                 }),
             ),
