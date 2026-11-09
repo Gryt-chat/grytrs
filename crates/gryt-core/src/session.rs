@@ -142,6 +142,8 @@ pub enum Command {
         description: Option<String>,
         level: String,
         parent_item_id: Option<String>,
+        /// A forum's tag palette, empty for every other kind.
+        tags: Vec<crate::forum_tags::Tag>,
     },
     /// Its second half: the row that points at the channel. Both carry
     /// `parentItemId`, so one made in a folder is never drawn outside it
@@ -178,6 +180,7 @@ pub enum Command {
         layout: String,
         automated: bool,
         level: String,
+        tags: Vec<crate::forum_tags::Tag>,
     },
     Vote {
         conversation_id: String,
@@ -494,6 +497,7 @@ impl Session {
                 description,
                 level,
                 parent_item_id,
+                tags,
             } => self.emit(
                 events::CHANNEL_UPSERT,
                 json!({
@@ -505,7 +509,7 @@ impl Session {
                     "textInVoice": kind == "voice",
                     "layout": layout,
                     "automated": automated,
-                    "forumTags": [],
+                    "forumTags": tags,
                     "defaultNotificationLevel": level,
                     "parentItemId": parent_item_id,
                 }),
@@ -539,6 +543,7 @@ impl Session {
                 layout,
                 automated,
                 level,
+                tags,
             } => self.emit(
                 events::CHANNEL_UPSERT,
                 json!({
@@ -554,7 +559,7 @@ impl Session {
                     "textInVoice": text_in_voice,
                     "layout": layout,
                     "automated": automated,
-                    "forumTags": [],
+                    "forumTags": tags,
                     "defaultNotificationLevel": level,
                 }),
             ),

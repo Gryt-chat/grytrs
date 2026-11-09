@@ -345,7 +345,26 @@ the size of the job is written down rather than discovered.
       One gap: the tooltip on each cell. `CELL_LABEL` is ported as
       `cell_label` with nothing drawing it, because GPUI has no tooltip
       here yet.
-- [ ] `ThreadPanel`, `ForumView`, `ForumTagChip`, `ForumTagsField`
+- [x] `ForumTagChip`, `ForumTagsField`, and `slugifyTag` in Core. The chips
+      and the bare input in one box, the line under it, and the X on each
+      chip. A name keeps what was typed and the id is its slug, so
+      "macOS Sonoma" is `macos-sonoma`. A duplicate, a full palette at forty
+      and an empty draft all clear the field and change nothing, which is
+      what it does there rather than saying no.
+      This closes the Tags gap in both dialogs: creating a forum with Linux,
+      macOS and Voice put all three on the dev server, and opening its edit
+      dialog read them back.
+      Two gaps. Backspace on an empty field pops the last chip there; a
+      field's key hook here carries Enter and Escape only, and the X is the
+      route either way. And a tag has no emoji or colour yet: the chip draws
+      both, nothing sets them, because the picker for that is in the forum
+      view below.
+- [ ] `ThreadPanel`, `ForumView` — both need the thread protocol first:
+      `thread:create`, `thread:fetch`, `thread:history`, `thread:status:set`,
+      `thread:tags:set`, and `thread:created` / `updated` / `deleted` /
+      `error` coming back. `ThreadPanel` itself is a shell that takes its
+      rows and its composer from the caller, so it ports cleanly once there
+      are threads to put in it.
 - [ ] `MarkAsReadItem`, `hideConversation`
 
 ## Client — voice and video

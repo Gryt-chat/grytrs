@@ -160,6 +160,9 @@ pub struct Channel {
     pub automated: bool,
     #[serde(default, rename = "defaultNotificationLevel")]
     pub default_level: Option<String>,
+    /// A forum channel's tag palette.
+    #[serde(default, rename = "forumTags")]
+    pub forum_tags: Vec<crate::forum_tags::Tag>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

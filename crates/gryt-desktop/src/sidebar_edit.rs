@@ -277,6 +277,13 @@ pub fn edit(
                     cx,
                 ),
             ));
+            if kind == kinds::Kind::Forum {
+                body.push(block(
+                    "Tags",
+                    false,
+                    crate::forum_tags::field(view, crate::forum_tags::Owner::Edit, fields.tags, cx),
+                ));
+            }
             let level = view.edit_level;
             body.push(
                 div()
@@ -454,6 +461,7 @@ pub struct EditFields<'a> {
     pub description: &'a gpui::Entity<crate::composer::Composer>,
     pub label: &'a gpui::Entity<crate::composer::Composer>,
     pub height: &'a gpui::Entity<crate::composer::Composer>,
+    pub tags: &'a gpui::Entity<crate::composer::Composer>,
 }
 
 /// The height a spacer is saved at: `Math.max(0, Math.min(500, parseInt(...)))`
