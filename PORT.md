@@ -672,7 +672,31 @@ the size of the job is written down rather than discovered.
       used at a tiny window, so it is gated on `is_tiny_window` now, with
       `width <px>` on the debug socket to reach the narrow steps from a wide
       window.
-- [ ] `useVoiceLifecycle`, `VoiceProvider`
+- [x] `useVoiceLifecycle` and `VoiceProvider`'s portable half, as
+      `voice_lifecycle.rs` in Core. The parts of a call that are the app's
+      business rather than the engine's: when to say it ended, what to say,
+      and when to end it without being asked.
+      The engine's five states are in, and this client's own signals feed
+      them: a seat is Connecting, a route answering is Connected through
+      `peer_connected_settles`, and `voice:room:leave` is Disconnected.
+      Nothing is said while the engine is still trying — DISCONNECTED, not
+      FAILED, which still has retries (GRYT-668). "It dropped" and "it never
+      connected" are different sentences, chosen by a second flag that the
+      current state cannot answer. A refused DM call says nothing, because
+      whoever rang already did. Leaving a server ends a call in it from any
+      live state, including FAILED, since a call waiting on a dead socket
+      holds the microphone open (GRYT-1322).
+      `adoptDevice` came from `VoiceProvider`: three answers, and the middle
+      one is the point. The rest of that file is device settings and goes
+      with `MicMenu`.
+      Checked end to end with `voicestate` and `voicefail`: FAILED said
+      nothing, the same error said "The call dropped" once the state reached
+      DISCONNECTED, and a call that never came up said the network line
+      instead.
+      That check caught a real bug in the port. The error arrives before the
+      state does, and taking it on the first tick threw away the reason, so
+      nothing was said when the state finally caught up. It is peeked now and
+      only cleared once it has been said — `findings/voice-lifecycle.md`.
 
 ## Client — direct messages
 

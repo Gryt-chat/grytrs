@@ -244,6 +244,13 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// `useVoiceLifecycle`: where the call was and whether it ever came up,
+    /// kept because the engine forgets before the message is written.
+    pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
+    /// What the engine says the call is doing.
+    pub voice_state: gryt_core::voice_lifecycle::Connection,
+    /// Why it ended, if it ended badly.
+    pub voice_error: Option<String>,
     /// What `narrow_layout` is asked about, so the narrow steps are
     /// reachable in a window this wide. `None` is the window's own width.
     pub pretend_width: Option<i64>,
@@ -836,6 +843,29 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::VoiceState(which) => {
+                    use gryt_core::voice_lifecycle::Connection;
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.voice_state = match which.trim() {
+                        "connecting" => Connection::Connecting,
+                        "connected" => Connection::Connected,
+                        "reconnecting" => Connection::Reconnecting,
+                        "failed" => Connection::Failed,
+                        "access" => Connection::RequestingAccess,
+                        _ => Connection::Disconnected,
+                    };
+                }
+                // Only the error. The state is its own signal on the
+                // engine too, and setting both here would hide the rule
+                // that nothing is said until it stops retrying.
+                R::VoiceFail(why) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.voice_error = Some(if why.is_empty() {
+                        "reconnect-failed".to_string()
+                    } else {
+                        why
+                    });
+                }
                 R::Width(what) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.pretend_width = what.trim().parse().ok();
@@ -1310,6 +1340,13 @@ impl Client {
             // answering is what "live" means here.
             let live = self.real_voice && self.routed;
             let mut st = self.shared.lock().expect("ui state");
+            // `peerConnectedSettles`: a route answering settles a call that
+            // is on its way in, and nothing reports it twice.
+            if live
+                && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state)
+            {
+                st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+            }
             match (st.in_voice.is_some() && live, st.call_since) {
                 (true, None) => st.call_since = Some(now_ms()),
                 (false, Some(_)) => st.call_since = None,
@@ -1317,6 +1354,7 @@ impl Client {
             }
         }
         self.tick_alone();
+        self.tick_voice_life();
         {
             // `useCallBubbles`' timers, off the frame clock rather than one
             // `setTimeout` per bubble.
@@ -1683,6 +1721,63 @@ impl Client {
 
     /// `handleMute`: an admin's mute refuses rather than toggling, and says
     /// so. The real bar puts that in a toast with the mic glyph on it.
+    /// `useVoiceLifecycle`'s effects, run off the frame clock.
+    ///
+    /// The connect sound on the change into Connected, where the engine used
+    /// to play it partway through the flow. The message when the engine has
+    /// stopped trying, not while it still has retries. And the call ending
+    /// when the server it is on is gone from the list.
+    fn tick_voice_life(&mut self) {
+        use gryt_core::voice_lifecycle as life;
+        let (message, end_call) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let state = st.voice_state;
+            let in_voice = st.in_voice.clone();
+            let host = st.host.clone();
+            st.voice_life.remember(Some(&host), in_voice.as_deref());
+            if st.voice_life.saw(state) {
+                // `playConnect`. No sound engine here; the status line is
+                // what this client has to say it with.
+                st.status = "voice connected".into();
+            }
+            let channel = in_voice
+                .clone()
+                .unwrap_or_else(|| st.voice_life.last_channel.clone());
+            let ever = st.voice_life.ever_connected();
+            // Peeked rather than taken: the engine sets the error while it
+            // is still retrying, and the effect there re-runs when the state
+            // reaches DISCONNECTED with that same error still in hand. Taking
+            // it on the first tick threw away the reason.
+            let message = life::failure_message(
+                st.voice_error.as_deref(),
+                state,
+                &channel,
+                ever,
+            );
+            if message.is_some() {
+                st.voice_error = None;
+            }
+            (message, false)
+        };
+        if let Some(message) = message {
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(
+                &mut st,
+                toasts::Toast {
+                    id: "voice-connection".into(),
+                    text: message,
+                    action: None,
+                    // `duration: 8000`, twice a plain toast's.
+                    until: now_ms() + 8_000,
+                    tone: toasts::Tone::Bad,
+                },
+            );
+        }
+        if end_call {
+            self.leave_voice();
+        }
+    }
+
     pub fn press_mic(&mut self) {
         use gryt_core::call_controls::{blocked_reason, Which};
         let (blocked, muted) = {
@@ -5716,6 +5811,8 @@ fn spawn_session(
                             st.pins.retain(|m| m.message_id != d.message_id);
                         }
                         Event::VoiceLeft(why) => {
+                            st.voice_state =
+                                gryt_core::voice_lifecycle::Connection::Disconnected;
                             st.in_voice = None;
                             st.status = format!("out of voice: {why}");
                         }
@@ -5729,6 +5826,10 @@ fn spawn_session(
                             });
                         }
                         Event::VoiceGranted(g) => {
+                            // A seat is the start of the way in, not the
+                            // call being up: a route has to answer first.
+                            st.voice_state =
+                                gryt_core::voice_lifecycle::Connection::Connecting;
                             st.status = format!("voice seat in {}", g.room_id);
                             if let Some(tx) = voice_grants.as_ref() {
                                 let _ = tx.send(g);
