@@ -80,6 +80,7 @@ pub mod sidebar;
 pub mod server_notice;
 pub mod server_plugins;
 pub mod server_overview;
+pub mod server_ring;
 pub mod server_roles;
 pub mod server_settings;
 pub mod service_status;

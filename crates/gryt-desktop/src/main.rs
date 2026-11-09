@@ -295,6 +295,8 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
+    /// Where the connect loop is, for the rail's ring and dimming.
+    pub link: gryt_core::server_ring::Link,
     pub status: String,
     pub failed: bool,
     /// The refusal's own code and message, which is what decides between
@@ -8458,6 +8460,7 @@ pub struct RailItem {
     pub name: String,
     pub unread: usize,
     pub failed: bool,
+    pub link: gryt_core::server_ring::Link,
 }
 
 /// `src/components/sidebar.tsx`: a column, `gap-4 items-center
@@ -8466,6 +8469,39 @@ pub struct RailItem {
 /// does anything yet, because their absence is what makes the column read as
 /// the wrong width.
 #[allow(clippy::too_many_arguments)]
+/// `ServerStatusRing`: the sweep, 3px outside the icon. Butt caps, where the
+/// SVG's are round: GPUI's stroke has no cap option.
+fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
+    use gryt_core::server_ring as sr;
+    let colour = match ring {
+        sr::Ring::None => return None,
+        sr::Ring::Connecting => t::NEUTRAL_10,
+        sr::Ring::Reconnecting => t::WARNING_9,
+    };
+    let side = t::AVATAR_SM + 6.0;
+    Some(
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let scale = f32::from(bounds.size.width) / sr::VIEWBOX;
+                let mut path = gpui::PathBuilder::stroke(px(sr::STROKE * scale));
+                for (i, (x, y)) in sr::sweep(now_ms()).into_iter().enumerate() {
+                    let p = gpui::point(bounds.origin.x + px(x * scale), bounds.origin.y + px(y * scale));
+                    if i == 0 { path.move_to(p) } else { path.line_to(p) }
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(colour));
+                }
+            },
+        )
+        .absolute()
+        .top(px(-3.0))
+        .left(px(-3.0))
+        .size(px(side))
+        .into_any_element(),
+    )
+}
+
 fn server_rail(
     items: &[RailItem],
     active: usize,
@@ -8516,9 +8552,10 @@ fn server_rail(
                             // --gryt-radius-md, which is what makes a server a
                             // rounded square rather than a circle.
                             // `iconOpacity`: the one you're on at full strength,
-                            // one that can't be reached greyed at 0.45, the
-                            // rest at 0.5.
-                            let opacity = if selected { 1.0 } else if item.failed { 0.45 } else { 0.5 };
+                            // one that gave up greyed at 0.45, one reconnecting
+                            // at full, the rest at 0.5.
+                            let reconnecting = item.link == gryt_core::server_ring::Link::Reconnecting;
+                            let opacity = if selected || reconnecting { 1.0 } else if item.failed { 0.45 } else { 0.5 };
                             div()
                                 .id(ix)
                                 .relative()
@@ -8535,9 +8572,11 @@ fn server_rail(
                                         .child(
                                             gpui::img(crate::owls::for_server(&item.name))
                                                 .size_full()
+                                                .rounded(px(t::RADIUS_MD))
                                                 .grayscale(item.failed),
                                         ),
                                 )
+                                .children(server_ring(gryt_core::server_ring::ring(item.link)))
                                 // Bottom-right, as in the TSX: the mic pill has
                                 // the top corner while a call is up.
                                 .children((item.unread > 0).then(|| {
@@ -8684,8 +8723,12 @@ impl Client {
     /// What changes on screen with no event behind it: toasts expiring, a
     /// call's clock and levels, a spinner, a deadline being waited out.
     fn animating(&self) -> bool {
+        let ringing = self.servers.iter().any(|s| {
+            gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link) != gryt_core::server_ring::Ring::None
+        });
         let st = self.shared.lock().expect("ui state");
-        !st.toasts.is_empty()
+        ringing
+            || !st.toasts.is_empty()
             || st.in_voice.is_some()
             || st.call_since.is_some()
             || st.new_message_deadline.is_some()
@@ -8733,7 +8776,8 @@ impl Render for Client {
                 RailItem {
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread: st.unread.values().sum(),
-                    failed: st.failed,
+                    failed: st.link == gryt_core::server_ring::Link::Down,
+                    link: st.link,
                 }
             })
             .collect();
@@ -9224,6 +9268,7 @@ fn spawn_session(
                     match event {
                         Event::Ready => {
                             came_up.set(true);
+                            st.link = gryt_core::server_ring::Link::Up;
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
                                 // The Messages column names any server, not
@@ -10002,6 +10047,7 @@ fn spawn_session(
                     {
                         let mut st = shared.lock().expect("ui state");
                         st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
+                        st.link = if gave_up { gryt_core::server_ring::Link::Down } else { gryt_core::server_ring::Link::Reconnecting };
                         if gave_up {
                             // `showReconnectGaveUpToast`.
                             let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
@@ -10028,6 +10074,7 @@ fn spawn_session(
                     // somebody pressing Try now. Having given up, only the latter.
                     if gave_up {
                         nudge.notified().await;
+                        shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
                         misses = 0;
                         backoff = 1;
                         continue;
