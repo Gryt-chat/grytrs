@@ -29,6 +29,9 @@ pub struct Toast {
     /// a body with its own buttons. A stacked toast wraps its text and puts
     /// the button under it; a line ellipsises and keeps the button beside.
     pub stacked: bool,
+    /// A neutral Close ahead of the action, which then takes the primary
+    /// tone: `showLinkedDeviceToast`'s pair.
+    pub close: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +53,8 @@ pub enum Action {
     /// `setDmKeyWarningsOff(true)`: per device, like the key the warning is
     /// about, and Security settings turns it back on.
     SilenceKeyWarnings,
+    /// `openUserSettings("security")`.
+    YourDevices,
 }
 
 /// Gone before the next thing you do. `react-hot-toast`'s own default for a
@@ -81,6 +86,7 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
         until: now_ms + DEFAULT_MS,
         tone,
         stacked: false,
+        close: false,
     }
 }
 
@@ -134,11 +140,23 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
         );
     if let Some((label, action)) = toast.action.clone() {
         let id = toast.id.clone();
+        let close_id = toast.id.clone();
         card = card.child(
-            div().flex().justify_end().gap_2().child(
+            div().flex().justify_end().gap_2().children(toast.close.then(|| {
+                ui::button(gpui::SharedString::from(format!("toast-close-{}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
+                    .flex_none()
+                    .child(gryt_core::pairing::LINKED_CLOSE)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            dismiss(&mut this.shared.lock().expect("ui state"), &close_id);
+                            cx.notify();
+                        }),
+                    )
+            })).child(
                 ui::button(
                     gpui::SharedString::from(format!("toast-{}", toast.id)),
-                    ui::Tone::Ghost,
+                    if toast.close { ui::Tone::Primary } else { ui::Tone::Ghost },
                     ui::Size::XSmall,
                 )
                 .flex_none()

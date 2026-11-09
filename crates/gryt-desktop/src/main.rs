@@ -53,6 +53,7 @@ mod group_dialog;
 mod group_face;
 mod forum_tags;
 mod identity_prompts;
+mod pairing;
 mod images;
 mod notices;
 mod states;
@@ -513,6 +514,7 @@ pub struct Shared {
     /// `useGameDetection`'s pending games, by app id and name. Nothing fills it
     /// but the debug verb: the port has no process scan.
     pub game_prompts: Vec<(String, Option<String>)>,
+    pub pairing: pairing::State,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -965,6 +967,7 @@ struct Client {
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
+    pairing_words: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -1229,6 +1232,37 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Pairing(rest) => {
+                    let now = now_ms();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "handover" => {
+                            let host = st.host.clone();
+                            st.pairing.handover.push(("Pixel 8".into(), host, "4821".into()));
+                        }
+                        "signin" => st.pairing.sign_in = Some((arg == "reset").then_some(now + 30 * 86_400_000)),
+                        "warning" => st.pairing.warning = Some(now + 30 * 86_400_000),
+                        "words" => st.pairing.words = arg != "off",
+                        "this" => {
+                            st.pairing.this_later = false;
+                            st.pairing.this_device = Some((arg == "waiting" || arg == "denied").then(|| gryt_core::pairing::OwnHandover {
+                                holder: Some("Pixel 8".into()),
+                                seen_at: Some(now - 2 * 86_400_000),
+                                code: "4821".into(),
+                                at: Some(now + 7 * 86_400_000),
+                                denied: arg == "denied",
+                            }));
+                        }
+                        "fresh" => st.pairing.fresh = arg != "off",
+                        "linked" => {
+                            let servers = arg.parse().unwrap_or(1);
+                            pairing::linked_toast(&mut st, "dev-1", Some("Pixel 8"), servers, now);
+                        }
+                        "off" => st.pairing = pairing::State::default(),
+                        _ => println!("pairing  usage: pairing handover|signin [reset]|warning|words [off]|this [waiting|denied]|fresh [off]|linked [servers]|off"),
+                    }
+                }
                 R::Game(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     match rest.trim().split_once(' ') {
@@ -2756,6 +2790,7 @@ impl Client {
                     until: now_ms() + 8_000,
                     tone: toasts::Tone::Bad,
                     stacked: false,
+                    close: false,
                 },
             );
         }
@@ -3251,6 +3286,7 @@ impl Client {
                 tone: toasts::Tone::Bad,
                 // 350px of warning needs the room.
                 stacked: true,
+                close: false,
             },
         );
     }
@@ -5051,6 +5087,7 @@ impl Client {
                 until,
                 tone: toasts::Tone::Plain,
                 stacked: false,
+                close: false,
             },
         );
     }
@@ -5067,6 +5104,12 @@ impl Client {
             }
             toasts::Action::SilenceKeyWarnings => {
                 st.dm_key_warnings_off = true;
+            }
+            toasts::Action::YourDevices => {
+                toasts::dismiss(&mut st, id);
+                drop(st);
+                self.say_not_ported("Settings, Security");
+                return;
             }
         }
         toasts::dismiss(&mut st, id);
@@ -8606,6 +8649,10 @@ impl Render for Client {
             .children(identity_prompts::claim(&view, cx))
             .children(identity_prompts::key_reset(&view, cx))
             .children(identity_prompts::save_words(&view, cx))
+            .children(pairing::handover(&view, cx))
+            .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
+            .children(pairing::warning(&view, cx))
+            .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -9477,6 +9524,7 @@ fn spawn_session(
                                         until,
                                         tone: toasts::Tone::Plain,
                                         stacked: false,
+                                        close: false,
                                     },
                                 );
                             }
@@ -9694,6 +9742,9 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
+                let pairing_words = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), gryt_core::pairing::WORDS_PLACEHOLDER)
+                });
                 let report_reason = cx.new(|cx| {
                     let mut f = composer::Composer::field(
                         cx,
@@ -9791,6 +9842,7 @@ fn main() {
                     emoji_names,
                     create_name,
                     report_reason,
+                    pairing_words,
                     bug_message,
                     discord_query,
                     create_desc,

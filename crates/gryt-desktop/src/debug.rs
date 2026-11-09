@@ -68,6 +68,7 @@ pub enum Request {
     Discord(String),
     Identity(String),
     Game(String),
+    Pairing(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -557,6 +558,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "identity" => send(Request::Identity(rest.trim().into())),
         // game <app id> [name] | game off: GameDetectPrompt, as if the scan saw it
         "game" => send(Request::Game(rest.trim().into())),
+        // pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [n]|off
+        "pairing" => send(Request::Pairing(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
