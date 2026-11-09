@@ -16,6 +16,7 @@ mod voice_layout;
 mod debug;
 mod emoji;
 mod images;
+mod previews;
 mod markdown;
 mod panels;
 mod theme;
@@ -154,6 +155,9 @@ pub struct Shared {
     pub secure: bool,
     /// What reads uploads here: a signing key, a token, or nothing yet.
     pub file_access: gryt_core::files::Access,
+    /// The access token as it came, for the routes that want it in a header
+    /// rather than in a signed query: `GET /api/link-preview` is the one.
+    pub token: String,
     /// Bumped whenever the message list changes in any way, so the list
     /// element knows to re-measure rows an edit made taller or shorter.
     pub revision: u64,
@@ -199,6 +203,17 @@ impl Shared {
         Some(
             self.file_access
                 .url(&self.host, self.secure, file_id, thumb, now_ms()),
+        )
+    }
+
+    /// A link card's picture, which the server keeps its own copy of.
+    pub fn preview_image_url(&self, id: &str) -> Option<String> {
+        if self.file_access.is_none() || self.host.is_empty() || id.is_empty() {
+            return None;
+        }
+        Some(
+            self.file_access
+                .preview_image_url(&self.host, self.secure, id, now_ms()),
         )
     }
 
@@ -2113,6 +2128,7 @@ fn spawn_session(
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
                             st.file_access = s.file_access().clone();
+                            st.token = s.access_token().unwrap_or_default().to_string();
                             if let Some(ch) = &auto_voice {
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
                                 let _ = auto_tx.send(Command::VoiceJoined(true));

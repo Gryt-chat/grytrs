@@ -27,6 +27,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `19-emoji-autocomplete.png` | EmojiAutocomplete: `:par` over the composer, with the first hit highlighted. |
 | `20-picker-search.png` | The picker's own search box, live, with the grid collapsed to one "Search results" group. |
 | `21-context-menu.png` | MediaContextMenu: the quick reactions, the media half, and the message actions under it. |
+| `22-link-cards.png` | LinkPreviewCard: a large card with its OpenGraph picture, and a bare one, each in its site's brand colour. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

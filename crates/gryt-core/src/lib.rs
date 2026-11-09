@@ -6,6 +6,7 @@ pub mod emoji_query;
 pub mod files;
 pub mod http;
 pub mod identity;
+pub mod links;
 pub mod mentions;
 pub mod name_tags;
 pub mod protocol;
