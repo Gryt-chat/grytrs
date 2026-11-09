@@ -325,7 +325,7 @@ fn grid_tile(
 /// `--gryt-neutral-5` border at `--gryt-radius-md`, between 220 and 340 wide,
 /// a 40px icon tile in `--gryt-accent-9` on `--gryt-neutral-4`, the name at
 /// 14px medium over the size at 12px muted, and a 32px download square.
-fn file_card(
+pub(crate) fn file_card(
     ix: usize,
     a: usize,
     file: &gryt_core::protocol::Attachment,

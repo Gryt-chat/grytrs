@@ -129,6 +129,21 @@ pub enum Event {
         /// to say, which isn't the same as an empty list.
         identity_tiers: Option<Vec<String>>,
     },
+    /// `reports:list`. `user_reports` is absent from a server that predates
+    /// them, which draws the same as none.
+    Reports {
+        reports: Vec<crate::reports::MessageReport>,
+        user_reports: Vec<crate::reports::UserReport>,
+    },
+    ReportResolved {
+        message_id: String,
+        action: Option<crate::reports::MessageAction>,
+        deleted_count: i64,
+    },
+    UserReportResolved {
+        reported: String,
+        action: Option<crate::reports::UserAction>,
+    },
     /// `server:roles:definition:updated`: a save landed.
     RoleSaved,
     /// `server:bots`: every registration, and whether bots may ask at all.
@@ -327,6 +342,9 @@ pub enum Command {
     ListRoleDefinitions,
     /// `server:roles:definitions:save`, with the whole role in it.
     SaveRole(serde_json::Value),
+    ListReports,
+    ResolveReport(serde_json::Value),
+    ResolveUserReport(serde_json::Value),
     /// `server:roles:defaults:set`, with `role_settings::defaults_payload`.
     SetRoleDefault(serde_json::Value),
     /// `server:bots:policy:set`: whether a bot may knock at all.
@@ -819,6 +837,21 @@ impl Session {
                     map.insert("accessToken".into(), json!(self.access_token));
                 }
                 self.emit(events::SERVER_ROLE_DEFAULTS_SET, payload)
+            }
+            Command::ListReports => {
+                self.emit(events::REPORTS_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::ResolveReport(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::REPORTS_RESOLVE, payload)
+            }
+            Command::ResolveUserReport(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::REPORTS_RESOLVE_USER, payload)
             }
             Command::SaveRole(mut payload) => {
                 if let Some(map) = payload.as_object_mut() {
@@ -1434,6 +1467,36 @@ impl Session {
                 })]
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
+            events::REPORTS_LIST => {
+                let reports = first
+                    .get("reports")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let user_reports = first
+                    .get("userReports")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::Reports { reports, user_reports })]
+            }
+            events::REPORTS_RESOLVED => vec![Action::Event(Event::ReportResolved {
+                message_id: first.get("messageId").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                action: first
+                    .get("action")
+                    .and_then(|v| v.as_str())
+                    .and_then(crate::reports::MessageAction::parse),
+                deleted_count: first.get("deletedCount").and_then(|v| v.as_i64()).unwrap_or(0),
+            })],
+            events::REPORTS_USER_RESOLVED => vec![Action::Event(Event::UserReportResolved {
+                reported: first
+                    .get("reportedServerUserId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                action: first
+                    .get("action")
+                    .and_then(|v| v.as_str())
+                    .and_then(crate::reports::UserAction::parse),
+            })],
             events::SERVER_BOTS => {
                 let bots = first
                     .get("bots")

@@ -192,6 +192,23 @@ pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText 
         .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_ITALIC))])
 }
 
+/// `Spinner`: Phosphor's CircleNotch in bold, accent-11, turning once a
+/// second the way `animate-spin` does.
+pub fn spinner(id: &'static str, size: f32) -> gpui::AnyElement {
+    use gpui::{percentage, Animation, AnimationExt, Transformation};
+    gpui::svg()
+        .path(crate::icons::CIRCLE_NOTCH_BOLD)
+        .size(px(size))
+        .flex_none()
+        .text_color(rgb(t::ACCENT_11))
+        .with_animation(
+            id,
+            Animation::new(std::time::Duration::from_secs(1)).repeat(),
+            |svg, delta| svg.with_transformation(Transformation::rotate(percentage(delta))),
+        )
+        .into_any_element()
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))
