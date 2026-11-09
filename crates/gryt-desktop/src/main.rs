@@ -7489,12 +7489,12 @@ fn members_pane_or_panel(
 ) -> gpui::AnyElement {
     match panel {
         Some(panel) => panel,
-        // `sidePanelOf`: "dm-member" only inside the Messages space. A DM left
-        // selected after closing it must not sit beside a server channel.
-        None => match (view.panel == Panel::Messages).then(|| dm_info::panel(view, cx)).flatten() {
-            Some(info) => info,
-            None => members_pane(view, voice, cx).into_any_element(),
-        },
+        // `sidePanelOf`: inside the Messages space the slot is the open DM's
+        // info panel or nothing, since the member list is closed there.
+        None if view.panel == Panel::Messages => {
+            dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
+        }
+        None => members_pane(view, voice, cx).into_any_element(),
     }
 }
 
@@ -8279,6 +8279,21 @@ impl Render for Client {
                 .bg(rgb(t::NEUTRAL_2))
                 .child(messages_home::pane(&view, cx))
                 .into_any_element()
+        } else if view.panel == Panel::Messages {
+            // The DM's own `ChatView` needs MLS, so the middle says so rather
+            // than showing whichever server channel was open last.
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .items_center()
+                .justify_center()
+                .rounded(px(t::RADIUS_LG))
+                .bg(rgb(t::NEUTRAL_2))
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::MUTED))
+                .child("The conversation itself is its own row, not ported yet.")
+                .into_any_element()
         } else {
             chat::pane(
                 &view,
@@ -8365,12 +8380,21 @@ impl Render for Client {
                 // from a server that has not answered.
                 Some(state) => vec![state],
                 None => vec![
-                    sidebar(&view, self.channels.clone(), cx).into_any_element(),
-                    // Left of the chat, the way `serverView` lays the middle
-                    // out: the call panel, the grip in the gap after it, then
-                    // the chat they share the row with.
-                    voice_panel.unwrap_or_else(|| div().into_any_element()),
-                    grip.unwrap_or_else(|| div().into_any_element()),
+                    // `dmSpace` swaps the channel list for every server's
+                    // conversations, in the same slot.
+                    if view.panel == Panel::Messages {
+                        dm_space::column(&view, cx)
+                    } else {
+                        sidebar(&view, self.channels.clone(), cx).into_any_element()
+                    },
+                ]
+                .into_iter()
+                // Left of the chat, the way `serverView` lays the middle out:
+                // the call panel, the grip in the gap after it, then the chat.
+                // Absent rather than empty, or each one takes a `gap-4`.
+                .chain(voice_panel)
+                .chain(grip)
+                .chain([
                     div()
                         .relative()
                         .flex()
@@ -8388,7 +8412,8 @@ impl Render for Client {
                         ))
                         .into_any_element(),
                     members_pane_or_panel(&view, panel, self.voice_state(), cx),
-                ],
+                ])
+                .collect(),
             })
             // The member card is a popover in the real client, so it is drawn
             // over the layout rather than inside the 200px column it opens

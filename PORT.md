@@ -1460,10 +1460,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Fixed on the way: the DM panel showed whenever a DM was selected, so
       it stayed beside a server channel after the Messages space closed.
       Gryt only shows it inside the space.
-- [ ] The Messages space's layout. Gryt swaps the channel column for the
-      conversation list. The port draws the list beside the chat and keeps
-      the channels, so a selected DM sits next to `#General`. The DM body is
-      blocked on MLS. The swap doesn't depend on it.
+- [x] The Messages space's layout. Gryt swaps the channel column for the
+      conversation list, and the info panel takes the member list's place.
+      The port had drawn the list beside the chat and kept the channels, so
+      a selected DM sat next to `#General`. Now the list takes the channel
+      column's slot. The middle is `MessagesHome` until a DM is picked. The
+      right is the DM's info panel, or nothing.
+      With a DM picked, the middle says the conversation isn't ported yet,
+      since its `ChatView` needs MLS. It used to show the last server
+      channel.
+      Fixed on the way: the empty stand-ins for the voice panel and its grip
+      each took a `gap-4`, so every view had 48px between the left column and
+      the chat where Gryt has 16.
+      Checked with `fakedms`: the space empty, with Carlo open, and closed
+      again.
 
 ## Client — identity, devices and onboarding
 
