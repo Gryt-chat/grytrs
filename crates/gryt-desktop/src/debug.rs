@@ -172,6 +172,7 @@ fn snapshot(st: &Shared) -> Value {
         "open": st.open,
         "panel": format!("{:?}", st.panel),
         "inVoice": st.in_voice,
+        "engine": st.engine,
         "muted": st.muted,
         "deafened": st.deafened,
         "divider": st.divider,
