@@ -32,6 +32,10 @@ pub mod events {
     pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
     /// What is still converting. Asked for with the access token, then
     /// broadcast on its own as jobs move.
+    /// Creating a channel is two writes: the channel itself, then the row
+    /// that points at it.
+    pub const CHANNEL_UPSERT: &str = "server:channels:upsert";
+    pub const SIDEBAR_ITEM_UPSERT: &str = "server:sidebar:item:upsert";
     pub const EMOJI_QUEUE_GET: &str = "server:emojiQueue:get";
     pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";
@@ -107,6 +111,9 @@ pub struct Channel {
     pub name: String,
     #[serde(rename = "type", default)]
     pub kind: String,
+    /// What it is for, drawn beside the name in the header.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

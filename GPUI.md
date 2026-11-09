@@ -58,6 +58,16 @@ and this port counts lines, because the list asks for a height before layout.
 "cannot read while it is already being updated". Pass the state in as an
 argument instead.
 
+## A popup inside a column is painted over by the rows below it
+
+A later sibling paints over an earlier one, and `position: absolute` does
+not change that: there is no z-index. A `Select`'s open list is a child of
+its own block, so every block under it in the dialog drew on top.
+
+`gpui::deferred(element)` paints it after everything else in the frame,
+which is what Zed uses for its own popups. The other way out is to make the
+popup the last child of the whole card, which means knowing where to put it.
+
 ## A callback a child hands its parent cannot update the parent
 
 The same panic from one step further away. `EmojiList`'s rename box binds

@@ -293,7 +293,18 @@ the size of the job is written down rather than discovered.
       `drop_parent`, `reorder_payload`, `move_among_drawn`, `regroup_folder`
       and `order_below` are all ported and tested, with nothing calling them
       until there is a drag to call them from.
-- [ ] `CreateChannelDialog`, `ChannelKindPicker`, `ChannelDescription`
+- [x] `CreateChannelDialog`, `ChannelKindPicker`, `ChannelDescription`, and
+      `channelKind.ts` in Core. The 32rem dialog with its name field, the four
+      kind cards two to a row, the folder and notification `Select`s, the
+      description, and Cancel beside Create. Creating is real: two upserts,
+      `server:channels:upsert` then `server:sidebar:item:upsert`, both
+      carrying `parentItemId` so a channel made in a folder is never drawn
+      outside it first. `place_new_channel` picks the spot.
+      The Tags block is left out, because `ForumTagsField` is the row below.
+      A `Select`'s popup is `gpui::deferred`, or the blocks under it paint
+      over it — GPUI.md has it.
+      `ChannelDescription` is in the chat header now, beside the name behind
+      its own 1px rule.
 - [ ] `NewFolderDialog`, `SidebarEditDialog`
 - [ ] `ThreadPanel`, `ForumView`, `ForumTagChip`, `ForumTagsField`
 - [ ] `MarkAsReadItem`, `hideConversation`

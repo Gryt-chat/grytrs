@@ -117,6 +117,29 @@ pub enum Command {
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
     EmojiQueue,
+    /// `createChannel`'s first half. One command per frame here, because
+    /// `apply` answers with one action, and two emits there are two frames
+    /// anyway.
+    UpsertChannel {
+        channel_id: String,
+        name: String,
+        kind: String,
+        layout: String,
+        automated: bool,
+        description: Option<String>,
+        level: String,
+        parent_item_id: Option<String>,
+    },
+    /// Its second half: the row that points at the channel. Both carry
+    /// `parentItemId`, so one made in a folder is never drawn outside it
+    /// first.
+    UpsertSidebarItem {
+        item_id: String,
+        kind: String,
+        channel_id: Option<String>,
+        position: i64,
+        parent_item_id: Option<String>,
+    },
     Vote {
         conversation_id: String,
         message_id: String,
@@ -423,6 +446,47 @@ impl Session {
             // The only command that carries the token in its payload: the
             // handler checks `manage_emojis` against it rather than against
             // the socket.
+            Command::UpsertChannel {
+                channel_id,
+                name,
+                kind,
+                layout,
+                automated,
+                description,
+                level,
+                parent_item_id,
+            } => self.emit(
+                events::CHANNEL_UPSERT,
+                json!({
+                    "channelId": channel_id,
+                    "name": name,
+                    "type": kind,
+                    "description": description,
+                    // A voice channel gets its text half on the same row.
+                    "textInVoice": kind == "voice",
+                    "layout": layout,
+                    "automated": automated,
+                    "forumTags": [],
+                    "defaultNotificationLevel": level,
+                    "parentItemId": parent_item_id,
+                }),
+            ),
+            Command::UpsertSidebarItem {
+                item_id,
+                kind,
+                channel_id,
+                position,
+                parent_item_id,
+            } => self.emit(
+                events::SIDEBAR_ITEM_UPSERT,
+                json!({
+                    "itemId": item_id,
+                    "kind": kind,
+                    "channelId": channel_id,
+                    "position": position,
+                    "parentItemId": parent_item_id,
+                }),
+            ),
             Command::EmojiQueue => {
                 let token = self.access_token.clone().unwrap_or_default();
                 self.emit(events::EMOJI_QUEUE_GET, json!({ "accessToken": token }))

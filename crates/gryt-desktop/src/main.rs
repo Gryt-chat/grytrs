@@ -13,6 +13,7 @@ mod composer;
 mod icons;
 mod ui;
 mod voice_layout;
+mod create_channel;
 mod custom_emoji;
 mod emoji_list;
 mod emoji_upload;
@@ -193,6 +194,14 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `CreateChannelDialog`: whether it is up, and everything it holds that
+    /// is not a text field. The level is None until picked by hand, so
+    /// changing the kind can keep moving it.
+    pub create_open: bool,
+    pub create_kind: gryt_core::channel_kind::Kind,
+    pub create_level: Option<gryt_core::channel_kind::Level>,
+    pub create_folder: Option<String>,
+    pub create_menu: Option<create_channel::Menu>,
     /// `sidebar_items`, flat as the server stores them, and the folders this
     /// window has shut. The collapsed set is a view preference there too,
     /// kept per server in local storage; here it goes with the window.
@@ -333,6 +342,7 @@ pub struct ChannelRow {
     pub id: String,
     pub name: String,
     pub kind: String,
+    pub description: String,
 }
 
 /// Which right-hand panel is up.
@@ -429,6 +439,9 @@ struct Client {
     /// A name field per pending upload row, made up front for the same reason
     /// the poll's option fields are.
     emoji_names: Vec<gpui::Entity<composer::Composer>>,
+    /// `CreateChannelDialog`'s two fields.
+    create_name: gpui::Entity<composer::Composer>,
+    create_desc: gpui::Entity<composer::Composer>,
     /// `EmoteImport`: the link, the filter, and a name field per listed row.
     import_url: gpui::Entity<composer::Composer>,
     import_filter: gpui::Entity<composer::Composer>,
@@ -634,6 +647,50 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::Create(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    match verb {
+                        "name" => {
+                            let field = self.create_name.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "desc" => {
+                            let field = self.create_desc.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "menu" => {
+                            let which = match rest.trim() {
+                                "folder" => Some(create_channel::Menu::Folder),
+                                "level" => Some(create_channel::Menu::Level),
+                                _ => None,
+                            };
+                            self.shared.lock().expect("ui state").create_menu = which;
+                        }
+                        "folder" => self.pick_create_option(
+                            create_channel::Menu::Folder,
+                            (!rest.trim().is_empty()).then(|| rest.trim().to_string()),
+                        ),
+                        "level" => self.pick_create_option(
+                            create_channel::Menu::Level,
+                            Some(rest.trim().to_string()),
+                        ),
+                        "go" => self.create_channel(window, cx),
+                        "cancel" => self.close_create_channel(window, cx),
+                        _ => {}
+                    }
+                }
+                R::NewChannel(line) => {
+                    use gryt_core::channel_kind::Kind;
+                    let (kind, folder) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    let kind = match kind {
+                        "voice" => Kind::Voice,
+                        "forum" => Kind::Forum,
+                        "automated" => Kind::Automated,
+                        _ => Kind::Chat,
+                    };
+                    let folder = (!folder.trim().is_empty()).then(|| folder.trim().to_string());
+                    self.open_create_channel(kind, folder, window, cx);
+                }
                 R::Emote(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
@@ -1668,6 +1725,105 @@ impl Client {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The dialog opens on the kind it was opened for and nothing else kept
+    /// from last time, which is what its own effect does on `open`.
+    pub fn open_create_channel(
+        &mut self,
+        kind: gryt_core::channel_kind::Kind,
+        folder: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.create_open = true;
+            st.create_kind = kind;
+            st.create_level = None;
+            st.create_folder = folder;
+            st.create_menu = None;
+        }
+        self.create_name.update(cx, |f, cx| f.clear(window, cx));
+        self.create_desc.update(cx, |f, cx| f.clear(window, cx));
+        let handle = self.create_name.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn close_create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.create_open = false;
+            st.create_menu = None;
+        }
+        self.create_name.update(cx, |f, cx| f.clear(window, cx));
+        self.create_desc.update(cx, |f, cx| f.clear(window, cx));
+    }
+
+    /// One row of a `Select`, which is a folder id or a level on the wire.
+    pub fn pick_create_option(&mut self, which: create_channel::Menu, value: Option<String>) {
+        use gryt_core::channel_kind::Level;
+        let mut st = self.shared.lock().expect("ui state");
+        match which {
+            create_channel::Menu::Folder => st.create_folder = value,
+            create_channel::Menu::Level => {
+                st.create_level = match value.as_deref() {
+                    Some("all") => Some(Level::All),
+                    Some("mentions") => Some(Level::Mentions),
+                    Some("none") => Some(Level::None),
+                    _ => None,
+                }
+            }
+        }
+        st.create_menu = None;
+    }
+
+    /// `createChannel`: `placeNewChannel` for the spot, then the two upserts.
+    /// The channel carries `parentItemId` as well as the row, so one made in
+    /// a folder is never drawn outside it first.
+    pub fn create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gryt_core::channel_kind as kinds;
+        let name = self.create_name.read(cx).text().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let description = self.create_desc.read(cx).text().trim().to_string();
+        let (kind, level, folder, items) = {
+            let st = self.shared.lock().expect("ui state");
+            (
+                st.create_kind,
+                st.create_level.unwrap_or_else(|| kinds::default_level(st.create_kind)),
+                st.create_folder.clone(),
+                st.sidebar.clone(),
+            )
+        };
+        let fields = kinds::to_fields(kind);
+        let spot = gryt_core::sidebar::place_new_channel(
+            &items,
+            &gryt_core::sidebar::Placement {
+                folder_id: folder,
+                after_item_id: None,
+            },
+        );
+        let channel_id = format!("chan_{}", create_channel::short_id());
+        let _ = self.commands.send(Command::UpsertChannel {
+            channel_id: channel_id.clone(),
+            name,
+            kind: fields.kind.to_string(),
+            layout: fields.layout.to_string(),
+            automated: fields.automated,
+            description: (!description.is_empty()).then_some(description),
+            level: level.wire().to_string(),
+            parent_item_id: spot.parent_item_id.clone(),
+        });
+        let _ = self.commands.send(Command::UpsertSidebarItem {
+            item_id: format!("sb_{}", create_channel::short_id()),
+            kind: "channel".into(),
+            channel_id: Some(channel_id),
+            position: spot.position,
+            parent_item_id: spot.parent_item_id,
+        });
+        self.close_create_channel(window, cx);
     }
 
     /// `toggleCollapsed`. A view preference there, kept per server in local
@@ -3378,6 +3534,12 @@ impl Render for Client {
             .children(chat::lightbox(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
+            .children(create_channel::dialog(
+                &view,
+                &self.create_name,
+                &self.create_desc,
+                cx,
+            ))
             .children(emoji_list::confirm(&view, cx))
             .children(embeds::dismiss_dialog(&view, cx))
             .children(poll_dialog::dialog(
@@ -3575,7 +3737,12 @@ fn spawn_session(
                         Event::Channels(cs) => {
                             st.channels = cs
                                 .into_iter()
-                                .map(|c| ChannelRow { id: c.id, name: c.name, kind: c.kind })
+                                .map(|c| ChannelRow {
+                                    id: c.id,
+                                    name: c.name,
+                                    kind: c.kind,
+                                    description: c.description.unwrap_or_default(),
+                                })
                                 .collect();
                             // Opens the first text channel rather than landing
                             // on an empty pane, which is what the web client
@@ -3877,6 +4044,11 @@ fn main() {
                         cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
                     })
                     .collect();
+                let create_name =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
+                let create_desc = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), "What's this channel for?")
+                });
                 let import_url = cx.new(|cx| {
                     composer::Composer::field(
                         cx,
@@ -3930,6 +4102,8 @@ fn main() {
                     emoji_search,
                     emoji_name,
                     emoji_names,
+                    create_name,
+                    create_desc,
                     import_url,
                     import_filter,
                     import_names,
