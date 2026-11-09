@@ -38,8 +38,20 @@ struct Tile {
     level: f32,
 }
 
-pub fn panel(view: &Shared, width: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let open = view.open.as_deref()?;
+/// `channel_id` is the channel the panel is for. Beside the chat that is
+/// whatever is open; in the sheet it is the call this device is in, which is
+/// the whole point of the sheet — you press it from somewhere else.
+pub fn panel(
+    view: &Shared,
+    channel_id: Option<&str>,
+    width: f32,
+    // The box the panel has to fill: the row's own height beside the chat,
+    // and the sheet's 75% inside one.
+    height: f32,
+    gutter: bool,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let open = channel_id?;
     let channel = view.channels.iter().find(|c| c.id == open)?;
     if channel.kind != "voice" {
         return None;
@@ -74,7 +86,7 @@ pub fn panel(view: &Shared, width: f32, cx: &mut Context<Client>) -> Option<AnyE
     } else if here.is_empty() {
         empty(connected)
     } else {
-        grid(view, &here, width, cx)
+        grid(view, &here, width, height, cx)
     };
 
     Some(
@@ -84,8 +96,9 @@ pub fn panel(view: &Shared, width: f32, cx: &mut Context<Client>) -> Option<AnyE
             .flex_col()
             .w(px(width))
             .h_full()
-            // `paddingRight: 16` while the chat is beside it.
-            .pr_4()
+            // `paddingRight: 16` while the chat is beside it. No chat at
+            // 100%, so no gap to keep for one.
+            .when(gutter, |d| d.pr_4())
             .child(
                 div()
                     .relative()
@@ -247,8 +260,8 @@ pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
 pub const ROOM: i64 =
     (1282.0 - MIDDLE_LEFT - GUTTER - 200.0 - GUTTER) as i64;
 
-/// The panel's height is not known while the tree is built either, so the
-/// grid is laid out against the window's own: the panel runs the full height of the
+/// The panel's height is not known while the tree is built either, so its
+/// caller passes the box it has. Beside the chat that is the window's own: the panel runs the full height of the
 /// row, minus the app's `p-4` gutters and the panel's own `p-3`.
 const WINDOW_HEIGHT: f32 = 832.0;
 const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
@@ -257,8 +270,14 @@ const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
 /// against. Same guess as the grid's, for the same reason.
 pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT - 32.0;
 
-fn grid(view: &Shared, here: &[Tile], width: f32, cx: &mut Context<Client>) -> AnyElement {
-    let box_h = (WINDOW_HEIGHT - CHROME_ABOVE).max(0.0);
+fn grid(
+    view: &Shared,
+    here: &[Tile],
+    width: f32,
+    height: f32,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let box_h = (height - CHROME_ABOVE).max(0.0);
     let (usable_w, area_h, padding, controls) =
         voice_layout::grid_area(width - 24.0, box_h, false);
     // `gridCapacity` is asked even under bento, which is the one place the

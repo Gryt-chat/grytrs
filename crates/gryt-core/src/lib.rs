@@ -22,6 +22,7 @@ pub mod identity;
 pub mod links;
 pub mod mark_read;
 pub mod mentions;
+pub mod narrow_layout;
 pub mod name_tags;
 pub mod polls;
 pub mod protocol;

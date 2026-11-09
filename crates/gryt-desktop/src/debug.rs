@@ -44,6 +44,7 @@ pub enum Request {
     Ring(String),
     Bubble(String),
     Capsule,
+    Sheet(String),
     Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
@@ -167,6 +168,7 @@ fn snapshot(st: &Shared) -> Value {
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
         "voiceStop": format!("{:?}", st.voice_stop),
+        "voiceSheet": st.voice_sheet,
         "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
         "tileOrder": st.tile_order,
@@ -360,6 +362,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "bubble" => send(Request::Bubble(rest.trim().into())),
         // capsule: open or shut the rail capsule's card
         "capsule" => send(Request::Capsule),
+        // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
+        "sheet" => send(Request::Sheet(rest.trim().into())),
         // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse

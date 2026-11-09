@@ -45,6 +45,7 @@ mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
 mod markdown;
+mod mobile_sheet;
 mod mention_bar;
 mod panels;
 mod theme;
@@ -243,6 +244,9 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// `VoiceSheetButton`: whether the call is open in a sheet over the
+    /// layout rather than beside the chat.
+    pub voice_sheet: bool,
     /// The stop a grip drag would land on, drawn as the lit rule. `None`
     /// when no drag is going, which is also what hides the marks.
     pub grip_target: Option<gryt_core::voice_grip::Stop>,
@@ -818,6 +822,13 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Sheet(rest) => {
+                    if rest.trim() == "off" {
+                        self.close_voice_sheet();
+                    } else {
+                        self.open_voice_sheet();
+                    }
+                }
                 R::Switched(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.device_switch = (rest.trim() != "off").then(|| {
@@ -1645,6 +1656,14 @@ impl Client {
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
             st.voice_stop = next;
         }
+    }
+
+    pub fn open_voice_sheet(&self) {
+        self.shared.lock().expect("ui state").voice_sheet = true;
+    }
+
+    pub fn close_voice_sheet(&self) {
+        self.shared.lock().expect("ui state").voice_sheet = false;
     }
 
     pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
@@ -4961,7 +4980,10 @@ impl Render for Client {
 
         let voice_panel = voice_view::panel(
             &view,
+            view.open.as_deref(),
             gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32,
+            voice_view::PANEL_HEIGHT,
+            true,
             cx,
         );
         // Only where there is a panel to resize.
@@ -5100,6 +5122,8 @@ impl Render for Client {
             // Decline in testing (GRYT-1759).
             // The marks span the whole middle, so they are drawn here
             // rather than by the zero-width grip.
+            .children(mobile_sheet::button(&view, cx))
+            .children(mobile_sheet::voice_sheet(&view, cx))
             .children(voice_grip::marks(&view, cx))
             .children(toasts::stack(&view, cx))
             .children(call_capsule::card(&view, cx))
