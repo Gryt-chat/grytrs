@@ -51,6 +51,7 @@ mod states;
 mod poll_dialog;
 mod previews;
 mod scope_picker;
+mod server_overview;
 mod server_settings;
 mod sidebar_edit;
 mod sidebar_menu;
@@ -335,6 +336,10 @@ pub struct Shared {
     /// all. A server that predates permissions sends none, and that is not
     /// the same as an empty one.
     pub permissions_known: bool,
+    /// `ServerOverviewTab`'s form. The real one loads it from the server's
+    /// `server:settings` reply; this port fills what the connection already
+    /// knows and takes the rest from the debug socket.
+    pub overview: Overview,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
@@ -617,6 +622,33 @@ pub struct ContextMenu {
     /// The picture that was right-clicked. Without one the menu has no media
     /// half, which is what `media &&` does there.
     pub file: Option<String>,
+}
+
+/// What `ServerOverviewTab` edits. `media` and `external_emojis` are
+/// `Option` because an older server sends neither, and the sections they
+/// belong to are absent rather than empty when it does not.
+#[derive(Clone, Default)]
+pub struct Overview {
+    pub display_name: String,
+    pub description: String,
+    pub avatar_max_mb: String,
+    pub upload_max_mb: String,
+    pub emoji_max_mb: String,
+    pub profanity: gryt_core::server_overview::Profanity,
+    pub censor: gryt_core::server_overview::CensorStyle,
+    pub sensitivity: gryt_core::server_overview::Sensitivity,
+    pub join: gryt_core::server_overview::JoinPolicy,
+    pub system_channel: Option<String>,
+    pub spam_filter: bool,
+    pub lan_open: bool,
+    pub discoverable: bool,
+    pub video_profiles: bool,
+    /// `(checked, video)`: what this host can do with uploads.
+    pub media: Option<(bool, bool)>,
+    pub external_emojis: Option<bool>,
+    pub uploading_icon: bool,
+    pub clearing_icon: bool,
+    pub saving: bool,
 }
 
 #[derive(Clone)]
@@ -954,6 +986,32 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Overview(rest) => {
+                    use gryt_core::server_overview as so;
+                    let mut st = self.shared.lock().expect("ui state");
+                    let o = &mut st.overview;
+                    match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        ["media", checked, video] => {
+                            o.media = Some((checked != "off", video != "off"));
+                        }
+                        ["media", "absent"] => o.media = None,
+                        ["emoji", "absent"] => o.external_emojis = None,
+                        ["emoji", on] => o.external_emojis = Some(on != "off"),
+                        ["join", which] => o.join = so::JoinPolicy::parse(which),
+                        ["profanity", mode] => o.profanity = so::Profanity::parse(mode),
+                        ["censor", style] => o.censor = so::CensorStyle::parse(style),
+                        ["sensitivity", level] => {
+                            o.sensitivity = so::Sensitivity::parse(level)
+                        }
+                        ["limits", a, u, e] => {
+                            o.avatar_max_mb = a.to_string();
+                            o.upload_max_mb = u.to_string();
+                            o.emoji_max_mb = e.to_string();
+                        }
+                        ["saving"] => o.saving = !o.saving,
+                        _ => println!("overview usage: media|emoji|join|profanity|censor|sensitivity|limits|saving"),
+                    }
+                }
                 R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["close"] => self.close_server_settings(),
                     // The permission list this connection holds, so every
@@ -2586,6 +2644,22 @@ impl Client {
     pub fn set_server_settings_tab(&self, tab: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_tab = tab.to_string();
+    }
+
+    /// Every switch saves on change there, and flips back where the server
+    /// refuses. Nothing is sent here: `server:settings:update` is the
+    /// Overview tab's own row and this draws the form.
+    pub fn toggle_overview(&self, which: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let o = &mut st.overview;
+        match which {
+            "ov-video" => o.video_profiles = !o.video_profiles,
+            "ov-emoji" => o.external_emojis = Some(!o.external_emojis.unwrap_or(false)),
+            "ov-spam" => o.spam_filter = !o.spam_filter,
+            "ov-lan" => o.lan_open = !o.lan_open,
+            "ov-discoverable" => o.discoverable = !o.discoverable,
+            other => println!("overview unknown switch: {other}"),
+        }
     }
 
     pub fn toggle_filtered(&self) {
@@ -6560,6 +6634,15 @@ fn spawn_session(
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions_known = info.permissions.is_some();
+                                // The form starts from what the handshake
+                                // already said, so it is not blank before
+                                // `server:settings` answers.
+                                if st.overview.display_name.is_empty() {
+                                    st.overview.display_name = info.name.clone();
+                                    st.overview.description = info.description.clone();
+                                    st.overview.discoverable = true;
+                                    st.overview.spam_filter = true;
+                                }
                                 st.permissions =
                                     info.permissions.clone().unwrap_or_default();
                                 st.version = info.version.clone();

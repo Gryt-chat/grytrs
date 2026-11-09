@@ -51,6 +51,7 @@ pub enum Request {
     FriendStep(String),
     Group(String),
     Settings(String),
+    Overview(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -227,6 +228,15 @@ fn snapshot(st: &Shared) -> Value {
             json!({ "host": h, "id": i, "action": s.action, "label": s.label })
         }),
         "friendRequestOpen": st.friend_request_open.as_ref().map(|(h, i)| format!("{h}/{i}")),
+        "overview": json!({
+            "join": st.overview.join.as_str(),
+            "profanity": st.overview.profanity.as_str(),
+            "censor": st.overview.censor.as_str(),
+            "sensitivity": st.overview.sensitivity.as_str(),
+            "spamFilter": st.overview.spam_filter,
+            "media": st.overview.media.map(|(c, v)| format!("checked={c} video={v}")),
+            "externalEmojis": st.overview.external_emojis,
+        }),
         "serverSettings": json!({
             "open": st.server_settings_open,
             "tab": st.server_settings_tab,
@@ -463,6 +473,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "group" => send(Request::Group(rest.trim().into())),
         // settings [tab] | settings close | settings perms <names...>
         "settings" => send(Request::Settings(rest.trim().into())),
+        // overview media <checked> <video> | overview emoji on|off|absent
+        // | overview join invite|request|open | overview profanity <mode>
+        // | overview limits <avatar> <upload> <emoji> | overview saving
+        "overview" => send(Request::Overview(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

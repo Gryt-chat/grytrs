@@ -44,6 +44,7 @@ pub mod scope;
 pub mod security_notices;
 pub mod speaking;
 pub mod sidebar;
+pub mod server_overview;
 pub mod server_settings;
 pub mod session;
 pub mod sfu;
