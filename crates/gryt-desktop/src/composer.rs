@@ -656,6 +656,16 @@ impl Composer {
 
     /// Loads text into the field and puts the cursor at the end, which is what
     /// starting an edit does.
+    /// The same without a window, for a field whose text the owner is
+    /// keeping in step with a list rather than typing into.
+    pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.content = text.into();
+        let end = self.content.len();
+        self.selected_range = end..end;
+        self.marked_range = None;
+        cx.notify();
+    }
+
     pub fn set_text(
         &mut self,
         text: impl Into<SharedString>,

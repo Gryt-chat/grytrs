@@ -103,3 +103,31 @@ side is reworded.
 port listens to it yet: it refetches after its own writes, so somebody else's
 change doesn't reach it until the list is asked for again. One socket event
 away from being right.
+
+## Uploading confirms the AVIF wall, from the other side
+
+Three PNGs went up through `/api/emojis/stage` and came back as
+`image/avif` — 1695, 1047 and 1769 bytes. The ones already on the dev server
+were WebP only because I wrote them to disk by hand.
+
+So in a Rust client with no AVIF decoder, every emoji somebody uploads
+normally is a blank box, while the handful written around the route draw
+fine. The picker and the list look right and are empty where it counts.
+
+## Staging answers with a job, not an emoji
+
+`POST /api/emojis/stage` returns `{jobs: [{ok, job_id, name}]}` and the
+conversion happens after. So a client that refetches the list the moment the
+POST returns gets the list from before its own upload.
+
+That is what `server:emojis:updated` is for, and without listening to it the
+list sits one refresh behind its own writes. Not a Gryt bug — the event is
+there and the web client uses it — but it is the thing that makes a
+naive port look broken.
+
+## `Retry-After` is passed up so an import can ride out its own limit
+
+`stageEmojiViaXhr` reads the header, clamps it to 60 seconds, and
+`uploadOne` waits that long and tries twice more on a 429. Its comment says
+why: a pack of any size meets the write limit partway through, and failing
+the emoji would lose it.

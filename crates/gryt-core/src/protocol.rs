@@ -28,6 +28,8 @@ pub mod events {
 
     pub const CHAT_HISTORY: &str = "chat:history";
     pub const POLL_UPDATED: &str = "poll:updated";
+    /// Broadcast after every emoji upload, rename and delete.
+    pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
     pub const CHAT_REACTION: &str = "chat:reaction";

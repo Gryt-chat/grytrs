@@ -70,9 +70,27 @@ the size of the job is written down rather than discovered.
       and emoji.gg importers want a file picker and a multipart body, which is
       its own row. Neither is the toast; errors go to stderr and the rename box
       shows its own line.
-- [ ] `ServerEmojisTab` — the upload half: a drop zone, the staging list with
-      a name per file, and the BetterTTV and emoji.gg importers. Wants a file
-      picker, a multipart body and the progress socket.
+- [x] `ServerEmojisTab` — the upload half. "Choose files" is GPUI's own
+      `prompt_for_paths`, and each pick becomes a row: a 32px preview read off
+      disk, the derived shortcode in an editable field, the error and warning
+      lines, and the two buttons. Then Clear all and Upload all (n). The POST
+      is a real `multipart/form-data` to `/api/emojis/stage`, written out in
+      `http.rs` rather than pulled in, and the bar over the picture is driven
+      by how much of the body has actually gone out.
+      `server:emojis:updated` is wired at the same time, so the list below
+      catches up when the server finishes converting — without it the list
+      sat one refresh behind, because staging answers with a job rather than
+      an emoji.
+      Four gaps: a zip is refused rather than unpacked (`extractImagesFromZip`
+      is fflate there, and an unzip is not a thing to write by hand for this);
+      a batch goes one at a time rather than six at once; there is no toast,
+      so a refusal goes to stderr; and the processing queue card wants
+      `server:emojiQueue:state`, which is a row of its own below.
+- [ ] the emoji processing queue card — `server:emojiQueue:get` and
+      `server:emojiQueue:state`, and the amber box that counts what is still
+      converting. Needs those two on the session first.
+- [ ] `EmoteImport` — the BetterTTV and emoji.gg importers, which are their
+      own component and their own two routes.
 - [x] the picker's own search box. The composer grew a `Role`, so the same
       text handling draws `@gryt/ui`'s `TextField` as well as the chat editor.
       It takes the caret as the picker opens, which is `autoFocusSearch`.

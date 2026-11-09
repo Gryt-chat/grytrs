@@ -15,6 +15,7 @@ mod ui;
 mod voice_layout;
 mod custom_emoji;
 mod emoji_list;
+mod emoji_upload;
 mod embeds;
 mod debug;
 mod doctor;
@@ -191,6 +192,11 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `useEmojiUpload`: the files picked but not sent, whether one is going
+    /// out, and what the last selection left behind.
+    pub pending_emojis: Vec<emoji_upload::Pending>,
+    pub uploading: bool,
+    pub emoji_skipped: Option<String>,
     /// `EmojiList`: the emoji being renamed, what the box last refused, and
     /// what the trash button asked about.
     pub emoji_editing: Option<String>,
@@ -403,6 +409,9 @@ struct Client {
     /// `EmojiList`'s rename box. One for whichever row is being renamed,
     /// since only one ever is.
     emoji_name: gpui::Entity<composer::Composer>,
+    /// A name field per pending upload row, made up front for the same reason
+    /// the poll's option fields are.
+    emoji_names: Vec<gpui::Entity<composer::Composer>>,
     /// `PollDialog`'s fields. Ten option fields exist from the start and the
     /// dialog draws as many as it needs, because a GPUI entity is made once
     /// and lives with the window rather than appearing with a row.
@@ -560,6 +569,28 @@ impl Client {
                         "yes" => self.run_emoji_confirm(cx),
                         "no" => self.shared.lock().expect("ui state").emoji_confirm = None,
                         "edit" => self.start_renaming(rest, window, cx),
+                        // The picker is a platform dialog, so this is how the
+                        // rest of the upload box gets exercised.
+                        "pick" => {
+                            let paths = rest
+                                .split(',')
+                                .filter(|p| !p.is_empty())
+                                .map(std::path::PathBuf::from)
+                                .collect();
+                            self.take_emoji_files(paths, cx);
+                        }
+                        "send" => {
+                            let at: usize = rest.trim().parse().unwrap_or(0);
+                            let id = {
+                                let st = self.shared.lock().expect("ui state");
+                                st.pending_emojis.get(at).map(|p| p.id)
+                            };
+                            if let Some(id) = id {
+                                self.upload_emoji(id, false, cx);
+                            }
+                        }
+                        "sendall" => self.upload_all_emoji(cx),
+                        "clear" => self.clear_pending(window, cx),
                         // What the field's own Enter and Escape post.
                         "save" => {
                             if let Some((from, to)) = rest.split_once(' ') {
@@ -969,6 +1000,214 @@ impl Client {
         });
     }
 
+    /// "Choose files". `prompt_for_paths` is the platform picker, and what
+    /// comes back is paths rather than file handles, so the bytes are read
+    /// when one goes out rather than now.
+    pub fn choose_emoji_files(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| this.take_emoji_files(paths, cx));
+        })
+        .detach();
+    }
+
+    /// `handleFileSelect`: sort what was picked, say what was dropped, and
+    /// add the rest.
+    pub fn take_emoji_files(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let sized: Vec<(String, u64)> = paths
+            .iter()
+            .map(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                (name, size)
+            })
+            .collect();
+        let max = gryt_core::emoji_files::DEFAULT_MAX_EMOJI_BYTES;
+        let (taken, skipped) = gryt_core::emoji_files::sort_selection(&sized, max);
+        let mut st = self.shared.lock().expect("ui state");
+        st.emoji_skipped = skipped.line();
+        let existing: Vec<String> = custom_emoji::cache()
+            .get(&st.http_base())
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        for path in paths {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            if !taken.contains(&name) || st.pending_emojis.len() >= emoji_upload::ROWS {
+                continue;
+            }
+            if let Some(item) = emoji_upload::Pending::new(path) {
+                st.pending_emojis.push(item);
+            }
+        }
+        emoji_upload::settle(&mut st.pending_emojis, &existing);
+        let names: Vec<String> = st.pending_emojis.iter().map(|p| p.name.clone()).collect();
+        drop(st);
+        self.sync_emoji_fields(&names, cx);
+        cx.notify();
+    }
+
+    /// The fields follow the list, since a row and its field are not made
+    /// together here the way they are in React.
+    fn sync_emoji_fields(&mut self, names: &[String], cx: &mut Context<Self>) {
+        let fields = self.emoji_names.clone();
+        for (field, name) in fields.iter().zip(names) {
+            let name = name.clone();
+            field.update(cx, |f, cx| f.set_text_quietly(name, cx));
+        }
+    }
+
+    /// `updatePendingName` runs on every keystroke there. Here the field owns
+    /// the text and this reads it back before anything that uses the names.
+    fn read_emoji_fields(&mut self, cx: &mut Context<Self>) {
+        let texts: Vec<String> = self
+            .emoji_names
+            .iter()
+            .map(|f| f.read(cx).text().to_string())
+            .collect();
+        let mut st = self.shared.lock().expect("ui state");
+        let existing: Vec<String> = custom_emoji::cache()
+            .get(&st.http_base())
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        for (item, text) in st.pending_emojis.iter_mut().zip(&texts) {
+            // `replace(/[^A-Za-z0-9_]/g, "")` as it is typed.
+            item.name = text
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+        }
+        emoji_upload::settle(&mut st.pending_emojis, &existing);
+    }
+
+    pub fn remove_pending(&mut self, id: u64, _window: &mut Window, cx: &mut Context<Self>) {
+        self.read_emoji_fields(cx);
+        self.drop_pending(id, cx);
+        cx.notify();
+    }
+
+    /// Take one row out and put the rest back in step, which both the trash
+    /// button and a landed upload want.
+    fn drop_pending(&mut self, id: u64, cx: &mut Context<Self>) {
+        let names = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(at) = st.pending_emojis.iter().position(|p| p.id == id) else {
+                return;
+            };
+            st.pending_emojis.remove(at);
+            let existing: Vec<String> = custom_emoji::cache()
+                .get(&st.http_base())
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            emoji_upload::settle(&mut st.pending_emojis, &existing);
+            st.pending_emojis.iter().map(|p| p.name.clone()).collect::<Vec<_>>()
+        };
+        self.sync_emoji_fields(&names, cx);
+    }
+
+    pub fn clear_pending(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.pending_emojis.clear();
+            st.emoji_skipped = None;
+        }
+        self.sync_emoji_fields(&[], cx);
+        cx.notify();
+    }
+
+    /// `handleUploadAll`. There it runs six at once; here it is one after
+    /// another, which the batch flag on `upload_emoji` carries. The server
+    /// rate-limits writes either way, and this is the half that waits it out
+    /// without six threads racing over the same list.
+    pub fn upload_all_emoji(&mut self, cx: &mut Context<Self>) {
+        self.read_emoji_fields(cx);
+        let next = {
+            let st = self.shared.lock().expect("ui state");
+            emoji_upload::next_to_send(&st.pending_emojis)
+        };
+        if let Some(id) = next {
+            self.upload_emoji(id, true, cx);
+        }
+    }
+
+    /// `uploadOne` through `stageEmojiViaXhr`: a multipart POST to
+    /// `/api/emojis/stage`, which answers with a job rather than an emoji.
+    /// A row that lands leaves the list, which is what it does there.
+    pub fn upload_emoji(&mut self, id: u64, batch: bool, cx: &mut Context<Self>) {
+        self.read_emoji_fields(cx);
+        let (path, filename, name, base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(item) = st.pending_emojis.iter_mut().find(|p| p.id == id) else {
+                return;
+            };
+            if item.check.error.is_some() {
+                return;
+            }
+            item.status = emoji_upload::Status::Uploading;
+            item.progress = 0;
+            let out = (
+                item.path.clone(),
+                item.filename.clone(),
+                item.name.clone(),
+                st.http_base(),
+                st.token.clone(),
+            );
+            st.uploading = true;
+            out
+        };
+
+        let shared = self.shared.clone();
+        let (done, wait) = tokio::sync::oneshot::channel::<bool>();
+        std::thread::spawn(move || {
+            let ok = emoji_upload::stage_one(&shared, id, &path, &filename, &name, &base, &token);
+            let mut st = shared.lock().expect("ui state");
+            if let Some(item) = st.pending_emojis.iter_mut().find(|p| p.id == id) {
+                item.status = if ok {
+                    emoji_upload::Status::Done
+                } else {
+                    emoji_upload::Status::Error
+                };
+                item.progress = if ok { 100 } else { 0 };
+            }
+            st.uploading = false;
+            drop(st);
+            if ok {
+                custom_emoji::cache().refresh(&base);
+            }
+            let _ = done.send(ok);
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(ok) = wait.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                if ok {
+                    this.drop_pending(id, cx);
+                }
+                if batch {
+                    let next = {
+                        let st = this.shared.lock().expect("ui state");
+                        emoji_upload::next_to_send(&st.pending_emojis)
+                    };
+                    if let Some(next) = next {
+                        this.upload_emoji(next, true, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// `startEditing`: the box opens holding the name it is about.
     pub fn start_renaming(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         {
@@ -1088,8 +1327,8 @@ impl Client {
                 }
             };
             let bearer = (!token.is_empty()).then_some(token.as_str());
-            let sent = body.as_deref().map(str::as_bytes);
-            match rt.block_on(gryt_core::http::send(method, &url, 64 * 1024, bearer, sent)) {
+            let sent = body.as_deref().map(|b| gryt_core::http::Body::json(b.as_bytes()));
+            match rt.block_on(gryt_core::http::send(method, &url, 64 * 1024, bearer, sent.as_ref())) {
                 Ok(r) if (200..300).contains(&r.status) => custom_emoji::cache().refresh(&base),
                 Ok(r) => eprintln!(
                     "emoji    {method} {url} answered {} {}",
@@ -2872,6 +3111,13 @@ fn spawn_session(
                                 })
                                 .collect();
                         }
+                        // `onEmojisUpdated`: the list moved for somebody, so
+                        // drop what is held and let the next frame ask again.
+                        Event::EmojisUpdated => {
+                            // `st` is already held here, so this reads it
+                            // rather than locking again.
+                            custom_emoji::cache().refresh(&st.http_base());
+                        }
                         Event::PollUpdated(u) => {
                             // The server sends the poll rather than the whole
                             // message, so this patches the row it is about.
@@ -3105,6 +3351,12 @@ fn main() {
                 });
                 let emoji_name =
                     cx.new(|cx| composer::Composer::bare(cx, target.clone(), "name"));
+                let emoji_names: Vec<_> = (0..emoji_upload::ROWS)
+                    .map(|_| {
+                        let target = target.clone();
+                        cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
+                    })
+                    .collect();
                 let poll_question = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What are we playing Friday?")
                 });
@@ -3141,6 +3393,7 @@ fn main() {
                     composer,
                     emoji_search,
                     emoji_name,
+                    emoji_names,
                     poll_question,
                     poll_options,
                     // The helper's own defaults, so the panel shows what the

@@ -220,14 +220,9 @@ pub fn pane(
     }
 
     div()
-        .id("emoji-list")
         .flex()
         .flex_col()
         .gap_2()
-        .flex_1()
-        .min_h(px(0.0))
-        .p_3()
-        .overflow_y_scroll()
         .child(head)
         .children(list.is_empty().then(|| {
             div()

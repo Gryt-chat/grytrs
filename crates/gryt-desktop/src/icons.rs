@@ -105,6 +105,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/text-strikethrough-bold.svg", include_bytes!("../assets/icons/text-strikethrough-bold.svg")),
     ("icons/trash-simple-bold.svg", include_bytes!("../assets/icons/trash-simple-bold.svg")),
     ("icons/trash-simple-fill.svg", include_bytes!("../assets/icons/trash-simple-fill.svg")),
+    ("icons/upload-simple-fill.svg", include_bytes!("../assets/icons/upload-simple-fill.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
     ("icons/users-bold.svg", include_bytes!("../assets/icons/users-bold.svg")),
     ("icons/warning-circle-fill.svg", include_bytes!("../assets/icons/warning-circle-fill.svg")),
@@ -205,6 +206,7 @@ pub const TEXT_ITALIC_BOLD: &str = "icons/text-italic-bold.svg";
 pub const TEXT_STRIKETHROUGH_BOLD: &str = "icons/text-strikethrough-bold.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
+pub const UPLOAD_SIMPLE_FILL: &str = "icons/upload-simple-fill.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
 pub const WARNING_CIRCLE_FILL: &str = "icons/warning-circle-fill.svg";

@@ -374,6 +374,10 @@ async fn main() {
             );
             true
         }
+        Event::EmojisUpdated => {
+            println!("emoji    the server list changed");
+            true
+        }
         Event::PollUpdated(u) => {
             println!(
                 "poll     {} now {} vote{}",
