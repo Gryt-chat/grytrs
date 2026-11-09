@@ -3940,7 +3940,10 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Emoji> {
         }
     }
     matches.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(b.1.name)));
-    matches.truncate(limit);
+    // `limit > 0` is the cap there, so zero means everything.
+    if limit > 0 {
+        matches.truncate(limit);
+    }
     matches.into_iter().map(|(_, item)| item).collect()
 }
 
@@ -4008,6 +4011,16 @@ mod tests {
     #[test]
     fn a_tag_still_matches_when_nothing_in_the_name_does() {
         assert!(!autocomplete("lol", 10).is_empty());
+    }
+
+    #[test]
+    fn a_limit_of_zero_is_no_limit() {
+        // `limit > 0` is the cap in emojiData.ts, so zero returns everything.
+        // Truncating to zero instead is what made the picker's search say
+        // "0 results" for a query with hits.
+        assert!(search("cat", 0).len() > 5);
+        assert_eq!(search("cat", 3).len(), 3);
+        assert!(autocomplete("cat", 0).len() > 5);
     }
 
     #[test]

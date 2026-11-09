@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
+    AnyElement,
     actions, div, fill, point, prelude::*, px, relative, rgb, rgba, size, App, Bounds,
     ClipboardItem, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
@@ -78,7 +79,19 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+/// What this field is. The text handling is the same either way; what
+/// differs is the chrome around it and what Enter and Escape mean.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// `ChatEditor`: the plus button, the send button, the shortcode list.
+    Composer,
+    /// `@gryt/ui`'s `TextField`, which is what the emoji picker searches
+    /// with. No buttons, no suggestions, and Enter does nothing.
+    Field,
+}
+
 pub struct Composer {
+    role: Role,
     pub focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
@@ -104,6 +117,37 @@ pub struct Composer {
 }
 
 impl Composer {
+    /// A plain field. `target` is still wanted, because the text handling
+    /// shares one struct and the composer's half reads it.
+    pub fn field(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::new(cx, target);
+        it.role = Role::Field;
+        it.placeholder = placeholder.into();
+        it
+    }
+
+    /// Empties it, which is what opening and closing the picker does to its
+    /// search box.
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.is_empty() {
+            return;
+        }
+        self.content = "".into();
+        self.selected_range = 0..0;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// What is in the field, for whoever owns it.
+    pub fn text(&self) -> &str {
+        &self.content
+    }
+
     pub fn new(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
@@ -115,6 +159,7 @@ impl Composer {
             last_layout: None,
             last_bounds: None,
             target,
+            role: Role::Composer,
             typing_sent: None,
             suggestion: (String::new(), 0),
             dismissed: None,
@@ -123,6 +168,9 @@ impl Composer {
 
     /// `emojiQueryAt` over the field, unless Escape has closed this one.
     pub fn emoji_query(&self) -> Option<gryt_core::emoji_query::Query> {
+        if self.role != Role::Composer {
+            return None;
+        }
         let q = gryt_core::emoji_query::query_at(&self.content, self.cursor())?;
         if self.dismissed.as_deref() == Some(q.name.as_str()) {
             return None;
@@ -222,6 +270,10 @@ impl Composer {
     /// while the search panel is up, an edit while a message is being
     /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        // A plain field submits nothing: whoever owns it reads the text.
+        if self.role == Role::Field {
+            return;
+        }
         // The suggestion list takes Enter while it is up, which is what the
         // real one does by stopping the event before the editor sees it.
         if !self.suggestions().is_empty() {
@@ -275,6 +327,14 @@ impl Composer {
     /// Escape drops whatever is being composed. With nothing being composed it
     /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.role == Role::Field {
+            self.content = "".into();
+            self.selected_range = 0..0;
+            self.marked_range = None;
+            window.notify_text_input_changed(&self.focus_handle);
+            cx.notify();
+            return;
+        }
         // Same order as there: the suggestions close first and nothing else
         // sees the key.
         if let Some(q) = self.emoji_query() {
@@ -838,10 +898,62 @@ impl Render for Composer {
     /// `--gryt-neutral-2` field at 22px radius with a 1px `--gryt-neutral-6`
     /// border that turns `--gryt-accent-8` on focus, and a 34px round send
     /// button inside it at the end.
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.focus_handle.clone();
         let has_focus = self.focus_handle.is_focused(window);
         let empty = self.content.trim().is_empty();
+        if self.role == Role::Field {
+            let focused = focused.clone();
+            // `TextField` at `h-10 pl-9 pr-3 text-[15px]` on
+            // `--gryt-surface-raised` at `--gryt-radius-field`, with the
+            // magnifier where the left padding leaves room for it.
+            return div()
+                .key_context("GrytComposer")
+                .track_focus(&self.focus_handle)
+                .cursor(CursorStyle::IBeam)
+                .on_action(cx.listener(Self::submit))
+                .on_action(cx.listener(Self::cancel))
+                .on_action(cx.listener(Self::backspace))
+                .on_action(cx.listener(Self::delete))
+                .on_action(cx.listener(Self::left))
+                .on_action(cx.listener(Self::right))
+                .on_action(cx.listener(Self::select_left))
+                .on_action(cx.listener(Self::select_right))
+                .on_action(cx.listener(Self::select_all))
+                .on_action(cx.listener(Self::home))
+                .on_action(cx.listener(Self::end))
+                .on_action(cx.listener(Self::copy))
+                .on_action(cx.listener(Self::cut))
+                .on_action(cx.listener(Self::paste))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
+                )
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(40.0))
+                .w_full()
+                .pl(px(10.0))
+                .pr_3()
+                .rounded(px(t::RADIUS_FIELD))
+                .bg(rgb(t::SURFACE_RAISED))
+                .border_1()
+                .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
+                .child(crate::icons::icon(
+                    crate::icons::MAGNIFYING_GLASS_BOLD,
+                    17.0,
+                    t::MUTED,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(15.0))
+                        .child(Line { composer: cx.entity() }),
+                )
+                .into_any_element();
+        }
         div()
             .flex()
             .items_end()
@@ -956,5 +1068,6 @@ impl Render for Composer {
                             ),
                     ),
             )
+            .into_any_element()
     }
 }

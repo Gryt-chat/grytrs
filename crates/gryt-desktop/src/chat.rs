@@ -666,10 +666,62 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement
 /// The catalogue is `emoji.rs`, generated from the same `gemoji` dataset the
 /// TypeScript imports, so this offers the same 1870 in the same nine groups
 /// rather than a hand-picked few.
-fn picker(message_id: &str, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+/// One cell in the picker's grid: 44px square at the pill radius, a 28px
+/// glyph, and the reaction it sends.
+fn emoji_cell(
+    n: usize,
+    item: &'static crate::emoji::Emoji,
+    message: &str,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let src = item.emoji.to_string();
+    let on = message.to_string();
+    div()
+        .id(("emoji", n as u64))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(44.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        .child(div().text_size(px(28.0)).child(src.clone()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                this.react(&on, &src);
+                this.toggle_picker("", window, cx);
+                cx.notify();
+            }),
+        )
+}
+
+fn picker(
+    message_id: &str,
+    view: &Shared,
+    search: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let id = message_id.to_string();
     let active = view.picker_group.min(crate::emoji::GROUPS.len().saturating_sub(1));
     let group = &crate::emoji::GROUPS[active];
+    // `filterEmojiItems`: with a query the grid is the hits under one
+    // heading, and the category rail stops deciding what is shown.
+    let query = search.read(cx).text().trim().to_string();
+    let searching = !query.is_empty();
+    let items: Vec<&'static crate::emoji::Emoji> = if searching {
+        crate::emoji::search(&query, 0)
+    } else {
+        group.items.iter().collect()
+    };
+    // One group called "Search results" while there is a query, which is what
+    // `visibleGroups` collapses to in `@gryt/ui`.
+    let heading = if searching {
+        "SEARCH RESULTS".to_string()
+    } else {
+        group.label.to_uppercase()
+    };
 
     div()
         .flex()
@@ -684,36 +736,15 @@ fn picker(message_id: &str, view: &Shared, cx: &mut Context<Client>) -> AnyEleme
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
         // The search field: `p-3` around a `h-10 pl-9 pr-3 text-[15px]`
-        // control on `--gryt-surface-raised` at `--gryt-radius-field`. It
-        // shows the query rather than taking it: this client has one text
-        // field and the composer is it.
+        // control on `--gryt-surface-raised` at `--gryt-radius-field`. The
+        // field is the composer's own text handling in `Role::Field`.
         .child(
             div()
                 .flex_none()
                 .p_3()
                 .border_b_1()
                 .border_color(rgb(t::BORDER))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .h(px(40.0))
-                        .pl(px(10.0))
-                        .pr_3()
-                        .w_full()
-                        .rounded(px(t::RADIUS_FIELD))
-                        .bg(rgb(t::SURFACE_RAISED))
-                        .border_1()
-                        .border_color(rgb(t::BORDER))
-                        .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 17.0, t::MUTED))
-                        .child(
-                            div()
-                                .text_size(px(15.0))
-                                .text_color(rgb(t::MUTED))
-                                .child("Search emoji"),
-                        ),
-                ),
+                .child(search.clone()),
         )
         .child(
             div()
@@ -781,35 +812,29 @@ fn picker(message_id: &str, view: &Shared, cx: &mut Context<Client>) -> AnyEleme
                                 .font_family(t::FONT_BODY_BOLD)
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::MUTED))
-                                .child(group.label.to_uppercase()),
+                                .child(heading),
                         )
-                        .children(group.items.chunks(8).enumerate().map(|(row, chunk)| {
+                        .children(items.is_empty().then(|| {
+                            // `emptyMessage`, in the same words.
                             div()
                                 .flex()
-                                .h(px(44.0))
-                                .children(chunk.iter().enumerate().map(|(col, item)| {
-                                    let src = item.emoji.to_string();
-                                    let on = id.clone();
-                                    div()
-                                        .id(("emoji", (row * 8 + col) as u64))
-                                        .flex()
-                                        .flex_none()
-                                        .items_center()
-                                        .justify_center()
-                                        .size(px(44.0))
-                                        .rounded(px(t::RADIUS_CONTROL))
-                                        .cursor_pointer()
-                                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-                                        .child(div().text_size(px(28.0)).child(src.clone()))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.react(&on, &src);
-                                                this.toggle_picker("");
-                                                cx.notify();
-                                            }),
-                                        )
-                                }))
+                                .h_full()
+                                .items_center()
+                                .justify_center()
+                                .p_6()
+                                .text_size(px(t::TEXT_SM))
+                                .text_color(rgb(t::MUTED))
+                                .child("No emoji found")
+                        }))
+                        .children(items.chunks(8).enumerate().map(|(row, chunk)| {
+                            let chunk: Vec<_> = chunk.to_vec();
+                            let id = id.clone();
+                            div().flex().h(px(44.0)).children(
+                                chunk
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(col, item)| emoji_cell(row * 8 + col, item, &id, cx)),
+                            )
                         })),
                 ),
         )
@@ -1151,6 +1176,7 @@ pub fn row(
     ix: usize,
     view: &Shared,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    search: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let Some(m) = view.messages.get(ix).cloned() else {
@@ -1281,8 +1307,8 @@ pub fn row(
                 .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.toggle_picker(&on);
+                    cx.listener(move |this, _, window, cx| {
+                        this.toggle_picker(&on, window, cx);
                         cx.notify();
                     }),
                 )
@@ -1430,7 +1456,7 @@ pub fn row(
         .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
         .children(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
-                .then(|| picker(&m.message_id, view, cx)),
+                .then(|| picker(&m.message_id, view, search, cx)),
         );
 
     let hovered = div()
@@ -2049,7 +2075,8 @@ pub fn pane(
                 cx.processor(|this, ix: usize, _window, cx| {
                     let view = this.shared.lock().expect("ui state").clone();
                     let actions = this.actions.clone();
-                    row(ix, &view, &actions, cx)
+                    let search = this.emoji_search.clone();
+                    row(ix, &view, &actions, &search, cx)
                 }),
             )
             .flex_1()
