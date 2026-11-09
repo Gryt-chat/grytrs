@@ -252,6 +252,7 @@ pub const ADD_SERVER: &str = "Add a server";
 pub const LOOK_AGAIN: &str = "Look again";
 pub const JOIN: &str = "Join";
 pub const JOINING: &str = "Joining";
+pub const USE_INVITE: &str = "Use an invite";
 
 /// The empty state's first line, counting what's left after the joined ones.
 pub fn nothing_new(hidden: usize) -> String {
