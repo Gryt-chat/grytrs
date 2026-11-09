@@ -222,6 +222,9 @@ pub struct ServerInfo {
     pub permission_catalogue: Vec<String>,
     #[serde(default)]
     pub role: String,
+    /// Every role held. An older server sends only `role`.
+    #[serde(default)]
+    pub role_ids: Option<Vec<String>>,
     /// What this server is running, which is what a security notice is
     /// checked against. Absent on one too old to say.
     #[serde(default)]
@@ -325,6 +328,14 @@ pub struct Channel {
     /// A forum channel's tag palette.
     #[serde(default, rename = "forumTags")]
     pub forum_tags: Vec<crate::forum_tags::Tag>,
+    /// This member's answers in this channel (GRYT-1416). Absent on an older
+    /// server, which sends only `canSend` and `canJoin`.
+    #[serde(default, rename = "myPermissions")]
+    pub my_permissions: Option<Vec<String>>,
+    #[serde(default, rename = "canSend")]
+    pub can_send: Option<bool>,
+    #[serde(default, rename = "canJoin")]
+    pub can_join: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

@@ -60,6 +60,7 @@ pub mod name_tags;
 pub mod polls;
 pub mod protocol;
 pub mod permission_labels;
+pub mod permissions;
 pub mod planets;
 pub mod planets_data;
 pub mod qr;
