@@ -32,30 +32,23 @@ pub const EMOJI: &[&str] = &[
     "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
 ];
 
-/// The picture if the server has one and it has arrived, the coloured initial
-/// otherwise. The first frame always draws the initial, because the fetch has
-/// only just been asked for.
+/// `getSenderAvatarUrl`. The picture and the look come from the member list
+/// first, since a message carries the avatar its sender had then.
 fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
-    let file = m
-        .sender_avatar_file_id
-        .clone()
-        .or_else(|| {
-            m.sender_id
-                .as_deref()
-                .and_then(|id| view.members.iter().find(|r| r.id == id))
-                .and_then(|r| r.avatar.clone())
-        })
-        .unwrap_or_default();
+    let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
+    let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
     let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
-    // The owl is drawn from the nickname, as `resolveAvatarSrc` does there.
-    let name = m
-        .sender_id
-        .as_deref()
-        .and_then(|id| view.members.iter().find(|r| r.id == id))
-        .map(|r| r.name.clone())
-        .or_else(|| m.sender_nickname.clone())
-        .unwrap_or_default();
-    crate::ui::avatar(&name, picture, size).into_any_element()
+    let name = member.map(|r| r.name.clone()).or_else(|| m.sender_nickname.clone()).unwrap_or_default();
+    // A generated face is wrong for something that isn't a person.
+    if m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:")) {
+        let frame = crate::ui::avatar_frame(size);
+        return match picture {
+            Some(image) => frame.child(gpui::img(image).size(px(size)).rounded(px(t::RADIUS_FULL))),
+            None => frame.child(t::initial(&name)),
+        }
+        .into_any_element();
+    }
+    crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size).into_any_element()
 }
 
 /// One Markdown block, at `MarkdownRenderer`'s own numbers.

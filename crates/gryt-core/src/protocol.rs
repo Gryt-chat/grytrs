@@ -376,6 +376,9 @@ pub struct Member {
     pub status: String,
     #[serde(rename = "avatarFileId", default)]
     pub avatar_file_id: Option<String>,
+    /// The owl they designed, as a worn code. It wins over the picture.
+    #[serde(rename = "avatarWorn", alias = "avatar_worn", default)]
+    pub avatar_worn: Option<String>,
     /// When they joined. Absent on an older server, which is what decides the
     /// order of the `#1`, `#2` tags on a shared name.
     #[serde(rename = "createdAt", alias = "created_at", default)]
@@ -1107,6 +1110,9 @@ mod tests {
         assert_eq!(m.server_user_id, "u1");
         assert_eq!(m.nickname, "Sivert");
         assert!(m.avatar_file_id.is_none());
+        assert!(m.avatar_worn.is_none());
+        let worn: Member = serde_json::from_value(json!({"serverUserId":"u2","avatarWorn":"bn----bibk--abaa"})).unwrap();
+        assert_eq!(worn.avatar_worn.as_deref(), Some("bn----bibk--abaa"));
     }
 }
 

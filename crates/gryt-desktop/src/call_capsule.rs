@@ -199,9 +199,8 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .border(px(2.0))
                                     .border_color(rgb(t::SURFACE));
                                 let _ = ix;
-                                match view
-                                    .avatar_url(&m.id)
-                                    .and_then(|url| images::cache().get(&url))
+                                match crate::owls::designed_for(&m.name, m.worn.as_deref())
+                                    .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
                                 {
                                     Some(image) => disc.child(img(image).size_full()),
                                     None => disc
