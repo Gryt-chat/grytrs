@@ -43,6 +43,7 @@ mod friend_button;
 mod dm_privacy;
 mod friends;
 mod group_dialog;
+mod group_face;
 mod forum_tags;
 mod images;
 mod notices;

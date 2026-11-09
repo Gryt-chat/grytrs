@@ -531,11 +531,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .flex_col()
                 .items_center()
                 .gap_2()
-                .child(
-                    // `GroupFace` is a grid of up to four and has its own
-                    // row; one disc stands in, as it does in the list.
-                    disc(view, &c.conversation_id, &named, GROUP_FACE),
-                )
+                .child(crate::group_face::face(view, c, GROUP_FACE))
                 .child(
                     div()
                         .text_size(px(20.0))
