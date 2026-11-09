@@ -1830,8 +1830,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `notify_prefs.rs` has the level as a toggle group. Under it, each
       server has its picture and a Default / Everything / Only mentions /
       Nothing select. Then come the channels and folders set differently.
-      A server the
-      ceiling beats says "Limited to mentions by your global level". A
+      A server the ceiling beats says "Limited to mentions by your global
+      level". A
       muted channel now drops its badge, and the rail leaves it out of both
       counts (GRYT-1465). 3 tests. `node scripts/gq.mjs notify global|
       server|channel|folder ...` sets levels. Checked by muting Random with
@@ -1839,8 +1839,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Blocked in part. Desktop notifications, the taskbar badge and the two
       sounds need OS notifications and sound playback the port doesn't
       have, so they're not drawn. The prefs live in memory. Gryt keeps them
-      in local storage. Nothing makes a noise yet, so the level
-      only changes what's drawn. The right-click level menu on a channel is
+      in local storage. Nothing makes a noise yet, so the level only
+      changes what's drawn. The right-click level menu on a channel is
       still to come with `NotificationLevelMenu`.
 - [ ] `serverPreferencesSettings`
 - [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
