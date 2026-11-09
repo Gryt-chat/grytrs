@@ -158,7 +158,7 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
         .gap_1()
         .children(hits.into_iter().map(|e| {
             let on = picked == Some(e.id);
-            let (id, tab) = (e.id, us::hit_tab(e));
+            let (id, tab, query_now) = (e.id, us::hit_tab(e), query.to_string());
             div()
                 .id(gpui::SharedString::from(format!("settings-hit-{}", e.id)))
                 .flex()
@@ -177,8 +177,95 @@ fn results(query: &str, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                     let mut st = this.shared.lock().expect("ui state");
                     st.user_settings = Some(tab.clone());
                     st.user_settings_picked = Some(id);
+                    st.user_settings_picked_query = Some(query_now.clone());
                     cx.notify();
                 }))
+        }))
+        .into_any_element()
+}
+
+/// `SettingsPicker`: the rail as one select, with each category's pages
+/// under its name, for a window too narrow to keep the rail beside the page.
+fn picker(active: &str, page: Option<&str>, open: bool, cx: &mut Context<Client>) -> AnyElement {
+    let chosen = us::picker_value(active, page);
+    let trigger = div()
+        .id("settings-picker")
+        .flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .min_h(px(36.0))
+        .px_3()
+        .rounded(px(t::RADIUS_FIELD))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(t::ACCENT_LIGHT)))
+        .text_size(px(t::TEXT_SM))
+        .child(div().flex().items_center().gap_2().child(icons::icon(glyph(active), 16.0, t::TEXT)).child(us::picker_label(active, page)))
+        .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.shared.lock().expect("ui state").user_settings_picker_open = !open;
+            cx.notify();
+        }));
+    let mut wrap = div().relative().w_full().child(trigger);
+    if open {
+        let mut list = div()
+            .id("settings-picker-popup")
+            .absolute()
+            .top_full()
+            .left_0()
+            .right_0()
+            .mt_1()
+            .flex()
+            .flex_col()
+            .max_h(px(384.0))
+            .p_1()
+            .overflow_y_scroll()
+            .rounded(px(t::RADIUS_POPUP))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg();
+        for d in us::DESTINATIONS.iter() {
+            if d.pages.is_empty() {
+                list = list.child(picker_row(d.value.to_string(), d.label, glyph(d.value), chosen == d.value, cx));
+                continue;
+            }
+            list = list.child(div().px_3().pt_2().pb_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(d.label));
+            for p in d.pages {
+                let value = format!("{}/{}", d.value, p.value);
+                let on = chosen == value;
+                list = list.child(picker_row(value, p.label, glyph(d.value), on, cx));
+            }
+        }
+        wrap = wrap.child(gpui::deferred(list));
+    }
+    wrap.into_any_element()
+}
+
+fn picker_row(value: String, label: &'static str, icon: &'static str, on: bool, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(gpui::SharedString::from(format!("picker-{value}")))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .cursor_pointer()
+        .when(on, |d| d.bg(rgb(t::SURFACE_RAISED)))
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .text_size(px(t::TEXT_SM))
+        .child(icons::icon(icon, 16.0, t::TEXT))
+        .child(label)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            st.user_settings = Some(value.clone());
+            st.user_settings_picker_open = false;
+            cx.notify();
         }))
         .into_any_element()
 }
@@ -230,15 +317,16 @@ pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_
                     cx.notify();
                 }))
         }));
-    let rail = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(RAIL))
-        .gap_2()
-        .min_h_0()
-        .child(field)
-        .child(
+    // `useRoomForSettingsRail`: below it the rail is a picker, and search
+    // results take the page's place until one is picked.
+    let fits = gryt_core::narrow_layout::has_room_for_settings_rail(view.window_width(), gryt_core::narrow_layout::USER_SETTINGS_CHROME);
+    let results_in_page = searching && !fits && view.user_settings_picked_query.as_deref() != Some(query.as_str());
+    let mut rail = div().flex().flex_col().flex_none().when(fits, |d| d.w(px(RAIL)).min_h_0()).gap_2().child(field);
+    if !fits && !results_in_page {
+        rail = rail.child(picker(active, active_page, view.user_settings_picker_open, cx));
+    }
+    if fits {
+        rail = rail.child(
             div()
                 .id("settings-rail")
                 .flex_1()
@@ -246,14 +334,13 @@ pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_
                 .overflow_y_scroll()
                 .child(if searching { results(&query, view.user_settings_picked, cx) } else { rail_list(active, active_page, cx) }),
         );
-    let body = div()
-        .flex()
-        .flex_1()
-        .min_h_0()
-        .min_w_0()
-        .gap_4()
-        .child(rail)
-        .child(div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(active, active_page)));
+    }
+    let content = if results_in_page {
+        div().id("settings-results").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(results(&query, view.user_settings_picked, cx))
+    } else {
+        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(active, active_page))
+    };
+    let body = div().flex().when(!fits, |d| d.flex_col()).flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content);
     let popup = div()
         .relative()
         .flex()

@@ -548,6 +548,10 @@ pub struct Shared {
     pub user_settings: Option<String>,
     /// The search hit last picked, which the results list marks.
     pub user_settings_picked: Option<&'static str>,
+    /// The query that hit was picked from. Picking hides the results in a
+    /// narrow window until the field changes.
+    pub user_settings_picked_query: Option<String>,
+    pub user_settings_picker_open: bool,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -628,6 +632,8 @@ pub struct Shared {
     /// What `narrow_layout` is asked about, so the narrow steps are
     /// reachable in a window this wide. `None` is the window's own width.
     pub pretend_width: Option<i64>,
+    /// The window's own width, written each frame.
+    pub real_width: Option<i64>,
     /// An admin's mute and deafen, which outrank your own. This client has
     /// no event for either; the state is here because the bar draws it.
     pub server_muted: bool,
@@ -786,7 +792,7 @@ impl Shared {
     /// client measures the window; this takes the override first so a wide
     /// window can still be driven through the narrow steps.
     pub fn window_width(&self) -> i64 {
-        self.pretend_width.unwrap_or(1282)
+        self.pretend_width.or(self.real_width).unwrap_or(1600)
     }
 
     /// The URL for a file on this server, or None before the server said what
@@ -1294,7 +1300,12 @@ impl Client {
                 R::Discovery => self.toggle_discovery(),
                 R::UserSettings(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
-                    st.user_settings = match rest.trim() {
+                    let (tab, open) = match rest.trim().strip_suffix(" open") {
+                        Some(tab) => (tab.trim(), true),
+                        None => (rest.trim(), false),
+                    };
+                    st.user_settings_picker_open = open;
+                    st.user_settings = match tab {
                         "off" => None,
                         "" => Some(String::new()),
                         tab => Some(tab.to_string()),
@@ -8660,6 +8671,13 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drain_debug(window, cx);
+        {
+            let w = f32::from(window.viewport_size().width).round() as i64;
+            let mut st = self.shared.lock().expect("ui state");
+            if st.real_width != Some(w) {
+                st.real_width = Some(w);
+            }
+        }
         self.tick();
 
         {

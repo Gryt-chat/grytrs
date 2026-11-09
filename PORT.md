@@ -1769,10 +1769,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the page and says it isn't ported. A hit lands on the page but has
       nothing to scroll to or highlight yet. Enter doesn't jump to the
       first hit. A category's pages open without the 180ms slide.
-- [ ] `settingsComponents` and `SettingsPicker`. The components come with
-      the first page that uses them. The picker replaces the rail in a
-      window too narrow for it.
-- [ ] account and profile: `accountSettings`, `profileSettings`, `cardSettings`,
+- [x] `SettingsPicker`, in `user_settings.rs`. Below
+      `useRoomForSettingsRail`'s width the rail becomes one select, with
+      each category's pages under its name and the category's icon on each.
+      Search results then take the page's place, until one is picked. The
+      port's `window_width()` now reads the real window each frame. It used
+      to fall back to a fixed 1282, so every narrow-layout check ran as if
+      the window were 1282 wide. 1 test.
+      `node scripts/gq.mjs width 650` with `usersettings account/security open`.
+      Checked the picker open on Security.
+      `settingsComponents` moves to the account and profile row below,
+      since nothing uses it until a page does.
+- [ ] account and profile: `settingsComponents`, `accountSettings`, `profileSettings`, `cardSettings`,
       `CardPresetTile`, `BannerCropDialog`, `localIdentitySection`,
       `messageKeySection`, `recoveryWords`, `ownDevicesSection`,
       `yourDevicesSettings`, `serverIdentitySettings`

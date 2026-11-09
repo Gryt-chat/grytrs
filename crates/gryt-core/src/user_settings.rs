@@ -179,6 +179,21 @@ pub fn search(query: &str) -> Vec<&'static Entry> {
     scored.into_iter().map(|(e, _)| e).collect()
 }
 
+/// The picker's value: `destination/page` for a category, the destination
+/// alone for a single page.
+pub fn picker_value(active: &str, page: Option<&str>) -> String {
+    match page {
+        Some(p) => format!("{active}/{p}"),
+        None => active.to_string(),
+    }
+}
+
+/// The picker's label for a value: the page's own name, or the destination's.
+pub fn picker_label(active: &str, page: Option<&str>) -> &'static str {
+    let Some(d) = DESTINATIONS.iter().find(|d| d.value == active) else { return "" };
+    page.and_then(|p| d.pages.iter().find(|x| x.value == p)).map(|p| p.label).unwrap_or(d.label)
+}
+
 /// Where a search hit lands: its destination, and its page when it has one.
 pub fn hit_tab(e: &Entry) -> String {
     match e.page {
@@ -201,6 +216,13 @@ mod tests {
         assert_eq!(resolve("account/nope"), ("account", Some("account")));
         assert_eq!(resolve("support"), ("support", None));
         assert_eq!(resolve("developer"), ("profile", None));
+    }
+
+    #[test]
+    fn the_picker_names_the_page() {
+        assert_eq!(picker_value("account", Some("security")), "account/security");
+        assert_eq!(picker_label("account", Some("security")), "Security");
+        assert_eq!(picker_label("support", None), "Support Gryt");
     }
 
     #[test]
