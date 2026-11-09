@@ -3631,7 +3631,7 @@ fn set_placeholder(
         voice_text_hidden: false,
         may_read,
         may_send,
-        wait_seconds: 0,
+        wait_seconds: view.rate_limited_until.map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32),
         channel_name: channel_name.as_deref(),
         dm: false,
         in_clear: false,
