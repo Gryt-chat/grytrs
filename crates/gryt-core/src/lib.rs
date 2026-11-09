@@ -57,6 +57,7 @@ pub mod session;
 pub mod sfu;
 pub mod socketio;
 pub mod transport;
+pub mod user_replace;
 pub mod voice_call;
 pub mod voice_grip;
 pub mod voice_lifecycle;

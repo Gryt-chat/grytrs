@@ -1287,7 +1287,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Three gaps. The fields draw their text, the role picker draws its
       current option with the menu its own row, and the expiry text is
       worked out when the tab draws rather than on its own minute clock.
-- [ ] `ServerUserReplaceTab` — 289 lines.
+- [x] `ServerUserReplaceTab` as `user_replace.rs` in Core and in the
+      client. It hands an existing membership to a different account, and
+      needs `replace_identity`.
+      Picking a member in the second field sends the wrong kind of id. The
+      field is "New Gryt User ID" and its hint says to pick a member, but a
+      pick fills it with that member's server user id. `MemberInfo` carries
+      no Gryt id at all. The server only checks that the new id is
+      non-empty, differs from the old one and isn't another member's Gryt
+      id, so a server user id passes. Going by the code, the target's
+      identity becomes a string no account holds, and if they own the
+      server, ownership moves to it too. The permission check here blocked
+      sending the real emit, so this comes from reading the code.
+      The copy says Keycloak throughout, which isn't true on a server with
+      its own identity service. Any `server:error` ends "Replacing…". The
+      member list refresh is redundant, because the server broadcasts it.
+      10 tests. `ui::with_bold` puts a bold stretch inside one `StyledText`
+      run, so the confirmation's name sits in its sentence.
+      Checked on the dev server: both dropdowns with real members and join
+      dates, Kari picked as the target, Jonas picked in the second field,
+      and the confirmation. See `findings/user-replace.md`.
+      One gap. The fields draw their text rather than taking the caret.
 - [ ] `ServerPermissionTemplatesTab` — 227 lines.
 - [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`

@@ -162,6 +162,24 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
 
 /// `Surface`: `rounded-(--gryt-radius-surface) border border-gryt-border p-4
 /// text-gryt-text`, on `bg-gryt-surface` unless elevated.
+/// A sentence with one bold stretch, as one text run so it wraps as a
+/// sentence. Bold is its own font family here, so the range gets
+/// `FONT_BODY_BOLD` as well as the weight, or it draws at normal weight.
+pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpui::StyledText {
+    let text = format!("{before}{bold}{after}");
+    let range = before.len()..before.len() + bold.len();
+    gpui::StyledText::new(text)
+        .with_highlights(vec![(
+            range.clone(),
+            gpui::HighlightStyle {
+                color: Some(rgb(bold_colour).into()),
+                font_weight: Some(gpui::FontWeight::BOLD),
+                ..Default::default()
+            },
+        )])
+        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_BOLD))])
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))
