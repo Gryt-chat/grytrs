@@ -3904,6 +3904,44 @@ pub fn shortcodes(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// How many there are, for the picker's footer.
+/// `isEmojiOnly` in `MarkdownRenderer`: nothing but emoji and shortcodes.
+/// Gryt tests `\p{Extended_Pictographic}`; this asks the catalogue, so a
+/// glyph it doesn't carry isn't counted.
+pub fn is_emoji_only(text: &str) -> bool {
+    use std::collections::HashSet;
+    use std::sync::OnceLock;
+    static CHARS: OnceLock<HashSet<char>> = OnceLock::new();
+    let chars = CHARS.get_or_init(|| {
+        GROUPS.iter().flat_map(|g| g.items.iter()).flat_map(|e| e.emoji.chars()).filter(|c| !c.is_ascii() && *c != '\u{20e3}').collect()
+    });
+    let mut rest = String::new();
+    let mut found = false;
+    // `:name:` counts as an emoji, known or not, the way the regex strips it.
+    let parts: Vec<&str> = text.split(':').collect();
+    let mut i = 0;
+    while i < parts.len() {
+        let p = parts[i];
+        let code = i > 0 && i + 1 < parts.len() && !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "_+-".contains(c));
+        if code {
+            found = true;
+            i += 1;
+            continue;
+        }
+        rest.push_str(p);
+        i += 1;
+    }
+    for c in rest.chars() {
+        if c.is_whitespace() || c == '\u{200d}' || c == '\u{fe0f}' || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c) {
+            continue;
+        }
+        if !chars.contains(&c) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 pub fn total() -> usize {
     GROUPS.iter().map(|g| g.items.len()).sum()
 }
@@ -4066,5 +4104,21 @@ mod tests {
     #[test]
     fn two_in_a_row_both_convert() {
         assert_eq!(shortcodes(":grinning::grinning:"), "\u{1f600}\u{1f600}");
+    }
+}
+
+#[cfg(test)]
+mod emoji_only_tests {
+    use super::is_emoji_only;
+
+    #[test]
+    fn emoji_and_shortcodes_only() {
+        assert!(is_emoji_only("\u{1f600}"));
+        assert!(is_emoji_only(" \u{1f600} \u{1f44d}\u{1f3fd} "));
+        assert!(is_emoji_only(":thumbsup: :party_parrot:"));
+        assert!(!is_emoji_only("hi \u{1f600}"));
+        assert!(!is_emoji_only("12:30"));
+        assert!(!is_emoji_only("123"));
+        assert!(!is_emoji_only(""));
     }
 }
