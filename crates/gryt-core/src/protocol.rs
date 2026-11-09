@@ -63,6 +63,10 @@ pub mod events {
     /// that points at it.
     pub const CHANNEL_UPSERT: &str = "server:channels:upsert";
     pub const SIDEBAR_ITEM_UPSERT: &str = "server:sidebar:item:upsert";
+    /// `read:set` wants a conversation; with none the server returns without
+    /// writing. `mentions:seen` reads an empty payload as all of them.
+    pub const READ_SET: &str = "read:set";
+    pub const MENTIONS_SEEN: &str = "mentions:seen";
     pub const EMOJI_QUEUE_GET: &str = "server:emojiQueue:get";
     pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";

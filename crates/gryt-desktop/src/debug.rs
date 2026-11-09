@@ -34,6 +34,9 @@ pub enum Request {
     Embed(String),
     Emote(String),
     Fold(String),
+    RowMenu(String),
+    MarkRead(String),
+    Hide(String),
     NewChannel(String),
     Create(String),
     Sidebar(String),
@@ -140,6 +143,23 @@ fn snapshot(st: &Shared) -> Value {
             "avatar": m.avatar, "activity": m.activity,
             "game": m.game.as_ref().map(|g| g.name.clone()),
         })).collect::<Vec<_>>(),
+        // Flat as the server stores them. A script that wants the row menu
+        // needs the item id, which is not the channel id once a server sends
+        // a sidebar of its own.
+        "sidebar": st.sidebar.iter().map(|i| json!({
+            "id": i.id, "kind": format!("{:?}", i.kind),
+            "channelId": i.channel_id, "label": i.label,
+            "parentItemId": i.parent_item_id,
+        })).collect::<Vec<_>>(),
+        "toasts": st.toasts.iter().map(|t| json!({
+            "id": t.id, "text": t.text,
+            "action": t.action.as_ref().map(|(label, _)| label.clone()),
+        })).collect::<Vec<_>>(),
+        "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
+        "rowMenu": st.row_menu.as_ref().map(|m| json!({
+            "itemId": m.item_id, "channelId": m.channel_id,
+            "folder": m.folder, "name": m.name,
+        })),
         "typing": st.typing.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>(),
         "pins": st.pins.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>(),
         "search": {
@@ -295,8 +315,14 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "embed" => send(Request::Embed(rest.trim().into())),
         // emote fetch <url> | emote pick <n> | emote all | emote none | emote import | emote clear
         "emote" => send(Request::Emote(rest.trim().into())),
-        // fold <sidebar item id>: shuts or opens a folder
+        // rowmenu <item id>          the right-click menu on a sidebar row\nhide <id> [name]          hide a conversation, with the Undo toast\nfold <sidebar item id>: shuts or opens a folder
         "fold" => send(Request::Fold(rest.trim().into())),
+        // rowmenu <sidebar item id>: the right-click menu on that row
+        "rowmenu" => send(Request::RowMenu(rest.trim().into())),
+        // markread server | markread <item id or channel id>
+        "markread" => send(Request::MarkRead(rest.trim().into())),
+        // hide <conversation id> [name]: hide it with the Undo toast
+        "hide" => send(Request::Hide(rest.trim().into())),
         // newchannel [chat|voice|forum|automated] [folder id]
         "newchannel" => send(Request::NewChannel(rest.trim().into())),
         // thread open <message id> | thread solved | thread open! | thread closed

@@ -204,6 +204,9 @@ pub enum Command {
         position: i64,
         parent_item_id: Option<String>,
     },
+    /// `MarkAsReadItem`'s two emits, one `mark_read::Emit` at a time. Kept
+    /// as one command per emit so the scope's order is the caller's.
+    MarkRead(crate::mark_read::Emit),
     /// `saveSelectedSidebarItem` for a separator, a folder or a spacer. A
     /// label and a height rather than a channel, and no parent: only a
     /// channel ever has one.
@@ -565,6 +568,25 @@ impl Session {
                     "parentItemId": parent_item_id,
                 }),
             ),
+            Command::MarkRead(emit) => match emit {
+                crate::mark_read::Emit::ReadSet { conversation_id } => self.emit(
+                    events::READ_SET,
+                    json!({ "conversationId": conversation_id }),
+                ),
+                // Omitted rather than null when there is none: the server
+                // reads a missing conversation as every one of them.
+                crate::mark_read::Emit::MentionsSeen {
+                    conversation_id: None,
+                    ..
+                } => self.emit(events::MENTIONS_SEEN, json!({})),
+                crate::mark_read::Emit::MentionsSeen {
+                    conversation_id: Some(id),
+                    include_threads,
+                } => self.emit(
+                    events::MENTIONS_SEEN,
+                    json!({ "conversationId": id, "includeThreads": include_threads }),
+                ),
+            },
             Command::SaveSidebarItem {
                 item_id,
                 kind,
