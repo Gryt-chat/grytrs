@@ -36,6 +36,8 @@ impl Item {
 }
 
 pub const COPIED: &str = "Copied user ID";
+pub const VOLUME: &str = "Volume";
+pub const RESET_VOLUME: &str = "Reset volume";
 
 /// `FRIEND_STEP`: one step at a time. Removing a friend lives in the Friends
 /// list, away from a quick right-click.

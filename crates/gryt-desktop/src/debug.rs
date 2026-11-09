@@ -85,6 +85,7 @@ pub enum Request {
     Mentions(String),
     Notify(String),
     Display(String),
+    Volume(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -623,6 +624,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "notify" => send(Request::Notify(rest.trim().into())),
         // display <chat font px> <emoji px>
         "display" => send(Request::Display(rest.trim().into())),
+        // volume <member id> <0..200>
+        "volume" => send(Request::Volume(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

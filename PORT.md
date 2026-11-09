@@ -2014,9 +2014,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       is a new `user:unblock` emit. 3 tests. `node scripts/gq.mjs usermenu
       <id>` opens it from the debug socket, and both versions were checked
       that way.
-      Blocked in part. The volume slider and Reset volume need a slider and
-      a per-person volume the port doesn't have. Gryt's volume is per
-      person, and the port's is per voice slot. Pop out video and
+      The volume came later, once the slider was ported. Under a rule
+      there's "Volume" and the percent, with the slider from 0 to 200 under
+      that. Once it's moved off 100 there's another rule and Reset volume.
+      The volume is kept per person and sent to the voice engine as that
+      person's gain. `node scripts/gq.mjs volume <id> <n>` sets one, and
+      the menu was checked at 150%.
+      Blocked in part. The engine knows people by their slot in the member
+      list rather than by id, so a volume follows the slot if the list
+      reorders. Pop out video and
       Disconnect from voice aren't there, since the port has no popout and
       sends no disconnect. The moderator section isn't there either: server
       mute and deafen, the Roles submenu, Kick and Ban. Only the member

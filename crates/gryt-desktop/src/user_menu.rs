@@ -114,6 +114,49 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     for (ix, item) in items.into_iter().enumerate() {
         popup = popup.child(row(ix, item, &open, &host, cx));
     }
+    if !is_self {
+        // The slider, and Reset volume once it has moved off 100.
+        let volume = view.user_volumes.get(&open.server_user_id).copied().unwrap_or(100);
+        let who = open.server_user_id.clone();
+        popup = popup.child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER))).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(um::VOLUME))
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(format!("{volume}%"))),
+                )
+                .child(crate::display::slider("user-volume", volume, 0, 200, 1, move |this, v| this.set_user_volume(&who, v), cx)),
+        );
+        if volume != 100 {
+            let who = open.server_user_id.clone();
+            popup = popup.child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER))).child(
+                div()
+                    .id("user-menu-reset-volume")
+                    .px_3()
+                    .py_2()
+                    .rounded(px(t::RADIUS_MD))
+                    .text_size(px(t::TEXT_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                    .child(um::RESET_VOLUME)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_user_volume(&who, 100);
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+    }
     Some(
         div()
             .id("user-menu-backdrop")
