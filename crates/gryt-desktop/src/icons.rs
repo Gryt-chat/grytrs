@@ -70,6 +70,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/magnifying-glass-bold.svg", include_bytes!("../assets/icons/magnifying-glass-bold.svg")),
     ("icons/microphone-fill.svg", include_bytes!("../assets/icons/microphone-fill.svg")),
     ("icons/microphone-slash-fill.svg", include_bytes!("../assets/icons/microphone-slash-fill.svg")),
+    ("icons/minus-circle-fill.svg", include_bytes!("../assets/icons/minus-circle-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/paw-print-bold.svg", include_bytes!("../assets/icons/paw-print-bold.svg")),
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
@@ -108,6 +109,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/warning-fill.svg", include_bytes!("../assets/icons/warning-fill.svg")),
     ("icons/wifi-slash-fill.svg", include_bytes!("../assets/icons/wifi-slash-fill.svg")),
     ("icons/x-bold.svg", include_bytes!("../assets/icons/x-bold.svg")),
+    ("icons/xcircle-fill.svg", include_bytes!("../assets/icons/xcircle-fill.svg")),
 ];
 
 pub const AIRPLANE_TILT_BOLD: &str = "icons/airplane-tilt-bold.svg";
@@ -166,6 +168,7 @@ pub const LOCK_SIMPLE_FILL: &str = "icons/lock-simple-fill.svg";
 pub const MAGNIFYING_GLASS_BOLD: &str = "icons/magnifying-glass-bold.svg";
 pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";
 pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
+pub const MINUS_CIRCLE_FILL: &str = "icons/minus-circle-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
 pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
@@ -204,6 +207,7 @@ pub const WARNING_CIRCLE_FILL: &str = "icons/warning-circle-fill.svg";
 pub const WARNING_FILL: &str = "icons/warning-fill.svg";
 pub const WIFI_SLASH_FILL: &str = "icons/wifi-slash-fill.svg";
 pub const X_BOLD: &str = "icons/x-bold.svg";
+pub const XCIRCLE_FILL: &str = "icons/xcircle-fill.svg";
 
 // GENERATED END
 

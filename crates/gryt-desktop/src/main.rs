@@ -14,6 +14,7 @@ mod icons;
 mod ui;
 mod voice_layout;
 mod debug;
+mod doctor;
 mod emoji;
 mod format_bar;
 mod images;
@@ -119,6 +120,10 @@ pub struct Shared {
     /// "you can't join this server" and "failed to load server".
     pub failure: Option<String>,
     pub failure_message: Option<String>,
+    /// Every address this server advertises for voice, which is what the
+    /// doctor checks one at a time.
+    pub sfu_hosts: Vec<String>,
+    pub doctor_open: bool,
     /// What "Try now" rings. The connect loop waits on this as well as on
     /// its backoff, so the button cuts the wait short rather than sitting
     /// there doing nothing.
@@ -350,6 +355,8 @@ struct Client {
     routed: bool,
     /// Variable row heights, so this is `list` rather than `uniform_list`.
     messages: ListState,
+    /// The doctor's results, written by its own thread and read each frame.
+    doctor: doctor::Results,
     /// `UnreadScroller` measures where its rows sit. This is what it measures
     /// against: the channel list's own scroller.
     channels: gpui::ScrollHandle,
@@ -497,6 +504,7 @@ impl Client {
                     }
                 }
                 R::OpenPoll => self.open_poll(window, cx),
+                R::Doctor => self.run_doctor(),
                 R::PollPost => self.post_poll(window, cx),
                 R::Format(name) => {
                     use crate::format_bar::Format;
@@ -869,6 +877,17 @@ impl Client {
             message_id: message_id.to_string(),
             choices,
         });
+    }
+
+    /// "Check the connection": opens the doctor and runs it at once, which
+    /// is what the real dialog's own effect does.
+    fn run_doctor(&self) {
+        let (host, connected, sfu_hosts) = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.doctor_open = true;
+            (st.host.clone(), !st.failed, st.sfu_hosts.clone())
+        };
+        doctor::run(self.doctor.clone(), host, connected, sfu_hosts);
     }
 
     /// `onTryNow`, and the Retry on a failure card. The connect loop is
@@ -2376,6 +2395,7 @@ impl Render for Client {
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
             .children(chat::context_menu(&view, cx))
+            .children(doctor::dialog(&view, &self.doctor, cx))
             .children(poll_dialog::dialog(
                 &view,
                 &self.poll_question,
@@ -2552,6 +2572,7 @@ fn spawn_session(
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.clone();
                                 st.version = info.version.clone();
+                                st.sfu_hosts = s.sfu_hosts().to_vec();
                                 st.is_owner = info.is_owner;
                             }
                             st.subject = s.subject().to_string();
@@ -2876,6 +2897,7 @@ fn main() {
                     real_voice,
                     routed: false,
                     messages: ListState::new(0, ListAlignment::Bottom, px(400.0)),
+                    doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,

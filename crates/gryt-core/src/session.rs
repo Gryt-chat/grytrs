@@ -173,6 +173,10 @@ pub struct Session {
     access_token: Option<String>,
     refresh_token: Option<String>,
     info: Option<protocol::ServerInfo>,
+    /// Every address this server advertises for voice, which is what the
+    /// doctor checks one at a time. Kept beside `info` because the voice path
+    /// takes a grant instead and would otherwise drop the list.
+    sfu_hosts: Vec<String>,
     heartbeat_ms: u64,
     file_access: crate::files::Access,
 }
@@ -187,6 +191,7 @@ impl Session {
             access_token: None,
             refresh_token: None,
             info: None,
+            sfu_hosts: Vec::new(),
             file_access: crate::files::Access::None,
             heartbeat_ms: 25_000,
         }
@@ -209,6 +214,10 @@ impl Session {
 
     pub fn info(&self) -> Option<&protocol::ServerInfo> {
         self.info.as_ref()
+    }
+
+    pub fn sfu_hosts(&self) -> &[String] {
+        &self.sfu_hosts
     }
 
     pub fn access_token(&self) -> Option<&str> {
@@ -641,6 +650,13 @@ impl Session {
         }
         let first_time = self.info.is_none();
         self.info = Some(details.server_info);
+        // A list where the server sends one, the single address on an older
+        // one.
+        self.sfu_hosts = if details.sfu_hosts.is_empty() {
+            details.sfu_host.clone().into_iter().collect()
+        } else {
+            details.sfu_hosts.clone()
+        };
 
         let mut out = Vec::new();
         if !details.channels.is_empty() {

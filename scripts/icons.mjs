@@ -78,6 +78,8 @@ const WANTED = [
   "Plugs:fill",
   "Pulse:bold",
   "Warning:fill",
+  "XCircle:fill",
+  "MinusCircle:fill",
   "Copy:fill",
   "DotsSixVertical:fill",
   "CheckCircle:fill",

@@ -37,6 +37,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `29-security-notice.png` | SecurityNoticeBanner, off the real changelog feed, above the channel header. |
 | `30-unreachable.png` | UnreachableServer: a dead port, with Try now and the dimmed doctor button. |
 | `31-refused.png` | ServerLoadingStates: a real invite_required refusal from the server. |
+| `32-doctor.png` | ServerDoctor: four checks run against real addresses, two skipped with the reason. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.
