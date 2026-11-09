@@ -222,6 +222,21 @@ pub const WHO_CALLS_TEXT: &str = "Somebody who can't message you can't call you 
 pub const MESSAGE_CHOICES: [(&str, &str); 3] = [("Anyone on the server", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 pub const CALL_CHOICES: [(&str, &str); 3] = [("Anyone who can message me", "everyone"), ("Friends", "friends"), ("Nobody", "nobody")];
 
+pub const SUPPORT_TITLE: &str = "Support Gryt";
+pub const SUPPORT_TEXT: &str = "Gryt is free and open source. Stars, sponsors and donations help keep it going.";
+pub const GITHUB_URL: &str = "https://github.com/Gryt-chat/gryt";
+pub const SPONSORS_URL: &str = "https://github.com/sponsors/Gryt-chat";
+pub const SPONSORS_PAGE_URL: &str = "https://gryt.chat/sponsors";
+pub const KOFI_URL: &str = "https://ko-fi.com/sivert";
+pub const STAR: &str = "Star on GitHub";
+pub const STAR_TEXT: &str = "A star helps others discover Gryt and shows that people find it useful.";
+pub const SPONSOR: &str = "Sponsor on GitHub";
+pub const SPONSOR_TEXT: &str = "Monthly or one-off, through GitHub Sponsors. What it pays for and who has sponsored is on gryt.chat.";
+pub const SPONSOR_BUTTON: &str = "Sponsor Gryt";
+pub const PAYS_FOR: &str = "What it pays for";
+pub const KOFI: &str = "Donate on Ko-fi";
+pub const KOFI_TEXT: &str = "Donations go directly toward hosting, development, and keeping Gryt free for everyone.";
+
 /// `ToggleSetting`'s label beside the switch.
 pub fn enable_label(title: &str) -> String {
     format!("Enable {title}")

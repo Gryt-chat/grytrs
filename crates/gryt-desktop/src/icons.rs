@@ -317,6 +317,15 @@ pub const XCIRCLE_FILL: &str = "icons/xcircle-fill.svg";
 
 // GENERATED END
 
+/// `lib/brandIcons.tsx`'s marks, which aren't Phosphor's. Copied from Gryt's
+/// path data into `assets/icons/brand-*.svg`.
+pub const BRANDS: &[(&str, &[u8])] = &[
+    ("icons/brand-github.svg", include_bytes!("../assets/icons/brand-github.svg")),
+    ("icons/brand-kofi.svg", include_bytes!("../assets/icons/brand-kofi.svg")),
+];
+pub const BRAND_GITHUB: &str = "icons/brand-github.svg";
+pub const BRAND_KOFI: &str = "icons/brand-kofi.svg";
+
 /// Atkinson Hyperlegible Next and Mono, the faces `@gryt/theme` names. The
 /// client has to carry them: they are not installed on a normal machine, and
 /// without them GPUI falls back to a family with one weight, so `**bold**`
@@ -356,6 +365,7 @@ impl gpui::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         Ok(ICONS
             .iter()
+            .chain(BRANDS)
             .find(|(name, _)| *name == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
@@ -363,6 +373,7 @@ impl gpui::AssetSource for Assets {
     fn list(&self, path: &str) -> gpui::Result<Vec<gpui::SharedString>> {
         Ok(ICONS
             .iter()
+            .chain(BRANDS)
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| gpui::SharedString::from(*name))
             .collect())

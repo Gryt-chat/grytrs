@@ -1833,11 +1833,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Blocked in part. The rule lives in memory for the server on screen,
       where Gryt keeps it on the device and sends it to each server when it
       connects.
+- [x] `supportSettings` in `user_settings.rs`. Three cards, for GitHub,
+      GitHub Sponsors and Ko-fi, each with buttons that open the page in the
+      browser and carry the out-arrow. The GitHub and Ko-fi marks aren't
+      Phosphor's. They're Gryt's own from `lib/brandIcons.tsx`, copied into
+      `assets/icons/brand-*.svg` and listed in `icons::BRANDS`. Checked the
+      page with `usersettings support`.
 - [ ] the rest: `securitySettings`,
       `hotkeySettings`, `desktopSettings`, `advancedSettings`,
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
-      `watchedPrograms`, `gameDetectPrompt`, `supportSettings`,
-      `aboutSettings`, `howItWorks`
+      `watchedPrograms`, `aboutSettings`, `howItWorks`. `gameDetectPrompt`
+      was ported with its own row.
 - [ ] servers: `addServer`, `createServer`, `myServersSettings`,
       `embeddedServerLogs`
 
