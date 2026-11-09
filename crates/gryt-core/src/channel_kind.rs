@@ -13,8 +13,10 @@ pub enum Kind {
 }
 
 /// What a member gets from a channel until they pick their own level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Level {
+    /// Where three of the four kinds start.
+    #[default]
     All,
     Mentions,
     None,

@@ -28,6 +28,7 @@ mod notices;
 mod states;
 mod poll_dialog;
 mod previews;
+mod sidebar_edit;
 mod skeletons;
 mod markdown;
 mod mention_bar;
@@ -194,6 +195,19 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `NewFolderDialog`, which names a folder before it exists.
+    pub folder_open: bool,
+    /// `SidebarEditDialog`: the row being edited and everything about it that
+    /// is not a text field.
+    pub edit_item: Option<gryt_core::sidebar::Item>,
+    pub edit_kind: gryt_core::channel_kind::Kind,
+    pub edit_level: gryt_core::channel_kind::Level,
+    pub edit_menu: Option<sidebar_edit::Menu>,
+    pub edit_ptt: bool,
+    pub edit_rnnoise: bool,
+    pub edit_esports: bool,
+    pub edit_text_in_voice: bool,
+    pub edit_bitrate: Option<i64>,
     /// `CreateChannelDialog`: whether it is up, and everything it holds that
     /// is not a text field. The level is None until picked by hand, so
     /// changing the kind can keep moving it.
@@ -343,6 +357,16 @@ pub struct ChannelRow {
     pub name: String,
     pub kind: String,
     pub description: String,
+    /// What `SidebarEditDialog` opens on. Absent on an older server, which
+    /// reads as off rather than as unknown.
+    pub layout: Option<String>,
+    pub automated: bool,
+    pub level: Option<String>,
+    pub require_ptt: bool,
+    pub disable_rnnoise: bool,
+    pub esports: bool,
+    pub text_in_voice: bool,
+    pub max_bitrate: Option<i64>,
 }
 
 /// Which right-hand panel is up.
@@ -442,6 +466,12 @@ struct Client {
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
+    /// `NewFolderDialog`'s one, and `SidebarEditDialog`'s four.
+    folder_name: gpui::Entity<composer::Composer>,
+    edit_name: gpui::Entity<composer::Composer>,
+    edit_desc: gpui::Entity<composer::Composer>,
+    edit_label: gpui::Entity<composer::Composer>,
+    edit_height: gpui::Entity<composer::Composer>,
     /// `EmoteImport`: the link, the filter, and a name field per listed row.
     import_url: gpui::Entity<composer::Composer>,
     import_filter: gpui::Entity<composer::Composer>,
@@ -647,6 +677,50 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::Sidebar(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    match verb {
+                        "folder" => self.open_new_folder(window, cx),
+                        "foldername" => {
+                            let field = self.folder_name.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "foldergo" => self.create_folder(window, cx),
+                        "edit" => self.open_sidebar_edit(rest.trim(), window, cx),
+                        "switch" => self.toggle_edit_switch(rest.trim()),
+                        "level" => self.pick_edit_option(
+                            sidebar_edit::Menu::Level,
+                            Some(rest.trim().to_string()),
+                        ),
+                        "bitrate" => self.pick_edit_option(
+                            sidebar_edit::Menu::Bitrate,
+                            (rest.trim() != "default").then(|| rest.trim().to_string()),
+                        ),
+                        "menu" => {
+                            let which = match rest.trim() {
+                                "level" => Some(sidebar_edit::Menu::Level),
+                                "bitrate" => Some(sidebar_edit::Menu::Bitrate),
+                                _ => None,
+                            };
+                            self.shared.lock().expect("ui state").edit_menu = which;
+                        }
+                        "name" => {
+                            let field = self.edit_name.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "label" => {
+                            let field = self.edit_label.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "height" => {
+                            let field = self.edit_height.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "save" => self.save_edit(cx),
+                        "close" => self.close_sidebar_dialogs(window, cx),
+                        _ => {}
+                    }
+                }
                 R::Create(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
@@ -1725,6 +1799,212 @@ impl Client {
         })
         .detach();
         cx.notify();
+    }
+
+    /// `NewFolderDialog` opens empty.
+    pub fn open_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shared.lock().expect("ui state").folder_open = true;
+        self.folder_name.update(cx, |f, cx| f.clear(window, cx));
+        let handle = self.folder_name.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn close_sidebar_dialogs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // `handleClose` flushes a save still waiting before it closes. There
+        // is no debounce here, so the fields are written on the way out.
+        if self.shared.lock().expect("ui state").edit_item.is_some() {
+            self.save_edit(cx);
+        }
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.folder_open = false;
+            st.edit_item = None;
+            st.edit_menu = None;
+        }
+        self.folder_name.update(cx, |f, cx| f.clear(window, cx));
+    }
+
+    /// A folder is named on creation rather than left blank, because one with
+    /// no name draws as "Folder" and is a row nobody can tell apart.
+    pub fn create_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.folder_name.read(cx).text().trim().to_string();
+        if typed.is_empty() {
+            return;
+        }
+        let items = self.shared.lock().expect("ui state").sidebar.clone();
+        let spot = gryt_core::sidebar::place_new_channel(
+            &items,
+            &gryt_core::sidebar::Placement::default(),
+        );
+        let _ = self.commands.send(Command::SaveSidebarItem {
+            item_id: format!("sb_fold_{}", create_channel::short_id()),
+            kind: "folder".into(),
+            position: spot.position,
+            label: Some(typed),
+            spacer_height: None,
+        });
+        self.close_sidebar_dialogs(window, cx);
+    }
+
+    /// `SidebarEditDialog` opens on the row's own values.
+    pub fn open_sidebar_edit(&mut self, item_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use gryt_core::channel_kind as kinds;
+        let (item, channel) = {
+            let st = self.shared.lock().expect("ui state");
+            let Some(item) = st.sidebar.iter().find(|i| i.id == item_id).cloned() else {
+                return;
+            };
+            let id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+            let channel = st.channels.iter().find(|c| c.id == id).cloned();
+            (item, channel)
+        };
+        let kind = kinds::from_fields(
+            channel.as_ref().map(|c| c.kind.as_str()),
+            channel.as_ref().and_then(|c| c.layout.as_deref()),
+            channel.as_ref().is_some_and(|c| c.automated),
+        );
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.edit_kind = kind;
+            st.edit_level = match channel.as_ref().and_then(|c| c.level.as_deref()) {
+                Some("mentions") => kinds::Level::Mentions,
+                Some("none") => kinds::Level::None,
+                Some("all") => kinds::Level::All,
+                _ => kinds::default_level(kind),
+            };
+            st.edit_ptt = channel.as_ref().is_some_and(|c| c.require_ptt);
+            st.edit_rnnoise = channel.as_ref().is_some_and(|c| c.disable_rnnoise);
+            st.edit_esports = channel.as_ref().is_some_and(|c| c.esports);
+            st.edit_text_in_voice = channel.as_ref().is_some_and(|c| c.text_in_voice);
+            st.edit_bitrate = channel.as_ref().and_then(|c| c.max_bitrate);
+            st.edit_menu = None;
+            st.edit_item = Some(item.clone());
+        }
+        let name = channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+        let desc = channel.as_ref().map(|c| c.description.clone()).unwrap_or_default();
+        let label = item.label.clone().unwrap_or_default();
+        let height = item.spacer_height.map(|h| h.to_string()).unwrap_or_default();
+        self.edit_name.update(cx, |f, cx| f.set_text(name, window, cx));
+        self.edit_desc.update(cx, |f, cx| f.set_text(desc, window, cx));
+        self.edit_label.update(cx, |f, cx| f.set_text(label, window, cx));
+        self.edit_height.update(cx, |f, cx| f.set_text(height, window, cx));
+    }
+
+    /// Changing the kind keeps the voice block in step, which is what
+    /// `setSheetChannelIsVoice` does there.
+    pub fn set_edit_kind(&mut self, kind: gryt_core::channel_kind::Kind) {
+        self.shared.lock().expect("ui state").edit_kind = kind;
+    }
+
+    pub fn open_edit_menu(&mut self, which: sidebar_edit::Menu, open: bool) {
+        self.shared.lock().expect("ui state").edit_menu = open.then_some(which);
+    }
+
+    pub fn pick_edit_option(&mut self, which: sidebar_edit::Menu, value: Option<String>) {
+        use gryt_core::channel_kind::Level;
+        let mut st = self.shared.lock().expect("ui state");
+        match which {
+            sidebar_edit::Menu::Level => {
+                st.edit_level = match value.as_deref() {
+                    Some("mentions") => Level::Mentions,
+                    Some("none") => Level::None,
+                    _ => Level::All,
+                }
+            }
+            sidebar_edit::Menu::Bitrate => {
+                st.edit_bitrate = value.and_then(|v| v.parse().ok())
+            }
+        }
+        st.edit_menu = None;
+    }
+
+    /// eSports mode turns Push to Talk on and noise reduction off with it,
+    /// which is what its own handler does there.
+    pub fn toggle_edit_switch(&mut self, which: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        match which {
+            "esports" => {
+                st.edit_esports = !st.edit_esports;
+                if st.edit_esports {
+                    st.edit_ptt = true;
+                    st.edit_rnnoise = true;
+                }
+            }
+            "ptt" => st.edit_ptt = !st.edit_ptt,
+            "rnnoise" => st.edit_rnnoise = !st.edit_rnnoise,
+            "textinvoice" => st.edit_text_in_voice = !st.edit_text_in_voice,
+            _ => {}
+        }
+    }
+
+    /// `saveSelectedSidebarItem`: one write per kind, and for a channel every
+    /// field every time, because the server writes whatever comes and leaving
+    /// one out cleared it.
+    pub fn save_edit(&mut self, cx: &mut Context<Self>) {
+        use gryt_core::channel_kind as kinds;
+        use gryt_core::sidebar::Kind;
+        let typed_name = self.edit_name.read(cx).text().trim().to_string();
+        let typed_desc = self.edit_desc.read(cx).text().trim().to_string();
+        let typed_label = self.edit_label.read(cx).text().trim().to_string();
+        let typed_height = self.edit_height.read(cx).text().to_string();
+        let st = self.shared.lock().expect("ui state");
+        let Some(item) = st.edit_item.clone() else { return };
+        match item.kind {
+            Kind::Channel => {
+                let id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+                let existing = st.channels.iter().find(|c| c.id == id);
+                let name = if typed_name.is_empty() {
+                    existing.map(|c| c.name.clone()).filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| "Channel".into())
+                } else {
+                    typed_name
+                };
+                let fields = kinds::to_fields(st.edit_kind);
+                let command = Command::SaveChannel {
+                    channel_id: id,
+                    name,
+                    kind: fields.kind.to_string(),
+                    description: (!typed_desc.is_empty()).then_some(typed_desc),
+                    require_ptt: st.edit_ptt,
+                    disable_rnnoise: st.edit_rnnoise,
+                    max_bitrate: st.edit_bitrate,
+                    esports: st.edit_esports,
+                    text_in_voice: st.edit_text_in_voice,
+                    layout: fields.layout.to_string(),
+                    automated: fields.automated,
+                    level: st.edit_level.wire().to_string(),
+                };
+                drop(st);
+                let _ = self.commands.send(command);
+            }
+            Kind::Spacer => {
+                let command = Command::SaveSidebarItem {
+                    item_id: item.id.clone(),
+                    kind: "spacer".into(),
+                    position: item.position.unwrap_or(0),
+                    label: None,
+                    spacer_height: Some(sidebar_edit::spacer_height(&typed_height)),
+                };
+                drop(st);
+                let _ = self.commands.send(command);
+            }
+            Kind::Separator | Kind::Folder => {
+                let untitled = if item.kind == Kind::Folder {
+                    Some(item.label.clone().unwrap_or_else(|| "New folder".into()))
+                } else {
+                    None
+                };
+                let command = Command::SaveSidebarItem {
+                    item_id: item.id.clone(),
+                    kind: if item.kind == Kind::Folder { "folder" } else { "separator" }.into(),
+                    position: item.position.unwrap_or(0),
+                    label: if typed_label.is_empty() { untitled } else { Some(typed_label) },
+                    spacer_height: None,
+                };
+                drop(st);
+                let _ = self.commands.send(command);
+            }
+        }
     }
 
     /// The dialog opens on the kind it was opened for and nothing else kept
@@ -3534,6 +3814,17 @@ impl Render for Client {
             .children(chat::lightbox(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
+            .children(sidebar_edit::new_folder(&view, &self.folder_name, cx))
+            .children(sidebar_edit::edit(
+                &view,
+                &sidebar_edit::EditFields {
+                    name: &self.edit_name,
+                    description: &self.edit_desc,
+                    label: &self.edit_label,
+                    height: &self.edit_height,
+                },
+                cx,
+            ))
             .children(create_channel::dialog(
                 &view,
                 &self.create_name,
@@ -3742,6 +4033,14 @@ fn spawn_session(
                                     name: c.name,
                                     kind: c.kind,
                                     description: c.description.unwrap_or_default(),
+                                    layout: c.layout,
+                                    automated: c.automated,
+                                    level: c.default_level,
+                                    require_ptt: c.require_ptt,
+                                    disable_rnnoise: c.disable_rnnoise,
+                                    esports: c.esports,
+                                    text_in_voice: c.text_in_voice,
+                                    max_bitrate: c.max_bitrate,
                                 })
                                 .collect();
                             // Opens the first text channel rather than landing
@@ -4049,6 +4348,17 @@ fn main() {
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
                 });
+                let folder_name =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Games"));
+                let edit_name =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Channel name"));
+                let edit_desc = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), "What's this channel for?")
+                });
+                let edit_label =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Optional"));
+                let edit_height =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "16"));
                 let import_url = cx.new(|cx| {
                     composer::Composer::field(
                         cx,
@@ -4104,6 +4414,11 @@ fn main() {
                     emoji_names,
                     create_name,
                     create_desc,
+                    folder_name,
+                    edit_name,
+                    edit_desc,
+                    edit_label,
+                    edit_height,
                     import_url,
                     import_filter,
                     import_names,

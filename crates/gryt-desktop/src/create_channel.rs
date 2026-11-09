@@ -11,6 +11,12 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
+/// What a control hands back when it is used. `Rc`, because a picker makes
+/// one closure per card and a menu one per row.
+pub type OnKind = std::rc::Rc<dyn Fn(&mut Client, Kind)>;
+pub type OnToggle = std::rc::Rc<dyn Fn(&mut Client, bool)>;
+pub type OnPick = std::rc::Rc<dyn Fn(&mut Client, Option<String>)>;
+
 /// Which dropdown is open. `Select` is a popup there; GPUI has no select, so
 /// this is the trigger and a list under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,11 +37,16 @@ fn glyph(kind: Kind) -> &'static str {
 /// `ChannelKindPicker`: four cards two to a row, 10px apart, 12px inside, the
 /// glyph at 22 on `--gryt-accent-11` and a 13.5/11.5 pair beside it. The
 /// picked one takes accent-3 behind accent-9.
-fn picker(chosen: Kind, cx: &mut Context<Client>) -> AnyElement {
-    let card = |n: usize, kind: Kind, label: &'static str, desc: &'static str, cx: &mut Context<Client>| {
+pub fn kind_picker(
+    chosen: Kind,
+    id: &'static str,
+    picked: OnKind,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let card = |n: usize, kind: Kind, label: &'static str, desc: &'static str, picked: OnKind, cx: &mut Context<Client>| {
         let on = chosen == kind;
         div()
-            .id(("kind", n as u64))
+            .id((id, n as u64))
             .flex()
             .flex_1()
             .min_w(px(0.0))
@@ -78,7 +89,7 @@ fn picker(chosen: Kind, cx: &mut Context<Client>) -> AnyElement {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    this.shared.lock().expect("ui state").create_kind = kind;
+                    picked(this, kind);
                     cx.notify();
                 }),
             )
@@ -97,7 +108,7 @@ fn picker(chosen: Kind, cx: &mut Context<Client>) -> AnyElement {
                     pair.into_iter()
                         .enumerate()
                         .map(|(col, (kind, label, desc))| {
-                            card(row * 2 + col, kind, label, desc, cx)
+                            card(row * 2 + col, kind, label, desc, picked.clone(), cx)
                         }),
                 )
         }))
@@ -106,7 +117,7 @@ fn picker(chosen: Kind, cx: &mut Context<Client>) -> AnyElement {
 
 /// A field's own label: `text-sm font-medium`, with an optional "(optional)"
 /// in `--gryt-neutral-10` at normal weight.
-fn label(text: &str, optional: bool) -> AnyElement {
+pub fn field_label(text: &str, optional: bool) -> AnyElement {
     div()
         .flex()
         .items_center()
@@ -130,17 +141,15 @@ fn label(text: &str, optional: bool) -> AnyElement {
 /// behind a hairline, `min-h-9 px-3 text-sm`, with a caret on the right. The
 /// popup is the popup surface with 4px of padding and its rows at
 /// `--gryt-radius-md`.
-fn select(
-    which: Menu,
+pub fn menu(
+    id: &'static str,
     chosen: String,
     options: Vec<(String, Option<String>)>,
     open: bool,
+    on_toggle: OnToggle,
+    on_pick: OnPick,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let id: &'static str = match which {
-        Menu::Folder => "select-folder",
-        Menu::Level => "select-level",
-    };
     let mut wrap = div().relative().w_full().child(
         div()
             .id(id)
@@ -164,8 +173,7 @@ fn select(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    let mut st = this.shared.lock().expect("ui state");
-                    st.create_menu = (st.create_menu != Some(which)).then_some(which);
+                    on_toggle(this, !open);
                     cx.notify();
                 }),
             ),
@@ -194,6 +202,7 @@ fn select(
                 .border_color(rgb(t::BORDER))
                 .shadow_lg()
                 .children(options.into_iter().enumerate().map(|(n, (text, value))| {
+                    let on_pick = on_pick.clone();
                     div()
                         .id(("select-row", n as u64))
                         .flex()
@@ -211,7 +220,7 @@ fn select(
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
-                                this.pick_create_option(which, value.clone());
+                                on_pick(this, value.clone());
                                 cx.notify();
                             }),
                         )
@@ -304,7 +313,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label("Channel name", false))
+                .child(field_label("Channel name", false))
                 .child(name.clone()),
         )
         .child(
@@ -312,8 +321,15 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label("Channel type", false))
-                .child(picker(kind, cx)),
+                .child(field_label("Channel type", false))
+                .child(kind_picker(
+                    kind,
+                    "kind",
+                    std::rc::Rc::new(|this, kind| {
+                        this.shared.lock().expect("ui state").create_kind = kind;
+                    }),
+                    cx,
+                )),
         );
 
     if !folders.is_empty() {
@@ -330,12 +346,19 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label("Folder", false))
-                .child(select(
-                    Menu::Folder,
+                .child(field_label("Folder", false))
+                .child(menu(
+                    "select-folder",
                     chosen,
                     options,
                     view.create_menu == Some(Menu::Folder),
+                    std::rc::Rc::new(|this, open| {
+                        this.shared.lock().expect("ui state").create_menu =
+                            open.then_some(Menu::Folder);
+                    }),
+                    std::rc::Rc::new(|this, value| {
+                        this.pick_create_option(Menu::Folder, value)
+                    }),
                     cx,
                 )),
         );
@@ -352,15 +375,22 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label("Default notifications", false))
-                .child(select(
-                    Menu::Level,
+                .child(field_label("Default notifications", false))
+                .child(menu(
+                    "select-level",
                     level_label,
                     kinds::LEVELS
                         .iter()
                         .map(|(text, l)| ((*text).to_string(), Some(l.wire().to_string())))
                         .collect(),
                     view.create_menu == Some(Menu::Level),
+                    std::rc::Rc::new(|this, open| {
+                        this.shared.lock().expect("ui state").create_menu =
+                            open.then_some(Menu::Level);
+                    }),
+                    std::rc::Rc::new(|this, value| {
+                        this.pick_create_option(Menu::Level, value)
+                    }),
                     cx,
                 ))
                 .child(
@@ -377,7 +407,7 @@ pub fn dialog(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(label("Description", true))
+                .child(field_label("Description", true))
                 .child(description.clone()),
         )
         .child(
