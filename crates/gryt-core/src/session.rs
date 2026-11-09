@@ -140,6 +140,32 @@ pub enum Command {
         position: i64,
         parent_item_id: Option<String>,
     },
+    /// `saveSelectedSidebarItem` for a separator, a folder or a spacer. A
+    /// label and a height rather than a channel, and no parent: only a
+    /// channel ever has one.
+    SaveSidebarItem {
+        item_id: String,
+        kind: String,
+        position: i64,
+        label: Option<String>,
+        spacer_height: Option<i64>,
+    },
+    /// The same for a channel. Every field goes every time: the server
+    /// writes whatever comes, so leaving one out cleared it.
+    SaveChannel {
+        channel_id: String,
+        name: String,
+        kind: String,
+        description: Option<String>,
+        require_ptt: bool,
+        disable_rnnoise: bool,
+        max_bitrate: Option<i64>,
+        esports: bool,
+        text_in_voice: bool,
+        layout: String,
+        automated: bool,
+        level: String,
+    },
     Vote {
         conversation_id: String,
         message_id: String,
@@ -469,6 +495,54 @@ impl Session {
                     "forumTags": [],
                     "defaultNotificationLevel": level,
                     "parentItemId": parent_item_id,
+                }),
+            ),
+            Command::SaveSidebarItem {
+                item_id,
+                kind,
+                position,
+                label,
+                spacer_height,
+            } => self.emit(
+                events::SIDEBAR_ITEM_UPSERT,
+                json!({
+                    "itemId": item_id,
+                    "kind": kind,
+                    "position": position,
+                    "label": label,
+                    "spacerHeight": spacer_height,
+                }),
+            ),
+            Command::SaveChannel {
+                channel_id,
+                name,
+                kind,
+                description,
+                require_ptt,
+                disable_rnnoise,
+                max_bitrate,
+                esports,
+                text_in_voice,
+                layout,
+                automated,
+                level,
+            } => self.emit(
+                events::CHANNEL_UPSERT,
+                json!({
+                    "channelId": channel_id,
+                    "name": name,
+                    "type": kind,
+                    "description": description,
+                    "requirePushToTalk": require_ptt,
+                    // eSports mode turns it off whatever the toggle says.
+                    "disableRnnoise": esports || disable_rnnoise,
+                    "maxBitrate": max_bitrate,
+                    "eSportsMode": esports,
+                    "textInVoice": text_in_voice,
+                    "layout": layout,
+                    "automated": automated,
+                    "forumTags": [],
+                    "defaultNotificationLevel": level,
                 }),
             ),
             Command::UpsertSidebarItem {

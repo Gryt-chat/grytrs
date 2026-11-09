@@ -114,6 +114,25 @@ pub struct Channel {
     /// What it is for, drawn beside the name in the header.
     #[serde(default)]
     pub description: Option<String>,
+    /// The voice half, which only the edit dialog reads.
+    #[serde(default, rename = "requirePushToTalk")]
+    pub require_ptt: bool,
+    #[serde(default, rename = "disableRnnoise")]
+    pub disable_rnnoise: bool,
+    #[serde(default, rename = "maxBitrate")]
+    pub max_bitrate: Option<i64>,
+    #[serde(default, rename = "eSportsMode")]
+    pub esports: bool,
+    #[serde(default, rename = "textInVoice")]
+    pub text_in_voice: bool,
+    /// A forum-layout text channel lists topics rather than a stream.
+    #[serde(default)]
+    pub layout: Option<String>,
+    /// Only bots and the system may post.
+    #[serde(default)]
+    pub automated: bool,
+    #[serde(default, rename = "defaultNotificationLevel")]
+    pub default_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

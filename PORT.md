@@ -305,7 +305,31 @@ the size of the job is written down rather than discovered.
       over it — GPUI.md has it.
       `ChannelDescription` is in the chat header now, beside the name behind
       its own 1px rule.
-- [ ] `NewFolderDialog`, `SidebarEditDialog`
+- [x] `NewFolderDialog`, `SidebarEditDialog`. The folder dialog names one
+      before it exists and creates it, which is why a new folder is never
+      blank: one with no name draws as "Folder" and is a row nobody can tell
+      apart.
+      The edit dialog draws one form per kind, and the title says which.
+      A channel gets Name, Description, the kind picker, Default
+      notifications, and for voice: eSports Mode, Require Push to Talk,
+      Disable Noise Reduction, Max Bitrate and Enable Text Chat. eSports Mode
+      turns the first two on and locks the third, as it does there. A spacer
+      gets Height, clamped 0 to 500; a separator and a folder share one field
+      and differ in the empty case.
+      Saving is real and was checked on the dev server: the voice channel
+      came back with `esports_mode`, `require_push_to_talk`,
+      `disable_rnnoise`, `max_bitrate` 128000 and `text_in_voice` all set,
+      and the spacer at 48.
+      Two blocks are left out. Both `ScopePicker`s — who may use a channel,
+      who may use a folder — are their own component and their own pair of
+      events, and belong with server administration. The Tags block is
+      `ForumTagsField`.
+      The 600ms debounce is not ported: a change writes when it happens and
+      the text fields write on the way out. One write either way; what
+      differs is four rapid changes, which only the permission matrix makes.
+- [ ] `ScopePicker` — who may use a channel or a folder, the role matrix
+      behind it, and `channelPermissionRules` / `folderPermissionRules`.
+      Both `SidebarEditDialog` blocks wait on it.
 - [ ] `ThreadPanel`, `ForumView`, `ForumTagChip`, `ForumTagsField`
 - [ ] `MarkAsReadItem`, `hideConversation`
 

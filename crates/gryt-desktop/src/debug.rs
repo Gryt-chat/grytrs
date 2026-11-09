@@ -36,6 +36,7 @@ pub enum Request {
     Fold(String),
     NewChannel(String),
     Create(String),
+    Sidebar(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -296,6 +297,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "fold" => send(Request::Fold(rest.trim().into())),
         // newchannel [chat|voice|forum|automated] [folder id]
         "newchannel" => send(Request::NewChannel(rest.trim().into())),
+        // sidebar folder | sidebar edit <item id> | sidebar switch <name>
+        // | sidebar level <all|mentions|none> | sidebar bitrate <n|default>
+        // | sidebar name <text> | sidebar save | sidebar close
+        "sidebar" => send(Request::Sidebar(rest.trim().into())),
         // create name <text> | create desc <text> | create menu <folder|level>
         // | create pick <value> | create go | create cancel
         "create" => send(Request::Create(rest.trim().into())),
