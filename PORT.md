@@ -54,8 +54,9 @@ the size of the job is written down rather than discovered.
       autocomplete row carries the "custom" chip.
 - [ ] `EmojiList` — the upload, rename and delete page. Settings, not chat,
       and it draws the custom emoji above.
-- [ ] the picker's own search box: this client has one text field and the
-      composer is it, so the box shows the query rather than taking it
+- [x] the picker's own search box. The composer grew a `Role`, so the same
+      text handling draws `@gryt/ui`'s `TextField` as well as the chat editor.
+      It takes the caret as the picker opens, which is `autoFocusSearch`.
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
       480px single picture, and the 220-340 card with its icon by media type
 - [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players. Blocked:

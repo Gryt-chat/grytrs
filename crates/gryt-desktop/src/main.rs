@@ -289,6 +289,9 @@ struct Client {
     /// once rather than on every frame after it.
     scrolled_at: u64,
     composer: gpui::Entity<composer::Composer>,
+    /// The emoji picker's own search box. One field for whichever message's
+    /// picker is open, the way the web client has one picker component.
+    emoji_search: gpui::Entity<composer::Composer>,
     /// The engine's nine effect values, in the order its `effects` line takes:
     /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
     /// gain target, compressor, compressor amount, limiter.
@@ -410,9 +413,16 @@ impl Client {
                     }
                 }
                 R::Type(text) => {
-                    let composer = self.composer.clone();
-                    composer.update(cx, |c, cx| c.set_text(text, window, cx));
-                    window.focus(&composer.read(cx).focus_handle.clone(), cx);
+                    // Whichever field has the caret, so this drives the
+                    // picker's search box while it is open.
+                    let picking = self.shared.lock().expect("ui state").picking_for.is_some();
+                    let field = if picking {
+                        self.emoji_search.clone()
+                    } else {
+                        self.composer.clone()
+                    };
+                    field.update(cx, |c, cx| c.set_text(text, window, cx));
+                    window.focus(&field.read(cx).focus_handle.clone(), cx);
                 }
                 R::Suggest(by) => {
                     let composer = self.composer.clone();
@@ -424,7 +434,7 @@ impl Client {
                         n => c.step_suggestion_by(n, cx),
                     });
                 }
-                R::Picker(id) => self.toggle_picker(&id),
+                R::Picker(id) => self.toggle_picker(&id, window, cx),
                 R::Hover(id) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.hovering = (!id.is_empty()).then_some(id);
@@ -705,13 +715,27 @@ impl Client {
 
     /// Opens the picker on one message, or closes it. An empty id closes it,
     /// which is what picking an emoji does.
-    fn toggle_picker(&self, message_id: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.picking_for = match st.picking_for.as_deref() {
-            Some(open) if open == message_id => None,
-            _ if message_id.is_empty() => None,
-            _ => Some(message_id.to_string()),
+    /// `autoFocusSearch` is on by default in `EmojiPickerContent`, so the
+    /// search box takes the caret as the picker opens and gives it back to
+    /// the composer when it closes.
+    fn toggle_picker(&self, message_id: &str, window: &mut Window, cx: &mut App) {
+        let open = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.picking_for = match st.picking_for.as_deref() {
+                Some(open) if open == message_id => None,
+                _ if message_id.is_empty() => None,
+                _ => Some(message_id.to_string()),
+            };
+            st.picking_for.is_some()
         };
+        let field = self.emoji_search.clone();
+        field.update(cx, |f, cx| f.clear(window, cx));
+        let handle = if open {
+            field.read(cx).focus_handle.clone()
+        } else {
+            self.composer.read(cx).focus_handle.clone()
+        };
+        window.focus(&handle, cx);
     }
 
     fn open_panel(&self, panel: Panel) {
@@ -2305,6 +2329,9 @@ fn main() {
             },
             |window, cx| {
                 let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
+                let emoji_search = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), "Search emoji")
+                });
                 let handle = composer.read(cx).focus_handle.clone();
                 window.focus(&handle, cx);
                 cx.new(|_cx| Client {
@@ -2321,6 +2348,7 @@ fn main() {
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     composer,
+                    emoji_search,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
                     effects: [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 0.0, 50.0, 0.0],
