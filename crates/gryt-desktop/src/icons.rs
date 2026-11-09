@@ -27,6 +27,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrows-out-simple-bold.svg", include_bytes!("../assets/icons/arrows-out-simple-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
+    ("icons/camera-fill.svg", include_bytes!("../assets/icons/camera-fill.svg")),
     ("icons/caret-down-fill.svg", include_bytes!("../assets/icons/caret-down-fill.svg")),
     ("icons/caret-left-bold.svg", include_bytes!("../assets/icons/caret-left-bold.svg")),
     ("icons/caret-right-bold.svg", include_bytes!("../assets/icons/caret-right-bold.svg")),
@@ -149,6 +150,7 @@ pub const ARROWS_LEFT_RIGHT_FILL: &str = "icons/arrows-left-right-fill.svg";
 pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
+pub const CAMERA_FILL: &str = "icons/camera-fill.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
 pub const CARET_LEFT_BOLD: &str = "icons/caret-left-bold.svg";
 pub const CARET_RIGHT_BOLD: &str = "icons/caret-right-bold.svg";

@@ -1073,8 +1073,36 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       row, so a narrow window keeps the rail. And the version lines draw the
       server's own version only; the SFU and media worker come from
       `useVersionStatus`, which asks a release feed this port does not call.
-- [ ] `ServerOverviewTab` — the server's name, picture and description, and
-      the switches under them. 875 lines.
+- [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
+      client. The name, picture and description, and the nine sections of
+      switches under them.
+      Three normalisers, and one is a security decision: an unrecognised
+      join policy reads as `invite`, because `approval` exists on the server
+      as room to grow and a client that has never heard of it must show the
+      server as harder to get into rather than easier. The other two fall
+      back without the same stakes.
+      A blank limit is no limit rather than zero. Blank, unparseable, zero
+      and negative all come out as "use the default", since a limit of zero
+      bytes would stop every upload on the server.
+      Twelve tests, including the round trip: a limit typed in megabytes
+      survives being floored to bytes and shown again.
+      Two sections are absent rather than empty. An older server sends
+      neither `media` nor `externalEmojis`, and a switch drawn off for a
+      setting the server has never heard of would be a lie. Inside Uploads
+      there is a second state: the video switch is `media.video &&
+      videoProfiles`, so a host that cannot do video shows it off and locked
+      with its own line under it.
+      Saving is on blur and only where it changed, so there is no Save
+      button, and a switch the server refuses flips back.
+      Checked on the dev server with `settings perms` and `overview`: the
+      read-only heading without `manage_server`, the editable one with it,
+      and both conditional sections with the video switch locked off against
+      a live emoji switch — `findings/server-overview.md`.
+      Three gaps. Every field draws its value rather than taking the caret,
+      as the rest of this port's inputs do. The icon is an upload with no
+      file picker here. And `server:settings` is not asked for, so the form
+      starts from what the handshake said and the debug socket fills the
+      rest.
 - [ ] `ServerRolesTab`, `ServerRoleEditorTab` — the member list by role, and
       the table of every role against every permission. 1317 lines together.
 - [ ] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab` — the three

@@ -119,7 +119,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .child(rail(view, &tabs, open.map(|t| t.value), cx))
-                .child(page(known, open)),
+                .child(page(view, known, open, cx)),
         );
     }
 
@@ -232,7 +232,7 @@ fn version_lines(view: &Shared) -> Vec<AnyElement> {
     out
 }
 
-fn page(known: bool, open: Option<ss::Tab>) -> AnyElement {
+fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Client>) -> AnyElement {
     let mut page = div()
         .id("server-settings-page")
         .flex()
@@ -252,8 +252,11 @@ fn page(known: bool, open: Option<ss::Tab>) -> AnyElement {
                 .child(ss::LOADING_PERMISSIONS),
         );
     }
-    // Every page is its own row. The shell says which one it would draw
-    // rather than drawing a blank.
+    if open.map(|t| t.value) == Some("overview") {
+        return page.child(crate::server_overview::tab(view, cx)).into_any_element();
+    }
+    // Every other page is its own row. The shell says which one it would
+    // draw rather than drawing a blank.
     page.children(open.map(|tab| {
         div()
             .flex()
