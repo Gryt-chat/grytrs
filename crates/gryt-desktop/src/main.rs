@@ -9641,7 +9641,7 @@ fn spawn_session(
             loop {
             let came_up = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
-            let mut session = Session::new(identity, &nickname);
+            let mut session = Session::new(identity, &nickname, &host);
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }
@@ -10133,6 +10133,10 @@ fn spawn_session(
                                     st.failure_message = Some(text);
                                 }
                             }
+                        }
+                        // `console.error` there, and nothing on screen.
+                        Event::WrongHost { claimed } => {
+                            println!("verify   refusing to sign for {}: challenge claims to be {:?}", st.host, claimed.as_deref().unwrap_or("undefined"));
                         }
                         Event::SignedOutHere => {
                             st.failed = true;

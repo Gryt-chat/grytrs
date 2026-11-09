@@ -89,6 +89,9 @@ pub enum Event {
     Revoked { message: Option<String>, outcome: Revocation },
     /// A challenge left unanswered, since this device was signed out here.
     SignedOutHere,
+    /// A challenge left unanswered, since it named a host this session didn't dial.
+    /// `None` when it named none.
+    WrongHost { claimed: Option<String> },
     /// `token:invalid`. Both tokens are gone and a fresh join follows in two
     /// seconds, which is what Gryt's reload comes to for this server.
     TokenInvalid,
@@ -560,13 +563,16 @@ pub struct Session {
     file_access: crate::files::Access,
     recovery: crate::session_recovery::RecoveryState,
     signed_out: bool,
+    /// The host this session dialled, which a challenge has to name.
+    host: String,
 }
 
 impl Session {
-    pub fn new(identity: Identity, nickname: impl Into<String>) -> Self {
+    pub fn new(identity: Identity, nickname: impl Into<String>, host: impl Into<String>) -> Self {
         Self {
             identity,
             nickname: nickname.into(),
+            host: host.into(),
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -1915,6 +1921,11 @@ impl Session {
             Ok(c) => c,
             Err(e) => return self.fail(format!("server:challenge unreadable: {e}")),
         };
+        // Signing whatever host the other end names would hand it an assertion good elsewhere.
+        let claimed = challenge.server_host.clone().unwrap_or_default();
+        if !crate::challenge_host::challenge_host_matches(&self.host, &claimed) {
+            return vec![Action::Event(Event::WrongHost { claimed: challenge.server_host })];
+        }
         // The keypair still works, so answering would sign this device back in.
         if self.signed_out {
             return vec![Action::Event(Event::SignedOutHere)];
@@ -1925,7 +1936,7 @@ impl Session {
         };
         let assertion = match self
             .identity
-            .assertion(&challenge.server_host, &challenge.nonce)
+            .assertion(&claimed, &challenge.nonce)
         {
             Ok(a) => a,
             Err(e) => return self.fail(format!("assertion: {e}")),
@@ -1988,7 +1999,7 @@ mod tests {
     use crate::identity::jws_parts;
 
     fn session() -> Session {
-        Session::new(Identity::generate(), "Sivert")
+        Session::new(Identity::generate(), "Sivert", "chat.example.com")
     }
 
     fn sent(actions: &[Action]) -> Vec<String> {
@@ -2171,9 +2182,21 @@ mod tests {
     #[test]
     fn a_challenge_we_cannot_read_fails_the_handshake() {
         let mut s = session();
-        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n"}]"#);
+        let out = s.on_frame(r#"42["server:challenge",{"serverHost":"chat.example.com"}]"#);
         assert_eq!(s.state(), State::Failed);
         assert!(matches!(events(&out)[0], Event::Refused(_, _)));
+    }
+
+    #[test]
+    fn a_challenge_for_another_host_goes_unanswered() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n","serverHost":"evil.example.com"}]"#);
+        assert_eq!(out, vec![Action::Event(Event::WrongHost { claimed: Some("evil.example.com".into()) })]);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n"}]"#);
+        assert_eq!(out, vec![Action::Event(Event::WrongHost { claimed: None })]);
+        assert_ne!(s.state(), State::Verifying);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n","serverHost":" Chat.Example.com. "}]"#);
+        assert!(sent(&out)[0].starts_with(r#"42["server:verify""#));
     }
 
     #[test]
