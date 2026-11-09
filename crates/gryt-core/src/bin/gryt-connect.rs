@@ -374,6 +374,10 @@ async fn main() {
             );
             true
         }
+        Event::EmojiQueue(q) => {
+            println!("emoji    {} still converting", q.pending_count);
+            true
+        }
         Event::EmojisUpdated => {
             println!("emoji    the server list changed");
             true

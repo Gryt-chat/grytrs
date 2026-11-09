@@ -86,9 +86,16 @@ the size of the job is written down rather than discovered.
       a batch goes one at a time rather than six at once; there is no toast,
       so a refusal goes to stderr; and the processing queue card wants
       `server:emojiQueue:state`, which is a row of its own below.
-- [ ] the emoji processing queue card — `server:emojiQueue:get` and
-      `server:emojiQueue:state`, and the amber box that counts what is still
-      converting. Needs those two on the session first.
+- [x] the emoji processing queue card — both events are on the session now.
+      The amber box at warning-9 over 13% and 5%, "Processing N emoji(s)…",
+      and a row per job with its shortcode and a chip. `queued` and
+      `processing` only; the server sends up to 150 jobs including the
+      finished ones.
+      The chip is the same in both states, which is what `@gryt/ui` draws:
+      `color="amber"` beside `tone="neutral"` is not one of `Chip`'s props,
+      so it lands on the span and does nothing. Same for the two
+      `color="yellow"` spans in the upload box, which the port now leaves
+      plain as well.
 - [ ] `EmoteImport` — the BetterTTV and emoji.gg importers, which are their
       own component and their own two routes.
 - [x] the picker's own search box. The composer grew a `Role`, so the same

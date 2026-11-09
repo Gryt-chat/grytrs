@@ -595,6 +595,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
                 .p_3()
                 .overflow_y_scroll()
                 .child(crate::emoji_upload::pane(view, &this.emoji_names, cx))
+                .children(crate::emoji_upload::queue(view))
                 .child(crate::emoji_list::pane(view, &this.emoji_name, cx))
                 .into_any_element(),
             cx,

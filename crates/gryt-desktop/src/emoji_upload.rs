@@ -186,7 +186,8 @@ fn row(
             div()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.2))
-                .text_color(rgb(t::WARNING_11))
+                // The same: a warning reads as plain text there.
+                .text_color(rgb(t::TEXT))
                 .child(warning.clone()),
         );
     }
@@ -292,7 +293,9 @@ pub fn pane(
         box_ = box_.child(
             div()
                 .text_size(px(t::TEXT_XS))
-                .text_color(rgb(t::WARNING_11))
+                // `color="yellow"` there is an HTML attribute rather than a
+                // class, so this line is the ordinary text colour.
+                .text_color(rgb(t::TEXT))
                 .child(line.clone()),
         );
     }
@@ -365,6 +368,75 @@ pub fn pane(
         )
         .child(box_)
         .into_any_element()
+}
+
+/// The queue card. `color-mix(in oklab, warning-9 13%, transparent)` on the
+/// border and 5% on the fill, written as alpha because GPUI mixes nothing.
+pub fn queue(view: &Shared) -> Option<AnyElement> {
+    let jobs = view.emoji_jobs.clone();
+    if jobs.is_empty() {
+        return None;
+    }
+    let n = jobs.len();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(px(t::RADIUS_SM))
+            .border_1()
+            .border_color(rgba(0xfbbf2421))
+            .bg(rgba(0xfbbf240d))
+            .child(
+                div()
+                    .text_size(px(t::TEXT_SM))
+                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(t::TEXT))
+                    .child(format!(
+                        "Processing {n} emoji{}\u{2026}",
+                        if n == 1 { "" } else { "s" }
+                    )),
+            )
+            .children(jobs.into_iter().map(|job| {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgb(t::TEXT))
+                            .child(format!(":{}:", job.name)),
+                    )
+                    // `Chip tone="neutral"`. The `color` prop beside it there
+                    // is not one of Chip's, so it lands on the span and does
+                    // nothing: both states draw the same.
+                    .child(
+                        div()
+                            .flex_none()
+                            .px_3()
+                            .py_1()
+                            .rounded(px(t::RADIUS_CONTROL))
+                            .border_1()
+                            .border_color(rgb(t::BORDER))
+                            .bg(rgb(t::SURFACE_RAISED))
+                            .text_size(px(t::TEXT_XS))
+                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(t::TEXT))
+                            .child(job.status),
+                    )
+            }))
+            .into_any_element(),
+    )
 }
 
 #[cfg(test)]

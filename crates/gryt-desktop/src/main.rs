@@ -192,6 +192,10 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `server:emojiQueue:state`, filtered to what is still moving. The
+    /// server sends up to 150 jobs including the finished ones; the card
+    /// only ever shows `queued` and `processing`.
+    pub emoji_jobs: Vec<gryt_core::protocol::EmojiJob>,
     /// `useEmojiUpload`: the files picked but not sent, whether one is going
     /// out, and what the last selection left behind.
     pub pending_emojis: Vec<emoji_upload::Pending>,
@@ -1469,6 +1473,12 @@ impl Client {
             if let Some(conversation_id) = st.open.clone() {
                 let _ = self.commands.send(Command::FetchPins { conversation_id });
             }
+        }
+        // `server:emojiQueue:get` on mount, which is what the tab's effect
+        // does. Anything already converting shows without waiting for the
+        // next broadcast.
+        if st.panel == Panel::Emoji {
+            let _ = self.commands.send(Command::EmojiQueue);
         }
     }
 
@@ -3113,6 +3123,13 @@ fn spawn_session(
                         }
                         // `onEmojisUpdated`: the list moved for somebody, so
                         // drop what is held and let the next frame ask again.
+                        Event::EmojiQueue(q) => {
+                            st.emoji_jobs = q
+                                .jobs
+                                .into_iter()
+                                .filter(|j| j.status == "queued" || j.status == "processing")
+                                .collect();
+                        }
                         Event::EmojisUpdated => {
                             // `st` is already held here, so this reads it
                             // rather than locking again.
