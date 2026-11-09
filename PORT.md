@@ -63,9 +63,11 @@ here, ahead of everything else, against the TSX.
       is drawn once, a later edit wins, and a deleted message can't come
       back in a late page. A page for a channel that's no longer open is
       dropped. 60 rows from Gryt's own function match. Built and tested,
-      not run yet. The channel the port opens on a server isn't Gryt's
-      `selectChannel` yet: it takes the first that isn't voice, where Gryt
-      takes the first text channel.
+      not run yet. Gryt's `selectChannel` picks the open channel too, as
+      Core's `channel_selection.rs`: the open one while it exists, and the
+      first text channel when there's none or it was deleted. 630 rows
+      match. The port has no saved last channel per server, so that part
+      goes unused.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets

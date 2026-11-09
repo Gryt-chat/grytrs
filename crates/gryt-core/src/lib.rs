@@ -11,6 +11,7 @@ pub mod call_bubbles;
 pub mod call_clock;
 pub mod call_controls;
 pub mod channel_kind;
+pub mod channel_selection;
 pub mod chat_view;
 pub mod confirm_phrase;
 pub mod connection;
