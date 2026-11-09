@@ -2019,8 +2019,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Not checked with a live mention, since the test people's keys weren't
       kept and a new one would be another member. Muted channels still
       count in the rail. Gryt leaves them out, and the port has no
-      notification prefs to know which are muted. Thread mentions aren't kept apart, so opening a
-      channel clears those too. "Suppress @everyone" isn't there either.
+      notification prefs to know which are muted. Thread mentions aren't
+      kept apart, so opening a channel clears those too. "Suppress
+      @everyone" isn't there either.
 - [x] mentions: parsing, rendering and counting. Parsing and the pills were
       ported with `mentionTokens.ts` and the composer, and counting is the
       row above.
