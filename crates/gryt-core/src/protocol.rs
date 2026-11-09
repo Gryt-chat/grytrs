@@ -30,6 +30,14 @@ pub mod events {
     pub const DM_OPENED: &str = "dm:opened";
     pub const DM_LEFT: &str = "dm:left";
     pub const DM_ERROR: &str = "dm:error";
+    pub const FRIEND_LIST: &str = "friend:list";
+    pub const FRIEND_REQUEST: &str = "friend:request";
+    pub const FRIEND_ACCEPT: &str = "friend:accept";
+    pub const FRIEND_DECLINE: &str = "friend:decline";
+    pub const FRIEND_CANCEL: &str = "friend:cancel";
+    pub const FRIEND_REMOVE: &str = "friend:remove";
+    pub const FRIEND_REQUEST_INCOMING: &str = "friend:request:incoming";
+    pub const FRIEND_ERROR: &str = "friend:error";
     pub const VOICE_KICKED: &str = "voice:kicked";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 

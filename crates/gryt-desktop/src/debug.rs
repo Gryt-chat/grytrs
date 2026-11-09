@@ -46,6 +46,7 @@ pub enum Request {
     Capsule,
     Reencrypt(String),
     Contact(String),
+    Friend(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -127,6 +128,7 @@ quit                      close the window
 
 fn snapshot(st: &Shared) -> Value {
     let contact = gryt_core::contact_prefs::resolve(&st.contact_prefs, &st.host);
+    let books = crate::friends::store().groups();
     json!({
         "server": st.server,
         "serverId": st.server_id,
@@ -207,6 +209,11 @@ fn snapshot(st: &Shared) -> Value {
             "summary": gryt_core::contact_filter::summary(f),
         })).collect::<Vec<_>>(),
         "filteredExpanded": st.filtered_expanded,
+        "friends": json!({
+            "incoming": books.0.len(),
+            "unconfirmed": books.1.len(),
+            "friends": books.2.len(),
+        }),
         "windowWidth": st.window_width(),
         "voiceState": format!("{:?}", st.voice_state),
         "everConnected": st.voice_life.ever_connected(),
@@ -410,6 +417,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // settings the guard checks against; `contact filtered` toggles
         // the strip, `contact clear` empties it
         "contact" => send(Request::Contact(rest.trim().into())),
+        // friend list | friend <request|accept|decline|cancel|remove> <id>
+        // | friend fake — the panel with rows, since the dev server has no
+        // second account to be friends with
+        "friend" => send(Request::Friend(rest.trim().into())),
         // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
         // servermute mic|headset|off: an admin's no on the call bar

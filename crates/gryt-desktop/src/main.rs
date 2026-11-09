@@ -39,6 +39,7 @@ mod doctor;
 mod emoji;
 mod format_bar;
 mod forum;
+mod friends;
 mod forum_tags;
 mod images;
 mod notices;
@@ -894,6 +895,19 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Friend(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["list"] => {
+                        let _ = self.commands.send(Command::ListFriends);
+                    }
+                    // A friend list the dev server cannot produce: there is
+                    // no second account here to be friends with.
+                    ["fake"] => self.fake_friends(),
+                    [action, id] => {
+                        let host = self.shared.lock().expect("ui state").host.clone();
+                        self.friend_action(&host, action, id);
+                    }
+                    _ => println!("friend   usage: friend list|fake|<action> <id>"),
+                },
                 R::Contact(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["filtered"] => self.toggle_filtered(),
                     ["clear"] => self.clear_filtered(),
@@ -2014,6 +2028,72 @@ impl Client {
                 println!("contact  let in");
             }
         }
+    }
+
+    /// `?friend fake`: a list in the shape `friend:list` carries, so the
+    /// panel has all three kinds on a box with one account.
+    fn fake_friends(&self) {
+        use gryt_core::fake_participants::dms;
+        let host = self.shared.lock().expect("ui state").host.clone();
+        let people = dms::people();
+        let person = |ix: usize| gryt_core::friend_list::Person {
+            server_user_id: people[ix].0.clone(),
+            nickname: Some(people[ix].1.to_string()),
+            at: "2026-10-02T19:20:00Z".into(),
+        };
+        // Carlo and Al were asked for here, so they land as friends. Mira is
+        // the server listing one this device never agreed to, and Ole is
+        // asking.
+        for ix in [0, 1] {
+            friends::store().note_outbound(
+                &host,
+                "friend:request",
+                &person(ix).server_user_id,
+                now_ms(),
+            );
+        }
+        let list = gryt_core::friend_list::List {
+            friends: vec![person(0), person(1), person(2)],
+            incoming: vec![person(3)],
+            outgoing: vec![person(4)],
+        };
+        friends::store().reconcile(&host, list, now_ms());
+        let mut st = self.shared.lock().expect("ui state");
+        st.contact.friends.ids = friends::store().ids_on(&host).into_iter().collect();
+    }
+
+    /// `friendAction`: the book is told before the send goes out, so a
+    /// removal here holds even if the server never answers.
+    pub fn friend_action(&self, host: &str, action: &str, server_user_id: &str) {
+        let event = format!("friend:{action}");
+        friends::store().note_outbound(host, &event, server_user_id, now_ms());
+        let _ = self.commands.send(Command::Friend {
+            action: action.to_string(),
+            server_user_id: server_user_id.to_string(),
+        });
+    }
+
+    /// `confirmServerFriend`: you said yes here to one the server already
+    /// listed, from another device or before this one. No send: the server
+    /// already thinks you are friends.
+    pub fn confirm_server_friend(&self, host: &str, server_user_id: &str) {
+        let Some(person) = friends::store().person(host, server_user_id) else {
+            return;
+        };
+        friends::store().confirm(host, &person, now_ms());
+        let mut st = self.shared.lock().expect("ui state");
+        if st.host == host {
+            st.contact.friends.ids = friends::store().ids_on(host).into_iter().collect();
+        }
+    }
+
+    /// `useMessagePerson`: ask that server for a conversation with them.
+    pub fn message_person(&self, host: &str, server_user_id: &str) {
+        let _ = host;
+        self.note_opening(server_user_id);
+        let _ = self.commands.send(Command::OpenDirectMessage {
+            target_server_user_id: server_user_id.to_string(),
+        });
     }
 
     pub fn toggle_filtered(&self) {
@@ -5900,6 +5980,9 @@ fn spawn_session(
                                 // just the one on screen.
                                 dm_feeds::store()
                                     .set_name(&st.host.clone(), &info.name);
+                                // `useAllFriends` asks each socket as it
+                                // comes up.
+                                let _ = auto_tx.send(Command::ListFriends);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.clone();
@@ -6286,6 +6369,41 @@ fn spawn_session(
                             }
                             dm_feeds::store().set_host(&host, held);
                         }
+                        Event::Friends(list) => {
+                            // Reconciled into the book rather than taken as
+                            // it is: the server's word adds nobody this
+                            // device did not say yes to (GRYT-1471).
+                            let host = st.host.clone();
+                            friends::store().reconcile(&host, list, now_ms());
+                            // The contact guard's friend gate reads the book,
+                            // so a new friend loosens `friends` at once.
+                            st.contact.friends.ids =
+                                friends::store().ids_on(&host).into_iter().collect();
+                        }
+                        Event::FriendRequest(p) => {
+                            // Held back where a message from them would be.
+                            let prefs = gryt_core::contact_prefs::resolve(
+                                &st.contact_prefs,
+                                &st.host.clone(),
+                            );
+                            if gryt_core::friend_list::request_allowed(&prefs) {
+                                let who = p
+                                    .nickname
+                                    .clone()
+                                    .unwrap_or_else(|| p.server_user_id.clone());
+                                let until = now_ms() + toasts::DEFAULT_MS;
+                                toasts::push(
+                                    &mut st,
+                                    toasts::Toast {
+                                        id: format!("friend-{}", p.server_user_id),
+                                        text: format!("{who} wants to be friends"),
+                                        action: None,
+                                        until,
+                                        tone: toasts::Tone::Plain,
+                                    },
+                                );
+                            }
+                        }
                         Event::DirectLeft(id) => {
                             let host = st.host.clone();
                             let held: Vec<gryt_core::dm::Conversation> = dm_feeds::store()
@@ -6362,6 +6480,7 @@ fn spawn_session(
                         // contributing rows, rather than leaving a list
                         // nothing can open.
                         dm_feeds::store().forget_host(&st.host.clone());
+                        friends::store().forget_host(&st.host.clone());
                     }
                     // Whichever comes first: the backoff running out, or
                     // somebody pressing Try now.
