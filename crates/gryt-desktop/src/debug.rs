@@ -322,6 +322,7 @@ fn snapshot(st: &Shared) -> Value {
         "everConnected": st.voice_life.ever_connected(),
         "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
+        "twoPerson": format!("{:?}", st.two_person),
         "tileOrder": st.tile_order,
         "ringing": st.ringing.as_ref().map(|r| r.from_nickname.clone()),
         "callBubbles": st.call_bubbles.bubbles.iter().map(|(who, list)| json!({
