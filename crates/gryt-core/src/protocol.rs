@@ -176,6 +176,23 @@ pub struct Role {
     pub id: String,
     #[serde(default)]
     pub name: String,
+    /// `#rrggbb`, or none for a role nobody has coloured.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// A built-in role the server refuses to delete.
+    #[serde(rename = "isSystem", alias = "is_system", default)]
+    pub is_system: bool,
+    /// Null on either half means that half is not being asked for.
+    #[serde(rename = "autoGrantAfterDays", alias = "auto_grant_after_days", default)]
+    pub auto_grant_after_days: Option<i64>,
+    #[serde(
+        rename = "autoGrantAfterMessages",
+        alias = "auto_grant_after_messages",
+        default
+    )]
+    pub auto_grant_after_messages: Option<i64>,
+    #[serde(rename = "memberCount", alias = "member_count", default)]
+    pub member_count: i64,
     /// Low first. The matrix sorts on it so the columns run from the people
     /// a channel is usually closed to towards the people it is kept open
     /// for.

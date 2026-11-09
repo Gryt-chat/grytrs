@@ -52,6 +52,7 @@ pub enum Request {
     Group(String),
     Settings(String),
     Overview(String),
+    Role(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -228,6 +229,7 @@ fn snapshot(st: &Shared) -> Value {
             json!({ "host": h, "id": i, "action": s.action, "label": s.label })
         }),
         "friendRequestOpen": st.friend_request_open.as_ref().map(|(h, i)| format!("{h}/{i}")),
+        "roleEditing": st.role_editing,
         "overview": json!({
             "join": st.overview.join.as_str(),
             "profanity": st.overview.profanity.as_str(),
@@ -477,6 +479,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | overview join invite|request|open | overview profanity <mode>
         // | overview limits <avatar> <upload> <emoji> | overview saving
         "overview" => send(Request::Overview(rest.trim().into())),
+        // role <id> | role none — which role the editor's panel shows
+        "role" => send(Request::Role(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
