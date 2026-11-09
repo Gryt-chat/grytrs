@@ -2131,7 +2131,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       memory.
 - [ ] the rest: `securitySettings`, `desktopSettings`, `advancedSettings`,
       `addonsSettings`, `UpdatesSettings` from `aboutSettings`.
-      `gameDetectPrompt` was ported with its own row.
+      `gameDetectPrompt` was ported with its own row. The add-ons page's
+      logic is in Core as `addons.rs`: `capabilities.ts` with its labels,
+      risks and grants, and the manifest checks and release-tag reading
+      from Electron's `addonManager.ts`. 67 rows from Gryt's own files match.
+      Not done: the pages. The update check compares versions with the
+      `semver` package, so it waits on a decision about porting that.
+      Running a plugin needs a JavaScript engine the port doesn't have.
 - [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
       Blocked. The pages front two things the port doesn't have. One is
       Discord's local IPC connection, which Gryt takes over to hear what
