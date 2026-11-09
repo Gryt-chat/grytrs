@@ -496,9 +496,9 @@ here, ahead of everything else, against the TSX.
       the Notifications row under the label, on a channel or a folder, and
       it opens on hover. Beside it are Everything, Only mentions, Nothing
       and "Default (everything)", with the current one ticked. The Default
-      label says what the scope inherits. When the global level beats the choice, a line
-      under them says "Settings limits this to mentions" or "Everything is
-      muted in settings". `rowmenu <id> notify` opens it from the debug
+      label says what the scope inherits. When the global level beats the
+      choice, a line under them says "Settings limits this to mentions" or
+      "Everything is muted in settings". `rowmenu <id> notify` opens it from the debug
       socket. Checked with Random set to Nothing.
       The one gap left is Move up, Move down and Delete, which need a
       reorder and a delete emit this client doesn't send.
