@@ -786,6 +786,8 @@ pub struct Shared {
     /// the same behaviour the TypeScript client has, including resetting on
     /// restart.
     pub unread: std::collections::HashMap<String, usize>,
+    /// `useMentionTracker`'s counts for this server.
+    pub mentions: gryt_core::unread::Counts,
     /// Needed by the SFU's client_join, which wants both and neither is in
     /// the grant.
     pub server_id: String,
@@ -1327,6 +1329,14 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Mentions(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    if let [id, n] = rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        let mut counts = st.mentions.clone();
+                        counts.insert(id.to_string(), n.parse().unwrap_or(0));
+                        gryt_core::unread::set_mentions(&mut st.mentions, &counts);
+                    }
+                }
                 R::UserMenu(id) => {
                     let mut st = self.shared.lock().expect("ui state");
                     let found = st.members.iter().find(|m| m.id == id).map(|m| (m.name.clone(), m.role.clone()));
@@ -5397,10 +5407,12 @@ impl Client {
             for clear in &work.clears {
                 match clear {
                     Clear::Server => {
+                        st.mentions.clear();
                         st.unread.clear();
                         st.first_unread.clear();
                     }
                     Clear::Conversation { id } => {
+                        st.mentions.remove(id);
                         st.unread.remove(id);
                         st.first_unread.remove(id);
                     }
@@ -7167,6 +7179,13 @@ impl Client {
             st.exhausted = false;
             st.unread.remove(id);
             st.first_unread.remove(id);
+            if st.mentions.contains_key(id) {
+                gryt_core::unread::clear_mentions(&mut st.mentions, id, 0);
+                let _ = self.commands.send(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
+                    conversation_id: Some(id.to_string()),
+                    include_threads: false,
+                }));
+            }
             st.pins.clear();
             st.replying_to = None;
             st.editing = None;
@@ -7297,7 +7316,8 @@ fn waiting(
     let viewport = scroll.bounds();
     let mut found: Option<usize> = None;
     for (ix, id) in drawn.iter() {
-        if view.unread.get(id.as_str()).copied().unwrap_or(0) == 0 {
+        let mentions = view.mentions.get(id.as_str()).copied().unwrap_or(0);
+        if view.unread.get(id.as_str()).copied().unwrap_or(0) == 0 && mentions == 0 {
             continue;
         }
         let Some(row) = scroll.bounds_for_item(*ix) else { continue };
@@ -7313,9 +7333,6 @@ fn waiting(
         if !off {
             continue;
         }
-        // `mentionsIn(row)`. Zero for every row here, so the sum is zero and
-        // the pill says "New activity".
-        let mentions = 0usize;
         *found.get_or_insert(0) += mentions;
     }
     found
@@ -7382,6 +7399,7 @@ fn sidebar_row(
     channels: &[ChannelRow],
     open: &Option<String>,
     unread: &std::collections::HashMap<String, usize>,
+    mentions: &gryt_core::unread::Counts,
     in_voice: &Option<String>,
     collapsed: &[String],
     cx: &mut Context<Client>,
@@ -7515,7 +7533,11 @@ fn sidebar_row(
             let selected = open.as_deref() == Some(c.id.as_str());
             let id = c.id.clone();
             let voice = c.kind == "voice";
-            let count = unread.get(&c.id).copied().unwrap_or(0);
+            // Unread only off the open channel; a mention shows even there,
+            // since reading clears it rather than having it open.
+            let waiting = if selected { 0 } else { unread.get(&c.id).copied().unwrap_or(0) };
+            let named = mentions.get(&c.id).copied().unwrap_or(0);
+            let indicator = gryt_core::unread::indicator(waiting, named);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
             // `rowLabel`: a channel row is named by its channel.
             let (menu_item_id, menu_channel, menu_name) =
@@ -7549,10 +7571,10 @@ fn sidebar_row(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .when(count > 0 && !selected, |d| d.text_color(rgb(t::TEXT)))
+                    .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
                     .child(emoji::shortcodes(&c.name).into_owned()),
             )
-            .children((count > 0 && !selected).then(|| ui::badge(count, false)))
+            .children(indicator.map(|(count, named)| ui::badge(count, named)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -7624,6 +7646,7 @@ fn sidebar(
     let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, cx));
     let open = view.open.clone();
     let unread = view.unread.clone();
+    let mentions = view.mentions.clone();
     let in_voice = view.in_voice.clone();
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
@@ -7717,7 +7740,7 @@ fn sidebar(
                 .px(px(6.0))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    sidebar_row(n, &row, &channels, &open, &unread, &in_voice, &collapsed, cx)
+                    sidebar_row(n, &row, &channels, &open, &unread, &mentions, &in_voice, &collapsed, cx)
                 })),
                 )
                 .children(pill_above)
@@ -8538,6 +8561,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
 pub struct RailItem {
     pub name: String,
     pub unread: usize,
+    pub mentions: usize,
     pub failed: bool,
     pub link: gryt_core::server_ring::Link,
 }
@@ -8550,6 +8574,19 @@ pub struct RailItem {
 #[allow(clippy::too_many_arguments)]
 /// `ServerStatusRing`: the sweep, 3px outside the icon. Butt caps, where the
 /// SVG's are round: GPUI's stroke has no cap option.
+/// `serverView`'s effect: a mention in the conversation on screen is read as
+/// it lands, and the server is told.
+fn seen_open(st: &mut Shared, tx: &tokio::sync::mpsc::UnboundedSender<Command>) {
+    let Some(open) = st.open.clone() else { return };
+    if st.mentions.contains_key(&open) {
+        gryt_core::unread::clear_mentions(&mut st.mentions, &open, 0);
+        let _ = tx.send(Command::MarkRead(gryt_core::mark_read::Emit::MentionsSeen {
+            conversation_id: Some(open),
+            include_threads: false,
+        }));
+    }
+}
+
 fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
     use gryt_core::server_ring as sr;
     let colour = match ring {
@@ -8658,12 +8695,12 @@ fn server_rail(
                                 .children(server_ring(gryt_core::server_ring::ring(item.link)))
                                 // Bottom-right, as in the TSX: the mic pill has
                                 // the top corner while a call is up.
-                                .children((item.unread > 0).then(|| {
+                                .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
                                         .absolute()
                                         .bottom(px(-4.0))
                                         .right(px(-4.0))
-                                        .child(ui::badge(item.unread, false))
+                                        .child(ui::badge(count, named))
                                 }))
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -8855,6 +8892,7 @@ impl Render for Client {
                 RailItem {
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     unread: st.unread.values().sum(),
+                    mentions: st.mentions.values().sum(),
                     failed: st.link == gryt_core::server_ring::Link::Down,
                     link: st.link,
                 }
@@ -9358,6 +9396,8 @@ fn spawn_session(
                                 // `useAllFriends` asks each socket as it
                                 // comes up.
                                 let _ = auto_tx.send(Command::ListFriends);
+                                let _ = auto_tx.send(Command::ListRead);
+                                let _ = auto_tx.send(Command::ListMentions);
                                 let _ = auto_tx.send(Command::ListMemberRoles);
                                 let _ = auto_tx.send(Command::ListBlocks);
                                 st.server_id = info.server_id.clone();
@@ -9848,6 +9888,20 @@ fn spawn_session(
                         }
                         Event::Blocks(list) => st.blocked = list,
                         Event::VersionStatus(status) => st.version_status = Some(status),
+                        Event::ReadList { counts, marked } => {
+                            gryt_core::unread::set_server_unread(&mut st.unread, &counts, &marked);
+                            if let Some(open) = st.open.clone() {
+                                st.unread.remove(&open);
+                            }
+                        }
+                        Event::MentionCounts(counts) => {
+                            gryt_core::unread::set_mentions(&mut st.mentions, &counts);
+                            seen_open(&mut st, &auto_tx);
+                        }
+                        Event::MentionNew(id) => {
+                            gryt_core::unread::add_mention(&mut st.mentions, &id);
+                            seen_open(&mut st, &auto_tx);
+                        }
                         Event::ServerNotice(payload) => {
                             let host = st.host.clone();
                             st.server_notices.set(&host, &payload);

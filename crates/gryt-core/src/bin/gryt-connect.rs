@@ -528,6 +528,18 @@ async fn main() {
             println!("blocks   {}", list.len());
             true
         }
+        Event::ReadList { counts, marked } => {
+            println!("read     {} unread, {} markers", counts.values().sum::<usize>(), marked.len());
+            true
+        }
+        Event::MentionCounts(counts) => {
+            println!("mentions {}", counts.values().sum::<usize>());
+            true
+        }
+        Event::MentionNew(id) => {
+            println!("mention  in {id}");
+            true
+        }
         Event::VersionStatus(v) => {
             println!("version  server {:?} latest {} update {}", v.server.current, v.server.latest, v.server.update_available);
             true
