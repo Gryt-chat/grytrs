@@ -16,6 +16,7 @@ mod voice_layout;
 mod custom_emoji;
 mod emoji_list;
 mod emoji_upload;
+mod emote_import;
 mod embeds;
 mod debug;
 mod doctor;
@@ -192,6 +193,13 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `useEmoteImport`: what the last fetch listed, what it was called, and
+    /// whether a fetch or an import is going.
+    pub import_emotes: Vec<emote_import::Row>,
+    pub import_title: Option<String>,
+    pub import_problem: Option<String>,
+    pub import_fetching: bool,
+    pub importing: bool,
     /// `server:emojiQueue:state`, filtered to what is still moving. The
     /// server sends up to 150 jobs including the finished ones; the card
     /// only ever shows `queued` and `processing`.
@@ -416,6 +424,10 @@ struct Client {
     /// A name field per pending upload row, made up front for the same reason
     /// the poll's option fields are.
     emoji_names: Vec<gpui::Entity<composer::Composer>>,
+    /// `EmoteImport`: the link, the filter, and a name field per listed row.
+    import_url: gpui::Entity<composer::Composer>,
+    import_filter: gpui::Entity<composer::Composer>,
+    import_names: Vec<gpui::Entity<composer::Composer>>,
     /// `PollDialog`'s fields. Ten option fields exist from the start and the
     /// dialog draws as many as it needs, because a GPUI entity is made once
     /// and lives with the window rather than appearing with a row.
@@ -612,6 +624,29 @@ impl Client {
                         "escape" => {
                             let field = self.emoji_name.clone();
                             field.update(cx, |f, cx| f.cancel_now(window, cx));
+                        }
+                        _ => {}
+                    }
+                }
+                R::Emote(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    match verb {
+                        "fetch" => {
+                            let field = self.import_url.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                            self.fetch_emotes(window, cx);
+                        }
+                        "pick" => {
+                            let at = rest.trim().parse().unwrap_or(0);
+                            self.toggle_emote(at, window, cx);
+                        }
+                        "all" => self.toggle_all_emotes(true, window, cx),
+                        "none" => self.toggle_all_emotes(false, window, cx),
+                        "import" => self.import_emotes(cx),
+                        "clear" => self.clear_import(window, cx),
+                        "filter" => {
+                            let field = self.import_filter.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
                         }
                         _ => {}
                     }
@@ -1002,6 +1037,284 @@ impl Client {
             message_id: message_id.to_string(),
             choices,
         });
+    }
+
+    /// `handleFetch`: work out which site the link belongs to, ask our own
+    /// server for the listing, and turn it into rows.
+    pub fn fetch_emotes(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let link = self.import_url.read(cx).text().trim().to_string();
+        let (base, token) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.http_base(), st.token.clone())
+        };
+        let Some(listing) = gryt_core::emote_import::listing_for(&link) else {
+            let mut st = self.shared.lock().expect("ui state");
+            st.import_problem = Some(gryt_core::emote_import::UNRECOGNISED.to_string());
+            cx.notify();
+            return;
+        };
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.import_fetching = true;
+            st.import_problem = None;
+        }
+
+        let url = format!("{base}{}", listing.path);
+        let source = listing.source;
+        let fixed = listing.title;
+        let (done, wait) = tokio::sync::oneshot::channel::<Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>>();
+        std::thread::spawn(move || {
+            let _ = done.send(emote_import::fetch_listing(&url, &token, &base, source, fixed));
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(got) = wait.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                this.take_listing(got, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// What the fetch came back with, as rows. The dedupe is
+    /// `preferredOfDuplicates`: where one shortcode is claimed twice, only
+    /// the animated one starts picked, and both rows stay.
+    fn take_listing(
+        &mut self,
+        got: Option<(Option<String>, Vec<gryt_core::emote_import::Emote>, Option<String>)>,
+        cx: &mut Context<Self>,
+    ) {
+        use gryt_core::emote_import as core;
+        let names = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.import_fetching = false;
+            let Some((title, emotes, problem)) = got else {
+                st.import_problem = Some("Could not read that listing.".into());
+                return;
+            };
+            if let Some(problem) = problem {
+                st.import_problem = Some(problem);
+            }
+            if emotes.is_empty() {
+                st.import_problem = Some("No emotes found on that link.".into());
+                return;
+            }
+            let cut = emotes.len() > emote_import::ROWS;
+            let emotes: Vec<_> = emotes.into_iter().take(emote_import::ROWS).collect();
+            if cut {
+                st.import_problem = Some(format!(
+                    "Showing the first {} of that listing.",
+                    emote_import::ROWS
+                ));
+            }
+
+            let mut winners: Vec<(String, usize)> = Vec::new();
+            for (at, e) in emotes.iter().enumerate() {
+                let name = core::sanitize_name(&e.code);
+                match winners.iter().position(|(n, _)| *n == name) {
+                    Some(seen) => {
+                        let held = &emotes[winners[seen].1];
+                        if std::ptr::eq(core::prefer_animated(Some(held), e), e) {
+                            winners[seen].1 = at;
+                        }
+                    }
+                    None => winners.push((name, at)),
+                }
+            }
+
+            st.import_emotes = emotes
+                .iter()
+                .enumerate()
+                .map(|(at, e)| emote_import::Row {
+                    name: core::sanitize_name(&e.code),
+                    emote: e.clone(),
+                    selected: winners.iter().any(|(_, w)| *w == at),
+                    check: Default::default(),
+                    status: emote_import::Status::Idle,
+                    progress: 0,
+                    last_error: None,
+                })
+                .collect();
+            st.import_title = title;
+
+            let existing: Vec<String> = custom_emoji::cache()
+                .get(&st.http_base())
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            emote_import::settle(&mut st.import_emotes, &existing);
+            st.import_emotes.iter().map(|r| r.name.clone()).collect::<Vec<_>>()
+        };
+        self.sync_import_fields(&names, cx);
+        // Emptied once the fetch produced something, so the box is ready for
+        // the next link.
+        self.import_url.update(cx, |f, cx| f.set_text_quietly("", cx));
+    }
+
+    fn sync_import_fields(&mut self, names: &[String], cx: &mut Context<Self>) {
+        let fields = self.import_names.clone();
+        for (field, name) in fields.iter().zip(names) {
+            let name = name.clone();
+            field.update(cx, |f, cx| f.set_text_quietly(name, cx));
+        }
+    }
+
+    /// The fields are positional and the filter changes which rows are drawn,
+    /// so the names are read back against the rows that were on screen.
+    fn read_import_fields(&mut self, cx: &mut Context<Self>) {
+        let texts: Vec<String> = self
+            .import_names
+            .iter()
+            .map(|f| f.read(cx).text().to_string())
+            .collect();
+        let filter = self.import_filter.read(cx).text().trim().to_string();
+        let mut st = self.shared.lock().expect("ui state");
+        let shown: Vec<usize> = emote_import::matching(&st.import_emotes, &filter)
+            .into_iter()
+            .map(|(at, _)| at)
+            .collect();
+        for (slot, at) in shown.into_iter().enumerate() {
+            let Some(text) = texts.get(slot) else { break };
+            if let Some(row) = st.import_emotes.get_mut(at) {
+                row.name = text
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+            }
+        }
+        let existing: Vec<String> = custom_emoji::cache()
+            .get(&st.http_base())
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        emote_import::settle(&mut st.import_emotes, &existing);
+    }
+
+    pub fn toggle_emote(&mut self, at: usize, _window: &mut Window, cx: &mut Context<Self>) {
+        self.read_import_fields(cx);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if let Some(row) = st.import_emotes.get_mut(at) {
+                row.selected = !row.selected;
+            }
+            let existing: Vec<String> = custom_emoji::cache()
+                .get(&st.http_base())
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            emote_import::settle(&mut st.import_emotes, &existing);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_all_emotes(&mut self, on: bool, _window: &mut Window, cx: &mut Context<Self>) {
+        self.read_import_fields(cx);
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            for row in st.import_emotes.iter_mut() {
+                row.selected = on;
+            }
+            let existing: Vec<String> = custom_emoji::cache()
+                .get(&st.http_base())
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            emote_import::settle(&mut st.import_emotes, &existing);
+        }
+        cx.notify();
+    }
+
+    pub fn clear_import(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.import_emotes.clear();
+            st.import_title = None;
+            st.import_problem = None;
+        }
+        self.import_filter.update(cx, |f, cx| f.set_text_quietly("", cx));
+        cx.notify();
+    }
+
+    /// `handleImport`: each picked row is downloaded through our server and
+    /// then staged, one after another.
+    pub fn import_emotes(&mut self, cx: &mut Context<Self>) {
+        self.read_import_fields(cx);
+        let next = {
+            let st = self.shared.lock().expect("ui state");
+            st.import_emotes
+                .iter()
+                .position(|r| r.selected && r.check.error.is_none() && r.status != emote_import::Status::Uploading)
+        };
+        if let Some(at) = next {
+            self.import_one(at, cx);
+        }
+    }
+
+    fn import_one(&mut self, at: usize, cx: &mut Context<Self>) {
+        let (file_url, name, image_type, base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(row) = st.import_emotes.get_mut(at) else {
+                return;
+            };
+            row.status = emote_import::Status::Downloading;
+            row.progress = 0;
+            row.last_error = None;
+            let out = (
+                row.emote.file_url.clone(),
+                row.name.clone(),
+                row.emote.image_type.clone(),
+                st.http_base(),
+                st.token.clone(),
+            );
+            st.importing = true;
+            out
+        };
+
+        let shared = self.shared.clone();
+        let (done, wait) = tokio::sync::oneshot::channel::<bool>();
+        std::thread::spawn(move || {
+            let ok = emote_import::take_one(
+                &shared, at, &file_url, &name, &image_type, &base, &token,
+            );
+            let mut st = shared.lock().expect("ui state");
+            if let Some(row) = st.import_emotes.get_mut(at) {
+                row.status = if ok {
+                    emote_import::Status::Idle
+                } else {
+                    emote_import::Status::Error
+                };
+                row.selected = !ok;
+                row.progress = 0;
+            }
+            st.importing = false;
+            drop(st);
+            if ok {
+                custom_emoji::cache().refresh(&base);
+            }
+            let _ = done.send(ok);
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(_) = wait.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                // Keep going down the list, which is what the worker pool
+                // there does six at a time.
+                let next = {
+                    let st = this.shared.lock().expect("ui state");
+                    st.import_emotes.iter().position(|r| {
+                        r.selected
+                            && r.check.error.is_none()
+                            && r.status == emote_import::Status::Idle
+                    })
+                };
+                if let Some(next) = next {
+                    this.import_one(next, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// "Choose files". `prompt_for_paths` is the platform picker, and what
@@ -3374,6 +3687,22 @@ fn main() {
                         cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
                     })
                     .collect();
+                let import_url = cx.new(|cx| {
+                    composer::Composer::field(
+                        cx,
+                        target.clone(),
+                        "https://emoji.gg/pack/... or https://betterttv.com/users/...",
+                    )
+                });
+                let import_filter = cx.new(|cx| {
+                    composer::Composer::search(cx, target.clone(), "Filter emotes...")
+                });
+                let import_names: Vec<_> = (0..emote_import::ROWS)
+                    .map(|_| {
+                        let target = target.clone();
+                        cx.new(move |cx| composer::Composer::bare(cx, target, "shortcode"))
+                    })
+                    .collect();
                 let poll_question = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What are we playing Friday?")
                 });
@@ -3411,6 +3740,9 @@ fn main() {
                     emoji_search,
                     emoji_name,
                     emoji_names,
+                    import_url,
+                    import_filter,
+                    import_names,
                     poll_question,
                     poll_options,
                     // The helper's own defaults, so the panel shows what the

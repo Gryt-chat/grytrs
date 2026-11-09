@@ -32,6 +32,7 @@ pub enum Request {
     Doctor,
     Emoji(String),
     Embed(String),
+    Emote(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -286,6 +287,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "emoji" => send(Request::Emoji(rest.trim().into())),
         // embed load <url> | embed trust <host> | embed drop <url> | embed auto <on|off>
         "embed" => send(Request::Embed(rest.trim().into())),
+        // emote fetch <url> | emote pick <n> | emote all | emote none | emote import | emote clear
+        "emote" => send(Request::Emote(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
