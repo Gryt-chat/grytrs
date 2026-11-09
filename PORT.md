@@ -1843,7 +1843,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`, `messageStyleSettings`,
-      `SmileySettings`, `tileLayoutPicker`, `twoPersonLayoutPicker`
+      `tileLayoutPicker`, `twoPersonLayoutPicker`
+- [x] `SmileySettings` and the smiley half of `remarkEmoji.ts`, as Core's
+      `smileys.rs`, with the 137 smileys in `smileys_data.rs` generated from
+      Gryt's own `SMILEY_MAP` by `scripts/smileys.ts`. A smiley becomes its
+      shortcode before the message is parsed. The longest one wins at each
+      place. It needs whitespace or the edge on both sides, and code spans
+      and fences are left alone. The Chat page has the switch, on by
+      default, then Enable All, Disable All and a chip for each smiley in
+      Gryt's ten categories. A chip shows the emoji and its first smiley of
+      three characters or fewer. A switched-off chip is dimmed, and that
+      smiley stays as typed. The same
+      script ran Gryt's `preprocessSmileys` on 14 cases, and the Rust
+      matches all of them.
+      Not done: replies' preview line, which Gryt also converts. Both
+      settings live in memory.
 - [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
@@ -1879,9 +1893,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       always load from are listed, each with Forget. Checked the page with
       gryt.chat and youtube.com trusted, via
       `node scripts/gq.mjs embed trust <host>` and `usersettings chat-notifications/chat`.
-      Blocked in part. `SmileySettings` under the divider is the appearance
-      row's. Like the rest of the port's settings, these two live in memory
-      for the server on screen, where Gryt saves them for every server.
+      `SmileySettings` under the divider has its own row. Like the rest of
+      the port's settings, these two live in memory for the server on
+      screen. Gryt saves them for every server.
 - [x] `privacySettings`, with `@gryt/ui`'s `Toggle` and `ToggleGroup` as
       `ui::toggle` and `ui::toggle_group`, in `user_settings.rs`. Who can
       send me messages and Who can call me set the global rule in

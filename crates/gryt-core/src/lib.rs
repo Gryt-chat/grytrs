@@ -90,6 +90,8 @@ pub mod service_status;
 pub mod session;
 pub mod settings_index_data;
 pub mod sfu;
+pub mod smileys;
+pub mod smileys_data;
 pub mod socketio;
 pub mod transport;
 pub mod unread;

@@ -2403,7 +2403,7 @@ fn row_inner(
     } else {
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
     };
-    let marked = markdown::with_profanity(m.body(), &flagged);
+    let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
     // What `channelName` resolves against: the channels this reader can see.
     // One that is not in the list draws as `#private-channel`.
     let seen: Vec<(String, String)> = view
