@@ -1893,7 +1893,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       spacing isn't there, since GPUI has none.
 - [ ] `trayVoiceState`, `FullscreenChrome`, `MobileServerView`
 - [ ] `ErrorBoundary`, `NoticeDialog`, `ConfirmDialog`, `ServerConfirmDialogs`
-- [ ] `connectionToasts`, `friendRequestToast`
+- [x] `connectionToasts`, `friendRequestToast`. The connect loop now
+      gives up the way `useSockets` does. The wait doubles up to 10s, and
+      after 15 misses in a row it stops. Then a red toast says "Gave up
+      reconnecting to Bokhylla. Open it to try again." for 8 seconds. Only
+      Try now or Retry starts it again. Once it connects, the count starts
+      over. The friend request toast already existed. It now stays
+      10 seconds, says "Somebody" when there's no nickname, and shows once
+      per person per server, the way `firstNoticeOf` does. The copy is in
+      Core's `connection.rs`, with 1 test. Checked by stopping server B and
+      waiting the tries out.
+      Blocked in part. Gryt also tries again when the app comes back into
+      view or the network returns, and the port has neither hook. The seen
+      list for friend requests lives in memory. Gryt saves it with the
+      friend book. A toast belongs to its server here, so a background
+      server's toast shows when you open that server.
 - [ ] `debugOverlay`, `networkDebugOverlay`, `microphoneDebugOverlay`,
       `videoDebugOverlay`, `callStatsRecorder`
 - [ ] `UserContextMenu`, `LabelledDivider`, `ServerStatusRing`, `ServerChip`
