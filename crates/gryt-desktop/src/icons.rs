@@ -95,6 +95,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/minus-bold.svg", include_bytes!("../assets/icons/minus-bold.svg")),
     ("icons/minus-circle-fill.svg", include_bytes!("../assets/icons/minus-circle-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
+    ("icons/pause-fill.svg", include_bytes!("../assets/icons/pause-fill.svg")),
     ("icons/paw-print-bold.svg", include_bytes!("../assets/icons/paw-print-bold.svg")),
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
     ("icons/pencil-simple-fill.svg", include_bytes!("../assets/icons/pencil-simple-fill.svg")),
@@ -134,6 +135,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/trash-simple-bold.svg", include_bytes!("../assets/icons/trash-simple-bold.svg")),
     ("icons/trash-simple-fill.svg", include_bytes!("../assets/icons/trash-simple-fill.svg")),
     ("icons/upload-simple-fill.svg", include_bytes!("../assets/icons/upload-simple-fill.svg")),
+    ("icons/upload-simple-regular.svg", include_bytes!("../assets/icons/upload-simple-regular.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
     ("icons/users-bold.svg", include_bytes!("../assets/icons/users-bold.svg")),
     ("icons/users-three-fill.svg", include_bytes!("../assets/icons/users-three-fill.svg")),
@@ -228,6 +230,7 @@ pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
 pub const MINUS_BOLD: &str = "icons/minus-bold.svg";
 pub const MINUS_CIRCLE_FILL: &str = "icons/minus-circle-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
+pub const PAUSE_FILL: &str = "icons/pause-fill.svg";
 pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
 pub const PENCIL_SIMPLE_FILL: &str = "icons/pencil-simple-fill.svg";
@@ -267,6 +270,7 @@ pub const TEXT_STRIKETHROUGH_BOLD: &str = "icons/text-strikethrough-bold.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
 pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
 pub const UPLOAD_SIMPLE_FILL: &str = "icons/upload-simple-fill.svg";
+pub const UPLOAD_SIMPLE_REGULAR: &str = "icons/upload-simple-regular.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
 pub const USERS_THREE_FILL: &str = "icons/users-three-fill.svg";

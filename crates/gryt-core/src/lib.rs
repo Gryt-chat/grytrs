@@ -13,6 +13,7 @@ pub mod call_controls;
 pub mod channel_kind;
 pub mod contact_filter;
 pub mod contact_prefs;
+pub mod discord_import;
 pub mod dm;
 pub mod dm_info;
 pub mod dm_privacy;

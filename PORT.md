@@ -1441,8 +1441,29 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Three gaps. The server header menu that opens the dialog isn't ported.
       The list is read on the first `server:details` only. And nothing fills
       the panels but the debug verb, because the port has no plugin host.
-- [ ] `EmoteImport`, `EmoteRow`
-- [ ] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt`
+- [x] `EmoteImport`, `EmoteRow` — the same row as the ticked one under
+      emoji, which has the details.
+- [x] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt` as
+      `discord_import.rs` in Core and in the desktop crate, with the
+      formatting from `utils/discordImport.ts`. All three steps, the card's
+      five states in the DM panel's import slot, and the receipt. "Import
+      from Discord" in the DM panel opens the dialog now.
+      8 tests. `node scripts/gq.mjs discord open|dms [expired]|next|job <state>|receipt|close`
+      puts it in each state.
+      Checked with `fakedms` on Carlo's DM: each step, the expired links
+      turning red, and the running, missing and done cards and the receipt.
+      See `findings/discord-import.md`.
+      Blocked in part. Reading the package needs a zip reader with deflate,
+      which is a new dependency or our own decoder. The import itself sends
+      into the DM's MLS group, which is blocked with the DM section. Dates
+      are UTC in en-US words, since the port has no locale or timezone yet.
+      Fixed on the way: the DM panel showed whenever a DM was selected, so
+      it stayed beside a server channel after the Messages space closed.
+      Gryt only shows it inside the space.
+- [ ] The Messages space's layout. Gryt swaps the channel column for the
+      conversation list. The port draws the list beside the chat and keeps
+      the channels, so a selected DM sits next to `#General`. The DM body is
+      blocked on MLS. The swap doesn't depend on it.
 
 ## Client — identity, devices and onboarding
 

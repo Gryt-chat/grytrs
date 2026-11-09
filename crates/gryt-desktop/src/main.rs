@@ -36,6 +36,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod discord_import;
 mod dm_info;
 mod dm_list;
 mod dm_space;
@@ -456,6 +457,10 @@ pub struct Shared {
     /// What `server:details` says this server runs, and whether the list is open.
     pub plugins: Vec<gryt_core::server_plugins::Announced>,
     pub plugins_open: bool,
+    /// The Discord import: the dialog, the job the card shows, and the receipt.
+    pub discord_dialog: Option<discord_import::Dialog>,
+    pub discord_job: Option<gryt_core::discord_import::State>,
+    pub discord_receipt: bool,
     /// `PluginPanels`. Nothing fills it but the debug verb: the port runs no client plugins.
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
@@ -906,6 +911,7 @@ struct Client {
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
+    discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
     /// The two tag drafts: one field per dialog, since both can be open in
     /// turn and the text should not follow.
@@ -1168,6 +1174,80 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Discord(rest) => {
+                    use gryt_core::discord_import::{Count, Dm, LeftOut, Reason, State};
+                    let now = now_ms();
+                    const DAY: i64 = 86_400_000;
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let left = || {
+                        vec![
+                            LeftOut { name: "holiday-2023.mov".into(), url: "a".into(), size: Some(312 * 1024 * 1024), reason: Reason::TooLarge },
+                            LeftOut { name: "setlist.pdf".into(), url: "b".into(), size: Some(84_000), reason: Reason::NotDownloaded },
+                        ]
+                    };
+                    match verb {
+                        "open" => {
+                            drop(st);
+                            self.open_discord_dialog();
+                        }
+                        "error" => {
+                            if let Some(d) = st.discord_dialog.as_mut() {
+                                d.error = Some(arg.to_string());
+                            }
+                        }
+                        "dms" => {
+                            let dm = |id: &str, name: &str, m, f, y0: i64| Dm {
+                                channel_id: id.into(),
+                                name: name.into(),
+                                messages: m,
+                                files: f,
+                                first_at: (y0 - 1970) * 365 * DAY,
+                                last_at: now - 3 * DAY,
+                            };
+                            let d = st.discord_dialog.get_or_insert_with(Default::default);
+                            d.dms = vec![dm("1", "kari.nordmann", 2093, 41, 2019), dm("2", "jonas_b", 388, 7, 2021), dm("3", "carlo", 54, 0, 2024)];
+                            d.picked = Some("1".into());
+                            d.step = 2;
+                            d.links_until = Some(if arg == "expired" { now - DAY } else { now + 3 * DAY });
+                        }
+                        "close" => st.discord_dialog = None,
+                        "next" => {
+                            drop(st);
+                            self.discord_next();
+                        }
+                        "receipt" => st.discord_receipt = arg != "off",
+                        "job" => {
+                            st.discord_job = match arg {
+                                "running" | "paused" => Some(State::Running {
+                                    paused: arg == "paused",
+                                    messages: Count { done: 1840, total: 2093 },
+                                    downloaded: Count { done: 30, total: 41 },
+                                    sent: Count { done: 22, total: 41 },
+                                    bytes_per_second: 1_350_000.0,
+                                    finishes_at: Some(now + 12 * 60_000),
+                                    limited: true,
+                                    links_until: Some(now + 3 * DAY),
+                                    peer_added: false,
+                                }),
+                                "asked" => Some(State::Asked { by: "Kari".into() }),
+                                "missing" => Some(State::Missing { files: 41, imported: 39, links_until: None, left_out: left() }),
+                                "stopped" => Some(State::Stopped { name: "kari.nordmann".into(), done: 1203, total: 2093 }),
+                                "done" => Some(State::Done {
+                                    mine: 2093,
+                                    theirs: None,
+                                    files: 40,
+                                    too_large: 1,
+                                    first_at: 49 * 365 * DAY,
+                                    last_at: now - 3 * DAY,
+                                    left_out: left(),
+                                }),
+                                _ => None,
+                            }
+                        }
+                        _ => println!("discord  usage: open|error <text>|dms [expired]|next|close|receipt [off]|job running|paused|asked|missing|stopped|done|off"),
+                    }
+                }
                 R::Plugins(rest) => {
                     use gryt_core::server_plugins as sp;
                     let mut st = self.shared.lock().expect("ui state");
@@ -3722,6 +3802,49 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         let host = st.host.clone();
         st.server_notices.dismiss(&host, kind);
+    }
+
+    /// Opens on the first step, as the dialog's own effect resets it.
+    pub fn open_discord_dialog(&self) {
+        self.shared.lock().expect("ui state").discord_dialog =
+            Some(discord_import::Dialog { step: 1, ..Default::default() });
+    }
+
+    pub fn close_discord_dialog(&self) {
+        self.shared.lock().expect("ui state").discord_dialog = None;
+    }
+
+    pub fn discord_step(&self, step: u8) {
+        if let Some(d) = self.shared.lock().expect("ui state").discord_dialog.as_mut() {
+            d.step = step;
+        }
+    }
+
+    pub fn pick_discord_dm(&self, channel_id: &str) {
+        if let Some(d) = self.shared.lock().expect("ui state").discord_dialog.as_mut() {
+            d.picked = Some(channel_id.to_string());
+        }
+    }
+
+    /// `next()`: the picked DM, read into a plan.
+    pub fn discord_next(&self) {
+        if let Some(d) = self.shared.lock().expect("ui state").discord_dialog.as_mut() {
+            let Some(dm) = d.dms.iter().find(|x| Some(&x.channel_id) == d.picked.as_ref()).cloned() else { return };
+            d.plan = Some(gryt_core::discord_import::Plan { dm, links_until: d.links_until });
+            d.step = 3;
+        }
+    }
+
+    pub fn dismiss_discord(&self) {
+        self.shared.lock().expect("ui state").discord_job = None;
+    }
+
+    pub fn pause_discord(&self) {
+        if let Some(gryt_core::discord_import::State::Running { paused, .. }) =
+            self.shared.lock().expect("ui state").discord_job.as_mut()
+        {
+            *paused = !*paused;
+        }
     }
 
     pub fn toggle_report_user_block(&self) {
@@ -7366,10 +7489,9 @@ fn members_pane_or_panel(
 ) -> gpui::AnyElement {
     match panel {
         Some(panel) => panel,
-        // `sidePanel === "dm-member" && activeDm`: the info panel and the
-        // member list share this slot, so an open conversation replaces the
-        // list rather than sitting beside it.
-        None => match dm_info::panel(view, cx) {
+        // `sidePanelOf`: "dm-member" only inside the Messages space. A DM left
+        // selected after closing it must not sit beside a server channel.
+        None => match (view.panel == Panel::Messages).then(|| dm_info::panel(view, cx)).flatten() {
             Some(info) => info,
             None => members_pane(view, voice, cx).into_any_element(),
         },
@@ -8334,6 +8456,8 @@ impl Render for Client {
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
             .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
             .children(server_plugins::modal(&view, cx))
+            .children(discord_import::dialog(&view, &self.discord_query.clone(), cx))
+            .children(discord_import::receipt(&view, cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -9409,6 +9533,9 @@ fn main() {
                     .collect();
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
+                let discord_query = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), gryt_core::discord_import::SEARCH_PLACEHOLDER)
+                });
                 let bug_message = cx.new(|cx| {
                     let mut f = composer::Composer::field(
                         cx,
@@ -9514,6 +9641,7 @@ fn main() {
                     create_name,
                     report_reason,
                     bug_message,
+                    discord_query,
                     create_desc,
                     topic_title,
                     topic_body,

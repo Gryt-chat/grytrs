@@ -138,6 +138,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                             )
                         })),
                 )
+                .children(crate::discord_import::card(view, cx))
                 .children(pinned(view, cx))
                 .child(shared_files(PANEL_WIDTH - 16.0 - 12.0)),
         )
@@ -410,9 +411,12 @@ fn option(
             d.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    // Both open their own row: the DM search panel and
-                    // `DiscordImportDialog`.
-                    this.say_not_ported(&what);
+                    // Search is the DM search panel's own row.
+                    if what == info::IMPORT_LABEL {
+                        this.open_discord_dialog();
+                    } else {
+                        this.say_not_ported(&what);
+                    }
                     cx.notify();
                 }),
             )

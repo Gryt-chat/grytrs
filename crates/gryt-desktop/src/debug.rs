@@ -65,6 +65,7 @@ pub enum Request {
     BugReport(String),
     Notice(String),
     Plugins(String),
+    Discord(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -542,6 +543,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // plugins open | close | set <json> | panel <addon id> <json> | nopanels:
         // what a server runs, and a client plugin's panel under the members
         "plugins" => send(Request::Plugins(rest.trim().into())),
+        // discord open | error <text> | dms [expired] | next | close | receipt [off]
+        // | job running|paused|asked|missing|stopped|done|off: the Discord import
+        "discord" => send(Request::Discord(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
