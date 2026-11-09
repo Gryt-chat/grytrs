@@ -1860,7 +1860,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       layers: the card's attributes and variables, the pattern's ink, and
       how strong the pattern can be before muted text drops under 4.5:1.
       It matches Gryt's for 12 styles, 3 owls and both appearances, the 72
-      cases in `card_vars_fixtures.jsonl`.
+      cases in `card_vars_fixtures.jsonl`. `card_builtins.rs` is
+      `builtinStyles.ts`: the five ready-made styles, the swatch, and
+      Surprise me. `banner_colours.rs` is the pixel half of
+      `bannerColours.ts`. Gryt's own files under bun wrote the 70 lines of
+      `card_extras_fixtures.jsonl`: the five styles, 60 Surprise me cards
+      from a seeded mulberry32, and 5 test banners. The Rust matches all of
+      them. Surprise me draws its numbers in the same order, so a seed gives
+      the same card on both.
       Not done: the page, the editor, presets, the banner, and drawing a
       styled card. The member card doesn't read the style yet. Nor is
       `patternSvg`, which draws the patterns themselves.

@@ -89,7 +89,7 @@ impl Default for CardStyle {
 }
 
 /// `CARD_PATTERNS`' built-in ids, before the tiles.
-const BUILTIN_PATTERNS: [&str; 10] = ["none", "gradient", "dots", "contours", "weave", "dusk", "gryt-faces", "my-owl", "icon", "emoji"];
+pub const BUILTIN_PATTERNS: [&str; 10] = ["none", "gradient", "dots", "contours", "weave", "dusk", "gryt-faces", "my-owl", "icon", "emoji"];
 
 /// `patternId`: the id as stored, or "none" for one this build doesn't know.
 pub fn pattern_id(value: &Value) -> String {
