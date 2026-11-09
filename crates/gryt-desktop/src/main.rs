@@ -33,6 +33,7 @@ mod dm_feeds;
 mod dm_info;
 mod dm_list;
 mod dm_space;
+mod filtered_contacts;
 mod device_switch;
 mod doctor;
 mod emoji;
@@ -271,6 +272,23 @@ pub struct Shared {
     /// `reencryptProgress`: how far the archive rewrite has got, or `None`
     /// while nothing is being rewritten.
     pub dm_reencrypt: Option<(usize, usize)>,
+    /// `installContactGuard`: the second check on the contact settings
+    /// (GRYT-1470), since a server can ignore the ones it was told. One per
+    /// server, because the knowledge it judges on is per server.
+    pub contact: gryt_core::contact_filter::Guard,
+    /// `contactPrefs`, as this device holds them. The real client keeps them
+    /// in localStorage and writes them to each server on connect; this POC
+    /// stores nothing, so they start at the defaults.
+    pub contact_prefs: gryt_core::contact_prefs::Stored,
+    /// `useFilteredContacts`: what the guard held back, newest first. Device
+    /// wide there, but every row names its host either way.
+    pub filtered: Vec<gryt_core::contact_filter::Item>,
+    /// Whether the Filtered strip is open. Closed until opened, and there is
+    /// no strip at all while nothing has been held back.
+    pub filtered_expanded: bool,
+    /// `pendingFiltered`: a conversation admitted from the strip that the
+    /// directory has not heard of yet, opened once the re-asked list lands.
+    pub pending_filtered: Option<(String, String)>,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -693,6 +711,7 @@ impl Client {
                         )
                     };
                     if let Some(conversation_id) = open {
+                        self.note_wrote(&conversation_id);
                         let _ = self.commands.send(match editing {
                             Some(message_id) => Command::Edit { conversation_id, message_id, text },
                             None => Command::Send {
@@ -749,6 +768,7 @@ impl Client {
                     if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
                     {
+                        self.note_wrote(&conversation_id);
                         let _ = self.commands.send(Command::Send {
                                 thread_id: None,
                             conversation_id,
@@ -874,6 +894,30 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Contact(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["filtered"] => self.toggle_filtered(),
+                    ["clear"] => self.clear_filtered(),
+                    // A stranger's message, pushed through the same path a
+                    // real `chat:new` takes. The server here has no second
+                    // account to send one from.
+                    ["try", who] => self.try_contact(who, 1),
+                    ["try", who, n] => {
+                        self.try_contact(who, n.parse().unwrap_or(1))
+                    }
+                    [kind, rule] => {
+                        let Some(rule) = gryt_core::contact_prefs::Rule::parse(rule) else {
+                            println!("contact  unknown rule: {rule}");
+                            return;
+                        };
+                        let mut st = self.shared.lock().expect("ui state");
+                        match kind {
+                            "messages" => st.contact_prefs.global.messages = rule,
+                            "calls" => st.contact_prefs.global.calls = rule,
+                            other => println!("contact  unknown: {other}"),
+                        }
+                    }
+                    _ => println!("contact  usage: contact messages|calls <rule>"),
+                },
                 R::Reencrypt(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.dm_reencrypt = match rest.split_whitespace().collect::<Vec<_>>()[..] {
@@ -901,6 +945,7 @@ impl Client {
                         st.dm_pins.set(&pin, !on);
                     }
                     Some(("open", who)) => {
+                        self.note_opening(who.trim());
                         let _ = self.commands.send(Command::OpenDirectMessage {
                             target_server_user_id: who.trim().to_string(),
                         });
@@ -1927,6 +1972,90 @@ impl Client {
             .map(|e| gryt_core::dm::conversation_title(&e.conversation))
             .unwrap_or_else(|| conversation_id.to_string());
         self.hide_conversation(conversation_id, &title);
+    }
+
+    /// `outbound` in `contactFilter.ts`. Writing to somebody counts as
+    /// knowing them, and a conversation this device asked to open comes back
+    /// admitted. Knowledge is a convenience, so this never fails a send.
+    fn note_wrote(&self, conversation_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.contact.wrote(conversation_id);
+    }
+
+    fn note_opening(&self, target_server_user_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.contact.expect_open(target_server_user_id);
+    }
+
+    /// `chat:new` from somebody this device has never heard of, through the
+    /// guard rather than around it.
+    fn try_contact(&self, who: &str, times: usize) {
+        let mut st = self.shared.lock().expect("ui state");
+        let me = st.me.clone();
+        let id = gryt_core::contact_filter::direct_conversation_id(&me, who);
+        st.contact.remember(
+            &id,
+            gryt_core::contact_filter::ViewKind::Dm,
+            vec![who.to_string()],
+            None,
+        );
+        for n in 0..times.max(1) {
+            // Decoded the way the socket decodes one, so the fields the guard
+            // reads are the ones the wire carries.
+            let m: gryt_core::protocol::Message = serde_json::from_value(serde_json::json!({
+                "conversation_id": id,
+                "message_id": format!("m-{}-{n}", now_ms()),
+                "sender_server_id": who,
+                "sender_nickname": who,
+                "text": "hello",
+            }))
+            .expect("a message");
+            if guard_lets_in(&mut st, &Event::Message(m)) {
+                println!("contact  let in");
+            }
+        }
+    }
+
+    pub fn toggle_filtered(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.filtered_expanded = !st.filtered_expanded;
+    }
+
+    pub fn clear_filtered(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.filtered.clear();
+        st.filtered_expanded = false;
+    }
+
+    /// `openFiltered`: admit it, take its row away, then open it.
+    ///
+    /// It may not be in the directory at all, since its arrival was the thing
+    /// that got dropped. That server is asked for its list again, and the row
+    /// opens when it lands.
+    pub fn admit_filtered(&self, host: &str, conversation_id: &str) {
+        let known = {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.host == host {
+                st.contact.knowledge.known.insert(conversation_id.to_string());
+            }
+            st.filtered =
+                gryt_core::contact_filter::dismiss(&st.filtered, host, conversation_id);
+            dm_feeds::store()
+                .all()
+                .iter()
+                .any(|e| e.host == host && e.conversation.conversation_id == conversation_id)
+        };
+        if known {
+            self.open_dm(conversation_id);
+            return;
+        }
+        self.pending_filtered(host, conversation_id);
+        let _ = self.commands.send(Command::ListDirectMessages);
+    }
+
+    fn pending_filtered(&self, host: &str, conversation_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.pending_filtered = Some((host.to_string(), conversation_id.to_string()));
     }
 
     pub fn open_dm(&self, conversation_id: &str) {
@@ -4557,6 +4686,100 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
 }
 
 /// The members pane, or whatever panel is open in its place.
+/// `inbound` in `contactFilter.ts`, over this port's own events.
+///
+/// Returns false to drop the event. A judgement that fails is recorded so the
+/// Filtered strip has something to show, which is the whole point of holding
+/// it back quietly rather than refusing it loudly.
+fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
+    use gryt_core::contact_filter::{Judgement, Kind, Reason, ViewKind};
+
+    let now = now_ms();
+    let prefs = gryt_core::contact_prefs::resolve(&st.contact_prefs, &st.host.clone());
+    let host = st.host.clone();
+
+    let (kind, verdict, id, from_id, from_name) = match event {
+        Event::DirectMessages { conversations, .. } => {
+            for c in conversations {
+                remember_view(st, c);
+            }
+            let ids: Vec<String> =
+                conversations.iter().map(|c| c.conversation_id.clone()).collect();
+            // The first list is where this device starts. Later ones name
+            // conversations but do not vouch for them, so each goes through
+            // the same check a `dm:opened` would.
+            st.contact.baseline(&ids);
+            return true;
+        }
+        Event::DirectOpened(c) => {
+            remember_view(st, c);
+            let kind = if c.is_group() { ViewKind::Group } else { ViewKind::Dm };
+            let verdict = st.contact.judge_opened(&c.conversation_id, kind, &prefs, now);
+            let other = st.contact.other_in(&c.conversation_id).map(str::to_string);
+            let name = c
+                .other
+                .as_ref()
+                .map(|o| o.nickname.clone())
+                .or_else(|| c.name.clone());
+            (
+                Kind::Conversation,
+                verdict,
+                c.conversation_id.clone(),
+                if c.is_group() { None } else { other },
+                name,
+            )
+        }
+        Event::Message(m) => {
+            let sender = m.sender_id.clone();
+            let verdict =
+                st.contact
+                    .judge_message(&m.conversation_id, sender.as_deref(), &prefs, now);
+            (
+                Kind::Message,
+                verdict,
+                m.conversation_id.clone(),
+                sender,
+                m.sender_nickname.clone(),
+            )
+        }
+        _ => return true,
+    };
+
+    let Judgement::Fail(reason) = verdict else {
+        return true;
+    };
+    let _: Reason = reason;
+    let item = gryt_core::contact_filter::Event {
+        host,
+        conversation_id: id,
+        kind,
+        reason,
+        from_id,
+        from_name,
+        at: now,
+    };
+    st.filtered = gryt_core::contact_filter::record(&st.filtered, &item);
+    false
+}
+
+/// `remember`: the members a view names, `other` folded in, so a one-to-one
+/// can be checked against its derived id without asking the server.
+fn remember_view(st: &mut Shared, c: &gryt_core::dm::Conversation) {
+    let kind = if c.is_group() {
+        gryt_core::contact_filter::ViewKind::Group
+    } else {
+        gryt_core::contact_filter::ViewKind::Dm
+    };
+    let members: Vec<String> =
+        c.members.iter().map(|m| m.server_user_id.clone()).collect();
+    st.contact.remember(
+        &c.conversation_id,
+        kind,
+        members,
+        c.other.as_ref().map(|o| o.server_user_id.as_str()),
+    );
+}
+
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
@@ -5661,6 +5884,14 @@ fn spawn_session(
             let result =
                 transport::run(&host, secure, &mut session, &mut commands, |s, event| {
                     let mut st = shared.lock().expect("ui state");
+                    // `installContactGuard` wraps `onevent`, so an event that
+                    // fails never reaches a listener: no notification, badge,
+                    // unread mark or ring.
+                    // True keeps the session running: the event is dropped,
+                    // not the socket.
+                    if !guard_lets_in(&mut st, &event) {
+                        return true;
+                    }
                     match event {
                         Event::Ready => {
                             if let Some(info) = s.info() {
@@ -6022,6 +6253,19 @@ fn spawn_session(
                         Event::DirectMessages { conversations, allow_dms } => {
                             let host = st.host.clone();
                             dm_feeds::store().set_host(&host, conversations);
+                            // `pendingFiltered`: the row the strip admitted,
+                            // opened now that the list it was missing from
+                            // has been asked for again.
+                            if let Some((h, id)) = st.pending_filtered.clone()
+                                && h == host
+                                && dm_feeds::store().for_host(&host).iter().any(|c| {
+                                    c.conversation_id == id
+                                })
+                            {
+                                st.pending_filtered = None;
+                                st.dm_open = Some(id.clone());
+                                st.unread.remove(&id);
+                            }
                             // An older server never says, and is heard from
                             // when it refuses one.
                             if let Some(allow) = allow_dms {

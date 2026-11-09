@@ -45,6 +45,7 @@ pub enum Request {
     Bubble(String),
     Capsule,
     Reencrypt(String),
+    Contact(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -125,6 +126,7 @@ quit                      close the window
 ";
 
 fn snapshot(st: &Shared) -> Value {
+    let contact = gryt_core::contact_prefs::resolve(&st.contact_prefs, &st.host);
     json!({
         "server": st.server,
         "serverId": st.server_id,
@@ -191,6 +193,20 @@ fn snapshot(st: &Shared) -> Value {
         "dmOpen": st.dm_open,
         "dmPinned": st.dm_message_pins.len(),
         "dmReencrypt": st.dm_reencrypt.map(|(d, t)| format!("{d}/{t}")),
+        "contactPrefs": json!({
+            "messages": contact.messages.as_str(),
+            "calls": contact.calls.as_str(),
+        }),
+        "filtered": st.filtered.iter().map(|f| json!({
+            "host": f.host,
+            "id": f.conversation_id,
+            "kind": f.kind.as_str(),
+            "reason": f.reason.as_str(),
+            "name": f.from_name,
+            "count": f.count,
+            "summary": gryt_core::contact_filter::summary(f),
+        })).collect::<Vec<_>>(),
+        "filteredExpanded": st.filtered_expanded,
         "windowWidth": st.window_width(),
         "voiceState": format!("{:?}", st.voice_state),
         "everConnected": st.voice_life.ever_connected(),
@@ -390,6 +406,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // reencrypt <done> <total> | reencrypt off: the archive rewrite's
         // line in the DM info panel
         "reencrypt" => send(Request::Reencrypt(rest.trim().into())),
+        // contact messages|calls everyone|friends|nobody — the contact
+        // settings the guard checks against; `contact filtered` toggles
+        // the strip, `contact clear` empties it
+        "contact" => send(Request::Contact(rest.trim().into())),
         // sheet | sheet off: the call in a bottom sheet, as a narrow window has it
         "sheet" => send(Request::Sheet(rest.trim().into())),
         // servermute mic|headset|off: an admin's no on the call bar
