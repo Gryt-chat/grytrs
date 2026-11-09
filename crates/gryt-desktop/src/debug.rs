@@ -30,6 +30,7 @@ pub enum Request {
     Poll { question: String, options: Vec<String> },
     OpenPoll,
     PollPost,
+    Playing(String),
     PollFill { question: String, options: Vec<String> },
     Vote { message: String, choices: Vec<usize> },
     Suggest(i32),
@@ -64,6 +65,7 @@ attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>       
 type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message\npoll <q>|<a>|<b>          post a poll to the open channel\nvote <id> [i...]          vote on it; no indices takes the vote back
 newpoll                   open the New poll dialog\npollfill <q>|<a>|<b>      type into the open dialog
 pollpost                  press Post poll
+playing <json>            send a Rich Presence card for yourself
 menu <id> [file id]       open the right-click menu on a message
 suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
@@ -120,7 +122,8 @@ fn snapshot(st: &Shared) -> Value {
         "members": st.members.iter().map(|m| json!({
             "id": m.id, "name": m.name, "role": m.role,
             "presence": m.presence, "level": m.level,
-            "avatar": m.avatar,
+            "avatar": m.avatar, "activity": m.activity,
+            "game": m.game.as_ref().map(|g| g.name.clone()),
         })).collect::<Vec<_>>(),
         "typing": st.typing.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>(),
         "pins": st.pins.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>(),
@@ -201,6 +204,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
+        "playing" => send(Request::Playing(rest.to_string())),
         "pollpost" => send(Request::PollPost),
         "pollfill" => {
             let mut parts = rest.split('|').map(str::trim);

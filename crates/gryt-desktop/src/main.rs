@@ -294,6 +294,9 @@ pub struct Row {
     pub level: f32,
     pub target: f32,
     pub avatar: Option<String>,
+    /// The line under their name, and the Rich Presence behind it.
+    pub activity: Option<String>,
+    pub game: Option<gryt_core::activity::RichActivity>,
 }
 
 /// One connected server. Each has its own session, its own state, and its own
@@ -476,6 +479,11 @@ impl Client {
                 }
                 R::OpenPoll => self.open_poll(window, cx),
                 R::PollPost => self.post_poll(window, cx),
+                R::Playing(json) => {
+                    if let Ok(card) = serde_json::from_str::<serde_json::Value>(&json) {
+                        let _ = self.commands.send(Command::Playing(card));
+                    }
+                }
                 R::PollFill { question, options } => {
                     let field = self.poll_question.clone();
                     field.update(cx, |f, cx| f.set_text(question, window, cx));
@@ -1367,6 +1375,161 @@ enum VoiceState {
 ///
 /// The fingerprint is the point of this card. The note under it is the real
 /// client's own line, and it is the reason the card exists at all.
+/// `GameBand` in `MemberCardView`: a game's Rich Presence, as the band
+/// between the banner and the rest of the card.
+///
+/// `.gmc-band` is `14px 16px` at gap 10 with a rule under it. The verb is 12px
+/// at weight 700 in the card's accent; the clock is 24px mono at weight 600
+/// on the other end of that row. The name is 20px at weight 800, with the
+/// details and the state under it at 12.5px. Party pips are 14×6 at radius 3,
+/// and a button is a solid accent row at `7px 10px` with its host on the
+/// right.
+///
+/// Two gaps. The clock is read per frame rather than on a one-second timer,
+/// which is the same thing while the window draws and stops when it does not.
+/// And the game's icon is an AVIF on jsDelivr, which GPUI cannot decode, so
+/// the slot stays empty \u2014 the same AV1 wall as `findings/avif-avatars.md`.
+fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
+    use gryt_core::activity;
+    let verb = activity::card_heading(&game.kind);
+    let time = activity::elapsed(game.started_at, now_ms());
+    let links: Vec<(String, String, String)> = game
+        .buttons
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|b| {
+            activity::button_link(&b.url).map(|(href, host)| (b.label.clone(), href, host))
+        })
+        .collect();
+
+    let mut band = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .px_4()
+        .py(px(14.0))
+        .border_b_1()
+        .border_color(rgb(t::BORDER))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .items_baseline()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_family(t::FONT_BODY_BOLD)
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::ACCENT_11))
+                        .child(verb),
+                )
+                .children(time.map(|time| {
+                    div()
+                        .font_family(t::FONT_MONO)
+                        .text_size(px(24.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .line_height(px(24.0))
+                        .child(time)
+                })),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .gap_3()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .min_w(px(0.0))
+                        .text_size(px(12.5))
+                        .child(
+                            div()
+                                .text_size(px(20.0))
+                                .font_family(t::FONT_BODY_EXTRABOLD)
+                                .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                                .line_height(px(23.0))
+                                .child(game.name.clone()),
+                        )
+                        .children(game.details.clone().map(|d| div().child(d)))
+                        .children(
+                            game.state
+                                .clone()
+                                .map(|s| div().text_color(rgb(t::MUTED)).child(s)),
+                        ),
+                ),
+        );
+
+    if let Some(party) = &game.party {
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(12.0))
+            .text_color(rgb(t::MUTED));
+        // `MAX_PIPS`: past that the pips stop saying anything the words do not.
+        if let Some(max) = party.max.filter(|m| *m <= 8) {
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.0))
+                    .children((0..max).map(|i| {
+                        div()
+                            .w(px(14.0))
+                            .h(px(6.0))
+                            .rounded(px(3.0))
+                            .bg(rgb(if i < party.size { t::ACCENT_9 } else { t::BORDER }))
+                    })),
+            );
+        }
+        if let Some(text) = activity::party_text(Some(party)) {
+            row = row.child(div().child(text));
+        }
+        band = band.child(row);
+    }
+
+    for (label, href, host) in links {
+        band = band.child(
+            div()
+                .id(gpui::SharedString::from(format!("game-link-{href}")))
+                .flex()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(10.0))
+                .py(px(7.0))
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::ACCENT_9))
+                .text_size(px(13.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(t::ON_ACCENT))
+                .cursor_pointer()
+                .child(label)
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .font_family(t::FONT_BODY)
+                        .font_weight(gpui::FontWeight::NORMAL)
+                        .opacity(0.8)
+                        .child(host),
+                ),
+        );
+    }
+
+    band.into_any_element()
+}
+
 fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
     let id = view.card.clone()?;
     let row = view.members.iter().find(|m| m.id == id)?.clone();
@@ -1486,6 +1649,13 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                             this.shared.lock().expect("ui state").card = None;
                         }, cx),
                     ),
+            )
+            // `GameBand`: only somebody online with a card gets one, which is
+            // `playing = !!game && status !== "offline"`.
+            .children(
+                (row.presence != "offline")
+                    .then(|| row.game.as_ref().map(game_band))
+                    .flatten(),
             )
             .child(
                 // `.gmc-body`: 12px 16px 16px, a column at gap 12.
@@ -1715,6 +1885,48 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
 
 /// `MemberItem`: `flex items-center gap-2 w-full`, a 32px avatar, then the
 /// name over the status in a 1px-gap column.
+/// `MemberSidebar`'s activity line: 14px of game icon, then what they are
+/// doing, on one line in `--gryt-neutral-11`. Offline says nothing, which is
+/// what `offline ? null` does on the card.
+fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
+    if m.presence == "offline" {
+        return None;
+    }
+    let text = m.activity.clone()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let icon = m
+        .game
+        .as_ref()
+        .and_then(|g| gryt_core::activity::game_icon_url(g.app_id.as_deref()))
+        .and_then(|url| images::cache().get(&url));
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .text_size(px(t::TEXT_XS))
+            .line_height(px(t::TEXT_XS * 1.2))
+            .text_color(rgb(t::NEUTRAL_11))
+            .children(icon.map(|image| {
+                gpui::img(image)
+                    .flex_none()
+                    .size(px(14.0))
+                    .rounded(px(t::RADIUS_SM))
+            }))
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(text),
+            )
+            .into_any_element(),
+    )
+}
+
 fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let id = m.id.clone();
     let open = view.card.as_deref() == Some(m.id.as_str());
@@ -1770,7 +1982,10 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::presence_colour(&m.presence)))
                         .child(t::presence_label(&m.presence).to_string()),
-                ),
+                )
+                // `MemberSidebar`: the activity line under the presence, with
+                // the game's own icon in front of it at 14px.
+                .children(activity_line(m)),
         )
         .on_mouse_down(
             MouseButton::Left,
@@ -2064,9 +2279,16 @@ impl Render for Client {
             .bg(rgb(t::BG))
             .font(t::font())
             .text_color(rgb(t::TEXT))
+            .child(rail)
+            .child(sidebar(&view, self.channels.clone(), cx))
+            .child(chat)
+            .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
+            .children(panel)
             // The member card is a popover in the real client, so it is drawn
             // over the layout rather than inside the 200px column it opens
-            // from: at 320 it would wrap a name one character per line.
+            // from: at 320 it would wrap a name one character per line. After
+            // the panes, because a later child paints over an earlier one and
+            // a card drawn before the chat is a card the chat covers.
             .children(member_card(&view, cx).map(|card| {
                 div()
                     .absolute()
@@ -2075,11 +2297,6 @@ impl Render for Client {
                     .w(px(320.0))
                     .child(card)
             }))
-            .child(rail)
-            .child(sidebar(&view, self.channels.clone(), cx))
-            .child(chat)
-            .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
-            .children(panel)
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
@@ -2313,6 +2530,8 @@ fn spawn_session(
                                     level: 0.0,
                                     target: 0.0,
                                     avatar: m.avatar_file_id,
+                                    activity: m.activity,
+                                    game: m.rich_activity,
                                 })
                                 .collect();
                         }
