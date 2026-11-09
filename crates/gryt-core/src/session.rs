@@ -101,6 +101,9 @@ pub enum Event {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
+    /// `server:user:replace:success`. The member list follows on its own:
+    /// the server broadcasts it after a replace.
+    UserReplaced { target: String, owner_updated: bool },
     /// `server:invites`: every invite, live and dead.
     Invites(Vec<crate::invites::Invite>),
     /// `server:invite:created`: one, for the front of the list.
@@ -293,6 +296,8 @@ pub enum Command {
     ListBans,
     ListBots,
     ListInvites,
+    /// `server:user:replace`. Both ids trimmed by the server as well.
+    ReplaceUser { target: String, new_gryt_user_id: String },
     /// `server:invites:create`, with the payload `invites::create_payload`
     /// built from the form.
     CreateInvite(serde_json::Value),
@@ -748,6 +753,14 @@ impl Session {
             Command::ListMemberRoles => {
                 self.emit(events::SERVER_ROLES_LIST, json!({ "accessToken": self.access_token }))
             }
+            Command::ReplaceUser { target, new_gryt_user_id } => self.emit(
+                events::SERVER_USER_REPLACE,
+                json!({
+                    "accessToken": self.access_token,
+                    "targetServerUserId": target,
+                    "newGrytUserId": new_gryt_user_id.trim(),
+                }),
+            ),
             Command::ListInvites => {
                 self.emit(events::SERVER_INVITES_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1294,6 +1307,17 @@ impl Session {
                     _ => Vec::new(),
                 }
             }
+            events::SERVER_USER_REPLACE_SUCCESS => vec![Action::Event(Event::UserReplaced {
+                target: first
+                    .get("targetServerUserId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                owner_updated: first
+                    .get("ownerUpdated")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            })],
             events::SERVER_INVITES => {
                 let list = first
                     .get("invites")

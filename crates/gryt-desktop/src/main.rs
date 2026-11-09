@@ -25,6 +25,7 @@ mod voice_grip;
 mod voice_layout;
 mod voice_view;
 mod webhooks;
+mod user_replace;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
@@ -428,6 +429,13 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `ServerUserReplaceTab`: the two fields, which dropdown is open, the
+    /// confirmation, and when the replace went out.
+    pub replace_target: String,
+    pub replace_new: String,
+    pub replace_open: Option<u8>,
+    pub replace_confirm: bool,
+    pub replace_since: Option<i64>,
     /// `ServerInvitesTab`: the list, what the form holds, and the roles an
     /// invite may hand out as id and name.
     pub invites: Vec<gryt_core::invites::Invite>,
@@ -773,6 +781,8 @@ pub struct Row {
     /// `identityTier`: an account, a key on one device, or a program.
     /// Empty where the server does not say, which draws no chip.
     pub tier: String,
+    /// When they joined, for "Joined ..." under a name.
+    pub joined_ms: Option<i64>,
 }
 
 /// One connected server. Each has its own session, its own state, and its own
@@ -1096,6 +1106,24 @@ impl Client {
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Replace(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let field = |w: &str| if w == "1" { 1u8 } else { 0u8 };
+                    match words[..] {
+                        ["focus", w] => self.focus_replace_field(field(w)),
+                        ["pick", w, id] => self.pick_replace_member(field(w), id),
+                        ["type", w, ref text @ ..] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            let v = text.join(" ");
+                            if field(w) == 0 { st.replace_target = v } else { st.replace_new = v }
+                        }
+                        ["confirm", on] => self.set_replace_confirm(on == "on"),
+                        ["go"] => self.replace_user(),
+                        ["busy"] => self.shared.lock().expect("ui state").replace_since = Some(now_ms()),
+                        ["close"] => self.shared.lock().expect("ui state").replace_open = None,
+                        _ => println!("replace usage: focus|pick|type|confirm|go|busy|close"),
+                    }
+                }
                 R::Invite(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let tail = |ws: &[&str]| ws.join(" ");
@@ -2147,6 +2175,7 @@ impl Client {
                 activity: None,
                 game: None,
                 tier: String::new(),
+                joined_ms: None,
             });
         }
     }
@@ -3218,6 +3247,61 @@ impl Client {
         );
     }
 
+    /// Opening a field's dropdown. A field holding a picked member empties
+    /// when it is focused, so the list shows everyone again.
+    pub fn focus_replace_field(&self, which: u8) {
+        let mut st = self.shared.lock().expect("ui state");
+        let target_picked = st.members.iter().any(|m| m.id == st.replace_target);
+        let new_picked = st.members.iter().any(|m| m.id == st.replace_new);
+        if which == 0 && target_picked {
+            st.replace_target.clear();
+        }
+        if which == 1 && new_picked {
+            st.replace_new.clear();
+        }
+        st.replace_open = Some(which);
+    }
+
+    /// A dropdown row. Both fields take the member's server user id, the
+    /// "New Gryt User ID" field included.
+    pub fn pick_replace_member(&self, which: u8, server_user_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        if which == 0 {
+            st.replace_target = server_user_id.to_string();
+        } else {
+            st.replace_new = server_user_id.to_string();
+        }
+        st.replace_open = None;
+    }
+
+    pub fn set_replace_confirm(&self, open: bool) {
+        self.shared.lock().expect("ui state").replace_confirm = open;
+    }
+
+    /// `handleReplace`, from the confirmation's button.
+    pub fn replace_user(&self) {
+        let command = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.replace_confirm = false;
+            let token = st.token.clone();
+            if let Some(refused) = gryt_core::user_replace::refusal(
+                !st.failed,
+                &token,
+                &st.replace_target,
+                &st.replace_new,
+            ) {
+                toasts::push(&mut st, toasts::line("replace", refused, toasts::Tone::Bad, now_ms()));
+                return;
+            }
+            st.replace_since = Some(now_ms());
+            Command::ReplaceUser {
+                target: st.replace_target.clone(),
+                new_gryt_user_id: st.replace_new.trim().to_string(),
+            }
+        };
+        let _ = self.commands.send(command);
+    }
+
     /// The guard every invite emit runs, toasting rather than sending into
     /// a dead socket. True when it may go.
     fn invite_guard(&self) -> bool {
@@ -3648,6 +3732,7 @@ impl Client {
                 game: None,
                 // The fakes say nothing, which draws no chip.
                 tier: String::new(),
+                joined_ms: None,
             });
         }
         let conversations = dms::conversations(now_ms());
@@ -7346,6 +7431,7 @@ impl Render for Client {
             .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
+            .children(user_replace::confirm(&view, cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -7727,6 +7813,7 @@ fn spawn_session(
                             st.members = ms
                                 .into_iter()
                                 .map(|m| Row {
+                                    joined_ms: m.joined_ms(),
                                     tag: tags.get(&m.server_user_id).cloned(),
                                     id: m.server_user_id,
                                     name: m.nickname,
@@ -7860,6 +7947,9 @@ fn spawn_session(
                         // message the server would not take. Only a session
                         // that actually gave up marks the server unreachable.
                         Event::Refused(why, refusal) => {
+                            // `socket.once("server:error")` there: any refusal
+                            // ends a replace that was out, whatever it was for.
+                            st.replace_since = None;
                             st.status = format!("refused: {why}");
                             let fatal = s.state() == gryt_core::session::State::Failed;
                             if fatal {
@@ -7949,6 +8039,20 @@ fn spawn_session(
                         }
                         Event::Clients(clients) => {
                             st.clients = clients;
+                        }
+                        Event::UserReplaced { target, owner_updated } => {
+                            st.replace_since = None;
+                            st.replace_target.clear();
+                            st.replace_new.clear();
+                            toasts::push(
+                                &mut st,
+                                toasts::line(
+                                    "replace",
+                                    gryt_core::user_replace::success_toast(&target, owner_updated),
+                                    toasts::Tone::Good,
+                                    now_ms(),
+                                ),
+                            );
                         }
                         Event::Invites(list) => {
                             st.invites = list;

@@ -47,6 +47,9 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS: &str = "server:joinRequests";
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
+    /// Hands a membership to another identity. Needs `replace_identity`.
+    pub const SERVER_USER_REPLACE: &str = "server:user:replace";
+    pub const SERVER_USER_REPLACE_SUCCESS: &str = "server:user:replace:success";
     pub const SERVER_INVITES_LIST: &str = "server:invites:list";
     pub const SERVER_INVITES: &str = "server:invites";
     pub const SERVER_INVITES_CREATE: &str = "server:invites:create";

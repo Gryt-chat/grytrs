@@ -57,6 +57,7 @@ pub enum Request {
     Bots(String),
     Hook(String),
     Invite(String),
+    Replace(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -508,6 +509,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | invite create | invite revoke <code> | invite copy <code>
         // | invite open on|off: the invites tab, over the real socket
         "invite" => send(Request::Invite(rest.trim().into())),
+        // replace focus 0|1 | replace pick 0|1 <id> | replace type 0|1 <text>
+        // | replace confirm on|off | replace go | replace busy: the user
+        // replace tab, with go sending the real emit
+        "replace" => send(Request::Replace(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

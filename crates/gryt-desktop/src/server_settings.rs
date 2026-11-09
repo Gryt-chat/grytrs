@@ -273,6 +273,9 @@ fn page(
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
         }
+        Some("replace-user") => {
+            return page.child(crate::user_replace::tab(view, cx)).into_any_element()
+        }
         Some("invites") => {
             return page.child(crate::invites::tab(view, cx)).into_any_element()
         }
