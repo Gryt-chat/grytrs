@@ -510,6 +510,9 @@ pub struct Shared {
     /// The voice engine's state, for the debug socket's `state`. The member
     /// list used to print it, which Gryt's doesn't.
     pub engine: &'static str,
+    /// `useGameDetection`'s pending games, by app id and name. Nothing fills it
+    /// but the debug verb: the port has no process scan.
+    pub game_prompts: Vec<(String, Option<String>)>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1226,6 +1229,15 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Game(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    match rest.trim().split_once(' ') {
+                        _ if rest.trim() == "off" => st.game_prompts.clear(),
+                        Some((id, name)) => st.game_prompts.push((id.to_string(), Some(name.to_string()))),
+                        None if !rest.trim().is_empty() => st.game_prompts.push((rest.trim().to_string(), None)),
+                        None => println!("game     usage: game <app id> [name] | game off"),
+                    }
+                }
                 R::Identity(rest) => {
                     let now = now_ms();
                     let mut st = self.shared.lock().expect("ui state");
@@ -3935,6 +3947,12 @@ impl Client {
         {
             *paused = !*paused;
         }
+    }
+
+    /// Either answer takes the prompt away. Gryt stores it in settings; the
+    /// port has nowhere to yet, so a show doesn't reach the card.
+    pub fn answer_game(&self, app_id: &str) {
+        self.shared.lock().expect("ui state").game_prompts.retain(|(id, _)| id != app_id);
     }
 
     pub fn toggle_report_user_block(&self) {

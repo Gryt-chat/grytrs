@@ -32,6 +32,7 @@ pub mod group_face;
 pub mod friend_button;
 pub mod friend_list;
 pub mod forum_tags;
+pub mod game_detect;
 pub mod hidden;
 pub mod http;
 pub mod identity;
