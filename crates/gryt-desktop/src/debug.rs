@@ -80,6 +80,8 @@ pub enum Request {
     LeaveServer(String),
     Discovery,
     UserSettings(String),
+    Hotkey(String),
+    Press(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -593,6 +595,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "discovery" => send(Request::Discovery),
         // usersettings [tab] [open] | usersettings off: the user settings dialog, on a tab like "account/security"; open drops the narrow picker
         "usersettings" => send(Request::UserSettings(rest.trim().into())),
+        // hotkey listen <mute|deafen|disconnect> | hotkey set <action> <combo> | hotkey clear <action>
+        "hotkey" => send(Request::Hotkey(rest.trim().into())),
+        // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
+        "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

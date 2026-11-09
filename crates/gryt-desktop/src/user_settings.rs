@@ -444,6 +444,56 @@ fn support(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// `HotkeySettings`: each action's combo in a mono chip, with Edit and Clear.
+/// While one listens, the next key press is caught by `hotkeys::intercept`.
+fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::hotkeys as hk;
+    let listening = crate::hotkeys::listening();
+    let mut page = container().child(heading(hk::TITLE)).child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT)),
+    );
+    for (i, (_, title, text)) in hk::ACTIONS.iter().enumerate() {
+        let combo = crate::hotkeys::binding(i);
+        let on = listening == Some(i);
+        let chip = div()
+            .min_w(px(80.0))
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .bg(rgb(t::SURFACE_RAISED))
+            .font_family(t::FONT_MONO)
+            .text_size(px(t::TEXT_XS))
+            .text_center()
+            .child(if on { hk::LISTENING.to_string() } else { hk::format_combo(&combo) });
+        let mut buttons = div().flex().gap_2().child(
+            ui::button(("hotkey-edit", i), ui::Tone::Primary, ui::Size::XSmall)
+                .child(if on { hk::CANCEL } else { hk::EDIT })
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    crate::hotkeys::listen(if on { None } else { Some(i) });
+                    cx.notify();
+                })),
+        );
+        if !combo.is_empty() {
+            buttons = buttons.child(ui::button(("hotkey-clear", i), ui::Tone::Danger, ui::Size::XSmall).child(hk::CLEAR).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| {
+                    crate::hotkeys::set(i, String::new(), cx);
+                    cx.notify();
+                }),
+            ));
+        }
+        page = page.child(group(title, text).child(div().flex().items_center().justify_between().gap_2().child(chip).child(buttons)));
+    }
+    page.into_any_element()
+}
+
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(cx: &mut Context<Client>) -> AnyElement {
@@ -517,6 +567,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("support", _) => return support(cx),
+        ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
         _ => {}
