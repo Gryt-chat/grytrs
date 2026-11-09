@@ -376,6 +376,18 @@ async fn main() {
             );
             true
         }
+        Event::Topics(list) => {
+            println!("forum    {} topics", list.topics.len());
+            true
+        }
+        Event::TopicCreated => {
+            println!("forum    a topic was made");
+            true
+        }
+        Event::ForumError(said) => {
+            println!("forum    {said}");
+            true
+        }
         Event::ThreadChanged(t) => {
             println!("thread   {} now {} repl{}", t.thread_id, t.reply_count,
                 if t.reply_count == 1 { "y" } else { "ies" });

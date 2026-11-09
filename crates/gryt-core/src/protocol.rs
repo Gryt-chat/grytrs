@@ -32,6 +32,13 @@ pub mod events {
     pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
     /// What is still converting. Asked for with the access token, then
     /// broadcast on its own as jobs move.
+    /// A forum channel's topic index. It is refetched on create, update and
+    /// delete, so the list stays live without holding every topic.
+    pub const FORUM_TOPICS: &str = "forum:topics";
+    pub const FORUM_TOPICS_LIST: &str = "forum:topics:list";
+    pub const FORUM_TOPIC_CREATE: &str = "forum:topic:create";
+    pub const FORUM_TOPIC_CREATED: &str = "forum:topic:created";
+    pub const FORUM_ERROR: &str = "forum:error";
     /// Threads. A thread hangs off one message, and `thread:create` is
     /// idempotent: a double click resolves to one thread.
     pub const THREAD_CREATE: &str = "thread:create";
@@ -230,6 +237,15 @@ impl Member {
             _ => None,
         }
     }
+}
+
+/// `forum:topics:list`.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct ForumTopics {
+    #[serde(default, rename = "conversationId", alias = "conversation_id")]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub topics: Vec<crate::forum::Topic>,
 }
 
 /// `toThreadSummary`: one thread as the list and the panel header read it.

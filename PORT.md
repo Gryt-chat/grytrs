@@ -376,9 +376,23 @@ the size of the job is written down rather than discovered.
       Three gaps: the scroll anchoring across a prepend (the panel holds the
       newest reply in view, and older pages go in above), `thread:deleted`,
       and the typing line for the thread rather than the channel.
-- [ ] `ForumView` — the topic list a forum channel draws instead of a
-      stream, with its own composer for a new topic and its tag filters. The
-      thread protocol is in now; this is the view around it.
+- [x] `ForumView` and `useForum`, with `forum.rs` in Core for the five
+      filters, the counts, the row words and the 4000-character cap.
+      A forum channel draws the index instead of the stream: the filter bar
+      with its counts, the tag chips that narrow it, a row per topic with its
+      title, tags, who and when, and the Solved or Closed chip on the right.
+      New topic is a real dialog, and it stays open on a refusal so the text
+      is not lost.
+      Checked on the dev server: posting "Voice drops on Linux after an
+      update" with the Linux tag, the counts moving to All 1 / Unanswered 1 /
+      Mine 1, and the row opening in the thread panel with its root post.
+      One gap: the unread and mention pills on a row. They come from
+      `useThreadUnread` and `useThreadMentions`, which count replies since
+      this window connected, and nothing here counts per thread yet.
+      One real decode bug this caught, in `findings/forum.md`: a current
+      server sends both `created_by` and `creator_server_id`, and a serde
+      alias makes that a duplicate-field error rather than the fallback the
+      TypeScript gets from `??`.
 - [ ] `MarkAsReadItem`, `hideConversation`
 
 ## Client — voice and video
