@@ -83,6 +83,8 @@ pub enum Event {
     /// One message's pin state changed.
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
+    /// The reply to a scope get, for a channel or a folder.
+    Scope(protocol::ScopeState),
     /// This server's custom emoji changed, for anybody.
     EmojisUpdated,
     /// What is still converting, which only somebody who may manage emoji
@@ -117,6 +119,17 @@ pub enum Command {
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
     EmojiQueue,
+    /// `server:channels:scope:get` or `server:folders:scope:get`.
+    GetScope { channel_id: Option<String>, folder_id: Option<String> },
+    /// The `scopeSetPayload` for whichever it is about.
+    SetScope {
+        channel_id: Option<String>,
+        folder_id: Option<String>,
+        payload: serde_json::Value,
+    },
+    /// Back to the folder's scope. The server answers with the channel's
+    /// scope again, so the dropdown shows the folder's choice.
+    FollowFolder { channel_id: String },
     /// `createChannel`'s first half. One command per frame here, because
     /// `apply` answers with one action, and two emits there are two frames
     /// anyway.
@@ -561,6 +574,34 @@ impl Session {
                     "parentItemId": parent_item_id,
                 }),
             ),
+            Command::GetScope { channel_id, folder_id } => match (channel_id, folder_id) {
+                (Some(id), _) => self.emit(
+                    events::CHANNEL_SCOPE_GET,
+                    json!({ "channelId": id }),
+                ),
+                (None, Some(id)) => {
+                    self.emit(events::FOLDER_SCOPE_GET, json!({ "folderId": id }))
+                }
+                _ => None,
+            },
+            Command::SetScope { channel_id, folder_id, payload } => {
+                let (name, key, id) = match (channel_id, folder_id) {
+                    (Some(id), _) => (events::CHANNEL_SCOPE_SET, "channelId", id),
+                    (None, Some(id)) => (events::FOLDER_SCOPE_SET, "folderId", id),
+                    _ => return None,
+                };
+                let mut body = json!({ key: id });
+                if let (Value::Object(into), Value::Object(from)) = (&mut body, payload) {
+                    for (k, v) in from {
+                        into.insert(k, v);
+                    }
+                }
+                self.emit(name, body)
+            }
+            Command::FollowFolder { channel_id } => self.emit(
+                events::CHANNEL_SCOPE_FOLLOW,
+                json!({ "channelId": channel_id }),
+            ),
             Command::EmojiQueue => {
                 let token = self.access_token.clone().unwrap_or_default();
                 self.emit(events::EMOJI_QUEUE_GET, json!({ "accessToken": token }))
@@ -705,6 +746,14 @@ impl Session {
             },
             // No payload: it only says the list moved.
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
+            events::CHANNEL_SCOPE | events::FOLDER_SCOPE => {
+                match serde_json::from_value::<protocol::ScopeState>(first) {
+                    Ok(state) => vec![Action::Event(Event::Scope(state))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "{name} unreadable: {e}"
+                    )))],
+                }
+            }
             events::EMOJI_QUEUE_STATE => {
                 match serde_json::from_value::<protocol::EmojiQueue>(first) {
                     Ok(q) => vec![Action::Event(Event::EmojiQueue(q))],

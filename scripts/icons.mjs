@@ -111,6 +111,8 @@ const WANTED = [
   "Sparkle:bold",
   "Play:fill",
   "UploadSimple:fill",
+  "Prohibit:bold",
+  "Minus:bold",
   "FileAudio:fill",
   "FileVideo:fill",
   "FileText:fill",

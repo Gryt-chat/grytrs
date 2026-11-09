@@ -28,6 +28,7 @@ mod notices;
 mod states;
 mod poll_dialog;
 mod previews;
+mod scope_picker;
 mod sidebar_edit;
 mod skeletons;
 mod markdown;
@@ -208,6 +209,12 @@ pub struct Shared {
     pub edit_esports: bool,
     pub edit_text_in_voice: bool,
     pub edit_bitrate: Option<i64>,
+    /// `ScopePicker`: who may use whatever is being edited, and whether its
+    /// dropdown is open.
+    pub scope: scope_picker::State,
+    pub scope_menu: bool,
+    /// `server_info.roles`, which is where the matrix gets its columns.
+    pub roles: Vec<gryt_core::protocol::Role>,
     /// `CreateChannelDialog`: whether it is up, and everything it holds that
     /// is not a text field. The level is None until picked by hand, so
     /// changing the kind can keep moving it.
@@ -715,6 +722,16 @@ impl Client {
                         "height" => {
                             let field = self.edit_height.clone();
                             field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "scope" => self.pick_scope(Some(rest.trim().to_string())),
+                        "cell" => {
+                            if let Some((role, permission)) = rest.trim().split_once(' ') {
+                                self.click_scope_cell(role, permission);
+                            }
+                        }
+                        "scopemenu" => {
+                            self.shared.lock().expect("ui state").scope_menu =
+                                rest.trim() != "off"
                         }
                         "save" => self.save_edit(cx),
                         "close" => self.close_sidebar_dialogs(window, cx),
@@ -1880,6 +1897,41 @@ impl Client {
             st.edit_menu = None;
             st.edit_item = Some(item.clone());
         }
+        // `server:channels:scope:get` on open, the way the dialog's own
+        // effect does. The reply fills the picker.
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.scope = scope_picker::State { loading: true, ..Default::default() };
+            st.scope.roles = st
+                .roles
+                .iter()
+                .map(|r| scope_picker::Role {
+                    id: r.id.clone(),
+                    name: r.name.clone(),
+                    rank: r.rank,
+                    permissions: r.permissions.clone(),
+                })
+                .collect();
+            st.scope_menu = false;
+        }
+        match item.kind {
+            gryt_core::sidebar::Kind::Channel => {
+                let _ = self.commands.send(Command::GetScope {
+                    channel_id: Some(
+                        item.channel_id.clone().unwrap_or_else(|| item.id.clone()),
+                    ),
+                    folder_id: None,
+                });
+            }
+            gryt_core::sidebar::Kind::Folder => {
+                let _ = self.commands.send(Command::GetScope {
+                    channel_id: None,
+                    folder_id: Some(item.id.clone()),
+                });
+            }
+            _ => {}
+        }
+
         let name = channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
         let desc = channel.as_ref().map(|c| c.description.clone()).unwrap_or_default();
         let label = item.label.clone().unwrap_or_default();
@@ -1894,6 +1946,79 @@ impl Client {
     /// `setSheetChannelIsVoice` does there.
     pub fn set_edit_kind(&mut self, kind: gryt_core::channel_kind::Kind) {
         self.shared.lock().expect("ui state").edit_kind = kind;
+    }
+
+    /// `pickChannelScope`: Follow folder is its own event, and picking it
+    /// while already following does nothing.
+    pub fn pick_scope(&mut self, value: Option<String>) {
+        use gryt_core::scope;
+        let Some(value) = value else { return };
+        let (channel_id, folder_id, following) = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.scope_menu = false;
+            let Some(item) = st.edit_item.clone() else { return };
+            let following = st.scope.folder.is_some() && st.scope.follows_folder;
+            match item.kind {
+                gryt_core::sidebar::Kind::Folder => (None, Some(item.id), following),
+                gryt_core::sidebar::Kind::Channel => (
+                    Some(item.channel_id.unwrap_or(item.id)),
+                    None,
+                    following,
+                ),
+                _ => return,
+            }
+        };
+        if value == scope::FOLLOW_FOLDER_VALUE {
+            if following {
+                return;
+            }
+            let Some(channel_id) = channel_id else { return };
+            let _ = self.commands.send(Command::FollowFolder { channel_id });
+            self.shared.lock().expect("ui state").scope.follows_folder = true;
+            return;
+        }
+        let rules = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.scope.choice = value.clone();
+            // Anything picked for a channel is its own now, as the server
+            // records it.
+            if channel_id.is_some() {
+                st.scope.follows_folder = false;
+            }
+            st.scope.rules.clone()
+        };
+        let payload = scope::set_payload(&scope::choice_from_value(&value), &rules);
+        let _ = self.commands.send(Command::SetScope {
+            channel_id,
+            folder_id,
+            payload,
+        });
+    }
+
+    /// One cell: inherit, deny, allow, inherit, and the whole set goes back
+    /// each time, which is what `onRules` does there.
+    pub fn click_scope_cell(&mut self, role_id: &str, permission: &str) {
+        use gryt_core::scope;
+        let (rules, channel_id, folder_id) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let next = scope::next_cell(scope::cell_state(&st.scope.rules, role_id, permission));
+            st.scope.rules = scope::with_cell(&st.scope.rules, role_id, permission, next);
+            let Some(item) = st.edit_item.clone() else { return };
+            let ids = match item.kind {
+                gryt_core::sidebar::Kind::Folder => (None, Some(item.id)),
+                gryt_core::sidebar::Kind::Channel => {
+                    (Some(item.channel_id.unwrap_or(item.id)), None)
+                }
+                _ => return,
+            };
+            (st.scope.rules.clone(), ids.0, ids.1)
+        };
+        let payload = scope::set_payload(&scope::Choice::Custom, &rules);
+        let _ = self.commands.send(Command::SetScope {
+            channel_id,
+            folder_id,
+            payload,
+        });
     }
 
     pub fn open_edit_menu(&mut self, which: sidebar_edit::Menu, open: bool) {
@@ -4009,6 +4134,7 @@ fn spawn_session(
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.clone();
                                 st.version = info.version.clone();
+                                st.roles = info.roles.clone();
                                 st.sfu_hosts = s.sfu_hosts().to_vec();
                                 st.is_owner = info.is_owner;
                             }
@@ -4021,6 +4147,37 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::VoiceJoined(true));
                             }
                             st.status = "joined".into();
+                        }
+                        Event::Scope(state) => {
+                            // The reply names the item it is about: without
+                            // this, opening one row and quickly opening
+                            // another paints the first one's rules into the
+                            // second.
+                            let about = state
+                                .channel_id
+                                .clone()
+                                .or_else(|| state.folder_id.clone());
+                            let want = st.edit_item.as_ref().map(|item| {
+                                item.channel_id.clone().unwrap_or_else(|| item.id.clone())
+                            });
+                            if about.is_some() && about == want {
+                                st.scope.choice = gryt_core::scope::choice_value(
+                                    state.scope_id.as_deref(),
+                                    state.is_template,
+                                );
+                                st.scope.rules = state.rules;
+                                st.scope.templates = state
+                                    .templates
+                                    .into_iter()
+                                    .map(|t| (t.id, t.name))
+                                    .collect();
+                                if !state.permissions.is_empty() {
+                                    st.scope.permissions = state.permissions;
+                                }
+                                st.scope.folder = state.folder.map(|f| (f.id, f.name));
+                                st.scope.follows_folder = state.follows_folder;
+                                st.scope.loading = false;
+                            }
                         }
                         Event::Sidebar(items) => {
                             st.sidebar = items;

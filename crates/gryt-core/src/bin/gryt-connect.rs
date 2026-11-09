@@ -374,6 +374,10 @@ async fn main() {
             );
             true
         }
+        Event::Scope(state) => {
+            println!("scope    {} rules", state.rules.len());
+            true
+        }
         Event::Sidebar(items) => {
             println!("sidebar  {} items", items.len());
             true

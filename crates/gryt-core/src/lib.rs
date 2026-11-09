@@ -17,6 +17,8 @@ pub mod mentions;
 pub mod name_tags;
 pub mod polls;
 pub mod protocol;
+pub mod permission_labels;
+pub mod scope;
 pub mod security_notices;
 pub mod sidebar;
 pub mod session;
