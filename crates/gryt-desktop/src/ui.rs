@@ -238,6 +238,25 @@ pub fn avatar_frame(side: f32) -> Div {
         .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
 }
 
+/// `Avatar` filled: the uploaded picture when there is one, otherwise this
+/// person's owl, and the initial only for a blank name.
+pub fn avatar(name: &str, picture: Option<std::sync::Arc<gpui::Image>>, side: f32) -> Div {
+    let frame = avatar_frame(side);
+    match picture.or_else(|| crate::owls::for_name(name)) {
+        Some(image) => frame.child(gpui::img(image).size(px(side)).rounded(px(t::RADIUS_FULL))),
+        None => frame.child(t::initial(name)),
+    }
+}
+
+/// The owl filling whatever round frame it's put in, or the initial for a
+/// blank name. For the places that draw their own frame.
+pub fn owl_fill(name: &str) -> gpui::AnyElement {
+    match crate::owls::for_name(name) {
+        Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).into_any_element(),
+        None => div().child(t::initial(name)).into_any_element(),
+    }
+}
+
 /// `Badge`: `min-w-5 rounded-full px-1.5 py-0.5 text-[0.65rem] leading-none
 /// font-semibold tabular-nums`, `bg-gryt-unread text-gryt-on-unread` for
 /// anything waiting and the accent for a message that named you. `ring-2

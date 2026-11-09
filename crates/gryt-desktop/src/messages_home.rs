@@ -287,7 +287,7 @@ fn face(view: &Shared, f: &Friend, size: f32, ring: u32) -> AnyElement {
             .when(offline, |d| d.opacity(0.4))
             .text_size(px(size * 0.4))
             .text_color(rgb(t::ON_ACCENT))
-            .child(t::initial(&f.name))
+            .child(crate::ui::owl_fill(&f.name))
             .into_any_element(),
     };
     let dot = (size / 4.4).round().max(9.0);

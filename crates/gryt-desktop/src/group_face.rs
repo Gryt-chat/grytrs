@@ -87,7 +87,7 @@ fn one(view: &Shared, p: &Participant, cell: gf::Cell) -> AnyElement {
             .bg(rgb(t::tile_colour(&p.server_user_id)))
             .text_size(px((cell.height * 0.4).max(8.0)))
             .text_color(rgb(t::ON_ACCENT))
-            .child(t::initial(&p.nickname))
+            .child(crate::ui::owl_fill(&p.nickname))
             .into_any_element(),
     }
 }

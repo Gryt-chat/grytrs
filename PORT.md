@@ -19,11 +19,15 @@ on the bare page where Gryt has a card, clock times where Gryt says "3 days
 ago". Those rows were ticked early against a looser bar. They're redone
 here, ahead of everything else, against the TSX.
 
-- [ ] `@gryt/owl` as `owl.rs` in Core, and `Avatar` drawing it. The same
-      seed has to give the same owl as Gryt, so the RNG and the palette come
-      over exactly and a check compares the SVG against the JS for a set of
-      seeds. `Avatar` is a full circle with a 1px `--gryt-border` ring, and
-      the thick coloured ring goes.
+- [x] `@gryt/owl` as `owl.rs` in Core, and `Avatar` drawing it. The same
+      seed gives the same SVG as Gryt for all 318 names in
+      `tests/owl_fixtures.tsv`, which `scripts/owl-data.ts` writes from the
+      real generator along with the artwork. `ui::avatar` and `ui::owl_fill`
+      draw it in every place a person's face shows: the chat, the member
+      list, the member card, DMs, groups, friends, voice tiles, calls.
+      The member list's halo is gone, since Gryt's has none, and offline
+      faces are at 0.4. See `findings/owls.md`.
+      Servers are eggs in Gryt, which is the rail's row below.
 - [ ] `ChatView` as a card: the header with the channel's own icon rather
       than `#`, the date divider, "Message #General" in the composer.
 - [ ] `MessageRow` again: the avatar size, relative times ("3 days ago"),
@@ -31,7 +35,8 @@ here, ahead of everything else, against the TSX.
 - [ ] `MemberSidebar` again: role groups ("OWNER — 1"), owls with no ring,
       names in role colours. The engine-state line at the bottom is the
       port's own and goes behind the debug socket.
-- [ ] The server rail's server icons and your own avatar at the bottom, and
+- [ ] The server rail's server icons, as eggs from `@gryt/owl` when there's
+      no picture, and your own avatar at the bottom, and
       `ServerHeader` showing the name only. The connection status line under
       it is the port's own.
 

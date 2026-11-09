@@ -205,7 +205,6 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
     let c = &entry.conversation;
     let who = c.other.clone().unwrap_or_default();
     let seed = &who.server_user_id;
-    let initial = t::initial(&who.nickname);
 
     // A group is `GroupFace`: rounded rather than round, so it never reads
     // as a person.
@@ -232,7 +231,7 @@ fn face(view: &Shared, entry: &Entry, selected: bool, cx: &mut Context<Client>) 
             .bg(rgb(t::tile_colour(seed)))
             .text_size(px(FACE * 0.4))
             .text_color(rgb(t::ON_ACCENT))
-            .child(initial)
+            .child(crate::ui::owl_fill(&who.nickname))
             .into_any_element(),
     };
 

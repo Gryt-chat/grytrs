@@ -341,7 +341,7 @@ fn disc(view: &Shared, id: &str, name: &str, size: f32) -> AnyElement {
             .bg(rgb(t::tile_colour(id)))
             .text_size(px(size * 0.4))
             .text_color(rgb(t::ON_ACCENT))
-            .child(t::initial(name))
+            .child(crate::ui::owl_fill(name))
             .into_any_element(),
     }
 }

@@ -23,7 +23,7 @@ use crate::markdown::{self, Kind};
 const MD_BODY: f32 = 16.0;
 const MD_UNIT: f32 = MD_BODY;
 use crate::theme as t;
-use crate::{clock, Client, Panel, Shared, AVATAR};
+use crate::{clock, Client, Panel, Shared};
 
 /// The reactions the picker offers. Gryt's own picker is the full Unicode set
 /// plus the server's custom emoji; this is the row people actually use.
@@ -31,14 +31,6 @@ pub const EMOJI: &[&str] = &[
     "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
     "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
 ];
-
-/// Who wrote it, for the avatar tile and the colour. Falls back to the nickname
-/// when the server sent no sender id, which is what a webhook looks like.
-fn sender_key(m: &Message) -> String {
-    m.sender_id
-        .clone()
-        .unwrap_or_else(|| m.sender_nickname.clone().unwrap_or_default())
-}
 
 /// The picture if the server has one and it has arrived, the coloured initial
 /// otherwise. The first frame always draws the initial, because the fetch has
@@ -54,37 +46,16 @@ fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
                 .and_then(|r| r.avatar.clone())
         })
         .unwrap_or_default();
-    if let Some(image) = view
-        .file_url(&file, true)
-        .and_then(|url| images::cache().get(&url))
-    {
-        return img(image)
-            .flex_none()
-            .size(px(size))
-            .rounded(px(size / 2.0))
-            .into_any_element();
-    }
-    initial_tile(m, size)
-}
-
-fn initial_tile(m: &Message, size: f32) -> AnyElement {
-    let key = sender_key(m);
-    let _ = size;
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .size(px(AVATAR))
-        .rounded(px(t::RADIUS_LG))
-        .bg(rgb(t::tile_colour(&key)))
-        .child(
-            div()
-                .text_size(px(13.0))
-                .text_color(rgb(t::ON_ACCENT))
-                .child(t::initial(m.who())),
-        )
-        .into_any_element()
+    let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
+    // The owl is drawn from the nickname, as `resolveAvatarSrc` does there.
+    let name = m
+        .sender_id
+        .as_deref()
+        .and_then(|id| view.members.iter().find(|r| r.id == id))
+        .map(|r| r.name.clone())
+        .or_else(|| m.sender_nickname.clone())
+        .unwrap_or_default();
+    crate::ui::avatar(&name, picture, size).into_any_element()
 }
 
 /// One Markdown block, at `MarkdownRenderer`'s own numbers.

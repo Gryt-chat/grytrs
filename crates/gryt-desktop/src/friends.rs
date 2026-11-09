@@ -312,7 +312,7 @@ fn face(view: &Shared, r: &Row) -> AnyElement {
             .bg(rgb(t::tile_colour(&r.server_user_id)))
             .text_size(px(FACE * 0.4))
             .text_color(rgb(t::ON_ACCENT))
-            .child(t::initial(&r.name))
+            .child(crate::ui::owl_fill(&r.name))
             .into_any_element(),
     };
     div()
@@ -482,7 +482,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
                 .bg(rgb(t::tile_colour(&r.server_user_id)))
                 .text_size(px(FACE * 0.4))
                 .text_color(rgb(t::ON_ACCENT))
-                .child(t::initial(&r.name)),
+                .child(crate::ui::owl_fill(&r.name)),
         )
         .child(
             div()

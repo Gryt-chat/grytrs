@@ -313,7 +313,7 @@ fn row(
                 .bg(rgb(t::tile_colour(&person.server_user_id)))
                 .text_size(px(13.0))
                 .text_color(rgb(t::ON_ACCENT))
-                .child(t::initial(&person.nickname)),
+                .child(crate::ui::owl_fill(&person.nickname)),
         )
         .child(
             div()
