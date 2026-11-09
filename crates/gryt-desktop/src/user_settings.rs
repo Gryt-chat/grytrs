@@ -313,8 +313,7 @@ fn toggle(id: &'static str, title: &'static str, description: &'static str, on: 
     )
 }
 
-/// `ChatSettings`. `SmileySettings` under the divider is the appearance
-/// row's.
+/// `ChatSettings`, with `SmileySettings` under the divider.
 fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
@@ -355,7 +354,9 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 }))),
         );
     }
-    page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).into_any_element()
+    page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+        .child(crate::smiley_prefs::section(group, cx))
+        .into_any_element()
 }
 
 /// `PrivacySettings`: the global rule for messages and for calls. Nobody for

@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod smiley_prefs;
 mod display;
 mod notify_prefs;
 mod user_menu;
