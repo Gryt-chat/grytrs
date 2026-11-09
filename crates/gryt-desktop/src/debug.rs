@@ -88,6 +88,7 @@ pub enum Request {
     Volume(String),
     Animate(String),
     AddServer(String),
+    AddServerDialog(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -634,6 +635,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "animate" => send(Request::Animate(rest.trim().into())),
         // addserver <host> [invite code]: a session for it, and the window on it
         "addserver" => send(Request::AddServer(rest.trim().into())),
+        // adddialog [address] [refused] | join | off: the add-server dialog with
+        // that typed in, `refused` as a join turned away for want of a code
+        "adddialog" => send(Request::AddServerDialog(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

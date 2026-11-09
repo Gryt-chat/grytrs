@@ -232,8 +232,9 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 .child(muted(ld::STILL_LOOKING.into()))
                 .child(ui::button("discovery-add", ui::Tone::Neutral, ui::Size::Small).mt_2().child(ld::ADD_SERVER).on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.say_not_ported("Adding a server");
+                    cx.listener(|this, _, window, cx| {
+                        this.shared.lock().expect("ui state").discovery_opened = None;
+                        crate::add_server::open(this, window, cx);
                         cx.notify();
                     }),
                 )),
