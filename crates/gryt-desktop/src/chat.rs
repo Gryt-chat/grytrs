@@ -542,7 +542,11 @@ fn attachment_elements(
 /// with an ellipsis. No sender name — the real one shows the text alone — and
 /// mentions read as `@name` rather than as a link, which is what
 /// `toPlainNotificationText` does to them.
-fn reply_preview(quoted: Option<&Message>, channels: &[(String, String)]) -> String {
+fn reply_preview(
+    quoted: Option<&Message>,
+    channels: &[(String, String)],
+    max: usize,
+) -> String {
     let Some(q) = quoted else {
         return "Original message".to_string();
     };
@@ -556,7 +560,7 @@ fn reply_preview(quoted: Option<&Message>, channels: &[(String, String)]) -> Str
     if !text.is_empty() {
         // Counted in characters, which is what `String.prototype.slice` does
         // to a string of BMP text and what a cut has to respect here anyway.
-        let mut cut: String = text.chars().take(100).collect();
+        let mut cut: String = text.chars().take(max).collect();
         if cut.chars().count() < text.chars().count() {
             cut.push_str("...");
         }
@@ -597,7 +601,7 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> 
             .text_ellipsis()
             .whitespace_nowrap()
             .cursor_pointer()
-            .child(reply_preview(quoted, channels))
+            .child(reply_preview(quoted, channels, 100))
             .into_any_element(),
     )
 }
@@ -3050,47 +3054,201 @@ fn emoji_suggestions(
     )
 }
 
-/// Above the composer: what is being replied to, or that a message is being
-/// edited. Both are cancelled with Escape, which the composer binds.
+/// `ChatEditorBar.tsx`: what is being replied to, or that a message is being
+/// edited. `6px 12px` on `--gryt-neutral-4` behind a 3px left rule \u2014
+/// `--gryt-accent-9` for a reply, `--gryt-warning-9` for an edit \u2014 square on
+/// that side and `--gryt-radius-md` on the other, with 4px under it.
+///
+/// Both are cancelled with Escape, which the composer binds, and with the
+/// ghost button on the right.
 fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let (label, what) = if let Some(id) = &view.editing {
-        let body = view
-            .messages
-            .iter()
-            .find(|m| &m.message_id == id)
-            .map(|m| m.body().to_string())
-            .unwrap_or_default();
-        ("Editing", body)
+    let (rule, lead, who, tail) = if view.editing.is_some() {
+        (
+            t::WARNING_9,
+            "Editing message",
+            None,
+            Some("press Escape to cancel".to_string()),
+        )
     } else if let Some(m) = &view.replying_to {
-        ("Replying to", format!("{}: {}", m.who(), m.body()))
+        let channels: Vec<(String, String)> = view
+            .channels
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        (
+            t::ACCENT_9,
+            "Replying to",
+            Some(m.who().to_string()),
+            // `getReplyPreview(replyingTo, 80)`: eighty here, where the row
+            // above a message gets a hundred.
+            Some(reply_preview(Some(m), &channels, 80)),
+        )
     } else {
         return None;
     };
-    let short: String = what.chars().take(80).collect();
+
     Some(
         div()
             .flex()
             .items_center()
             .gap_2()
-            .px_2()
-            .py_1()
-            .rounded(px(t::RADIUS_SM))
-            .bg(rgb(t::SURFACE))
+            .px_3()
+            .py(px(6.0))
+            .mb(px(4.0))
+            .border_l_3()
+            .border_color(rgb(rule))
+            .bg(rgb(t::NEUTRAL_4))
+            .rounded_r(px(t::RADIUS_MD))
+            .text_size(px(13.0))
             .child(
                 div()
-                    .flex_none()
-                    .text_size(px(10.0))
-                    .text_color(rgb(t::ACCENT))
-                    .child(label),
-            )
-            .child(
-                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .flex_1()
-                    .text_size(px(10.0))
-                    .text_color(rgb(t::MUTED))
-                    .child(short),
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgb(t::MUTED))
+                            .child(lead),
+                    )
+                    .children(who.map(|who| {
+                        div()
+                            .flex_none()
+                            .text_size(px(t::TEXT_SM))
+                            .font_family(t::FONT_BODY_BOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(who)
+                    }))
+                    .children(tail.map(|tail| {
+                        div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::MUTED))
+                            .child(tail)
+                    })),
             )
-            .child(action("cancel-composing", icons::X_BOLD, t::MUTED, |this, _, _| this.cancel_composing(), cx))
+            .child(
+                div()
+                    .id("cancel-composing")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                    .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.cancel_composing();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `ComposerFormatBar`: shows while text is selected, at the box's top left
+/// so it never jumps around.
+///
+/// `--gryt-neutral-4` behind a `--gryt-neutral-7` border at the pill radius,
+/// 4px of padding, gap 2, with a drop shadow. A button is 30px square, its
+/// glyph `--gryt-neutral-11`, and `--gryt-accent-a4` under `--gryt-accent-11`
+/// when the selection already carries that format. Groups sit 4px apart
+/// behind a `--gryt-neutral-6` rule.
+///
+/// Two gaps. There is no link field: the real bar opens one over itself to
+/// type the address into, and this inserts `https://` as a placeholder with
+/// the caret on it. And the bar does not animate in, because a GPUI window
+/// that is not drawing has no animation clock.
+fn format_bar(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use crate::format_bar::{self, Format};
+    let (text, selection) = {
+        let c = composer.read(cx);
+        (c.text().to_string(), c.selection())
+    };
+    if selection.is_empty() {
+        return None;
+    }
+
+    let mut bar = div()
+        .absolute()
+        .bottom(px(8.0))
+        .left_0()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(4.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .bg(rgb(t::NEUTRAL_4))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_7))
+        .shadow_lg();
+
+    for (g, group) in format_bar::GROUPS.iter().enumerate() {
+        let mut row = div().flex().gap(px(2.0));
+        if g > 0 {
+            row = row
+                .ml_1()
+                .pl(px(6.0))
+                .border_l_1()
+                .border_color(rgb(t::NEUTRAL_6));
+        }
+        for format in group.iter().copied() {
+            let on = format_bar::active(&text, selection.clone(), format);
+            let composer = composer.clone();
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(30.0))
+                    .rounded(px(t::RADIUS_CONTROL))
+                    .when(on, |d| d.bg(rgba(0x9184ff33)))
+                    .id(gpui::SharedString::from(format!("fmt-{}", format.label())))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+                    .child(icons::icon(
+                        format.icon(),
+                        16.0,
+                        if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    ))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.format(format, window, cx));
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+        bar = bar.child(row);
+    }
+
+    Some(
+        // `.chat-editor-format-anchor`: a zero-sized box at the top left, so
+        // the bar above it sits in one place rather than following the caret.
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w(px(0.0))
+            .h(px(0.0))
+            .child(bar)
             .into_any_element(),
     )
 }
@@ -3181,7 +3339,10 @@ pub fn pane(
                         .relative()
                         .w_full()
                         .child(composer.clone())
-                        .children(emoji_suggestions(composer, cx)),
+                        .children(emoji_suggestions(composer, cx))
+                        // `ComposerFormatBar` anchors to the box's top left,
+                        // so it goes in the same relative wrapper.
+                        .children(format_bar(composer, cx)),
                 )
                 // Keeps its line always, so the composer does not jump when
                 // somebody starts typing.

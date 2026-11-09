@@ -176,6 +176,42 @@ impl Composer {
         cx.notify();
     }
 
+    /// Puts a selection in, for the debug socket: a format bar over a
+    /// selection cannot be shown without one.
+    pub fn select(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let end = self.content.len();
+        self.selected_range = from.min(end)..to.min(end);
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    /// What is selected, as byte offsets into `text()`. Empty when it is
+    /// just a caret, which is what decides whether the format bar shows.
+    pub fn selection(&self) -> std::ops::Range<usize> {
+        self.selected_range.clone()
+    }
+
+    /// `ComposerFormatBar`'s own effect: the markers go in and the selection
+    /// stays on the same words, so styles stack.
+    pub fn format(
+        &mut self,
+        format: crate::format_bar::Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_range.is_empty() {
+            return;
+        }
+        let (text, selection) =
+            crate::format_bar::apply(&self.content, self.selected_range.clone(), format);
+        self.content = text.into();
+        self.selected_range = selection;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
     /// What is in the field, for whoever owns it.
     pub fn text(&self) -> &str {
         &self.content

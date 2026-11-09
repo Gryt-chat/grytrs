@@ -15,6 +15,7 @@ mod ui;
 mod voice_layout;
 mod debug;
 mod emoji;
+mod format_bar;
 mod images;
 mod poll_dialog;
 mod previews;
@@ -479,6 +480,32 @@ impl Client {
                 }
                 R::OpenPoll => self.open_poll(window, cx),
                 R::PollPost => self.post_poll(window, cx),
+                R::Format(name) => {
+                    use crate::format_bar::Format;
+                    let format = match name.as_str() {
+                        "bold" => Some(Format::Bold),
+                        "italic" => Some(Format::Italic),
+                        "strike" => Some(Format::Strike),
+                        "code" => Some(Format::Code),
+                        "link" => Some(Format::Link),
+                        "h1" => Some(Format::H1),
+                        "h2" => Some(Format::H2),
+                        "h3" => Some(Format::H3),
+                        "list" => Some(Format::List),
+                        "olist" => Some(Format::Olist),
+                        "quote" => Some(Format::Quote),
+                        _ => None,
+                    };
+                    if let Some(format) = format {
+                        let composer = self.composer.clone();
+                        composer.update(cx, |c, cx| c.format(format, window, cx));
+                    }
+                }
+                R::Select { from, to } => {
+                    let composer = self.composer.clone();
+                    composer.update(cx, |c, cx| c.select(from, to, cx));
+                    window.focus(&composer.read(cx).focus_handle.clone(), cx);
+                }
                 R::Playing(json) => {
                     if let Ok(card) = serde_json::from_str::<serde_json::Value>(&json) {
                         let _ = self.commands.send(Command::Playing(card));
