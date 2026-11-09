@@ -70,6 +70,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/magnifying-glass-bold.svg", include_bytes!("../assets/icons/magnifying-glass-bold.svg")),
     ("icons/microphone-fill.svg", include_bytes!("../assets/icons/microphone-fill.svg")),
     ("icons/microphone-slash-fill.svg", include_bytes!("../assets/icons/microphone-slash-fill.svg")),
+    ("icons/minus-bold.svg", include_bytes!("../assets/icons/minus-bold.svg")),
     ("icons/minus-circle-fill.svg", include_bytes!("../assets/icons/minus-circle-fill.svg")),
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/paw-print-bold.svg", include_bytes!("../assets/icons/paw-print-bold.svg")),
@@ -79,6 +80,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/play-fill.svg", include_bytes!("../assets/icons/play-fill.svg")),
     ("icons/plugs-fill.svg", include_bytes!("../assets/icons/plugs-fill.svg")),
     ("icons/plus-regular.svg", include_bytes!("../assets/icons/plus-regular.svg")),
+    ("icons/prohibit-bold.svg", include_bytes!("../assets/icons/prohibit-bold.svg")),
     ("icons/prohibit-fill.svg", include_bytes!("../assets/icons/prohibit-fill.svg")),
     ("icons/pulse-bold.svg", include_bytes!("../assets/icons/pulse-bold.svg")),
     ("icons/push-pin-fill.svg", include_bytes!("../assets/icons/push-pin-fill.svg")),
@@ -171,6 +173,7 @@ pub const LOCK_SIMPLE_FILL: &str = "icons/lock-simple-fill.svg";
 pub const MAGNIFYING_GLASS_BOLD: &str = "icons/magnifying-glass-bold.svg";
 pub const MICROPHONE_FILL: &str = "icons/microphone-fill.svg";
 pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
+pub const MINUS_BOLD: &str = "icons/minus-bold.svg";
 pub const MINUS_CIRCLE_FILL: &str = "icons/minus-circle-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
 pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
@@ -180,6 +183,7 @@ pub const PHONE_DISCONNECT_FILL: &str = "icons/phone-disconnect-fill.svg";
 pub const PLAY_FILL: &str = "icons/play-fill.svg";
 pub const PLUGS_FILL: &str = "icons/plugs-fill.svg";
 pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";
+pub const PROHIBIT_BOLD: &str = "icons/prohibit-bold.svg";
 pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";
 pub const PULSE_BOLD: &str = "icons/pulse-bold.svg";
 pub const PUSH_PIN_FILL: &str = "icons/push-pin-fill.svg";

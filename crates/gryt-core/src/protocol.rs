@@ -32,6 +32,15 @@ pub mod events {
     pub const EMOJIS_UPDATED: &str = "server:emojis:updated";
     /// What is still converting. Asked for with the access token, then
     /// broadcast on its own as jobs move.
+    /// Who may use a channel or a folder. Asked for and set separately from
+    /// the fields, so a rename can never change who can see anything.
+    pub const CHANNEL_SCOPE_GET: &str = "server:channels:scope:get";
+    pub const CHANNEL_SCOPE_SET: &str = "server:channels:scope:set";
+    pub const CHANNEL_SCOPE_FOLLOW: &str = "server:channels:scope:follow";
+    pub const CHANNEL_SCOPE: &str = "server:channels:scope";
+    pub const FOLDER_SCOPE_GET: &str = "server:folders:scope:get";
+    pub const FOLDER_SCOPE_SET: &str = "server:folders:scope:set";
+    pub const FOLDER_SCOPE: &str = "server:folders:scope";
     /// Creating a channel is two writes: the channel itself, then the row
     /// that points at it.
     pub const CHANNEL_UPSERT: &str = "server:channels:upsert";
@@ -102,6 +111,24 @@ pub struct ServerInfo {
     pub version: Option<String>,
     #[serde(default)]
     pub is_owner: bool,
+    /// This server's own roles, which is where the permission matrix gets
+    /// its columns and every role name on screen.
+    #[serde(default)]
+    pub roles: Vec<Role>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Role {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Low first. The matrix sorts on it so the columns run from the people
+    /// a channel is usually closed to towards the people it is kept open
+    /// for.
+    #[serde(default)]
+    pub rank: i64,
+    #[serde(default)]
+    pub permissions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -189,6 +216,47 @@ impl Member {
             _ => None,
         }
     }
+}
+
+/// The reply to a scope get. It names the item it is about: without that,
+/// opening one channel and quickly opening another paints the first one's
+/// rules into the second.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct ScopeState {
+    #[serde(default, rename = "channelId")]
+    pub channel_id: Option<String>,
+    #[serde(default, rename = "folderId")]
+    pub folder_id: Option<String>,
+    #[serde(default, rename = "scopeId")]
+    pub scope_id: Option<String>,
+    #[serde(default, rename = "isTemplate")]
+    pub is_template: bool,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default)]
+    pub rules: Vec<crate::scope::Rule>,
+    /// Absent from a server too old to send it, which leaves the dropdown
+    /// as it was: Everyone and Custom.
+    #[serde(default)]
+    pub templates: Vec<ScopeTemplate>,
+    #[serde(default, rename = "followsFolder")]
+    pub follows_folder: bool,
+    #[serde(default)]
+    pub folder: Option<ScopeFolder>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ScopeTemplate {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ScopeFolder {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// One staged emoji on its way through the worker.

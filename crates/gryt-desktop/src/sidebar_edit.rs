@@ -14,6 +14,9 @@ use crate::theme as t;
 use crate::ui::{self, Size, Tone};
 use crate::{icons, Client, Shared};
 
+/// The line under "Who can use this folder".
+const FOLDER_NOTE: &str = "Channels in this folder follow these permissions unless they have their own. If someone can\u{2019}t see any of its channels, they won\u{2019}t see the folder either.";
+
 /// Which dropdown in the edit dialog is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
@@ -311,6 +314,31 @@ pub fn edit(
                     .into_any_element(),
             );
 
+            // `Who can use this channel`, with the folder note above it when
+            // the channel has struck out on its own.
+            let mut who = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(crate::create_channel::field_label(
+                    "Who can use this channel",
+                    false,
+                ));
+            if let Some((_, folder)) = &view.scope.folder {
+                if !view.scope.follows_folder {
+                    who = who.child(
+                        div()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::MUTED))
+                            .child(gryt_core::scope::folder_follow_note(folder.as_deref())),
+                    );
+                }
+            }
+            body.push(
+                who.children(crate::scope_picker::picker(view, &view.scope, false, cx))
+                    .into_any_element(),
+            );
+
             if kind == kinds::Kind::Voice {
                 body.push(toggle(
                     "esports",
@@ -386,6 +414,29 @@ pub fn edit(
                 false,
                 fields.label.clone().into_any_element(),
             ));
+            // Channels in this folder follow these unless they have their
+            // own, and somebody who cannot see any of its channels does not
+            // see the folder either.
+            if item.kind == Kind::Folder {
+                body.push(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(crate::create_channel::field_label(
+                            "Who can use this folder",
+                            false,
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(t::TEXT_XS))
+                                .text_color(rgb(t::MUTED))
+                                .child(FOLDER_NOTE),
+                        )
+                        .children(crate::scope_picker::picker(view, &view.scope, true, cx))
+                        .into_any_element(),
+                );
+            }
         }
     }
 
