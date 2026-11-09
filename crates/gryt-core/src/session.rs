@@ -106,6 +106,9 @@ pub enum Event {
     /// The server put us out of the channel: another device took over, an
     /// admin disconnected us, or the channel went away.
     VoiceLeft(String),
+    /// The same, from `voice:kicked`, a `duplicate_connection` error, an empty
+    /// `voice:stream:set` or `voice:channel:joined` false. `reason` is Gryt's name for it.
+    VoiceDropped { reason: &'static str, toast: Option<String> },
     /// `dm:list`: every direct conversation on this server, and whether it
     /// takes new ones. A server from before direct messages answers neither
     /// this nor `dm:opened`, so the list stays empty and the section never
@@ -1933,9 +1936,22 @@ impl Session {
             events::VOICE_ROOM_LEAVE => {
                 vec![Action::Event(Event::VoiceLeft("the server ended it".into()))]
             }
-            events::VOICE_KICKED => vec![Action::Event(Event::VoiceLeft(
-                Refusal::from_value(&first).describe(),
-            ))],
+            // `server_voice_disconnect` there, raised from four places, each with its reason.
+            events::VOICE_KICKED => {
+                let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(crate::js::string);
+                let toast = reason.unwrap_or_else(|| "You were disconnected from voice by an admin.".into());
+                vec![Action::Event(Event::VoiceDropped { reason: "kicked", toast: Some(toast) })]
+            }
+            events::VOICE_ERROR if first.get("type").and_then(Value::as_str) == Some("duplicate_connection") => {
+                let toast = first.get("message").filter(|m| !m.is_null()).map(crate::js::string);
+                vec![Action::Event(Event::VoiceDropped { reason: "duplicate_connection", toast })]
+            }
+            events::VOICE_STREAM_SET if !crate::js::truthy(&first) => {
+                vec![Action::Event(Event::VoiceDropped { reason: "stream_cleared", toast: None })]
+            }
+            events::VOICE_CHANNEL_JOINED if !crate::js::truthy(&first) => {
+                vec![Action::Event(Event::VoiceDropped { reason: "server_initiated", toast: None })]
+            }
             events::SERVER_ERROR => {
                 let refusal = Refusal::from_value(&first);
                 let why = refusal.describe();
@@ -2236,6 +2252,18 @@ mod tests {
         assert_eq!(events(&s.on_frame(r#"42["server:deafened",{"deafened":1}]"#)), vec![Event::ServerDeafened(true)]);
         assert_eq!(events(&s.on_frame(r#"42["server:mute:success",{"muted":false}]"#)), vec![Event::ModerationDone("Server mute removed.")]);
         assert_eq!(events(&s.on_frame(r#"42["server:kick:success",null]"#)), vec![Event::ModerationDone("Kicked.")]);
+        assert_eq!(
+            events(&s.on_frame(r#"42["voice:kicked",{}]"#)),
+            vec![Event::VoiceDropped { reason: "kicked", toast: Some("You were disconnected from voice by an admin.".into()) }]
+        );
+        assert_eq!(events(&s.on_frame(r#"42["voice:stream:set",""]"#)), vec![Event::VoiceDropped { reason: "stream_cleared", toast: None }]);
+        assert!(s.on_frame(r#"42["voice:stream:set","s1"]"#).is_empty());
+        assert_eq!(events(&s.on_frame(r#"42["voice:channel:joined",false]"#)), vec![Event::VoiceDropped { reason: "server_initiated", toast: None }]);
+        assert!(s.on_frame(r#"42["voice:error",{"type":"other","message":"x"}]"#).is_empty());
+        assert_eq!(
+            events(&s.on_frame(r#"42["voice:error",{"type":"duplicate_connection","message":"In voice on another device."}]"#)),
+            vec![Event::VoiceDropped { reason: "duplicate_connection", toast: Some("In voice on another device.".into()) }]
+        );
         let out = s.on_frame(r#"42["chat:error",{"error":"muted","expiresAt":null},{"nonce":"n1"}]"#);
         assert_eq!(events(&out), vec![Event::ChatError(json!({"error":"muted","expiresAt":null}))]);
     }

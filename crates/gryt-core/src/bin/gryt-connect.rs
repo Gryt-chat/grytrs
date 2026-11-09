@@ -388,6 +388,10 @@ async fn main() {
             println!("deafen   {deafened}");
             true
         }
+        Event::VoiceDropped { reason, toast } => {
+            println!("voice    dropped, {reason}: {}", toast.as_deref().unwrap_or("-"));
+            true
+        }
         Event::ChatError(error) => {
             println!("chat     error {error}");
             true
