@@ -176,6 +176,12 @@ fn snapshot(st: &Shared) -> Value {
         "subject": st.subject,
         "role": st.role,
         "permissions": st.permissions.len(),
+        "mayHere": json!({
+            "send": st.may_here("send_messages"),
+            "read": st.may_here("read_messages"),
+            "manage": st.may_here("manage_messages"),
+            "channelAnswers": st.channels.iter().find(|c| Some(c.id.as_str()) == st.open.as_deref()).and_then(|c| c.answers.my_permissions.as_ref()).map(|v| v.len()),
+        }),
         "invites": st.invites.iter().map(|i| json!({
             "code": i.code, "revoked": i.revoked, "note": i.note,
             "maxUses": i.max_uses, "usesRemaining": i.uses_remaining,

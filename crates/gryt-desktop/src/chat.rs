@@ -1859,7 +1859,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         .find(|m| m.message_id == menu.message)
         .cloned()?;
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
-    let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
+    let may_moderate = view.may_here("manage_messages");
     let pinned = m.is_pinned();
     let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
 
@@ -2379,7 +2379,7 @@ fn row_inner(
         .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
-    let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
+    let may_moderate = view.may_here("manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
     // The tag is the member list's, so a sender who has left this server has
@@ -3479,12 +3479,13 @@ fn set_placeholder(
 ) {
     let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
     let offline = gryt_core::chat_view::connection_line(false, view.failed, &name);
-    let may_send = view.permissions.is_empty() || view.permissions.iter().any(|p| p == "send_messages");
+    let may_send = view.may_here("send_messages");
+    let may_read = view.may_here("read_messages");
     let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
     let text = gryt_core::chat_view::placeholder_for(&gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
         voice_text_hidden: false,
-        may_read: true,
+        may_read,
         may_send,
         wait_seconds: 0,
         channel_name: channel_name.as_deref(),
@@ -3517,8 +3518,7 @@ pub fn pane(
     let forum = channel.is_some_and(|c| c.layout.as_deref() == Some("forum"));
     let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
     if forum {
-        let may_post = view.permissions.iter().any(|p| p == "send_messages")
-            || view.permissions.is_empty();
+        let may_post = view.may_here("send_messages");
         return card()
             .children(crate::notices::banner(view, cx))
             .child(header(view, cx))

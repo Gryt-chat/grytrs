@@ -470,6 +470,8 @@ pub struct Shared {
     /// all. A server that predates permissions sends none, and that is not
     /// the same as an empty one.
     pub permissions_known: bool,
+    /// `permission_catalogue`: empty from a server older than it.
+    pub catalogue: Vec<String>,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -799,6 +801,21 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// `useServerPermissions().can`.
+    pub fn can(&self, permission: &str) -> bool {
+        let held = self.permissions_known.then_some(self.permissions.as_slice());
+        gryt_core::permissions::can(held, &self.catalogue, permission)
+    }
+
+    /// `mayHere` in `ChatView`: the open channel's answer, or the server-wide
+    /// one where the server sent none.
+    pub fn may_here(&self, permission: &str) -> bool {
+        let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.open.as_deref());
+        gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
+    }
+}
+
+impl Shared {
     /// The width every `narrow_layout` question is asked about. The real
     /// client measures the window; this takes the override first so a wide
     /// window can still be driven through the narrow steps.
@@ -877,6 +894,7 @@ pub struct ChannelRow {
     pub text_in_voice: bool,
     pub max_bitrate: Option<i64>,
     pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
+    pub answers: gryt_core::permissions::ChannelAnswers,
 }
 
 /// Which right-hand panel is up.
@@ -9356,6 +9374,7 @@ fn spawn_session(
                                 }
                                 st.permissions =
                                     info.permissions.clone().unwrap_or_default();
+                                st.catalogue = info.permission_catalogue.clone();
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);
@@ -9500,6 +9519,11 @@ fn spawn_session(
                                     text_in_voice: c.text_in_voice,
                                     max_bitrate: c.max_bitrate,
                                     forum_tags: c.forum_tags,
+                                    answers: gryt_core::permissions::ChannelAnswers {
+                                        my_permissions: c.my_permissions,
+                                        can_send: c.can_send,
+                                        can_join: c.can_join,
+                                    },
                                 })
                                 .collect();
                             // Opens the first text channel rather than landing

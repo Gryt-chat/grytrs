@@ -2005,7 +2005,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       used yet.
 - [ ] `useUnreadTracker` — and GRYT-2047, the server-side read position
 - [ ] mentions — parsing, rendering and counting
-- [ ] the permission catalogue and `mayHere`
+- [x] the permission catalogue and `mayHere`, as Core's `permissions.rs`
+      from `lib/permissions.ts` and `usePermissions`. `can` says yes unless
+      the server listed what you hold and knows the permission. A server
+      that sent no catalogue is checked against the frozen pre-catalogue
+      list.
+      `can_in` takes a channel's `myPermissions` for the fourteen channel
+      permissions, and an older server's `canSend` and `canJoin` narrow the
+      server-wide answer. `held_role_ids` falls back to the one role. The
+      channel fields and `role_ids` are parsed now. The composer's
+      placeholder, the forum's post gate and deleting someone else's
+      message ask `may_here`, so an allow on one channel works for a role
+      that can't post elsewhere (GRYT-1418). 4 tests. Checked on the dev
+      server: `general` carries 14 answers, and the snapshot's `mayHere`
+      reads them. The client's other permission checks stay server-wide,
+      since none of them is one of the fourteen.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
