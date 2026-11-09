@@ -244,6 +244,10 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// `dmDirectory`: every direct conversation across every connected
+    /// server. One per `Shared`, because a `Shared` is one server; the space
+    /// that needs all of them at once reads every server's.
+    pub dms: gryt_core::dm::Directory,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -843,6 +847,16 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Dm(rest) => match rest.split_once(' ') {
+                    Some(("open", who)) => {
+                        let _ = self.commands.send(Command::OpenDirectMessage {
+                            target_server_user_id: who.trim().to_string(),
+                        });
+                    }
+                    _ => {
+                        let _ = self.commands.send(Command::ListDirectMessages);
+                    }
+                },
                 R::VoiceState(which) => {
                     use gryt_core::voice_lifecycle::Connection;
                     let mut st = self.shared.lock().expect("ui state");
@@ -5505,6 +5519,11 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
                                 let _ = auto_tx.send(Command::VoiceJoined(true));
                             }
+                            // `useDirectMessages` asks as soon as the
+                            // socket is up. A server from before direct
+                            // messages answers neither this nor `dm:opened`,
+                            // so the list stays empty and nothing appears.
+                            let _ = auto_tx.send(Command::ListDirectMessages);
                             st.status = "joined".into();
                         }
                         // `thread:created` and `thread:updated` are the same
@@ -5789,11 +5808,31 @@ fn spawn_session(
                                 *st.unread.entry(m.conversation_id).or_insert(0) += 1;
                             }
                         }
+                        // A refusal after the handshake is a report: a
+                        // contact preference turning down one DM, or a
+                        // message the server would not take. Only a session
+                        // that actually gave up marks the server unreachable.
                         Event::Refused(why, refusal) => {
                             st.status = format!("refused: {why}");
-                            st.failed = true;
-                            st.failure = refusal.error.clone().or(refusal.code.clone());
-                            st.failure_message = refusal.message.clone();
+                            let fatal = s.state() == gryt_core::session::State::Failed;
+                            if fatal {
+                                st.failed = true;
+                                st.failure = refusal.error.clone().or(refusal.code.clone());
+                                st.failure_message = refusal.message.clone();
+                            } else {
+                                toasts::push(
+                                    &mut st,
+                                    toasts::line(
+                                        "refused",
+                                        refusal
+                                            .message
+                                            .clone()
+                                            .unwrap_or_else(|| why.clone()),
+                                        toasts::Tone::Bad,
+                                        now_ms(),
+                                    ),
+                                );
+                            }
                         }
                         Event::Edited(m) => {
                             st.revision += 1;
@@ -5809,6 +5848,46 @@ fn spawn_session(
                             st.revision += 1;
                             st.messages.retain(|m| m.message_id != d.message_id);
                             st.pins.retain(|m| m.message_id != d.message_id);
+                        }
+                        Event::DirectMessages { conversations, allow_dms } => {
+                            let host = st.host.clone();
+                            st.dms.set_host(&host, conversations);
+                            // An older server never says, and is heard from
+                            // when it refuses one.
+                            if let Some(allow) = allow_dms {
+                                st.dms.set_dms_off(&host, !allow);
+                            }
+                        }
+                        Event::DirectOpened(c) => {
+                            // Replaces the one with this id, or goes on the
+                            // end: the directory sorts it either way.
+                            let host = st.host.clone();
+                            let mut held: Vec<gryt_core::dm::Conversation> = st
+                                .dms
+                                .all()
+                                .iter()
+                                .filter(|e| e.host == host)
+                                .map(|e| e.conversation.clone())
+                                .collect();
+                            match held
+                                .iter()
+                                .position(|h| h.conversation_id == c.conversation_id)
+                            {
+                                Some(at) => held[at] = *c,
+                                None => held.push(*c),
+                            }
+                            st.dms.set_host(&host, held);
+                        }
+                        Event::DirectLeft(id) => {
+                            let host = st.host.clone();
+                            let held: Vec<gryt_core::dm::Conversation> = st
+                                .dms
+                                .all()
+                                .iter()
+                                .filter(|e| e.host == host && e.conversation.conversation_id != id)
+                                .map(|e| e.conversation.clone())
+                                .collect();
+                            st.dms.set_host(&host, held);
                         }
                         Event::VoiceLeft(why) => {
                             st.voice_state =

@@ -49,6 +49,7 @@ pub enum Request {
     Width(String),
     VoiceFail(String),
     VoiceState(String),
+    Dm(String),
     Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
@@ -171,6 +172,14 @@ fn snapshot(st: &Shared) -> Value {
             "action": t.action.as_ref().map(|(label, _)| label.clone()),
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
+        "dms": st.dms.all().iter().map(|e| json!({
+            "host": e.host,
+            "id": e.conversation.conversation_id,
+            "kind": e.conversation.kind,
+            "title": gryt_core::dm::conversation_title(&e.conversation),
+            "lastAt": e.conversation.last_message_at,
+        })).collect::<Vec<_>>(),
+        "dmsOff": st.dms.dms_off(&st.host),
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
         "windowWidth": st.window_width(),
@@ -379,6 +388,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "voicefail" => send(Request::VoiceFail(rest.trim().into())),
         // voicestate connecting|connected|reconnecting|failed|disconnected
         "voicestate" => send(Request::VoiceState(rest.trim().into())),
+        // dm list | dm open <server user id>
+        "dm" => send(Request::Dm(rest.trim().into())),
         // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse

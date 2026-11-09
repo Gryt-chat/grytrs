@@ -8,6 +8,7 @@ pub mod call_bubbles;
 pub mod call_clock;
 pub mod call_controls;
 pub mod channel_kind;
+pub mod dm;
 pub mod doctor;
 pub mod embeds;
 pub mod emoji_files;

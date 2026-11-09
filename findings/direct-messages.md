@@ -1,0 +1,61 @@
+# The direct messages directory
+
+Found while porting `dmDirectory.ts` and wiring `dm:list`.
+
+## A fresh server has no direct messages, and that is the design
+
+`DEFAULT_CONTACT_PREFS` is `{ messages: "friends", calls: "friends" }`, with
+its own note: "Sivert's defaults, messages tightened to friends 2026-10-19
+(GRYT-1814). No row reads as these."
+
+So on a server where nobody is anybody's friend, every `dm:open` comes back
+`contact_refused`. That is not a bug to work around — it is the preference
+doing its job, and `contactGate.ts` says nobody bypasses it, "owner included
+(decision 8)".
+
+`isFriendOf` has one grace rule for the upgrade: until somebody has a friend
+*on this server*, people they have written to one-to-one still count, so
+calls did not stop for everyone the day the rule landed (GRYT-1471).
+
+`mayMessage` returns false when there is no user row at all, so it fails
+closed.
+
+## The directory is rebuilt on write, never on read
+
+```ts
+/* Rebuilt on write rather than on read: `useSyncExternalStore` compares the
+   snapshot by identity, and a fresh array every read is an infinite loop. */
+```
+
+That is React's constraint, not Gryt's, but the shape it forces — a flat list
+kept beside the by-host map — is worth keeping in a port that has no such
+rule, because the sort is over every server at once and doing it per read is
+the same work for no reason.
+
+## Two conversations are "the same" only if the row would look the same
+
+`sameList` compares id, last activity and a `face` fingerprint of the name,
+the icon and every member. The comment says why each is there: the hook hands
+back a new array on every socket event, and a group renamed, repictured or
+joined arrives with its id and activity unchanged — so id and stamp alone
+left the old name on the row.
+
+## An empty conversation is listed only while you are in it
+
+`listedConversations` splits the entries in two. Anything with a message, or
+any group, is listed. A one-to-one with nothing said is listed only when it is
+the open one, and then on top, "since that is where you are".
+
+A group is listed from the start because hidden, nobody could open it to write
+the first message. A one-to-one does not need that: whoever opened it is
+looking at it.
+
+## `dm:error` is a report, not a dead connection
+
+The port's `Event::Refused` set `failed` on the whole server, which made one
+contact preference turning down one DM read as "Can't reach it" in the
+sidebar. `chat:error` had the same problem and nobody had noticed.
+
+The session already knows the difference — `server:error` is "fatal before the
+tokens arrive, a report afterwards" — so the client asks whether the session
+actually gave up, and a refusal after the handshake is a toast instead.

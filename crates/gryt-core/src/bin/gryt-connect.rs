@@ -260,6 +260,28 @@ async fn main() {
             println!("voice    out: {why}");
             true
         }
+        Event::DirectMessages { conversations, allow_dms } => {
+            println!(
+                "dms      {} conversation(s){}",
+                conversations.len(),
+                match allow_dms {
+                    Some(false) => ", new ones are off",
+                    _ => "",
+                }
+            );
+            for c in &conversations {
+                println!("  dm     {}", gryt_core::dm::conversation_title(c));
+            }
+            true
+        }
+        Event::DirectOpened(c) => {
+            println!("dm       opened {}", gryt_core::dm::conversation_title(&c));
+            true
+        }
+        Event::DirectLeft(id) => {
+            println!("dm       left {id}");
+            true
+        }
         Event::DeviceSwitch { message, new_device } => {
             println!(
                 "voice    device switch: {message}{}",
