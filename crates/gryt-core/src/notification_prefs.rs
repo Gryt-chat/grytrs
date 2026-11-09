@@ -167,6 +167,31 @@ pub fn choice_label(level: Option<Level>) -> &'static str {
     CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or("Default")
 }
 
+/// `LEVEL_WORDS`, for "Default (only mentions)".
+pub fn level_words(level: Level) -> &'static str {
+    match level {
+        Level::All => "everything",
+        Level::Mentions => "only mentions",
+        Level::None => "nothing",
+    }
+}
+
+/// `NotificationLevelMenu`'s four choices, "Default" last and saying what it
+/// comes out as.
+pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
+    vec![
+        ("Everything".into(), Some(Level::All)),
+        ("Only mentions".into(), Some(Level::Mentions)),
+        ("Nothing".into(), Some(Level::None)),
+        (format!("Default ({})", level_words(inherited)), None),
+    ]
+}
+
+/// What the menu says when the ceiling beats the scope's own level.
+pub fn menu_overruled(global: Level) -> &'static str {
+    if global == Level::None { "Everything is muted in settings" } else { "Settings limits this to mentions" }
+}
+
 /// `OVERRULED_BY`, under a server whose own level the ceiling beats.
 pub fn overruled_by(global: Level) -> &'static str {
     if global == Level::None { "Muted by your global level" } else { "Limited to mentions by your global level" }
