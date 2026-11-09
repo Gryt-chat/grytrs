@@ -114,7 +114,7 @@ async fn main() {
     }
     println!("connect  {}\n", gryt_core::socketio::url(&args.host, args.secure));
 
-    let mut session = Session::new(identity, &args.nickname);
+    let mut session = Session::new(identity, &args.nickname, &args.host);
     if let Some(code) = &args.invite {
         session = session.with_invite(code);
     }
@@ -370,6 +370,10 @@ async fn main() {
         }
         Event::Revoked { message, outcome } => {
             println!("token    revoked, {outcome:?}: {}", message.as_deref().unwrap_or("-"));
+            true
+        }
+        Event::WrongHost { claimed } => {
+            println!("verify   refused: the challenge names {claimed:?}, not the host dialled");
             true
         }
         Event::SignedOutHere => {

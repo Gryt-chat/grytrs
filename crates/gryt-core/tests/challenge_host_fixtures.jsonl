@@ -1,0 +1,1332 @@
+{"kind":"normalize","h":"app.gryt.chat","out":"app.gryt.chat"}
+{"kind":"normalize","h":"APP.gryt.chat.","out":"app.gryt.chat"}
+{"kind":"normalize","h":" app.gryt.chat ","out":"app.gryt.chat"}
+{"kind":"normalize","h":"app.gryt.chat:443","out":"app.gryt.chat:443"}
+{"kind":"normalize","h":"app.gryt.chat.:443","out":"app.gryt.chat:443"}
+{"kind":"normalize","h":"App.Gryt.Chat:443","out":"app.gryt.chat:443"}
+{"kind":"normalize","h":"[::1]:5000","out":"[::1]:5000"}
+{"kind":"normalize","h":"[::1]","out":"[::1]"}
+{"kind":"normalize","h":"::1","out":"::1"}
+{"kind":"normalize","h":"[::1]:","out":"[::1]:"}
+{"kind":"normalize","h":"[::1].","out":"[::1]"}
+{"kind":"normalize","h":"","out":""}
+{"kind":"normalize","h":"  ","out":""}
+{"kind":"normalize","h":"a..","out":"a."}
+{"kind":"normalize","h":"a.:","out":"a:"}
+{"kind":"normalize","h":":","out":":"}
+{"kind":"normalize","h":".","out":""}
+{"kind":"normalize","h":"127.0.0.1:5099","out":"127.0.0.1:5099"}
+{"kind":"normalize","h":"127.0.0.1:5099.","out":"127.0.0.1:5099."}
+{"kind":"normalize","h":"127.0.0.1.:5099","out":"127.0.0.1:5099"}
+{"kind":"normalize","h":"İ.com","out":"i̇.com"}
+{"kind":"normalize","h":"i̇.com","out":"i̇.com"}
+{"kind":"normalize","h":"ΣΑΣ.gr","out":"σασ.gr"}
+{"kind":"normalize","h":"σας.gr","out":"σας.gr"}
+{"kind":"normalize","h":" a.com","out":"a.com"}
+{"kind":"normalize","h":"a.com","out":"a.com"}
+{"kind":"normalize","h":"a.com\n:80","out":"a.com\n:80"}
+{"kind":"normalize","h":"a.com\n.:80","out":"a.com\n:80"}
+{"kind":"normalize","h":"a.com.\n","out":"a.com"}
+{"kind":"normalize","h":"unknown","out":"unknown"}
+{"kind":"normalize","h":"localhost","out":"localhost"}
+{"kind":"normalize","h":"LOCALHOST:5098","out":"localhost:5098"}
+{"kind":"normalize","h":"a.b.c.:1:2","out":"a.b.c.:1:2"}
+{"kind":"normalize","h":"[fe80::1%eth0]:80","out":"[fe80::1%eth0]:80"}
+{"kind":"normalize","h":"a]:b","out":"a]:b"}
+{"kind":"normalize","h":"﻿a.com","out":"a.com"}
+{"kind":"match","a":"app.gryt.chat","b":"app.gryt.chat","out":true}
+{"kind":"match","a":"app.gryt.chat","b":"APP.gryt.chat.","out":true}
+{"kind":"match","a":"app.gryt.chat","b":" app.gryt.chat ","out":true}
+{"kind":"match","a":"app.gryt.chat","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"[::1]:5000","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"[::1]","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"::1","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"[::1]:","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"[::1].","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"  ","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a..","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.:","out":false}
+{"kind":"match","a":"app.gryt.chat","b":":","out":false}
+{"kind":"match","a":"app.gryt.chat","b":".","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"İ.com","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"i̇.com","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"σας.gr","out":false}
+{"kind":"match","a":"app.gryt.chat","b":" a.com","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.com","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.com\n:80","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.com.\n","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"unknown","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"localhost","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"a]:b","out":false}
+{"kind":"match","a":"app.gryt.chat","b":"﻿a.com","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"app.gryt.chat","out":true}
+{"kind":"match","a":"APP.gryt.chat.","b":"APP.gryt.chat.","out":true}
+{"kind":"match","a":"APP.gryt.chat.","b":" app.gryt.chat ","out":true}
+{"kind":"match","a":"APP.gryt.chat.","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"[::1]:5000","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"[::1]","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"::1","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"[::1]:","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"[::1].","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"  ","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a..","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.:","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":":","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":".","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"İ.com","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"i̇.com","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"σας.gr","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":" a.com","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.com","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.com\n:80","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.com.\n","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"unknown","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"localhost","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"a]:b","out":false}
+{"kind":"match","a":"APP.gryt.chat.","b":"﻿a.com","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"app.gryt.chat","out":true}
+{"kind":"match","a":" app.gryt.chat ","b":"APP.gryt.chat.","out":true}
+{"kind":"match","a":" app.gryt.chat ","b":" app.gryt.chat ","out":true}
+{"kind":"match","a":" app.gryt.chat ","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"[::1]:5000","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"[::1]","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"::1","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"[::1]:","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"[::1].","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"  ","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a..","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.:","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":":","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":".","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"İ.com","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"i̇.com","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"σας.gr","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":" a.com","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.com","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.com\n:80","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.com\n.:80","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.com.\n","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"unknown","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"localhost","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"a]:b","out":false}
+{"kind":"match","a":" app.gryt.chat ","b":"﻿a.com","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"app.gryt.chat:443","out":true}
+{"kind":"match","a":"app.gryt.chat:443","b":"app.gryt.chat.:443","out":true}
+{"kind":"match","a":"app.gryt.chat:443","b":"App.Gryt.Chat:443","out":true}
+{"kind":"match","a":"app.gryt.chat:443","b":"[::1]:5000","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"[::1]","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"::1","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"[::1]:","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"[::1].","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"  ","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a..","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.:","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":":","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":".","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"İ.com","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"i̇.com","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"σας.gr","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":" a.com","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.com","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.com\n:80","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.com.\n","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"unknown","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"localhost","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"a]:b","out":false}
+{"kind":"match","a":"app.gryt.chat:443","b":"﻿a.com","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"app.gryt.chat:443","out":true}
+{"kind":"match","a":"app.gryt.chat.:443","b":"app.gryt.chat.:443","out":true}
+{"kind":"match","a":"app.gryt.chat.:443","b":"App.Gryt.Chat:443","out":true}
+{"kind":"match","a":"app.gryt.chat.:443","b":"[::1]:5000","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"[::1]","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"::1","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"[::1]:","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"[::1].","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"  ","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a..","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.:","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":":","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":".","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"İ.com","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"i̇.com","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"σας.gr","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":" a.com","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.com","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.com\n:80","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.com.\n","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"unknown","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"localhost","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"a]:b","out":false}
+{"kind":"match","a":"app.gryt.chat.:443","b":"﻿a.com","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"app.gryt.chat:443","out":true}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"app.gryt.chat.:443","out":true}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"App.Gryt.Chat:443","out":true}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"[::1]:5000","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"[::1]","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"::1","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"[::1]:","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"[::1].","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"  ","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a..","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.:","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":":","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":".","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"İ.com","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"i̇.com","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"σας.gr","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":" a.com","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.com","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.com\n:80","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.com.\n","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"unknown","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"localhost","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"a]:b","out":false}
+{"kind":"match","a":"App.Gryt.Chat:443","b":"﻿a.com","out":false}
+{"kind":"match","a":"[::1]:5000","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"[::1]:5000","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"[::1]:5000","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"[::1]:5000","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"[::1]:5000","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"[::1]:5000","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"[::1]:5000","b":"[::1]:5000","out":true}
+{"kind":"match","a":"[::1]:5000","b":"[::1]","out":false}
+{"kind":"match","a":"[::1]:5000","b":"::1","out":false}
+{"kind":"match","a":"[::1]:5000","b":"[::1]:","out":false}
+{"kind":"match","a":"[::1]:5000","b":"[::1].","out":false}
+{"kind":"match","a":"[::1]:5000","b":"","out":false}
+{"kind":"match","a":"[::1]:5000","b":"  ","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a..","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.:","out":false}
+{"kind":"match","a":"[::1]:5000","b":":","out":false}
+{"kind":"match","a":"[::1]:5000","b":".","out":false}
+{"kind":"match","a":"[::1]:5000","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"[::1]:5000","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"[::1]:5000","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"[::1]:5000","b":"İ.com","out":false}
+{"kind":"match","a":"[::1]:5000","b":"i̇.com","out":false}
+{"kind":"match","a":"[::1]:5000","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"[::1]:5000","b":"σας.gr","out":false}
+{"kind":"match","a":"[::1]:5000","b":" a.com","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.com","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.com\n:80","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.com.\n","out":false}
+{"kind":"match","a":"[::1]:5000","b":"unknown","out":false}
+{"kind":"match","a":"[::1]:5000","b":"localhost","out":false}
+{"kind":"match","a":"[::1]:5000","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"[::1]:5000","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"[::1]:5000","b":"a]:b","out":false}
+{"kind":"match","a":"[::1]:5000","b":"﻿a.com","out":false}
+{"kind":"match","a":"[::1]","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"[::1]","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"[::1]","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"[::1]","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"[::1]","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"[::1]","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"[::1]","b":"[::1]:5000","out":false}
+{"kind":"match","a":"[::1]","b":"[::1]","out":true}
+{"kind":"match","a":"[::1]","b":"::1","out":false}
+{"kind":"match","a":"[::1]","b":"[::1]:","out":false}
+{"kind":"match","a":"[::1]","b":"[::1].","out":true}
+{"kind":"match","a":"[::1]","b":"","out":false}
+{"kind":"match","a":"[::1]","b":"  ","out":false}
+{"kind":"match","a":"[::1]","b":"a..","out":false}
+{"kind":"match","a":"[::1]","b":"a.:","out":false}
+{"kind":"match","a":"[::1]","b":":","out":false}
+{"kind":"match","a":"[::1]","b":".","out":false}
+{"kind":"match","a":"[::1]","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"[::1]","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"[::1]","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"[::1]","b":"İ.com","out":false}
+{"kind":"match","a":"[::1]","b":"i̇.com","out":false}
+{"kind":"match","a":"[::1]","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"[::1]","b":"σας.gr","out":false}
+{"kind":"match","a":"[::1]","b":" a.com","out":false}
+{"kind":"match","a":"[::1]","b":"a.com","out":false}
+{"kind":"match","a":"[::1]","b":"a.com\n:80","out":false}
+{"kind":"match","a":"[::1]","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"[::1]","b":"a.com.\n","out":false}
+{"kind":"match","a":"[::1]","b":"unknown","out":false}
+{"kind":"match","a":"[::1]","b":"localhost","out":false}
+{"kind":"match","a":"[::1]","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"[::1]","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"[::1]","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"[::1]","b":"a]:b","out":false}
+{"kind":"match","a":"[::1]","b":"﻿a.com","out":false}
+{"kind":"match","a":"::1","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"::1","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"::1","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"::1","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"::1","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"::1","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"::1","b":"[::1]:5000","out":false}
+{"kind":"match","a":"::1","b":"[::1]","out":false}
+{"kind":"match","a":"::1","b":"::1","out":true}
+{"kind":"match","a":"::1","b":"[::1]:","out":false}
+{"kind":"match","a":"::1","b":"[::1].","out":false}
+{"kind":"match","a":"::1","b":"","out":false}
+{"kind":"match","a":"::1","b":"  ","out":false}
+{"kind":"match","a":"::1","b":"a..","out":false}
+{"kind":"match","a":"::1","b":"a.:","out":false}
+{"kind":"match","a":"::1","b":":","out":false}
+{"kind":"match","a":"::1","b":".","out":false}
+{"kind":"match","a":"::1","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"::1","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"::1","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"::1","b":"İ.com","out":false}
+{"kind":"match","a":"::1","b":"i̇.com","out":false}
+{"kind":"match","a":"::1","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"::1","b":"σας.gr","out":false}
+{"kind":"match","a":"::1","b":" a.com","out":false}
+{"kind":"match","a":"::1","b":"a.com","out":false}
+{"kind":"match","a":"::1","b":"a.com\n:80","out":false}
+{"kind":"match","a":"::1","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"::1","b":"a.com.\n","out":false}
+{"kind":"match","a":"::1","b":"unknown","out":false}
+{"kind":"match","a":"::1","b":"localhost","out":false}
+{"kind":"match","a":"::1","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"::1","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"::1","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"::1","b":"a]:b","out":false}
+{"kind":"match","a":"::1","b":"﻿a.com","out":false}
+{"kind":"match","a":"[::1]:","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"[::1]:","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"[::1]:","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"[::1]:","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"[::1]:","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"[::1]:","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"[::1]:","b":"[::1]:5000","out":false}
+{"kind":"match","a":"[::1]:","b":"[::1]","out":false}
+{"kind":"match","a":"[::1]:","b":"::1","out":false}
+{"kind":"match","a":"[::1]:","b":"[::1]:","out":true}
+{"kind":"match","a":"[::1]:","b":"[::1].","out":false}
+{"kind":"match","a":"[::1]:","b":"","out":false}
+{"kind":"match","a":"[::1]:","b":"  ","out":false}
+{"kind":"match","a":"[::1]:","b":"a..","out":false}
+{"kind":"match","a":"[::1]:","b":"a.:","out":false}
+{"kind":"match","a":"[::1]:","b":":","out":false}
+{"kind":"match","a":"[::1]:","b":".","out":false}
+{"kind":"match","a":"[::1]:","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"[::1]:","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"[::1]:","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"[::1]:","b":"İ.com","out":false}
+{"kind":"match","a":"[::1]:","b":"i̇.com","out":false}
+{"kind":"match","a":"[::1]:","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"[::1]:","b":"σας.gr","out":false}
+{"kind":"match","a":"[::1]:","b":" a.com","out":false}
+{"kind":"match","a":"[::1]:","b":"a.com","out":false}
+{"kind":"match","a":"[::1]:","b":"a.com\n:80","out":false}
+{"kind":"match","a":"[::1]:","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"[::1]:","b":"a.com.\n","out":false}
+{"kind":"match","a":"[::1]:","b":"unknown","out":false}
+{"kind":"match","a":"[::1]:","b":"localhost","out":false}
+{"kind":"match","a":"[::1]:","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"[::1]:","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"[::1]:","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"[::1]:","b":"a]:b","out":false}
+{"kind":"match","a":"[::1]:","b":"﻿a.com","out":false}
+{"kind":"match","a":"[::1].","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"[::1].","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"[::1].","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"[::1].","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"[::1].","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"[::1].","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"[::1].","b":"[::1]:5000","out":false}
+{"kind":"match","a":"[::1].","b":"[::1]","out":true}
+{"kind":"match","a":"[::1].","b":"::1","out":false}
+{"kind":"match","a":"[::1].","b":"[::1]:","out":false}
+{"kind":"match","a":"[::1].","b":"[::1].","out":true}
+{"kind":"match","a":"[::1].","b":"","out":false}
+{"kind":"match","a":"[::1].","b":"  ","out":false}
+{"kind":"match","a":"[::1].","b":"a..","out":false}
+{"kind":"match","a":"[::1].","b":"a.:","out":false}
+{"kind":"match","a":"[::1].","b":":","out":false}
+{"kind":"match","a":"[::1].","b":".","out":false}
+{"kind":"match","a":"[::1].","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"[::1].","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"[::1].","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"[::1].","b":"İ.com","out":false}
+{"kind":"match","a":"[::1].","b":"i̇.com","out":false}
+{"kind":"match","a":"[::1].","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"[::1].","b":"σας.gr","out":false}
+{"kind":"match","a":"[::1].","b":" a.com","out":false}
+{"kind":"match","a":"[::1].","b":"a.com","out":false}
+{"kind":"match","a":"[::1].","b":"a.com\n:80","out":false}
+{"kind":"match","a":"[::1].","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"[::1].","b":"a.com.\n","out":false}
+{"kind":"match","a":"[::1].","b":"unknown","out":false}
+{"kind":"match","a":"[::1].","b":"localhost","out":false}
+{"kind":"match","a":"[::1].","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"[::1].","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"[::1].","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"[::1].","b":"a]:b","out":false}
+{"kind":"match","a":"[::1].","b":"﻿a.com","out":false}
+{"kind":"match","a":"","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"","b":"[::1]:5000","out":false}
+{"kind":"match","a":"","b":"[::1]","out":false}
+{"kind":"match","a":"","b":"::1","out":false}
+{"kind":"match","a":"","b":"[::1]:","out":false}
+{"kind":"match","a":"","b":"[::1].","out":false}
+{"kind":"match","a":"","b":"","out":false}
+{"kind":"match","a":"","b":"  ","out":false}
+{"kind":"match","a":"","b":"a..","out":false}
+{"kind":"match","a":"","b":"a.:","out":false}
+{"kind":"match","a":"","b":":","out":false}
+{"kind":"match","a":"","b":".","out":false}
+{"kind":"match","a":"","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"","b":"İ.com","out":false}
+{"kind":"match","a":"","b":"i̇.com","out":false}
+{"kind":"match","a":"","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"","b":"σας.gr","out":false}
+{"kind":"match","a":"","b":" a.com","out":false}
+{"kind":"match","a":"","b":"a.com","out":false}
+{"kind":"match","a":"","b":"a.com\n:80","out":false}
+{"kind":"match","a":"","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"","b":"a.com.\n","out":false}
+{"kind":"match","a":"","b":"unknown","out":false}
+{"kind":"match","a":"","b":"localhost","out":false}
+{"kind":"match","a":"","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"","b":"a]:b","out":false}
+{"kind":"match","a":"","b":"﻿a.com","out":false}
+{"kind":"match","a":"  ","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"  ","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"  ","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"  ","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"  ","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"  ","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"  ","b":"[::1]:5000","out":false}
+{"kind":"match","a":"  ","b":"[::1]","out":false}
+{"kind":"match","a":"  ","b":"::1","out":false}
+{"kind":"match","a":"  ","b":"[::1]:","out":false}
+{"kind":"match","a":"  ","b":"[::1].","out":false}
+{"kind":"match","a":"  ","b":"","out":false}
+{"kind":"match","a":"  ","b":"  ","out":false}
+{"kind":"match","a":"  ","b":"a..","out":false}
+{"kind":"match","a":"  ","b":"a.:","out":false}
+{"kind":"match","a":"  ","b":":","out":false}
+{"kind":"match","a":"  ","b":".","out":false}
+{"kind":"match","a":"  ","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"  ","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"  ","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"  ","b":"İ.com","out":false}
+{"kind":"match","a":"  ","b":"i̇.com","out":false}
+{"kind":"match","a":"  ","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"  ","b":"σας.gr","out":false}
+{"kind":"match","a":"  ","b":" a.com","out":false}
+{"kind":"match","a":"  ","b":"a.com","out":false}
+{"kind":"match","a":"  ","b":"a.com\n:80","out":false}
+{"kind":"match","a":"  ","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"  ","b":"a.com.\n","out":false}
+{"kind":"match","a":"  ","b":"unknown","out":false}
+{"kind":"match","a":"  ","b":"localhost","out":false}
+{"kind":"match","a":"  ","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"  ","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"  ","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"  ","b":"a]:b","out":false}
+{"kind":"match","a":"  ","b":"﻿a.com","out":false}
+{"kind":"match","a":"a..","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a..","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a..","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a..","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a..","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a..","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a..","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a..","b":"[::1]","out":false}
+{"kind":"match","a":"a..","b":"::1","out":false}
+{"kind":"match","a":"a..","b":"[::1]:","out":false}
+{"kind":"match","a":"a..","b":"[::1].","out":false}
+{"kind":"match","a":"a..","b":"","out":false}
+{"kind":"match","a":"a..","b":"  ","out":false}
+{"kind":"match","a":"a..","b":"a..","out":true}
+{"kind":"match","a":"a..","b":"a.:","out":false}
+{"kind":"match","a":"a..","b":":","out":false}
+{"kind":"match","a":"a..","b":".","out":false}
+{"kind":"match","a":"a..","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a..","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a..","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a..","b":"İ.com","out":false}
+{"kind":"match","a":"a..","b":"i̇.com","out":false}
+{"kind":"match","a":"a..","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a..","b":"σας.gr","out":false}
+{"kind":"match","a":"a..","b":" a.com","out":false}
+{"kind":"match","a":"a..","b":"a.com","out":false}
+{"kind":"match","a":"a..","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a..","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a..","b":"a.com.\n","out":false}
+{"kind":"match","a":"a..","b":"unknown","out":false}
+{"kind":"match","a":"a..","b":"localhost","out":false}
+{"kind":"match","a":"a..","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a..","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a..","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a..","b":"a]:b","out":false}
+{"kind":"match","a":"a..","b":"﻿a.com","out":false}
+{"kind":"match","a":"a.:","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.:","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.:","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.:","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.:","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.:","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.:","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.:","b":"[::1]","out":false}
+{"kind":"match","a":"a.:","b":"::1","out":false}
+{"kind":"match","a":"a.:","b":"[::1]:","out":false}
+{"kind":"match","a":"a.:","b":"[::1].","out":false}
+{"kind":"match","a":"a.:","b":"","out":false}
+{"kind":"match","a":"a.:","b":"  ","out":false}
+{"kind":"match","a":"a.:","b":"a..","out":false}
+{"kind":"match","a":"a.:","b":"a.:","out":true}
+{"kind":"match","a":"a.:","b":":","out":false}
+{"kind":"match","a":"a.:","b":".","out":false}
+{"kind":"match","a":"a.:","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.:","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.:","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.:","b":"İ.com","out":false}
+{"kind":"match","a":"a.:","b":"i̇.com","out":false}
+{"kind":"match","a":"a.:","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.:","b":"σας.gr","out":false}
+{"kind":"match","a":"a.:","b":" a.com","out":false}
+{"kind":"match","a":"a.:","b":"a.com","out":false}
+{"kind":"match","a":"a.:","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a.:","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a.:","b":"a.com.\n","out":false}
+{"kind":"match","a":"a.:","b":"unknown","out":false}
+{"kind":"match","a":"a.:","b":"localhost","out":false}
+{"kind":"match","a":"a.:","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.:","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a.:","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.:","b":"a]:b","out":false}
+{"kind":"match","a":"a.:","b":"﻿a.com","out":false}
+{"kind":"match","a":":","b":"app.gryt.chat","out":false}
+{"kind":"match","a":":","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":":","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":":","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":":","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":":","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":":","b":"[::1]:5000","out":false}
+{"kind":"match","a":":","b":"[::1]","out":false}
+{"kind":"match","a":":","b":"::1","out":false}
+{"kind":"match","a":":","b":"[::1]:","out":false}
+{"kind":"match","a":":","b":"[::1].","out":false}
+{"kind":"match","a":":","b":"","out":false}
+{"kind":"match","a":":","b":"  ","out":false}
+{"kind":"match","a":":","b":"a..","out":false}
+{"kind":"match","a":":","b":"a.:","out":false}
+{"kind":"match","a":":","b":":","out":true}
+{"kind":"match","a":":","b":".","out":false}
+{"kind":"match","a":":","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":":","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":":","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":":","b":"İ.com","out":false}
+{"kind":"match","a":":","b":"i̇.com","out":false}
+{"kind":"match","a":":","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":":","b":"σας.gr","out":false}
+{"kind":"match","a":":","b":" a.com","out":false}
+{"kind":"match","a":":","b":"a.com","out":false}
+{"kind":"match","a":":","b":"a.com\n:80","out":false}
+{"kind":"match","a":":","b":"a.com\n.:80","out":false}
+{"kind":"match","a":":","b":"a.com.\n","out":false}
+{"kind":"match","a":":","b":"unknown","out":false}
+{"kind":"match","a":":","b":"localhost","out":false}
+{"kind":"match","a":":","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":":","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":":","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":":","b":"a]:b","out":false}
+{"kind":"match","a":":","b":"﻿a.com","out":false}
+{"kind":"match","a":".","b":"app.gryt.chat","out":false}
+{"kind":"match","a":".","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":".","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":".","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":".","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":".","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":".","b":"[::1]:5000","out":false}
+{"kind":"match","a":".","b":"[::1]","out":false}
+{"kind":"match","a":".","b":"::1","out":false}
+{"kind":"match","a":".","b":"[::1]:","out":false}
+{"kind":"match","a":".","b":"[::1].","out":false}
+{"kind":"match","a":".","b":"","out":false}
+{"kind":"match","a":".","b":"  ","out":false}
+{"kind":"match","a":".","b":"a..","out":false}
+{"kind":"match","a":".","b":"a.:","out":false}
+{"kind":"match","a":".","b":":","out":false}
+{"kind":"match","a":".","b":".","out":false}
+{"kind":"match","a":".","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":".","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":".","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":".","b":"İ.com","out":false}
+{"kind":"match","a":".","b":"i̇.com","out":false}
+{"kind":"match","a":".","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":".","b":"σας.gr","out":false}
+{"kind":"match","a":".","b":" a.com","out":false}
+{"kind":"match","a":".","b":"a.com","out":false}
+{"kind":"match","a":".","b":"a.com\n:80","out":false}
+{"kind":"match","a":".","b":"a.com\n.:80","out":false}
+{"kind":"match","a":".","b":"a.com.\n","out":false}
+{"kind":"match","a":".","b":"unknown","out":false}
+{"kind":"match","a":".","b":"localhost","out":false}
+{"kind":"match","a":".","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":".","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":".","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":".","b":"a]:b","out":false}
+{"kind":"match","a":".","b":"﻿a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"[::1]:5000","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"[::1]","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"::1","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"[::1]:","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"[::1].","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"  ","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a..","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.:","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":":","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":".","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"127.0.0.1:5099","out":true}
+{"kind":"match","a":"127.0.0.1:5099","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"127.0.0.1.:5099","out":true}
+{"kind":"match","a":"127.0.0.1:5099","b":"İ.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"i̇.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"σας.gr","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":" a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.com\n:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.com.\n","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"unknown","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"localhost","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"a]:b","out":false}
+{"kind":"match","a":"127.0.0.1:5099","b":"﻿a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"[::1]:5000","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"[::1]","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"::1","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"[::1]:","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"[::1].","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"  ","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a..","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.:","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":":","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":".","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"127.0.0.1:5099.","out":true}
+{"kind":"match","a":"127.0.0.1:5099.","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"İ.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"i̇.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"σας.gr","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":" a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.com","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.com\n:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.com.\n","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"unknown","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"localhost","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"a]:b","out":false}
+{"kind":"match","a":"127.0.0.1:5099.","b":"﻿a.com","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"[::1]:5000","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"[::1]","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"::1","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"[::1]:","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"[::1].","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"  ","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a..","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.:","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":":","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":".","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"127.0.0.1:5099","out":true}
+{"kind":"match","a":"127.0.0.1.:5099","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"127.0.0.1.:5099","out":true}
+{"kind":"match","a":"127.0.0.1.:5099","b":"İ.com","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"i̇.com","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"σας.gr","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":" a.com","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.com","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.com\n:80","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.com.\n","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"unknown","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"localhost","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"a]:b","out":false}
+{"kind":"match","a":"127.0.0.1.:5099","b":"﻿a.com","out":false}
+{"kind":"match","a":"İ.com","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"İ.com","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"İ.com","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"İ.com","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"İ.com","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"İ.com","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"İ.com","b":"[::1]:5000","out":false}
+{"kind":"match","a":"İ.com","b":"[::1]","out":false}
+{"kind":"match","a":"İ.com","b":"::1","out":false}
+{"kind":"match","a":"İ.com","b":"[::1]:","out":false}
+{"kind":"match","a":"İ.com","b":"[::1].","out":false}
+{"kind":"match","a":"İ.com","b":"","out":false}
+{"kind":"match","a":"İ.com","b":"  ","out":false}
+{"kind":"match","a":"İ.com","b":"a..","out":false}
+{"kind":"match","a":"İ.com","b":"a.:","out":false}
+{"kind":"match","a":"İ.com","b":":","out":false}
+{"kind":"match","a":"İ.com","b":".","out":false}
+{"kind":"match","a":"İ.com","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"İ.com","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"İ.com","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"İ.com","b":"İ.com","out":true}
+{"kind":"match","a":"İ.com","b":"i̇.com","out":true}
+{"kind":"match","a":"İ.com","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"İ.com","b":"σας.gr","out":false}
+{"kind":"match","a":"İ.com","b":" a.com","out":false}
+{"kind":"match","a":"İ.com","b":"a.com","out":false}
+{"kind":"match","a":"İ.com","b":"a.com\n:80","out":false}
+{"kind":"match","a":"İ.com","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"İ.com","b":"a.com.\n","out":false}
+{"kind":"match","a":"İ.com","b":"unknown","out":false}
+{"kind":"match","a":"İ.com","b":"localhost","out":false}
+{"kind":"match","a":"İ.com","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"İ.com","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"İ.com","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"İ.com","b":"a]:b","out":false}
+{"kind":"match","a":"İ.com","b":"﻿a.com","out":false}
+{"kind":"match","a":"i̇.com","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"i̇.com","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"i̇.com","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"i̇.com","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"i̇.com","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"i̇.com","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"i̇.com","b":"[::1]:5000","out":false}
+{"kind":"match","a":"i̇.com","b":"[::1]","out":false}
+{"kind":"match","a":"i̇.com","b":"::1","out":false}
+{"kind":"match","a":"i̇.com","b":"[::1]:","out":false}
+{"kind":"match","a":"i̇.com","b":"[::1].","out":false}
+{"kind":"match","a":"i̇.com","b":"","out":false}
+{"kind":"match","a":"i̇.com","b":"  ","out":false}
+{"kind":"match","a":"i̇.com","b":"a..","out":false}
+{"kind":"match","a":"i̇.com","b":"a.:","out":false}
+{"kind":"match","a":"i̇.com","b":":","out":false}
+{"kind":"match","a":"i̇.com","b":".","out":false}
+{"kind":"match","a":"i̇.com","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"i̇.com","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"i̇.com","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"i̇.com","b":"İ.com","out":true}
+{"kind":"match","a":"i̇.com","b":"i̇.com","out":true}
+{"kind":"match","a":"i̇.com","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"i̇.com","b":"σας.gr","out":false}
+{"kind":"match","a":"i̇.com","b":" a.com","out":false}
+{"kind":"match","a":"i̇.com","b":"a.com","out":false}
+{"kind":"match","a":"i̇.com","b":"a.com\n:80","out":false}
+{"kind":"match","a":"i̇.com","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"i̇.com","b":"a.com.\n","out":false}
+{"kind":"match","a":"i̇.com","b":"unknown","out":false}
+{"kind":"match","a":"i̇.com","b":"localhost","out":false}
+{"kind":"match","a":"i̇.com","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"i̇.com","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"i̇.com","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"i̇.com","b":"a]:b","out":false}
+{"kind":"match","a":"i̇.com","b":"﻿a.com","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"[::1]:5000","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"[::1]","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"::1","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"[::1]:","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"[::1].","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"  ","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a..","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.:","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":":","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":".","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"İ.com","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"i̇.com","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"ΣΑΣ.gr","out":true}
+{"kind":"match","a":"ΣΑΣ.gr","b":"σας.gr","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":" a.com","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.com","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.com\n:80","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.com.\n","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"unknown","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"localhost","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"a]:b","out":false}
+{"kind":"match","a":"ΣΑΣ.gr","b":"﻿a.com","out":false}
+{"kind":"match","a":"σας.gr","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"σας.gr","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"σας.gr","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"σας.gr","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"σας.gr","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"σας.gr","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"σας.gr","b":"[::1]:5000","out":false}
+{"kind":"match","a":"σας.gr","b":"[::1]","out":false}
+{"kind":"match","a":"σας.gr","b":"::1","out":false}
+{"kind":"match","a":"σας.gr","b":"[::1]:","out":false}
+{"kind":"match","a":"σας.gr","b":"[::1].","out":false}
+{"kind":"match","a":"σας.gr","b":"","out":false}
+{"kind":"match","a":"σας.gr","b":"  ","out":false}
+{"kind":"match","a":"σας.gr","b":"a..","out":false}
+{"kind":"match","a":"σας.gr","b":"a.:","out":false}
+{"kind":"match","a":"σας.gr","b":":","out":false}
+{"kind":"match","a":"σας.gr","b":".","out":false}
+{"kind":"match","a":"σας.gr","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"σας.gr","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"σας.gr","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"σας.gr","b":"İ.com","out":false}
+{"kind":"match","a":"σας.gr","b":"i̇.com","out":false}
+{"kind":"match","a":"σας.gr","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"σας.gr","b":"σας.gr","out":true}
+{"kind":"match","a":"σας.gr","b":" a.com","out":false}
+{"kind":"match","a":"σας.gr","b":"a.com","out":false}
+{"kind":"match","a":"σας.gr","b":"a.com\n:80","out":false}
+{"kind":"match","a":"σας.gr","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"σας.gr","b":"a.com.\n","out":false}
+{"kind":"match","a":"σας.gr","b":"unknown","out":false}
+{"kind":"match","a":"σας.gr","b":"localhost","out":false}
+{"kind":"match","a":"σας.gr","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"σας.gr","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"σας.gr","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"σας.gr","b":"a]:b","out":false}
+{"kind":"match","a":"σας.gr","b":"﻿a.com","out":false}
+{"kind":"match","a":" a.com","b":"app.gryt.chat","out":false}
+{"kind":"match","a":" a.com","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":" a.com","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":" a.com","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":" a.com","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":" a.com","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":" a.com","b":"[::1]:5000","out":false}
+{"kind":"match","a":" a.com","b":"[::1]","out":false}
+{"kind":"match","a":" a.com","b":"::1","out":false}
+{"kind":"match","a":" a.com","b":"[::1]:","out":false}
+{"kind":"match","a":" a.com","b":"[::1].","out":false}
+{"kind":"match","a":" a.com","b":"","out":false}
+{"kind":"match","a":" a.com","b":"  ","out":false}
+{"kind":"match","a":" a.com","b":"a..","out":false}
+{"kind":"match","a":" a.com","b":"a.:","out":false}
+{"kind":"match","a":" a.com","b":":","out":false}
+{"kind":"match","a":" a.com","b":".","out":false}
+{"kind":"match","a":" a.com","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":" a.com","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":" a.com","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":" a.com","b":"İ.com","out":false}
+{"kind":"match","a":" a.com","b":"i̇.com","out":false}
+{"kind":"match","a":" a.com","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":" a.com","b":"σας.gr","out":false}
+{"kind":"match","a":" a.com","b":" a.com","out":true}
+{"kind":"match","a":" a.com","b":"a.com","out":false}
+{"kind":"match","a":" a.com","b":"a.com\n:80","out":false}
+{"kind":"match","a":" a.com","b":"a.com\n.:80","out":false}
+{"kind":"match","a":" a.com","b":"a.com.\n","out":true}
+{"kind":"match","a":" a.com","b":"unknown","out":false}
+{"kind":"match","a":" a.com","b":"localhost","out":false}
+{"kind":"match","a":" a.com","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":" a.com","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":" a.com","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":" a.com","b":"a]:b","out":false}
+{"kind":"match","a":" a.com","b":"﻿a.com","out":true}
+{"kind":"match","a":"a.com","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.com","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.com","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.com","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.com","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.com","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.com","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.com","b":"[::1]","out":false}
+{"kind":"match","a":"a.com","b":"::1","out":false}
+{"kind":"match","a":"a.com","b":"[::1]:","out":false}
+{"kind":"match","a":"a.com","b":"[::1].","out":false}
+{"kind":"match","a":"a.com","b":"","out":false}
+{"kind":"match","a":"a.com","b":"  ","out":false}
+{"kind":"match","a":"a.com","b":"a..","out":false}
+{"kind":"match","a":"a.com","b":"a.:","out":false}
+{"kind":"match","a":"a.com","b":":","out":false}
+{"kind":"match","a":"a.com","b":".","out":false}
+{"kind":"match","a":"a.com","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.com","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.com","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.com","b":"İ.com","out":false}
+{"kind":"match","a":"a.com","b":"i̇.com","out":false}
+{"kind":"match","a":"a.com","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.com","b":"σας.gr","out":false}
+{"kind":"match","a":"a.com","b":" a.com","out":false}
+{"kind":"match","a":"a.com","b":"a.com","out":true}
+{"kind":"match","a":"a.com","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a.com","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a.com","b":"a.com.\n","out":false}
+{"kind":"match","a":"a.com","b":"unknown","out":false}
+{"kind":"match","a":"a.com","b":"localhost","out":false}
+{"kind":"match","a":"a.com","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.com","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a.com","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.com","b":"a]:b","out":false}
+{"kind":"match","a":"a.com","b":"﻿a.com","out":false}
+{"kind":"match","a":"a.com\n:80","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.com\n:80","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.com\n:80","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.com\n:80","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.com\n:80","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.com\n:80","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.com\n:80","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.com\n:80","b":"[::1]","out":false}
+{"kind":"match","a":"a.com\n:80","b":"::1","out":false}
+{"kind":"match","a":"a.com\n:80","b":"[::1]:","out":false}
+{"kind":"match","a":"a.com\n:80","b":"[::1].","out":false}
+{"kind":"match","a":"a.com\n:80","b":"","out":false}
+{"kind":"match","a":"a.com\n:80","b":"  ","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a..","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a.:","out":false}
+{"kind":"match","a":"a.com\n:80","b":":","out":false}
+{"kind":"match","a":"a.com\n:80","b":".","out":false}
+{"kind":"match","a":"a.com\n:80","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.com\n:80","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.com\n:80","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.com\n:80","b":"İ.com","out":false}
+{"kind":"match","a":"a.com\n:80","b":"i̇.com","out":false}
+{"kind":"match","a":"a.com\n:80","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.com\n:80","b":"σας.gr","out":false}
+{"kind":"match","a":"a.com\n:80","b":" a.com","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a.com","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a.com\n:80","out":true}
+{"kind":"match","a":"a.com\n:80","b":"a.com\n.:80","out":true}
+{"kind":"match","a":"a.com\n:80","b":"a.com.\n","out":false}
+{"kind":"match","a":"a.com\n:80","b":"unknown","out":false}
+{"kind":"match","a":"a.com\n:80","b":"localhost","out":false}
+{"kind":"match","a":"a.com\n:80","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a.com\n:80","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.com\n:80","b":"a]:b","out":false}
+{"kind":"match","a":"a.com\n:80","b":"﻿a.com","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.com\n.:80","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"[::1]","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"::1","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"[::1]:","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"[::1].","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"  ","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a..","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a.:","out":false}
+{"kind":"match","a":"a.com\n.:80","b":":","out":false}
+{"kind":"match","a":"a.com\n.:80","b":".","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"İ.com","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"i̇.com","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"σας.gr","out":false}
+{"kind":"match","a":"a.com\n.:80","b":" a.com","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a.com","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a.com\n:80","out":true}
+{"kind":"match","a":"a.com\n.:80","b":"a.com\n.:80","out":true}
+{"kind":"match","a":"a.com\n.:80","b":"a.com.\n","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"unknown","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"localhost","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"a]:b","out":false}
+{"kind":"match","a":"a.com\n.:80","b":"﻿a.com","out":false}
+{"kind":"match","a":"a.com.\n","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.com.\n","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.com.\n","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.com.\n","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.com.\n","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.com.\n","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.com.\n","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.com.\n","b":"[::1]","out":false}
+{"kind":"match","a":"a.com.\n","b":"::1","out":false}
+{"kind":"match","a":"a.com.\n","b":"[::1]:","out":false}
+{"kind":"match","a":"a.com.\n","b":"[::1].","out":false}
+{"kind":"match","a":"a.com.\n","b":"","out":false}
+{"kind":"match","a":"a.com.\n","b":"  ","out":false}
+{"kind":"match","a":"a.com.\n","b":"a..","out":false}
+{"kind":"match","a":"a.com.\n","b":"a.:","out":false}
+{"kind":"match","a":"a.com.\n","b":":","out":false}
+{"kind":"match","a":"a.com.\n","b":".","out":false}
+{"kind":"match","a":"a.com.\n","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.com.\n","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.com.\n","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.com.\n","b":"İ.com","out":false}
+{"kind":"match","a":"a.com.\n","b":"i̇.com","out":false}
+{"kind":"match","a":"a.com.\n","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.com.\n","b":"σας.gr","out":false}
+{"kind":"match","a":"a.com.\n","b":" a.com","out":true}
+{"kind":"match","a":"a.com.\n","b":"a.com","out":false}
+{"kind":"match","a":"a.com.\n","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a.com.\n","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a.com.\n","b":"a.com.\n","out":true}
+{"kind":"match","a":"a.com.\n","b":"unknown","out":false}
+{"kind":"match","a":"a.com.\n","b":"localhost","out":false}
+{"kind":"match","a":"a.com.\n","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.com.\n","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a.com.\n","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.com.\n","b":"a]:b","out":false}
+{"kind":"match","a":"a.com.\n","b":"﻿a.com","out":true}
+{"kind":"match","a":"unknown","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"unknown","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"unknown","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"unknown","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"unknown","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"unknown","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"unknown","b":"[::1]:5000","out":false}
+{"kind":"match","a":"unknown","b":"[::1]","out":false}
+{"kind":"match","a":"unknown","b":"::1","out":false}
+{"kind":"match","a":"unknown","b":"[::1]:","out":false}
+{"kind":"match","a":"unknown","b":"[::1].","out":false}
+{"kind":"match","a":"unknown","b":"","out":false}
+{"kind":"match","a":"unknown","b":"  ","out":false}
+{"kind":"match","a":"unknown","b":"a..","out":false}
+{"kind":"match","a":"unknown","b":"a.:","out":false}
+{"kind":"match","a":"unknown","b":":","out":false}
+{"kind":"match","a":"unknown","b":".","out":false}
+{"kind":"match","a":"unknown","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"unknown","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"unknown","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"unknown","b":"İ.com","out":false}
+{"kind":"match","a":"unknown","b":"i̇.com","out":false}
+{"kind":"match","a":"unknown","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"unknown","b":"σας.gr","out":false}
+{"kind":"match","a":"unknown","b":" a.com","out":false}
+{"kind":"match","a":"unknown","b":"a.com","out":false}
+{"kind":"match","a":"unknown","b":"a.com\n:80","out":false}
+{"kind":"match","a":"unknown","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"unknown","b":"a.com.\n","out":false}
+{"kind":"match","a":"unknown","b":"unknown","out":true}
+{"kind":"match","a":"unknown","b":"localhost","out":false}
+{"kind":"match","a":"unknown","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"unknown","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"unknown","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"unknown","b":"a]:b","out":false}
+{"kind":"match","a":"unknown","b":"﻿a.com","out":false}
+{"kind":"match","a":"localhost","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"localhost","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"localhost","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"localhost","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"localhost","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"localhost","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"localhost","b":"[::1]:5000","out":false}
+{"kind":"match","a":"localhost","b":"[::1]","out":false}
+{"kind":"match","a":"localhost","b":"::1","out":false}
+{"kind":"match","a":"localhost","b":"[::1]:","out":false}
+{"kind":"match","a":"localhost","b":"[::1].","out":false}
+{"kind":"match","a":"localhost","b":"","out":false}
+{"kind":"match","a":"localhost","b":"  ","out":false}
+{"kind":"match","a":"localhost","b":"a..","out":false}
+{"kind":"match","a":"localhost","b":"a.:","out":false}
+{"kind":"match","a":"localhost","b":":","out":false}
+{"kind":"match","a":"localhost","b":".","out":false}
+{"kind":"match","a":"localhost","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"localhost","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"localhost","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"localhost","b":"İ.com","out":false}
+{"kind":"match","a":"localhost","b":"i̇.com","out":false}
+{"kind":"match","a":"localhost","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"localhost","b":"σας.gr","out":false}
+{"kind":"match","a":"localhost","b":" a.com","out":false}
+{"kind":"match","a":"localhost","b":"a.com","out":false}
+{"kind":"match","a":"localhost","b":"a.com\n:80","out":false}
+{"kind":"match","a":"localhost","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"localhost","b":"a.com.\n","out":false}
+{"kind":"match","a":"localhost","b":"unknown","out":false}
+{"kind":"match","a":"localhost","b":"localhost","out":true}
+{"kind":"match","a":"localhost","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"localhost","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"localhost","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"localhost","b":"a]:b","out":false}
+{"kind":"match","a":"localhost","b":"﻿a.com","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"[::1]:5000","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"[::1]","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"::1","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"[::1]:","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"[::1].","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"  ","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a..","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.:","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":":","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":".","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"İ.com","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"i̇.com","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"σας.gr","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":" a.com","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.com","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.com\n:80","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.com.\n","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"unknown","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"localhost","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"LOCALHOST:5098","out":true}
+{"kind":"match","a":"LOCALHOST:5098","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"a]:b","out":false}
+{"kind":"match","a":"LOCALHOST:5098","b":"﻿a.com","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"[::1]","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"::1","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"[::1]:","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"[::1].","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"  ","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a..","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.:","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":":","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":".","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"İ.com","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"i̇.com","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"σας.gr","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":" a.com","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.com","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.com.\n","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"unknown","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"localhost","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a.b.c.:1:2","out":true}
+{"kind":"match","a":"a.b.c.:1:2","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"a]:b","out":false}
+{"kind":"match","a":"a.b.c.:1:2","b":"﻿a.com","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"[::1]:5000","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"[::1]","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"::1","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"[::1]:","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"[::1].","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"  ","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a..","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.:","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":":","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":".","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"İ.com","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"i̇.com","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"σας.gr","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":" a.com","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.com","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.com\n:80","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.com.\n","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"unknown","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"localhost","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"[fe80::1%eth0]:80","out":true}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"a]:b","out":false}
+{"kind":"match","a":"[fe80::1%eth0]:80","b":"﻿a.com","out":false}
+{"kind":"match","a":"a]:b","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"a]:b","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"a]:b","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"a]:b","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"a]:b","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"a]:b","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"a]:b","b":"[::1]:5000","out":false}
+{"kind":"match","a":"a]:b","b":"[::1]","out":false}
+{"kind":"match","a":"a]:b","b":"::1","out":false}
+{"kind":"match","a":"a]:b","b":"[::1]:","out":false}
+{"kind":"match","a":"a]:b","b":"[::1].","out":false}
+{"kind":"match","a":"a]:b","b":"","out":false}
+{"kind":"match","a":"a]:b","b":"  ","out":false}
+{"kind":"match","a":"a]:b","b":"a..","out":false}
+{"kind":"match","a":"a]:b","b":"a.:","out":false}
+{"kind":"match","a":"a]:b","b":":","out":false}
+{"kind":"match","a":"a]:b","b":".","out":false}
+{"kind":"match","a":"a]:b","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"a]:b","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"a]:b","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"a]:b","b":"İ.com","out":false}
+{"kind":"match","a":"a]:b","b":"i̇.com","out":false}
+{"kind":"match","a":"a]:b","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"a]:b","b":"σας.gr","out":false}
+{"kind":"match","a":"a]:b","b":" a.com","out":false}
+{"kind":"match","a":"a]:b","b":"a.com","out":false}
+{"kind":"match","a":"a]:b","b":"a.com\n:80","out":false}
+{"kind":"match","a":"a]:b","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"a]:b","b":"a.com.\n","out":false}
+{"kind":"match","a":"a]:b","b":"unknown","out":false}
+{"kind":"match","a":"a]:b","b":"localhost","out":false}
+{"kind":"match","a":"a]:b","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"a]:b","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"a]:b","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"a]:b","b":"a]:b","out":true}
+{"kind":"match","a":"a]:b","b":"﻿a.com","out":false}
+{"kind":"match","a":"﻿a.com","b":"app.gryt.chat","out":false}
+{"kind":"match","a":"﻿a.com","b":"APP.gryt.chat.","out":false}
+{"kind":"match","a":"﻿a.com","b":" app.gryt.chat ","out":false}
+{"kind":"match","a":"﻿a.com","b":"app.gryt.chat:443","out":false}
+{"kind":"match","a":"﻿a.com","b":"app.gryt.chat.:443","out":false}
+{"kind":"match","a":"﻿a.com","b":"App.Gryt.Chat:443","out":false}
+{"kind":"match","a":"﻿a.com","b":"[::1]:5000","out":false}
+{"kind":"match","a":"﻿a.com","b":"[::1]","out":false}
+{"kind":"match","a":"﻿a.com","b":"::1","out":false}
+{"kind":"match","a":"﻿a.com","b":"[::1]:","out":false}
+{"kind":"match","a":"﻿a.com","b":"[::1].","out":false}
+{"kind":"match","a":"﻿a.com","b":"","out":false}
+{"kind":"match","a":"﻿a.com","b":"  ","out":false}
+{"kind":"match","a":"﻿a.com","b":"a..","out":false}
+{"kind":"match","a":"﻿a.com","b":"a.:","out":false}
+{"kind":"match","a":"﻿a.com","b":":","out":false}
+{"kind":"match","a":"﻿a.com","b":".","out":false}
+{"kind":"match","a":"﻿a.com","b":"127.0.0.1:5099","out":false}
+{"kind":"match","a":"﻿a.com","b":"127.0.0.1:5099.","out":false}
+{"kind":"match","a":"﻿a.com","b":"127.0.0.1.:5099","out":false}
+{"kind":"match","a":"﻿a.com","b":"İ.com","out":false}
+{"kind":"match","a":"﻿a.com","b":"i̇.com","out":false}
+{"kind":"match","a":"﻿a.com","b":"ΣΑΣ.gr","out":false}
+{"kind":"match","a":"﻿a.com","b":"σας.gr","out":false}
+{"kind":"match","a":"﻿a.com","b":" a.com","out":true}
+{"kind":"match","a":"﻿a.com","b":"a.com","out":false}
+{"kind":"match","a":"﻿a.com","b":"a.com\n:80","out":false}
+{"kind":"match","a":"﻿a.com","b":"a.com\n.:80","out":false}
+{"kind":"match","a":"﻿a.com","b":"a.com.\n","out":true}
+{"kind":"match","a":"﻿a.com","b":"unknown","out":false}
+{"kind":"match","a":"﻿a.com","b":"localhost","out":false}
+{"kind":"match","a":"﻿a.com","b":"LOCALHOST:5098","out":false}
+{"kind":"match","a":"﻿a.com","b":"a.b.c.:1:2","out":false}
+{"kind":"match","a":"﻿a.com","b":"[fe80::1%eth0]:80","out":false}
+{"kind":"match","a":"﻿a.com","b":"a]:b","out":false}
+{"kind":"match","a":"﻿a.com","b":"﻿a.com","out":true}

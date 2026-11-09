@@ -2436,10 +2436,13 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       tokens and shows Gryt's toast. Gryt then reloads the page after two
       seconds. The port sends a fresh join to that server instead, which is
       what the reload does for it.
-- [ ] The port signs any challenge, whatever host it names. Gryt's
-      `challengeHostMatches` refuses one that doesn't match the server it
-      dialed, so a server can't collect an assertion that's good somewhere
-      else.
+- [x] The port signed any challenge, whatever host it named. Gryt's
+      `challengeHostMatches` is in Core as `challenge_host.rs` now. 1332
+      rows from Gryt's own file match. A challenge for another host goes
+      unanswered, as in `useSocketEvents`. Adding a server shows
+      `joinServerOnce`'s "This server identified itself as" error.
+      `gryt-connect` still gets through to the local test server, so the
+      host the server names is the one the port dials.
 - [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
