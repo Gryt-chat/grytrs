@@ -2006,17 +2006,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for 20 seconds with 5 fakes: a link preview, two lines landing
       together, and no `chat:send` in the server's log. `dev chat on|off`
       starts and stops it.
-      Not done: a custom emoji line shows as `:no:` rather than the emoji,
-      which looks like the chat not drawing custom emoji in a message.
+      Not done: a custom emoji line shows as `:no:`, the gap the custom
+      emoji row describes.
       Muted and deafened fakes only go silent, since the voice tiles draw nobody's mute badge but yours. Fake
       screen share does nothing, because screen share is blocked. The query
       string doesn't apply, since the port has no URL. The choices live in
       memory.
-- [ ] the rest: `securitySettings`,
-      `desktopSettings`, `advancedSettings`,
-      `addonsSettings`, `richPresence`, `presenceHelper`,
-      `watchedPrograms`, `UpdatesSettings` from `aboutSettings`,
-      `howItWorks`. `gameDetectPrompt` was ported with its own row.
+- [ ] the rest: `securitySettings`, `desktopSettings`, `advancedSettings`,
+      `addonsSettings`, `UpdatesSettings` from `aboutSettings`.
+      `gameDetectPrompt` was ported with its own row.
+- [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
+      Blocked. The pages front two things the port doesn't have. One is
+      Discord's local IPC connection, which Gryt takes over to hear what
+      games report. The other is a scan of the programs running. Testing
+      the first on this machine would also take the connection from the
+      Discord that's running on it. `howItWorks` is only used by these
+      pages.
 - [x] `myServersSettings`, as the page Gryt shows on a build with no server
       bundled, which this port is. It has the "My servers" heading and the
       line saying there's nothing to run here and joining somebody else's
