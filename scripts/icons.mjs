@@ -137,6 +137,8 @@ const WANTED = [
   "Archive:fill",
   "EyeSlash:fill",
   "Lock:fill",
+  "Plus:bold",
+  "TrashSimple:bold",
   "Camera:fill",
   "Link:fill",
   "HandWaving:fill",

@@ -52,6 +52,7 @@ mod poll_dialog;
 mod previews;
 mod scope_picker;
 mod server_overview;
+mod role_editor;
 mod server_roles;
 mod server_settings;
 mod sidebar_edit;
@@ -346,6 +347,8 @@ pub struct Shared {
     pub member_roles: std::collections::HashMap<String, Vec<String>>,
     /// `ServerRolesTab`'s search.
     pub roles_query: String,
+    /// `ServerRoleEditorTab`: which role the right-hand panel is showing.
+    pub role_editing: Option<String>,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
@@ -995,6 +998,12 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Role(rest) => {
+                    let which = rest.trim();
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.role_editing =
+                        (which != "none" && !which.is_empty()).then(|| which.to_string());
+                }
                 R::Overview(rest) => {
                     use gryt_core::server_overview as so;
                     let mut st = self.shared.lock().expect("ui state");
@@ -2680,6 +2689,17 @@ impl Client {
     pub fn set_roles_query(&self, query: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.roles_query = query.to_string();
+    }
+
+    pub fn edit_role(&self, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.role_editing = Some(id.to_string());
+    }
+
+    /// A new role is held locally until it has a name rather than minted on
+    /// the button press, because an id cannot be renamed afterwards.
+    pub fn new_role(&self) {
+        self.say_not_ported("New role");
     }
 
     pub fn toggle_filtered(&self) {

@@ -41,6 +41,7 @@ pub mod name_tags;
 pub mod polls;
 pub mod protocol;
 pub mod permission_labels;
+pub mod role_order;
 pub mod scope;
 pub mod security_notices;
 pub mod speaking;

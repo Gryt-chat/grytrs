@@ -259,6 +259,9 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
         Some("roles") => {
             return page.child(crate::server_roles::tab(view, cx)).into_any_element()
         }
+        Some("role-editor") => {
+            return page.child(crate::role_editor::tab(view, cx)).into_any_element()
+        }
         _ => {}
     }
     // Every other page is its own row. The shell says which one it would

@@ -1134,8 +1134,37 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Kick and Ban live behind a `Menu` and a confirm, and this port has
       neither. And the invite column needs `server:members:invites`, which
       is `ServerInvitesTab`'s row.
-- [ ] `ServerRoleEditorTab` — the table of every role against every
-      permission, and what sized the whole dialog. 824 lines.
+- [x] `ServerRoleEditorTab`, with `roleOrder.ts` and `roleColorPresets.ts`
+      as `role_order.rs` in Core. The roles down the left, the one you
+      picked on the right.
+      Ranks are spread across 1 to 90 rather than counted 1, 2, 3. Two
+      bounds sit in one line. The step is clamped at 1, so a server with
+      more than 90 roles cannot compute zero. The rank is clamped at 1 too,
+      so the tail of a long list cannot go negative. The owner's 100 sits outside
+      the range, so no arrangement can tie with it. `ranksAfterMove` returns
+      only what changed, so a drag that shifts two neighbours sends two
+      updates.
+      Ties are broken by id, or two roles seeded at the same rank swap
+      places between renders.
+      An id cannot be renamed. So a new role is held locally until it has a
+      name rather than minted on the button press, and the id line shows
+      the slug while it can still change.
+      Fifteen tests, including a 200-role list where nothing falls below 1,
+      and the colour wrap, where ten taken hands back the first again.
+      The owner is shown rather than hidden, or the grid looks like it's
+      missing a role. Its panel offers a colour and says why: the
+      role editor can lock you out of your own server, and the owner is the
+      one thing that cannot be edited into doing so.
+      `Role` grew `color`, `isSystem`, the two `autoGrant` halves and
+      `memberCount` to carry it.
+      Checked on the dev server: Owner, Admin, Moderator, Member, Guest in
+      rank order; the owner's colour-only panel; and Moderator reading
+      "id: mod — built in" with 25 permissions held. See
+      `findings/role-editor.md`.
+      Three gaps. The grid of every role against every permission is
+      `RolePermissionGrid` and has its own row. Dragging is `dnd-kit` there.
+      `ranks_after_move` is ported and tested, but no row is draggable yet.
+      And the name field draws its text rather than taking the caret.
 - [ ] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab` — the three
       short Moderation and General tabs. 328 lines together.
 - [ ] `ServerBotsTab`, `ServerWebhooksTab` — the two Integrations tabs. 783
