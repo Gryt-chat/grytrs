@@ -135,6 +135,12 @@ pub enum Event {
     /// just stays empty.
     Blocks(Vec<crate::report_user::BlockedPerson>),
     VersionStatus(crate::protocol::VersionStatus),
+    /// `read:list`: unread counts, and which conversations have a marker.
+    ReadList { counts: crate::unread::Counts, marked: Vec<String> },
+    /// `mentions:list`'s counts, by conversation.
+    MentionCounts(crate::unread::Counts),
+    /// `mention:new`, with the conversation it landed in.
+    MentionNew(String),
     /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
     /// `report:user_submitted`, about this person.
@@ -395,6 +401,9 @@ pub enum Command {
     /// sending that here would make every change a chance to drop one.
     MemberRole { add: bool, server_user_id: String, role: String },
     ListFriends,
+    /// `read:list` and `mentions:list`, asked on every join.
+    ListRead,
+    ListMentions,
     /// One of `friend:request`, `friend:accept`, `friend:decline`,
     /// `friend:cancel` or `friend:remove`.
     Friend { action: String, server_user_id: String },
@@ -958,6 +967,8 @@ impl Session {
                     "role": role,
                 }),
             ),
+            Command::ListRead => self.emit(events::READ_LIST, json!({})),
+            Command::ListMentions => self.emit(events::MENTIONS_LIST, json!({})),
             Command::ListFriends => {
                 self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1496,6 +1507,20 @@ impl Session {
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
+            events::READ_LIST => {
+                let counts = counts_of(first.get("counts"));
+                let marked = first
+                    .get("markers")
+                    .and_then(Value::as_array)
+                    .map(|ms| ms.iter().filter_map(|m| m.get("conversation_id")?.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::ReadList { counts, marked })]
+            }
+            events::MENTIONS_LIST => vec![Action::Event(Event::MentionCounts(counts_of(first.get("counts"))))],
+            events::MENTION_NEW => match first.get("conversationId").and_then(Value::as_str) {
+                Some(id) => vec![Action::Event(Event::MentionNew(id.to_string()))],
+                None => vec![],
+            },
             events::SERVER_VERSION_STATUS => match serde_json::from_value(first.clone()) {
                 Ok(status) => vec![Action::Event(Event::VersionStatus(status))],
                 Err(_) => vec![],
@@ -2002,4 +2027,11 @@ mod tests {
         let mut s = session();
         assert!(s.on_frame(r#"42["something:new",{}]"#).is_empty());
     }
+}
+
+/// `{ conversationId: n }`, ignoring anything that isn't a count.
+fn counts_of(v: Option<&Value>) -> crate::unread::Counts {
+    v.and_then(Value::as_object)
+        .map(|m| m.iter().filter_map(|(k, n)| Some((k.clone(), n.as_u64()? as usize))).collect())
+        .unwrap_or_default()
 }

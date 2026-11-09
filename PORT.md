@@ -112,8 +112,8 @@ here, ahead of everything else, against the TSX.
 - [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
       `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
       `getBoundingClientRect` does. Two gaps: the fade over each end is a
-      `mask-image` and GPUI paints no mask, and nothing counts mentions per
-      channel yet, so every pill reads "New activity" rather than "3 mentions".
+      `mask-image` and GPUI paints no mask. The pill counts mentions since
+      the Core row for them, so it can read "3 mentions".
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
@@ -2003,8 +2003,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       0.0001, hue to 0.05 degrees, and the painted pixel to one step per
       channel. The port only has the dark theme, so the light band isn't
       used yet.
-- [ ] `useUnreadTracker` — and GRYT-2047, the server-side read position
-- [ ] mentions — parsing, rendering and counting
+- [x] `useUnreadTracker` and GRYT-2047, with `useMentionTracker`, as
+      Core's `unread.rs`. Every join asks `read:list` and `mentions:list`.
+      A conversation the server holds a read marker for takes its count,
+      and one without keeps what this window counted. Mention counts are
+      replaced by each answer, and `mention:new` adds one. A mention in the
+      conversation on screen counts as read as it lands, and
+      `mentions:seen` goes out. Opening a channel does the same. The badge is
+      `UnreadIndicator`'s: the larger of unread and mentions, in the accent
+      when any of it named you. The rail, the channel rows and the scroller
+      pill all use it. Mark as read clears both. 4 tests.
+      `node scripts/gq.mjs mentions <channel> <n>` sets a count, and the
+      snapshot carries both maps. Checked on the dev server, where both
+      lists come back empty, then with 3 and 1 mentions set by hand.
+      Not checked with a live mention, since the test people's keys weren't
+      kept and a new one would be another member. Muted channels still
+      count in the rail. Gryt leaves them out, and the port has no
+      notification prefs to know which are muted. Thread mentions aren't kept apart, so opening a
+      channel clears those too. "Suppress @everyone" isn't there either.
+- [x] mentions: parsing, rendering and counting. Parsing and the pills were
+      ported with `mentionTokens.ts` and the composer, and counting is the
+      row above.
 - [x] the permission catalogue and `mayHere`, as Core's `permissions.rs`
       from `lib/permissions.ts` and `usePermissions`. `can` says yes unless
       the server listed what you hold and knows the permission. A server

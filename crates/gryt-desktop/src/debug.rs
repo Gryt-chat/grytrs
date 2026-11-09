@@ -82,6 +82,7 @@ pub enum Request {
     UserSettings(String),
     Hotkey(String),
     UserMenu(String),
+    Mentions(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -176,6 +177,8 @@ fn snapshot(st: &Shared) -> Value {
         "subject": st.subject,
         "role": st.role,
         "permissions": st.permissions.len(),
+        "unreadCounts": st.unread.clone(),
+        "mentionCounts": st.mentions.clone(),
         "mayHere": json!({
             "send": st.may_here("send_messages"),
             "read": st.may_here("read_messages"),
@@ -612,6 +615,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hotkey" => send(Request::Hotkey(rest.trim().into())),
         // usermenu <server user id>: the member right-click menu, at a fixed spot
         "usermenu" => send(Request::UserMenu(rest.trim().into())),
+        // mentions <conversation id> <n>: as if mentions:list had said so
+        "mentions" => send(Request::Mentions(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

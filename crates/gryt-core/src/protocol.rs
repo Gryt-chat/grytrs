@@ -158,6 +158,10 @@ pub mod events {
     /// writing. `mentions:seen` reads an empty payload as all of them.
     pub const READ_SET: &str = "read:set";
     pub const MENTIONS_SEEN: &str = "mentions:seen";
+    /// One name for the question and the answer, as with `mentions:list`.
+    pub const READ_LIST: &str = "read:list";
+    pub const MENTIONS_LIST: &str = "mentions:list";
+    pub const MENTION_NEW: &str = "mention:new";
     pub const EMOJI_QUEUE_GET: &str = "server:emojiQueue:get";
     pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";
