@@ -152,3 +152,40 @@ not the one being filled.
 
 Six is not derived from anything. It is the number of faces that stay legible
 in a strip under a share at preset 1.
+
+## The grip freezes the room it is measuring against
+
+```ts
+const drag = useRef<{ startX: number; moved: boolean; room: number } | null>(null);
+```
+
+The comment: widening the call folds the member list, which widens the room
+under the pointer. So a drag that read the room every move would find the
+target moving away from the pointer as it went, and the stop marks sliding
+with it.
+
+The marks are drawn from `drag.current?.room ?? room` for the same reason:
+the rules stay where they were when you picked the grip up.
+
+Nothing in this port folds the member list, so its room is a constant and the
+freeze changes nothing — but the reason it exists is a layout rule, not a
+drag-handling one, and it comes back the moment the column folds.
+
+## A width that is not a stop still knows which stop it looks like
+
+`step` runs `draggedVoiceStop(stop, room)` first when the current stop is a
+number. So the arrow keys from a hand-dragged 600px go to Full, not to
+whichever index an exact-match search failed to find.
+
+Without that, every arrow press after a drag would do nothing, because
+`findIndex` would return -1 and `marks[Math.max(0, -1 + by)]` lands back at
+Hidden.
+
+## The grip sits in the gap, except where there is no gap
+
+`left: stop === "full" ? -3 : -19`. At every other stop it is centred in the
+16px gutter between the panel and the chat; at Full the panel takes the whole
+middle and there is no gutter, so it tucks against the edge instead.
+
+`xIn` subtracts the same 8 that centres it, so the pointer's x and the width
+it sets agree about where the grip is.

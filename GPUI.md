@@ -140,3 +140,14 @@ A drag constructor is handed `&mut App`, not the view's `Context`, so it
 cannot reach the entity that spawned it. Capturing a `Weak<Mutex<_>>` of the
 shared state works. Strong would be a cycle, since that state is what holds
 the handle.
+
+## A resize handle is `on_drag` plus `on_drag_move`, not a pointer capture
+
+There is no `setPointerCapture`. `on_drag_move::<T>` fires during the capture
+phase for whatever is under the pointer while a drag of that type is live, and
+its own docs name resizing as the case it is for.
+
+So the handle calls `on_drag` and the *root* calls `on_drag_move`: the pointer
+leaves a 22px handle on the first move, and a listener on the handle would
+never fire again. The drag still needs a view to draw under the pointer, so a
+handle with no ghost renders an empty `div()`.

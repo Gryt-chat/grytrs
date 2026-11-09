@@ -235,15 +235,27 @@ fn empty(connected: bool) -> AnyElement {
 
 /// The middle area the call and the chat share, which the real client
 /// measures with a `ResizeObserver`. A GPUI tree is built before it is laid
-/// out, so this is the window's width less the rail, the channel column and
-/// the member list.
-pub const ROOM: i64 = 1282 - 56 - 200 - 200 - 48;
+/// out, so both of these are the window's own numbers walked across the row:
+/// `p-4` either side, the rail at a medium icon button's 40, `gap-4` three
+/// times, and the channel column and the member list at `SIDEBAR_WIDTH`.
+const RAIL: f32 = 40.0;
+const GUTTER: f32 = 16.0;
+
+/// Where the middle starts, which is what a pointer's x is measured against.
+pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
+
+pub const ROOM: i64 =
+    (1282.0 - MIDDLE_LEFT - GUTTER - 200.0 - GUTTER) as i64;
 
 /// The panel's height is not known while the tree is built either, so the
 /// grid is laid out against the window's own: the panel runs the full height of the
 /// row, minus the app's `p-4` gutters and the panel's own `p-3`.
 const WINDOW_HEIGHT: f32 = 832.0;
 const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
+
+/// How tall the row the panel sits in is, which is what the grip is centred
+/// against. Same guess as the grid's, for the same reason.
+pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT - 32.0;
 
 fn grid(view: &Shared, here: &[Tile], width: f32, cx: &mut Context<Client>) -> AnyElement {
     let box_h = (WINDOW_HEIGHT - CHROME_ABOVE).max(0.0);

@@ -19,6 +19,7 @@ mod composer;
 mod icons;
 mod incoming_call;
 mod ui;
+mod voice_grip;
 mod voice_layout;
 mod voice_view;
 mod create_channel;
@@ -84,6 +85,8 @@ gpui::actions!(
         ToggleMute,
         ToggleDeafen,
         FocusSearch,
+        GripWider,
+        GripNarrower,
     ]
 );
 
@@ -95,6 +98,11 @@ fn bind_keys(cx: &mut App) {
         gpui::KeyBinding::new("alt-down", ChannelDown, None),
         gpui::KeyBinding::new("ctrl-tab", ServerNext, None),
         gpui::KeyBinding::new("ctrl-shift-tab", ServerPrev, None),
+        // `onKeyDown` on the grip there, which is focusable. Nothing in this
+        // window takes keyboard focus yet, so these are window-wide with alt
+        // on them, out of the way of the composer.
+        gpui::KeyBinding::new("alt-right", GripWider, None),
+        gpui::KeyBinding::new("alt-left", GripNarrower, None),
         gpui::KeyBinding::new("ctrl-shift-m", ToggleMute, None),
         gpui::KeyBinding::new("ctrl-shift-d", ToggleDeafen, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
@@ -235,6 +243,9 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// The stop a grip drag would land on, drawn as the lit rule. `None`
+    /// when no drag is going, which is also what hides the marks.
+    pub grip_target: Option<gryt_core::voice_grip::Stop>,
     /// `voiceGrip`: where the call panel's grip has put it.
     pub voice_stop: gryt_core::voice_grip::Stop,
     /// How long this window has been the only one in the call, in whole
@@ -595,6 +606,10 @@ struct Client {
 /// `volumeToLevel`, which this client had its own version of: a -60 floor
 /// and a 0 ceiling, where Gryt's are -55 and -12. See
 /// `findings/speaking-halo.md`.
+fn voice_grip_room() -> i64 {
+    voice_view::ROOM
+}
+
 fn unit(db: f32) -> f32 {
     gryt_core::speaking::volume_to_level(db)
 }
@@ -788,6 +803,19 @@ impl Client {
                     self.set_fake_participants(count, muted);
                 }
                 R::Grip => self.cycle_voice_stop(voice_view::ROOM),
+                R::GripAt(what) => match what.split_once(' ') {
+                    Some(("drag", x)) => {
+                        if let Ok(at) = x.trim().parse::<f32>() {
+                            self.grip_dragged(at + voice_view::MIDDLE_LEFT + 8.0);
+                        }
+                    }
+                    _ => match what.trim() {
+                        "wider" => self.grip_step(1),
+                        "narrower" => self.grip_step(-1),
+                        "release" => self.grip_released(),
+                        other => println!("grip     unknown: {other}"),
+                    },
+                },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
                 R::Switched(rest) => {
@@ -1579,6 +1607,44 @@ impl Client {
 
     pub fn decline_call(&self) {
         self.shared.lock().expect("ui state").ringing = None;
+    }
+
+    /// `onPointerMove`: the width follows the pointer and the lit mark is
+    /// where a release would land.
+    pub fn grip_dragged(&self, x: f32) {
+        use gryt_core::voice_grip as grip;
+        let room = voice_grip_room();
+        // `xIn`: the pointer's x inside the middle area, less the 8px that
+        // puts the grip in the middle of the gap.
+        let at = (x - voice_view::MIDDLE_LEFT - 8.0).round() as i64;
+        let mut st = self.shared.lock().expect("ui state");
+        st.voice_stop = grip::Stop::At(grip::drag_width(at, room));
+        st.grip_target = Some(grip::dragged_stop(at, room));
+    }
+
+    /// `onPointerUp`: land on the nearest stop. Nothing to do when the drag
+    /// never passed the threshold, since the width never moved.
+    pub fn grip_released(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if let Some(target) = st.grip_target.take() {
+            st.voice_stop = target;
+        }
+    }
+
+    /// A press with no drag behind it: the same as Enter on the real grip.
+    pub fn grip_press(&self) {
+        self.cycle_voice_stop(voice_grip_room());
+    }
+
+    /// The arrow keys, one mark at a time.
+    pub fn grip_step(&self, by: i64) {
+        use gryt_core::voice_grip as grip;
+        let room = voice_grip_room();
+        let mut st = self.shared.lock().expect("ui state");
+        let marks = grip::stop_marks(room);
+        if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
+            st.voice_stop = next;
+        }
     }
 
     pub fn set_voice_stop(&self, stop: gryt_core::voice_grip::Stop) {
@@ -4898,6 +4964,10 @@ impl Render for Client {
             gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32,
             cx,
         );
+        // Only where there is a panel to resize.
+        let grip = voice_panel
+            .is_some()
+            .then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
         let chat = chat::pane(
             &view,
@@ -4912,6 +4982,31 @@ impl Render for Client {
         // as panels on a page rather than as flush columns.
         div()
             .key_context("Gryt")
+            // `onPointerMove` and `onPointerUp` on the grip itself there,
+            // which has the pointer captured. GPUI routes a drag's moves to
+            // whatever is under the pointer, so the root takes them: the
+            // pointer leaves the 22px pill the moment it starts moving.
+            .on_drag_move(cx.listener(
+                |this, e: &gpui::DragMoveEvent<voice_grip::GripDrag>, _, cx| {
+                    this.grip_dragged(f32::from(e.event.position.x));
+                    cx.notify();
+                },
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.grip_released();
+                    cx.notify();
+                }),
+            )
+            .on_action(cx.listener(|this, _: &GripWider, _, cx| {
+                this.grip_step(1);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &GripNarrower, _, cx| {
+                this.grip_step(-1);
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ChannelUp, _, cx| {
                 this.step_channel(-1);
                 cx.notify();
@@ -4960,9 +5055,10 @@ impl Render for Client {
                 None => vec![
                     sidebar(&view, self.channels.clone(), cx).into_any_element(),
                     // Left of the chat, the way `serverView` lays the middle
-                    // out: the call panel, then the chat it shares the row
-                    // with.
+                    // out: the call panel, the grip in the gap after it, then
+                    // the chat they share the row with.
                     voice_panel.unwrap_or_else(|| div().into_any_element()),
+                    grip.unwrap_or_else(|| div().into_any_element()),
                     div()
                         .relative()
                         .flex()
@@ -5002,6 +5098,9 @@ impl Render for Client {
             // toast layer: whoever opened one is looking at that.
             // Above the toasts, which share this corner: one covered
             // Decline in testing (GRYT-1759).
+            // The marks span the whole middle, so they are drawn here
+            // rather than by the zero-width grip.
+            .children(voice_grip::marks(&view, cx))
             .children(toasts::stack(&view, cx))
             .children(call_capsule::card(&view, cx))
             .children(incoming_call::card(&view, cx))
