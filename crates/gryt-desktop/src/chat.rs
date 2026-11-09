@@ -2356,11 +2356,12 @@ fn date_separator(label: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// The sender's role colour, as `#rrggbb` off the server's role list.
+/// The sender's role colour, through `readableRoleColor` for the dark theme.
 fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
     let role = &view.members.iter().find(|r| Some(r.id.as_str()) == sender)?.role;
     let hex = view.roles.iter().find(|r| &r.id == role)?.color.clone()?;
-    u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()
+    let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    Some(gryt_core::role_color::readable(rgb, true))
 }
 
 fn row_inner(
