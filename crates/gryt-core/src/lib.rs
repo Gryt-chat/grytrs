@@ -29,6 +29,7 @@ pub mod identity;
 pub mod links;
 pub mod mark_read;
 pub mod mentions;
+pub mod messages_home;
 pub mod narrow_layout;
 pub mod new_message;
 pub mod name_tags;

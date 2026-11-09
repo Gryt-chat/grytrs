@@ -282,6 +282,11 @@ async fn main() {
             println!("dm       left {id}");
             true
         }
+        Event::Clients(clients) => {
+            let in_voice = clients.iter().filter(|c| c.has_joined_channel).count();
+            println!("clients  {} connected, {in_voice} in voice", clients.len());
+            true
+        }
         Event::Friends(list) => {
             println!(
                 "friends  {} friends, {} in, {} out",

@@ -84,6 +84,9 @@ pub enum Event {
     DirectOpened(Box<crate::dm::Conversation>),
     /// `dm:left`: a group this account is out of for good.
     DirectLeft(String),
+    /// `server:clients`: which voice channel each connection is in. The
+    /// member list says somebody is in voice; this says where.
+    Clients(Vec<crate::protocol::PublicClient>),
     /// `friend:list`: friends, and requests each way. What the book is
     /// reconciled against rather than taken from (GRYT-1471).
     Friends(crate::friend_list::List),
@@ -1085,6 +1088,19 @@ impl Session {
                     conversations,
                     allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
                 })]
+            }
+            events::SERVER_CLIENTS => {
+                // Keyed by socket id, and one member can hold two. The value
+                // is what matters, so the keys go.
+                let clients: Vec<crate::protocol::PublicClient> = first
+                    .as_object()
+                    .map(|m| {
+                        m.values()
+                            .filter_map(|v| serde_json::from_value(v.clone()).ok())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                vec![Action::Event(Event::Clients(clients))]
             }
             events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
                 Some(list) => vec![Action::Event(Event::Friends(list))],

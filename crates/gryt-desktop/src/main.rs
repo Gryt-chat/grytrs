@@ -51,6 +51,7 @@ mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
 mod markdown;
+mod messages_home;
 mod mobile_sheet;
 mod new_message;
 mod mention_bar;
@@ -310,6 +311,9 @@ pub struct Shared {
     /// When the wait gives up, in epoch milliseconds.
     pub new_message_deadline: Option<i64>,
     pub new_message_problem: Option<String>,
+    /// `server:clients`: which voice channel each connection is in. The
+    /// member list says somebody is in voice; only this says where.
+    pub clients: Vec<gryt_core::protocol::PublicClient>,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -2104,6 +2108,21 @@ impl Client {
         friends::store().reconcile(&host, list, now_ms());
         let mut st = self.shared.lock().expect("ui state");
         st.contact.friends.ids = friends::store().ids_on(&host).into_iter().collect();
+        // `server:clients` is the one place that says which voice channel
+        // somebody is in, and a fake has no connection to say it. Carlo
+        // sits in the first voice channel so the tile has something to be.
+        let voice = st
+            .channels
+            .iter()
+            .find(|c| c.kind == "voice")
+            .map(|c| c.id.clone());
+        if let Some(channel) = voice {
+            st.clients = vec![gryt_core::protocol::PublicClient {
+                server_user_id: person(1).server_user_id,
+                voice_channel_id: channel,
+                has_joined_channel: true,
+            }];
+        }
     }
 
     /// `friendAction`: the book is told before the send goes out, so a
@@ -4080,7 +4099,7 @@ impl Client {
         window.focus(&handle, cx);
     }
 
-    fn open_panel(&self, panel: Panel) {
+    pub fn open_panel(&self, panel: Panel) {
         let mut st = self.shared.lock().expect("ui state");
         st.panel = if st.panel == panel { Panel::None } else { panel };
         if st.panel == Panel::Pins {
@@ -4192,7 +4211,7 @@ impl Client {
         });
     }
 
-    fn join_voice(&self, channel_id: &str) {
+    pub fn join_voice(&self, channel_id: &str) {
         {
             let mut st = self.shared.lock().expect("ui state");
             st.status = "asking for a voice seat".into();
@@ -5822,15 +5841,29 @@ impl Render for Client {
             .is_some()
             .then(|| voice_grip::handle(&view, cx));
         let panel = panels::pane(self, &view, cx);
-        let chat = chat::pane(
-            &view,
-            &self.composer.clone(),
-            &self.topic_title.clone(),
-            &self.topic_body.clone(),
-            self.messages.clone(),
-            self.new_below,
-            cx,
-        );
+        // `MessagesHome` is what the middle shows while the messages space
+        // is open with nothing selected. The chat takes it back the moment a
+        // conversation is.
+        let chat = if view.panel == Panel::Messages && view.dm_open.is_none() {
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .rounded(px(t::RADIUS_LG))
+                .bg(rgb(t::NEUTRAL_2))
+                .child(messages_home::pane(&view, cx))
+                .into_any_element()
+        } else {
+            chat::pane(
+                &view,
+                &self.composer.clone(),
+                &self.topic_title.clone(),
+                &self.topic_body.clone(),
+                self.messages.clone(),
+                self.new_below,
+                cx,
+            )
+        };
         // `mainApp.tsx`: `flex gap-4 p-4`. The gutters are what make Gryt read
         // as panels on a page rather than as flush columns.
         div()
@@ -6561,6 +6594,9 @@ fn spawn_session(
                             }
                             dm_feeds::store().set_host(&host, held);
                             settle_new_message(&mut st);
+                        }
+                        Event::Clients(clients) => {
+                            st.clients = clients;
                         }
                         Event::Friends(list) => {
                             // Reconciled into the book rather than taken as

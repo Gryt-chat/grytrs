@@ -825,7 +825,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       loop, and `true` is returned either way so the event is dropped rather
       than the socket.
       `direct_conversation_id` is the server's own derivation, sha256 over
-      the sorted pair joined by a ` `, first 32 hex. Pinned in a test
+      the sorted pair joined by a `\0`, first 32 hex. Pinned in a test
       against values taken from `packages/server` through node, because it is
       what makes `mismatch` possible: a `dm:opened` whose id does not derive
       from the two of you is claiming a conversation that is not the one it
@@ -917,8 +917,39 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       column's does. And only the server being looked at offers people: one
       `Shared` is one server, and member lists do not cross the way the DM
       directory does.
-- [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
-- [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
+- [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
+      with it. The middle of the messages space while nothing is open.
+      `server:clients` had never been ported, and this row needs it: the
+      member list says somebody is in voice, only that payload says which
+      channel, and the tile exists to send you there. A friend in voice with
+      no channel named falls through to Online, which is right: a tile with
+      no channel is a button that goes nowhere.
+      Ten tests. Three plurals live in two sentences: "1 of your friends is
+      online" against "2 ... are", the ", N in voice" clause only where
+      somebody is in one, and "has" against "have" on the waiting half. That
+      half names two and counts the rest, and a group reads "your group with
+      Saturday raid" so it does not sound like a person.
+      Only confirmed friends, so the book from `friendList.ts` rather than
+      what the server lists. One tile per channel rather than per person,
+      since friends in the same one are one place to go.
+      `padding: 48px 56px` and `gap-9`: the 28px heading with the summary at
+      15px under it, the two large buttons with the shortcut in a pill, then
+      In voice, Online and Offline. A mini card is 172x76 on
+      `--gryt-neutral-3` with a 44px face and the dot cut out of the card's
+      own colour; offline draws the face at 40% and leaves the dot alone.
+      A voice tile is 260px: the server mark, the channel with its speaker,
+      the server under it, Join, then a row per person at 28px with their
+      game. No speaking ring, because you cannot hear a channel you are not
+      in — `findings/messages-home.md`.
+      Checked on the dev server with `fakedms` and `friend fake`: "2 of your
+      friends are online, 1 in voice.", a Voice Chat tile with Carlo and
+      Factorio under his name, and Al reading Online on a mini card.
+      Two gaps. The waiting half of the summary is tested in Core but not
+      drawn here, since nothing marks a DM unread in this port yet. And the
+      card's dots open the card this client draws rather than a menu with
+      Message, Call and Open card, because `callRequest` has no row.
+- [ ] `FriendButton`, `FriendRequestDialog`, `friendButtonSteps.ts` — adding
+      somebody, from a member row or a conversation.
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`
 - [ ] `GroupFace` — a group's four faces. Only a `DirectConversation` has one.
 
