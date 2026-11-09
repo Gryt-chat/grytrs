@@ -29,6 +29,7 @@ pub mod emote_import;
 pub mod developer_settings;
 pub mod fake_chat;
 pub mod fake_participants;
+pub mod profile_settings;
 pub mod files;
 pub mod first_run;
 pub mod forum;

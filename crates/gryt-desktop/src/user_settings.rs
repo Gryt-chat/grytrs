@@ -642,12 +642,13 @@ fn server_identities() -> AnyElement {
 
 /// The page pane. A page that isn't ported names itself and says so rather
 /// than drawing a guess at it.
-fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("appearance", Some("display")) => return crate::display::page(cx),
         ("appearance", Some("messages")) => return crate::message_style::page(cx),
         ("developer", _) => return crate::developer::page(cx),
+        ("profile", Some("profile")) => return crate::profile::page(c, cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
@@ -699,7 +700,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
 }
 
 /// `Settings`: 60rem wide, at most 700px tall, with the rail at 220px.
-pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Composer>, window_h: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     let tab = view.user_settings.as_ref()?;
     let (active, active_page) = us::resolve(tab);
     let query = search.read(cx).text().to_string();
@@ -750,7 +751,7 @@ pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_
     let content = if results_in_page {
         div().id("settings-results").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(results(&query, view.user_settings_picked, cx))
     } else {
-        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(view, active, active_page, cx))
+        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(view, c, active, active_page, cx))
     };
     let body = div().flex().when(!fits, |d| d.flex_col()).flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content);
     let popup = div()

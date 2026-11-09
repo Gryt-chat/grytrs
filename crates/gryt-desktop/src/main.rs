@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod smiley_prefs;
 mod developer;
+mod profile;
 mod display;
 mod message_style;
 mod notify_prefs;
@@ -1074,6 +1075,10 @@ struct Client {
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
+    profile_name: gpui::Entity<composer::Composer>,
+    profile_activity: gpui::Entity<composer::Composer>,
+    /// Saving on blur, which `onBlur={handleSave}` does there.
+    _profile_blur: Vec<gpui::Subscription>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -1366,6 +1371,17 @@ impl Client {
                 }
                 R::Discovery => self.toggle_discovery(),
                 R::DiscoveryJoin(name) => discovery::press_join_named(self, &name),
+                R::Profile(rest) => match rest.trim() {
+                    "save name" => profile::save_name(self, cx),
+                    "save activity" => profile::save_activity(self, cx),
+                    "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
+                    other => match other.split_once(' ') {
+                        Some(("tab", to)) => profile::set_tab(self, to.trim()),
+                        Some(("name", text)) => self.profile_name.update(cx, |f, cx| f.set_text(text.to_string(), window, cx)),
+                        Some(("activity", text)) => self.profile_activity.update(cx, |f, cx| f.set_text(text.to_string(), window, cx)),
+                        _ => println!("profile  usage: tab <host|all> | name <text> | activity <text> | save name|activity"),
+                    },
+                },
                 R::Dev(rest) => {
                     if let Some((field, value)) = rest.split_once(' ') {
                         developer::set_field(self, field, value.trim());
@@ -9414,7 +9430,7 @@ impl Render for Client {
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
-                user_settings::dialog(&view, &self.settings_search.clone(), h, cx)
+                user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx)
             })
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
@@ -10568,6 +10584,9 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(300.0), px(300.0))),
                 titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
+                // Opens behind whatever has focus unless `--focus`, like the
+                // activate below: a rebuild must not pull somebody out of a game.
+                focus: activate,
                 ..Default::default()
             },
             |window, cx| {
@@ -10610,6 +10629,23 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
+                // Enter saves, as both boxes bind it there.
+                let profile_field = |placeholder: &'static str, max: usize, what: &'static str, cx: &mut App| {
+                    let post = debug_tx.clone();
+                    cx.new(|cx| {
+                        let mut f = composer::Composer::field(cx, target.clone(), placeholder);
+                        f.max_utf16 = Some(max);
+                        f.keys = Some((
+                            std::rc::Rc::new(move |_: &str| {
+                                let _ = post.send(debug::Request::Profile(format!("save {what}")));
+                            }),
+                            std::rc::Rc::new(|_: &str| {}),
+                        ));
+                        f
+                    })
+                };
+                let profile_name = profile_field(gryt_core::profile_settings::NICKNAME_PLACEHOLDER, gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
+                let profile_activity = profile_field(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER, gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
                 let approve_code = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
@@ -10691,6 +10727,12 @@ fn main() {
                 window.focus(&handle, cx);
                 cx.new(|cx| {
                 start_frames(cx);
+                let name_focus = profile_name.read(cx).focus_handle.clone();
+                let activity_focus = profile_activity.read(cx).focus_handle.clone();
+                let _profile_blur = vec![
+                    cx.on_blur(&name_focus, window, |this: &mut Client, _, cx| profile::save_name(this, cx)),
+                    cx.on_blur(&activity_focus, window, |this: &mut Client, _, cx| profile::save_activity(this, cx)),
+                ];
                 Client {
                     session: SessionArgs {
                         secure: args.secure,
@@ -10726,6 +10768,9 @@ fn main() {
                     invite_note,
                     add_address,
                     add_note,
+                    profile_name,
+                    profile_activity,
+                    _profile_blur,
                     bug_message,
                     discord_query,
                     create_desc,

@@ -1827,8 +1827,25 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       show. Pinning is a security gap of its own.
       See `findings/settings-components.md` for why Gryt's advanced settings
       aren't cyan, which the port copies.
+- [ ] `profileSettings`, in `profile.rs`. The page has the All Servers tab
+      and one per server, the 96px owl with its camera badge and hint,
+      Nickname with its line for each tab, Sync to all servers, What you are
+      doing, and the user ID with a copy button. Saving a name on All
+      Servers changes the name new servers get and tells every server with
+      `profile:update`. A server's tab tells that one only. The activity
+      goes to every server with `presence:activity`. Both save on Enter and
+      when the box loses focus. The user ID is `device:ephemeral`, which is
+      what Gryt shows when it can't store anything, and the port can't.
+      Checked on both dev servers: a Bokhylla rename reached only Bokhylla
+      and was put back, and an activity reached server A.
+      Not done: avatars. Changing or removing one says it isn't ported, and
+      there's no owl designer or Use this avatar everywhere. Sync sends the
+      name only, since the port has no designed owl to send with it. The
+      select for five or more servers, the tooltip on the copy button and
+      What you're playing aren't here. The tab and the activity live in
+      memory.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
-      `settingsComponents`, `accountSettings`, `profileSettings`,
+      `settingsComponents`, `accountSettings`,
       `cardSettings`, `CardPresetTile`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The three switches the port already draws are the
