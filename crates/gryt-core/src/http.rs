@@ -15,6 +15,8 @@ use tokio::net::TcpStream;
 pub struct Response {
     pub status: u16,
     pub content_type: String,
+    /// `Retry-After`, as sent. The reports service puts it on a 429.
+    pub retry_after: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -84,11 +86,15 @@ fn request(
     path: &str,
     bearer: Option<&str>,
     body: Option<&Body<'_>>,
+    extra: &[(&str, &str)],
 ) -> Vec<u8> {
-    let auth = match bearer {
+    let mut auth = match bearer {
         Some(token) => format!("Authorization: Bearer {token}\r\n"),
         None => String::new(),
     };
+    for (name, value) in extra {
+        auth.push_str(&format!("{name}: {value}\r\n"));
+    }
     let sent = match body {
         Some(b) => format!(
             "Content-Type: {}\r\nContent-Length: {}\r\n",
@@ -152,6 +158,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
         .ok_or_else(|| err(format!("bad status line {status_line:?}")))?;
 
     let mut content_type = String::new();
+    let mut retry_after = None;
     let mut length = None;
     let mut chunked = false;
     for line in lines {
@@ -161,6 +168,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
         let value = value.trim();
         match name.to_ascii_lowercase().as_str() {
             "content-type" => content_type = value.to_string(),
+            "retry-after" => retry_after = Some(value.to_string()),
             "content-length" => length = value.parse::<usize>().ok(),
             "transfer-encoding" if value.eq_ignore_ascii_case("chunked") => chunked = true,
             _ => {}
@@ -175,7 +183,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
             _ => body.to_vec(),
         }
     };
-    Ok(Response { status, content_type, body })
+    Ok(Response { status, content_type, retry_after, body })
 }
 
 fn tls_config() -> Arc<rustls::ClientConfig> {
@@ -227,8 +235,31 @@ pub async fn send_watched(
     body: Option<&Body<'_>>,
     watch: Option<Watcher<'_>>,
 ) -> Result<Response, Error> {
+    send_full(method, url, cap, bearer, body, watch, &[]).await
+}
+
+/// A POST with headers of its own and no token: the reports service wants
+/// `X-Gryt-App`, and the token there is a different thing entirely.
+pub async fn post_with_headers(
+    url: &str,
+    cap: usize,
+    body: &Body<'_>,
+    extra: &[(&str, &str)],
+) -> Result<Response, Error> {
+    send_full("POST", url, cap, None, Some(body), None, extra).await
+}
+
+async fn send_full(
+    method: &str,
+    url: &str,
+    cap: usize,
+    bearer: Option<&str>,
+    body: Option<&Body<'_>>,
+    watch: Option<Watcher<'_>>,
+    extra: &[(&str, &str)],
+) -> Result<Response, Error> {
     let parts = split(url)?;
-    let head = request(method, parts.authority, parts.path, bearer, body);
+    let head = request(method, parts.authority, parts.path, bearer, body, extra);
     let socket = TcpStream::connect((parts.host, parts.port))
         .await
         .map_err(err)?;
@@ -354,18 +385,18 @@ mod tests {
         assert_eq!(p.port, 5099);
         // The header keeps the port: a signed Gryt file URL is bound to it.
         assert_eq!(p.authority, "127.0.0.1:5099");
-        assert!(String::from_utf8_lossy(&request("GET", p.authority, p.path, None, None))
+        assert!(String::from_utf8_lossy(&request("GET", p.authority, p.path, None, None, &[]))
             .contains("Host: 127.0.0.1:5099\r\n"));
         // The token goes in a header, which is what the link-preview route
         // wants; a signed upload URL carries its access in the query instead.
-        let signed = String::from_utf8_lossy(&request("GET", p.authority, p.path, Some("tok"), None)).to_string();
+        let signed = String::from_utf8_lossy(&request("GET", p.authority, p.path, Some("tok"), None, &[])).to_string();
         assert!(signed.contains("Authorization: Bearer tok\r\n"));
         assert_eq!(p.path, "/api/uploads/files/x?t=1");
 
         // A body brings its own two headers and goes after the blank line,
         // which is what the emoji rename sends.
         let written =
-            String::from_utf8_lossy(&request("PATCH", p.authority, p.path, None, Some(&Body::json(b"{}"))))
+            String::from_utf8_lossy(&request("PATCH", p.authority, p.path, None, Some(&Body::json(b"{}")), &[]))
                 .to_string();
         assert!(written.starts_with("PATCH /api/uploads"));
         assert!(written.contains("Content-Type: application/json\r\n"));

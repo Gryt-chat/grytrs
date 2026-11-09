@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod call_capsule;
 mod bots;
+mod bug_report;
 mod chat;
 mod composer;
 mod icons;
@@ -446,6 +447,9 @@ pub struct Shared {
     /// `ReportUserDialog`, open, and the reports still waiting on an answer.
     pub report_user: Option<gryt_core::report_user::Draft>,
     pub report_waiting: gryt_core::report_user::Waiting,
+    /// `ReportDialog`, and where it posts when a debug verb has said.
+    pub bug_report: Option<bug_report::Form>,
+    pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
     /// the permissions the server knows, a draft per role, and how many
@@ -892,6 +896,7 @@ struct Client {
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
+    bug_message: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
     /// The two tag drafts: one field per dialog, since both can be open in
     /// turn and the text should not follow.
@@ -1154,6 +1159,32 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::BugReport(rest) => {
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "open" => {
+                            let (kind, draft) = arg.split_once(' ').unwrap_or((arg, ""));
+                            if let Some(kind) = gryt_core::bug_report::Kind::parse(kind) {
+                                self.open_bug_report(kind, draft, window, cx);
+                            }
+                        }
+                        "fill" => {
+                            let field = self.bug_message.clone();
+                            let text = arg.to_string();
+                            field.update(cx, |f, cx| f.set_text(text, window, cx));
+                        }
+                        "logs" => self.toggle_bug_logs(),
+                        "attached" => self.toggle_bug_details(false),
+                        "json" => self.toggle_bug_details(true),
+                        "send" => self.send_bug_report(cx),
+                        "url" => {
+                            self.shared.lock().expect("ui state").reports_url =
+                                (!arg.is_empty()).then(|| arg.to_string());
+                        }
+                        "close" => self.close_bug_report(window, cx),
+                        _ => println!("bugreport usage: open bug|feedback [draft]|fill <text>|logs|attached|json|send|url [base]|close"),
+                    }
+                }
                 R::ReportUser(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words.as_slice() {
@@ -3676,6 +3707,120 @@ impl Client {
             let _ = self.commands.send(Command::Block(submit.server_user_id));
         }
         self.close_report_user(window, cx);
+    }
+
+    /// `useReportForm().open`. The form starts from `draft`, which is empty
+    /// unless the caller knows what the report is about.
+    pub fn open_bug_report(
+        &self,
+        kind: gryt_core::bug_report::Kind,
+        draft: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let size = window.viewport_size();
+        let screen = gryt_core::bug_report::Screen {
+            width: f32::from(size.width).round() as u32,
+            height: f32::from(size.height).round() as u32,
+            scale: (window.scale_factor() as f64 * 100.0).round() / 100.0,
+        };
+        self.shared.lock().expect("ui state").bug_report =
+            Some(bug_report::Form::new(kind, Some(screen)));
+        let placeholder = gryt_core::bug_report::copy(kind).placeholder;
+        let draft = draft.to_string();
+        self.bug_message.update(cx, |f, cx| {
+            f.set_placeholder(placeholder);
+            f.set_text(draft, window, cx);
+        });
+        let handle = self.bug_message.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn close_bug_report(&self, window: &mut Window, cx: &mut App) {
+        self.shared.lock().expect("ui state").bug_report = None;
+        let handle = self.composer.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn toggle_bug_details(&self, json: bool) {
+        if let Some(f) = self.shared.lock().expect("ui state").bug_report.as_mut() {
+            if json {
+                f.show_json = !f.show_json;
+            } else {
+                f.show_attached = !f.show_attached;
+            }
+        }
+    }
+
+    /// The port keeps no log of its own, so ticking it attaches nothing yet.
+    pub fn toggle_bug_logs(&self) {
+        if let Some(f) = self.shared.lock().expect("ui state").bug_report.as_mut() {
+            f.logs = if f.logs.is_some() { None } else { Some(Vec::new()) };
+        }
+    }
+
+    /// `send()`. The report is built once and those bytes are what's posted.
+    /// A failure leaves the message in the box.
+    pub fn send_bug_report(&self, cx: &mut Context<Self>) {
+        use gryt_core::bug_report as br;
+        let message = self.bug_message.read(cx).text().to_string();
+        let (body, url) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let view = st.clone();
+            let Some(form) = st.bug_report.as_mut() else { return };
+            if form.sending || message.trim().is_empty() {
+                return;
+            }
+            let report = br::build(form.kind, &message, None, &bug_report::diagnostics(&view, form));
+            form.sending = true;
+            form.error = None;
+            let base = st
+                .reports_url
+                .clone()
+                .or_else(|| std::env::var("GRYT_REPORTS_URL").ok())
+                .unwrap_or_else(|| br::DEFAULT_URL.to_string());
+            (br::body(&report), br::endpoint(&base))
+        };
+        let shared = self.shared.clone();
+        let (done, wait) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let outcome = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt.block_on(async {
+                    let sent = gryt_core::http::Body::json(body.as_bytes());
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(br::TIMEOUT_MS),
+                        gryt_core::http::post_with_headers(&url, 64 * 1024, &sent, &[("X-Gryt-App", br::APP)]),
+                    )
+                    .await
+                }),
+                Err(e) => {
+                    eprintln!("reports  no runtime: {e}");
+                    return;
+                }
+            };
+            let error = match outcome {
+                Ok(Ok(r)) => br::explain(r.status, r.retry_after.as_deref(), now_ms()),
+                Ok(Err(e)) => {
+                    eprintln!("reports  POST {url}: {e}");
+                    Some(br::NETWORK_FAILED.to_string())
+                }
+                Err(_) => Some(br::NETWORK_FAILED.to_string()),
+            };
+            let mut st = shared.lock().expect("ui state");
+            if let Some(form) = st.bug_report.as_mut() {
+                form.sending = false;
+                match error {
+                    None => form.sent = true,
+                    Some(e) => form.error = Some((e, message)),
+                }
+            }
+            let _ = done.send(());
+        });
+        cx.spawn(async move |this, cx| {
+            let _ = wait.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     pub fn fetch_reports(&self) {
@@ -8137,6 +8282,7 @@ impl Render for Client {
             .children(user_replace::confirm(&view, cx))
             .children(reports::confirms(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
+            .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -9105,6 +9251,7 @@ fn spawn_session(
 }
 
 fn main() {
+    bug_report::mark_started();
     let args = match parse() {
         Ok(a) => a,
         Err(e) => {
@@ -9206,6 +9353,15 @@ fn main() {
                     .collect();
                 let create_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "support"));
+                let bug_message = cx.new(|cx| {
+                    let mut f = composer::Composer::field(
+                        cx,
+                        target.clone(),
+                        gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder,
+                    );
+                    f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
+                    f
+                });
                 let report_reason = cx.new(|cx| {
                     let mut f = composer::Composer::field(
                         cx,
@@ -9301,6 +9457,7 @@ fn main() {
                     emoji_names,
                     create_name,
                     report_reason,
+                    bug_message,
                     create_desc,
                     topic_title,
                     topic_body,

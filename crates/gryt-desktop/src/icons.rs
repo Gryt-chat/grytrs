@@ -18,6 +18,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/archive-fill.svg", include_bytes!("../assets/icons/archive-fill.svg")),
     ("icons/arrow-bend-up-left-bold.svg", include_bytes!("../assets/icons/arrow-bend-up-left-bold.svg")),
     ("icons/arrow-bend-up-left-fill.svg", include_bytes!("../assets/icons/arrow-bend-up-left-fill.svg")),
+    ("icons/arrow-circle-up-fill.svg", include_bytes!("../assets/icons/arrow-circle-up-fill.svg")),
     ("icons/arrow-down-bold.svg", include_bytes!("../assets/icons/arrow-down-bold.svg")),
     ("icons/arrow-square-out-fill.svg", include_bytes!("../assets/icons/arrow-square-out-fill.svg")),
     ("icons/arrow-up-bold.svg", include_bytes!("../assets/icons/arrow-up-bold.svg")),
@@ -28,6 +29,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
     ("icons/boot-fill.svg", include_bytes!("../assets/icons/boot-fill.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
+    ("icons/bug-fill.svg", include_bytes!("../assets/icons/bug-fill.svg")),
     ("icons/camera-fill.svg", include_bytes!("../assets/icons/camera-fill.svg")),
     ("icons/caret-down-fill.svg", include_bytes!("../assets/icons/caret-down-fill.svg")),
     ("icons/caret-left-bold.svg", include_bytes!("../assets/icons/caret-left-bold.svg")),
@@ -148,6 +150,7 @@ pub const AIRPLANE_TILT_BOLD: &str = "icons/airplane-tilt-bold.svg";
 pub const ARCHIVE_FILL: &str = "icons/archive-fill.svg";
 pub const ARROW_BEND_UP_LEFT_BOLD: &str = "icons/arrow-bend-up-left-bold.svg";
 pub const ARROW_BEND_UP_LEFT_FILL: &str = "icons/arrow-bend-up-left-fill.svg";
+pub const ARROW_CIRCLE_UP_FILL: &str = "icons/arrow-circle-up-fill.svg";
 pub const ARROW_DOWN_BOLD: &str = "icons/arrow-down-bold.svg";
 pub const ARROW_SQUARE_OUT_FILL: &str = "icons/arrow-square-out-fill.svg";
 pub const ARROW_UP_BOLD: &str = "icons/arrow-up-bold.svg";
@@ -158,6 +161,7 @@ pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
 pub const BOOT_FILL: &str = "icons/boot-fill.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
+pub const BUG_FILL: &str = "icons/bug-fill.svg";
 pub const CAMERA_FILL: &str = "icons/camera-fill.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
 pub const CARET_LEFT_BOLD: &str = "icons/caret-left-bold.svg";
