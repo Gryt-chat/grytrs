@@ -230,6 +230,22 @@ pub fn follow_folder_label(name: Option<&str>) -> String {
     }
 }
 
+/// `folderMoveAction`: moving a channel into another folder. Follow when it has
+/// no permissions of its own, ask when it has, nothing when there's nothing to decide.
+pub fn folder_move_action(from: Option<&str>, to: Option<&str>, scope: Option<(Option<&str>, Option<bool>)>) -> &'static str {
+    let from = from.filter(|f| !f.is_empty());
+    let Some(to) = to.filter(|t| !t.is_empty()) else { return "none" };
+    if Some(to) == from {
+        return "none";
+    }
+    let Some((scope_id, Some(follows))) = scope else { return "none" };
+    match from {
+        // Following one folder already means following the next.
+        Some(_) => if follows { "none" } else { "ask" },
+        None => if scope_id.is_some_and(|s| !s.is_empty()) { "ask" } else { "follow" },
+    }
+}
+
 /// `followingFolderDescription`. `template_name` is set when the folder uses
 /// a template, and then its rules are not the point.
 pub fn following_folder_description(

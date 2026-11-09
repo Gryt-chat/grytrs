@@ -2138,6 +2138,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Not done: the pages. The update check compares versions with the
       `semver` package, so it waits on a decision about porting that.
       Running a plugin needs a JavaScript engine the port doesn't have.
+- [ ] Settings helpers with no page of their own, in Core and not wired in
+      yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
+      `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
+      add up to. `last_view.rs` is `lastView.ts`, the page to open at
+      launch. `hosted_servers.rs` is `hostedServers.ts`. `scope.rs` has
+      `folderMoveAction` now, for dragging a channel into a folder. 135 rows
+      from Gryt's own files match, `normalizeHost` among them. Gryt keeps a
+      host dragged twice in the rail order twice, and so does the port.
 - [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
       Blocked. The pages front two things the port doesn't have. One is
       Discord's local IPC connection, which Gryt takes over to hear what
