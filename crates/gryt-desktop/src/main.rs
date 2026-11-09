@@ -9832,22 +9832,24 @@ fn spawn_session(
                                     },
                                 })
                                 .collect();
-                            // Opens the first text channel rather than landing
-                            // on an empty pane, which is what the web client
-                            // does and what anybody expects.
-                            if st.open.is_none() {
-                                if let Some(first) =
-                                    st.channels.iter().find(|c| c.kind != "voice").cloned()
-                                {
-                                    st.open = Some(first.id.clone());
-                                    st.revision += 1;
-                                    let _ = auto_tx.send(Command::FetchHistory {
-                                        conversation_id: first.id.clone(),
-                                        limit: PAGE,
-                                    });
-                                    let _ = auto_tx.send(Command::FetchPins {
-                                        conversation_id: first.id,
-                                    });
+                            // `selectChannel`: the open one while it exists, the
+                            // first text channel when there's none or it went.
+                            let next = {
+                                use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
+                                let current = ChannelSelection { host: Some(st.host.clone()), channel_id: st.open.clone() };
+                                let list: Vec<Selectable> = st.channels.iter().map(|c| Selectable { id: &c.id, kind: &c.kind }).collect();
+                                select_channel(&current, Some(&st.host), Some(&list), None).channel_id
+                            };
+                            if next != st.open {
+                                st.open = next.clone();
+                                st.messages.clear();
+                                st.typing.clear();
+                                st.loading_older = false;
+                                st.exhausted = false;
+                                st.revision += 1;
+                                if let Some(id) = next {
+                                    let _ = auto_tx.send(Command::FetchHistory { conversation_id: id.clone(), limit: PAGE });
+                                    let _ = auto_tx.send(Command::FetchPins { conversation_id: id });
                                 }
                             }
                         }
