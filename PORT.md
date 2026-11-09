@@ -277,7 +277,22 @@ the size of the job is written down rather than discovered.
 
 ## Client — channels and threads
 
-- [ ] `sidebarTree.ts` — folders, categories and ordering
+- [x] `sidebarTree.ts` — all of it in `sidebar.rs` in Core, not only what the
+      list draws today: the drag and the reorder are the same arithmetic and
+      splitting them would mean two copies of `effectiveParent`. 25 tests,
+      including the ones `check-sidebar-tree.ts` pins.
+      The channel column draws from it now. `server:details` carries
+      `sidebar_items`, and a server that sends none still gets the flat list.
+      A folder is a header with its label, a hairline out to the caret and no
+      folder icon; a separator is `LabelledDivider`; a spacer is its own
+      height clamped 0 to 500. Clicking a folder shuts it, and the unread
+      pills measure the drawn rows rather than the channel list, since a
+      separator is a row too.
+      Two gaps: `folderRollup`, so a shut folder wears its children's unread
+      and mention state and shows how many it holds, and the drag itself.
+      `drop_parent`, `reorder_payload`, `move_among_drawn`, `regroup_folder`
+      and `order_below` are all ported and tested, with nothing calling them
+      until there is a drag to call them from.
 - [ ] `CreateChannelDialog`, `ChannelKindPicker`, `ChannelDescription`
 - [ ] `NewFolderDialog`, `SidebarEditDialog`
 - [ ] `ThreadPanel`, `ForumView`, `ForumTagChip`, `ForumTagsField`

@@ -193,6 +193,11 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `sidebar_items`, flat as the server stores them, and the folders this
+    /// window has shut. The collapsed set is a view preference there too,
+    /// kept per server in local storage; here it goes with the window.
+    pub sidebar: Vec<gryt_core::sidebar::Item>,
+    pub collapsed: Vec<String>,
     /// `useEmoteImport`: what the last fetch listed, what it was called, and
     /// whether a fetch or an import is going.
     pub import_emotes: Vec<emote_import::Row>,
@@ -628,6 +633,7 @@ impl Client {
                         _ => {}
                     }
                 }
+                R::Fold(id) => self.toggle_folder(&id),
                 R::Emote(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
@@ -1664,6 +1670,18 @@ impl Client {
         cx.notify();
     }
 
+    /// `toggleCollapsed`. A view preference there, kept per server in local
+    /// storage; here it goes with the window.
+    pub fn toggle_folder(&self, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        match st.collapsed.iter().position(|c| c == id) {
+            Some(at) => {
+                st.collapsed.remove(at);
+            }
+            None => st.collapsed.push(id.to_string()),
+        }
+    }
+
     /// "Check the connection": opens the doctor and runs it at once, which
     /// is what the real dialog's own effect does.
     fn run_doctor(&self) {
@@ -1973,14 +1991,19 @@ impl Client {
 ///
 /// The fade over each end is a `mask-image` there. GPUI paints no mask, so
 /// the pill is all of it here.
-fn waiting(scroll: &gpui::ScrollHandle, view: &Shared, above: bool) -> Option<usize> {
+fn waiting(
+    scroll: &gpui::ScrollHandle,
+    view: &Shared,
+    drawn: &[(usize, String)],
+    above: bool,
+) -> Option<usize> {
     let viewport = scroll.bounds();
     let mut found: Option<usize> = None;
-    for (ix, c) in view.channels.iter().enumerate() {
-        if view.unread.get(&c.id).copied().unwrap_or(0) == 0 {
+    for (ix, id) in drawn.iter() {
+        if view.unread.get(id.as_str()).copied().unwrap_or(0) == 0 {
             continue;
         }
-        let Some(row) = scroll.bounds_for_item(ix) else { continue };
+        let Some(row) = scroll.bounds_for_item(*ix) else { continue };
         if row.size.height <= px(0.0) {
             continue;
         }
@@ -2053,17 +2076,230 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
     .into_any_element()
 }
 
+/// One drawn sidebar row. `INDENT_PX` is 14 there, which is the caret's own
+/// width, and depth is never more than 1.
+#[allow(clippy::too_many_arguments)]
+fn sidebar_row(
+    n: usize,
+    row: &gryt_core::sidebar::Row,
+    channels: &[ChannelRow],
+    open: &Option<String>,
+    unread: &std::collections::HashMap<String, usize>,
+    in_voice: &Option<String>,
+    collapsed: &[String],
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    use gryt_core::sidebar::Kind;
+    const INDENT_PX: f32 = 14.0;
+    let inset = f32::from(row.depth) * INDENT_PX;
+
+    match row.item.kind {
+        // `renderSpacer`: its own height, clamped 0 to 500, and 16 when it
+        // does not say.
+        Kind::Spacer => {
+            let h = row.item.spacer_height.unwrap_or(16).clamp(0, 500) as f32;
+            div().w_full().h(px(h)).into_any_element()
+        }
+        // `renderSeparator` through `LabelledDivider`: a rule, the label in
+        // the middle at `text-xs` on `--gryt-muted`, a rule. With no label it
+        // is one rule across rather than two halves meeting at a gap.
+        Kind::Separator => {
+            let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER)).opacity(0.7);
+            let label = row.item.label.clone().unwrap_or_default();
+            if label.is_empty() {
+                return div().w_full().child(rule()).into_any_element();
+            }
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap_3()
+                .child(rule())
+                .child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(emoji::shortcodes(&label).into_owned()),
+                )
+                .child(rule())
+                .into_any_element()
+        }
+        // `renderFolder`: a header rather than a destination, so it never
+        // steals the selection. No folder icon — a row that opens and shuts
+        // is already a folder, and the glyph cost 12px of indent on every
+        // label. The label sits at the row's own 8px padding, 8px left of
+        // where the channel icons start, which reads as a heading over the
+        // rows rather than as another row. The rule runs from the label out
+        // to the caret and gives the eye a line down to the children.
+        Kind::Folder => {
+            let id = row.item.id.clone();
+            let label = row.item.label.clone().unwrap_or_default();
+            let label = if label.is_empty() { "Folder".to_string() } else { label };
+            // Read in rather than looked up: an entity cannot be read
+            // while it is being updated, and render is inside one.
+            let collapsed = collapsed.iter().any(|c| *c == id);
+            div()
+                .id(("folder", n as u64))
+                .flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .rounded(px(t::RADIUS_MD))
+                .cursor_pointer()
+                .text_size(px(t::TEXT_XS))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                // `folderTone`: muted until the pointer is over it. Nothing
+                // fills with accent any more.
+                .text_color(rgb(t::MUTED))
+                .hover(|d| d.text_color(rgb(t::TEXT)))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(emoji::shortcodes(&label).into_owned()),
+                )
+                .child(
+                    div()
+                        .h(px(1.0))
+                        .min_w(px(8.0))
+                        .flex_1()
+                        .bg(rgb(t::BORDER)),
+                )
+                .child(icons::icon(
+                    if collapsed {
+                        icons::CARET_RIGHT_FILL
+                    } else {
+                        icons::CARET_DOWN_FILL
+                    },
+                    10.0,
+                    t::MUTED,
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toggle_folder(&id);
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        }
+        Kind::Channel => {
+            let channel_id = row
+                .item
+                .channel_id
+                .clone()
+                .unwrap_or_else(|| row.item.id.clone());
+            let Some(c) = channels.iter().find(|c| c.id == channel_id).cloned() else {
+                // A sidebar row for a channel this member cannot see.
+                return div().into_any_element();
+            };
+            let selected = open.as_deref() == Some(c.id.as_str());
+            let id = c.id.clone();
+            let voice = c.kind == "voice";
+            let count = unread.get(&c.id).copied().unwrap_or(0);
+            let connected = in_voice.as_deref() == Some(c.id.as_str());
+            ui::button(
+                gpui::SharedString::from(c.id.clone()),
+                if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
+                ui::Size::Small,
+            )
+            .w_full()
+            .justify_start()
+            .overflow_hidden()
+            .when(inset > 0.0, |d| d.ml(px(inset)))
+            .when(connected && !selected, |d| {
+                d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
+            })
+            // `ChannelGlyph`: the speaker for voice, the teardrop for text,
+            // both at 16.
+            .child(
+                div().flex().flex_none().items_center().child(icons::icon(
+                    if voice {
+                        icons::SPEAKER_HIGH_FILL
+                    } else {
+                        icons::CHAT_TEARDROP_TEXT_FILL
+                    },
+                    16.0,
+                    if selected { t::ON_ACCENT } else { t::MUTED },
+                )),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .when(count > 0 && !selected, |d| d.text_color(rgb(t::TEXT)))
+                    .child(emoji::shortcodes(&c.name).into_owned()),
+            )
+            .children((count > 0 && !selected).then(|| ui::badge(count, false)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    if voice {
+                        this.join_voice(&id);
+                    } else {
+                        this.open_channel(&id);
+                    }
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+        }
+    }
+}
+
 fn sidebar(
     view: &Shared,
     scroll: gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> impl IntoElement {
+    // `flattenSidebar`. A server that sends no sidebar items has the channel
+    // list for a sidebar, which is every row at depth 0.
+    let rows: Vec<gryt_core::sidebar::Row> = if view.sidebar.is_empty() {
+        view.channels
+            .iter()
+            .map(|c| gryt_core::sidebar::Row {
+                item: gryt_core::sidebar::Item {
+                    id: c.id.clone(),
+                    kind: gryt_core::sidebar::Kind::Channel,
+                    position: None,
+                    channel_id: Some(c.id.clone()),
+                    spacer_height: None,
+                    label: None,
+                    parent_item_id: None,
+                },
+                depth: 0,
+            })
+            .collect()
+    } else {
+        gryt_core::sidebar::flatten(&view.sidebar, &view.collapsed, false)
+    };
+    // Which drawn row is which channel, for the pills: a separator and a
+    // spacer are rows too, so the index is no longer the channel's.
+    let drawn: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.item.kind == gryt_core::sidebar::Kind::Channel)
+        .map(|(ix, r)| {
+            (ix, r.item.channel_id.clone().unwrap_or_else(|| r.item.id.clone()))
+        })
+        .collect();
+
     // Before the list, because the row closure takes `cx` with it.
-    let pill_above = waiting(&scroll, view, true).map(|n| unread_pill(true, n, cx));
-    let pill_below = waiting(&scroll, view, false).map(|n| unread_pill(false, n, cx));
+    let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, cx));
+    let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, cx));
     let open = view.open.clone();
     let unread = view.unread.clone();
     let in_voice = view.in_voice.clone();
+    let channels = view.channels.clone();
+    let collapsed = view.collapsed.clone();
     let name = if view.server.is_empty() {
         "Gryt".to_string()
     } else {
@@ -2160,57 +2396,8 @@ fn sidebar(
                 .py(px(2.0))
                 .px(px(6.0))
                 .overflow_y_scroll()
-                .children(view.channels.iter().cloned().map(move |c| {
-                    let selected = open.as_deref() == Some(c.id.as_str());
-                    let id = c.id.clone();
-                    let voice = c.kind == "voice";
-                    let unread = unread.get(&c.id).copied().unwrap_or(0);
-                    let connected = in_voice.as_deref() == Some(c.id.as_str());
-                    ui::button(
-                        gpui::SharedString::from(c.id.clone()),
-                        if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
-                        ui::Size::Small,
-                    )
-                    .w_full()
-                    .justify_start()
-                    .overflow_hidden()
-                    .when(connected && !selected, |d| {
-                        d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
-                    })
-                    // `ChannelGlyph`: the speaker for voice, the teardrop for
-                    // text, both at 16.
-                    .child(
-                        div().flex().flex_none().items_center().child(icons::icon(
-                            if voice {
-                                icons::SPEAKER_HIGH_FILL
-                            } else {
-                                icons::CHAT_TEARDROP_TEXT_FILL
-                            },
-                            16.0,
-                            if selected { t::ON_ACCENT } else { t::MUTED },
-                        )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .when(unread > 0 && !selected, |d| {
-                                d.text_color(rgb(t::TEXT))
-                            })
-                            .child(emoji::shortcodes(&c.name).into_owned()),
-                    )
-                    .children((unread > 0 && !selected).then(|| ui::badge(unread, false)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            if voice {
-                                this.join_voice(&id);
-                            } else {
-                                this.open_channel(&id);
-                            }
-                            cx.notify();
-                        }),
-                    )
+                .children(rows.into_iter().enumerate().map(move |(n, row)| {
+                    sidebar_row(n, &row, &channels, &open, &unread, &in_voice, &collapsed, cx)
                 })),
                 )
                 .children(pill_above)
@@ -3381,6 +3568,9 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::VoiceJoined(true));
                             }
                             st.status = "joined".into();
+                        }
+                        Event::Sidebar(items) => {
+                            st.sidebar = items;
                         }
                         Event::Channels(cs) => {
                             st.channels = cs

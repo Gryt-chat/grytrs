@@ -33,6 +33,7 @@ pub enum Request {
     Emoji(String),
     Embed(String),
     Emote(String),
+    Fold(String),
     PollPost,
     Select { from: usize, to: usize },
     Format(String),
@@ -289,6 +290,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "embed" => send(Request::Embed(rest.trim().into())),
         // emote fetch <url> | emote pick <n> | emote all | emote none | emote import | emote clear
         "emote" => send(Request::Emote(rest.trim().into())),
+        // fold <sidebar item id>: shuts or opens a folder
+        "fold" => send(Request::Fold(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),

@@ -374,6 +374,10 @@ async fn main() {
             );
             true
         }
+        Event::Sidebar(items) => {
+            println!("sidebar  {} items", items.len());
+            true
+        }
         Event::EmojiQueue(q) => {
             println!("emoji    {} still converting", q.pending_count);
             true
