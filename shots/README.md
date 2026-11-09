@@ -38,6 +38,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `30-unreachable.png` | UnreachableServer: a dead port, with Try now and the dimmed doctor button. |
 | `31-refused.png` | ServerLoadingStates: a real invite_required refusal from the server. |
 | `32-doctor.png` | ServerDoctor: four checks run against real addresses, two skipped with the reason. |
+| `33-skeleton.png` | ServerDetailsSkeleton, held open by a server that accepts the socket and says nothing. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

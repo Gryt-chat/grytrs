@@ -194,8 +194,12 @@ the size of the job is written down rather than discovered.
       clock.
 - [ ] `LocalHistoryProblem` — the local MLS archive failing to open. Blocked
       with the DM section, which needs MLS.
-- [ ] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
-      `VoiceViewSkeleton`
+- [x] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
+      `VoiceViewSkeleton`, and `@gryt/ui`'s `Skeleton` itself. White at 9%
+      rather than a surface colour, for the reason its own comment gives: four
+      points of luminance is invisible on a laptop at an angle. The pulse is
+      not here, because a GPUI window that is not drawing has no animation
+      clock and a paused pulse sits at whatever the last frame left it on.
 
 ## Client — channels and threads
 
