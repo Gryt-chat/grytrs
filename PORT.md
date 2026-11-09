@@ -1854,17 +1854,26 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`
-- [ ] `messageStyleSettings`, in `message_style.rs`. The page is in under
+- [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
       which is 8.5ch of Atkinson Hyperlegible Next at 11px, measured on
       app.gryt.chat. The name and the message follow on the text's
       baseline. A system line puts its time in the same column.
       `node scripts/gq.mjs msgstyle <style> [left|right]` sets both.
-      Checked the page and the chat in compact.
-      Not done: your messages on the right, and bubbles. Both choices live
-      in memory. Mini mode's compact row isn't here, since the port has no
-      mini mode.
+      Checked the page and the chat in compact. With yours on the right,
+      cozy flips the avatar and the name line, right-aligns the text and
+      indents a continuation from the right. Compact reverses its row and
+      puts its time on the far side. Bubbles hug their text, at most 85% of
+      the row or 680px, with 10px of padding. Yours are accent-4 and
+      everyone else's neutral-4, a step lighter on hover. Your own bubbles
+      on the right have no avatar. Checked all three styles on both sides
+      on server A.
+      Not done: both choices live in memory. Mini mode's compact row isn't
+      here, since the port has no mini mode. A poll or link card in a
+      right-aligned message right-aligns its text too, which the browser
+      would also do unless Gryt's card resets it. That wasn't compared with
+      Gryt.
 - [x] `twoPersonLayoutPicker`, in `tile_picker.rs`, under the tile layout
       and only for the two grids, since Fill the view places two people
       itself. One large, one small is the hero with you in the corner,

@@ -953,13 +953,20 @@ const COMPACT_TIME_W: f32 = 60.578125;
 
 /// The compact row's time: `toLocaleTimeString` with a two-digit hour and
 /// minute, in en-US like the rest of this port's times.
-fn compact_time(m: &Message) -> AnyElement {
+fn compact_time(m: &Message, align_right: bool) -> AnyElement {
     let text = m
         .created_at_ms()
         .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
         .map(|d| chrono::DateTime::<chrono::Local>::from(d).format("%I:%M %p").to_string())
         .unwrap_or_default();
-    div().flex_none().w(px(COMPACT_TIME_W)).text_right().text_size(px(11.0)).text_color(rgb(t::NEUTRAL_9)).child(text).into_any_element()
+    div()
+        .flex_none()
+        .w(px(COMPACT_TIME_W))
+        .when(!align_right, |d| d.text_right())
+        .text_size(px(11.0))
+        .text_color(rgb(t::NEUTRAL_9))
+        .child(text)
+        .into_any_element()
 }
 
 fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
@@ -978,7 +985,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
             .py(px(4.0))
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::NEUTRAL_11))
-            .child(compact_time(m))
+            .child(compact_time(m, false))
             .child(div().flex_none().relative().top(px(2.0)).child(icons::icon(glyph, 13.0, t::NEUTRAL_9)))
             .child(div().flex().flex_col().min_w(px(0.0)).children(text))
             .into_any_element();
@@ -2413,6 +2420,9 @@ fn row_inner(
         .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
     let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let look = crate::message_style::style();
+    let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
+    let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
     let may_moderate = view.may_here("manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
     let held = view.hovering.as_deref() == Some(m.message_id.as_str());
@@ -2625,6 +2635,7 @@ fn row_inner(
     let name_line = first_in_group.then(|| {
             div()
                 .flex()
+                .when(align_right, |d| d.justify_end())
                 .items_baseline()
                 .gap_2()
                 .mb(px(2.0))
@@ -2662,19 +2673,31 @@ fn row_inner(
                 }))
         });
     // `MessageContent`: the hover box wraps the content only, not the avatar
-    // or the name. 8px of padding and -8px of margin, so the text stays put and
-    // the highlight reaches into the gap.
-    let content = div()
+    // or the name, and hugs it. 8px of padding and -8px of margin, so the text
+    // stays put and the highlight reaches into the gap. A bubble is 10px in,
+    // at most 85% of the row or 680px, in accent-4 for yours and neutral-4
+    // for everyone else's, a step up while it's hovered.
+    let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
+    let inner = div()
         .relative()
         .flex()
         .flex_col()
-        .max_w_full()
-        .mx(px(-8.0))
-        .my(px(-2.0))
-        .p_2()
-        .rounded(px(t::RADIUS_MD + 8.0))
-        .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
-        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .when(align_right && !bubbles, |d| d.text_right().items_end())
+        .when(bubbles, |d| {
+            d.max_w(px(680.0))
+                .p(px(10.0))
+                .rounded(px(t::RADIUS_MD + 10.0))
+                .bg(rgb(if held { bubble_lit } else { bubble_rest }))
+                .hover(move |d| d.bg(rgb(bubble_lit)))
+        })
+        .when(!bubbles, |d| {
+            d.max_w_full()
+                .my(px(-2.0))
+                .p_2()
+                .rounded(px(t::RADIUS_MD + 8.0))
+                .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
+                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        })
         .child(toolbar)
         .children(reply_quote(&m, messages, &seen))
         .children(body)
@@ -2725,17 +2748,38 @@ fn row_inner(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
                 .then(|| picker(&m.message_id, view, search, cx)),
         );
+    // The outer half stretches across the row and lines the box up on its
+    // side, so the bubble's 85% is of the row rather than of the bubble.
+    let content = div()
+        .flex()
+        .flex_col()
+        .self_stretch()
+        // Gryt's bubble sits -6px out and 6px back in, which GPUI would take
+        // out of the text's width, so a bubble just has neither.
+        .when(!bubbles, |d| d.mx(px(-8.0)))
+        .when(align_right, |d| d.items_end())
+        .when(!align_right, |d| d.items_start())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .when(align_right, |d| d.items_end())
+                .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
+                .when(!bubbles, |d| d.max_w_full())
+                .child(inner),
+        );
 
-    let compact = crate::message_style::style() == gryt_core::message_style::Style::Compact;
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let has_text = !m.body().trim().is_empty();
     // One element, drawn by whichever layout is on.
     let mut content = Some(content);
     // The column beside the avatar, or the whole row on a continuation.
+    // Bubbles hug their text, so the column lines them up on their side.
     let column = div()
         .flex()
         .flex_col()
-        .items_start()
+        .when(bubbles && align_right, |d| d.items_end())
+        .when(bubbles && !align_right, |d| d.items_start())
         .flex_1()
         .min_w(px(0.0))
         .children(name_line.filter(|_| !compact))
@@ -2748,10 +2792,11 @@ fn row_inner(
             .flex()
             .w_full()
             .gap(px(8.0))
+            .when(align_right, |d| d.flex_row_reverse())
             .mt(px(if first_in_group { 6.0 } else { 0.0 }))
             .when(has_text, |d| d.items_baseline())
             .when(!has_text, |d| d.items_start())
-            .child(compact_time(&m))
+            .child(compact_time(&m, align_right))
             .child(
                 div()
                     .flex_none()
@@ -2765,27 +2810,30 @@ fn row_inner(
             .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
     });
 
-    let hovered = div()
-        .flex()
-        .flex_col()
-        .w_full()
-        .child(
+    // The first of a group has the avatar, on your side when yours sit on the
+    // right, and no avatar for your own bubbles. A continuation indents by
+    // the avatar plus the gap, the 63 the TSX writes down.
+    let cozy_row = (!compact).then(|| {
+        if first_in_group {
             div()
                 .flex()
                 .gap_3()
                 .items_start()
                 .w_full()
-                .when(compact, |d| d.hidden())
-                .child(if first_in_group {
-                    avatar(&m, view, 51.0)
-                } else {
-                    // The continuation indents by the avatar plus the gap, which
-                    // is the 63 the TSX writes down.
-                    div().flex_none().w(px(51.0)).into_any_element()
-                })
-                .child(column),
-        )
-        .children(compact_row);
+                .when(align_right, |d| d.flex_row_reverse())
+                .when(!(bubbles && align_right), |d| d.child(avatar(&m, view, 51.0)))
+                .child(column)
+        } else {
+            div()
+                .flex()
+                .w_full()
+                .when(align_right, |d| d.pr(px(if bubbles { 0.0 } else { 63.0 })))
+                .when(!align_right, |d| d.pl(px(63.0)))
+                .child(column)
+        }
+    });
+
+    let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row);
 
     let menu_for = m.message_id.clone();
     div()
@@ -2795,7 +2843,13 @@ fn row_inner(
         .flex_col()
         .w_full()
         .pr(px(14.0))
-        .mt(px(if first_in_group && !compact { 12.0 } else { 0.0 }))
+        .mt(px(match (compact, first_in_group, bubbles) {
+            (true, ..) => 0.0,
+            (false, true, true) => 14.0,
+            (false, true, false) => 12.0,
+            (false, false, true) => 4.0,
+            (false, false, false) => 0.0,
+        }))
         .child(hovered)
         // `ContextMenu.Trigger` around the row. A picture inside stops the
         // event first and adds its own half, the way `media && e.stopPropagation()`
