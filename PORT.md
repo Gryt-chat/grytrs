@@ -1262,7 +1262,31 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked on the dev server: the intro, the upload box, the importer and
       the seven emoji. Four of them draw no picture because they're AVIF,
       which `findings/custom-emoji.md` already covers.
-- [ ] `ServerInvitesTab` — 429 lines.
+- [x] `ServerInvitesTab` as `invites.rs` in Core and in the client, with
+      the address helpers from `@gryt/core` and the client's `common`. The
+      shared checkout has no `core` submodule, so `address.ts` came off
+      GitHub.
+      Copying an invite on a local server refuses. A link naming 127.0.0.1
+      would point whoever opens it at their own machine (GRYT-135), so Copy
+      writes nothing and shows what's wrong and what fixes it.
+      The open-server link is stricter than an invite. An invite will name a
+      LAN address and the code-less link won't. `isPublicHost` draws the
+      line: loopback, private ranges, CGNAT, `nas` and `.lan` all fail it.
+      The role picker can't tell a refusal from an empty list. The dev server
+      answered `server:roles:definitions:list` with `forbidden ...
+      (manage_roles)`, and the tab then tells somebody who can't open the
+      Role editor to go and use it.
+      The numbers parse the way JavaScript does: "12abc" is 12, "0" falls
+      through to 1, the ceiling is 1000, and an expiry only counts above
+      zero.
+      `loading` and `creating` are set and cleared around an `emit` that
+      doesn't wait, so Refresh and Create never actually disable.
+      27 tests. Checked on the dev server: a real create came back as
+      `bandnight` at the front, Copy refused on the loopback host, and Revoke
+      set only the flag. See `findings/invites.md`.
+      Three gaps. The fields draw their text, the role picker draws its
+      current option with the menu its own row, and the expiry text is
+      worked out when the tab draws rather than on its own minute clock.
 - [ ] `ServerUserReplaceTab` — 289 lines.
 - [ ] `ServerPermissionTemplatesTab` — 227 lines.
 - [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`

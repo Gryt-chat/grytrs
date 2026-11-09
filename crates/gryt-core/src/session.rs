@@ -101,6 +101,15 @@ pub enum Event {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
+    /// `server:invites`: every invite, live and dead.
+    Invites(Vec<crate::invites::Invite>),
+    /// `server:invite:created`: one, for the front of the list.
+    InviteCreated(crate::invites::Invite),
+    /// `server:invite:revoked`: one code's flag.
+    InviteRevoked { code: String, revoked: bool },
+    /// `server:roles:definitions`: what the invite form's role picker
+    /// offers, once the ones an invite may not hand out are dropped.
+    RoleDefinitions(Vec<crate::invites::Definition>),
     /// `server:bots`: every registration, and whether bots may ask at all.
     Bots {
         bots: Vec<crate::protocol::BotEntry>,
@@ -283,6 +292,12 @@ pub enum Command {
     ListMemberRoles,
     ListBans,
     ListBots,
+    ListInvites,
+    /// `server:invites:create`, with the payload `invites::create_payload`
+    /// built from the form.
+    CreateInvite(serde_json::Value),
+    RevokeInvite(String),
+    ListRoleDefinitions,
     /// `server:bots:policy:set`: whether a bot may knock at all.
     BotPolicy(crate::bots::Policy),
     /// `server:bots:decide`, keyed by the bot rather than by the
@@ -733,6 +748,23 @@ impl Session {
             Command::ListMemberRoles => {
                 self.emit(events::SERVER_ROLES_LIST, json!({ "accessToken": self.access_token }))
             }
+            Command::ListInvites => {
+                self.emit(events::SERVER_INVITES_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::CreateInvite(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::SERVER_INVITES_CREATE, payload)
+            }
+            Command::RevokeInvite(code) => self.emit(
+                events::SERVER_INVITES_REVOKE,
+                json!({ "accessToken": self.access_token, "code": code }),
+            ),
+            Command::ListRoleDefinitions => self.emit(
+                events::SERVER_ROLE_DEFINITIONS_LIST,
+                json!({ "accessToken": self.access_token }),
+            ),
             Command::ListBots => {
                 self.emit(events::SERVER_BOTS_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1261,6 +1293,39 @@ impl Session {
                     }
                     _ => Vec::new(),
                 }
+            }
+            events::SERVER_INVITES => {
+                let list = first
+                    .get("invites")
+                    .map(crate::invites::parse_list)
+                    .unwrap_or_default();
+                vec![Action::Event(Event::Invites(list))]
+            }
+            events::SERVER_INVITE_CREATED => match first
+                .get("invite")
+                .and_then(crate::invites::parse_one)
+            {
+                Some(invite) => vec![Action::Event(Event::InviteCreated(invite))],
+                None => Vec::new(),
+            },
+            // Both halves have to be there and be the right kind, or the
+            // row is left alone.
+            events::SERVER_INVITE_REVOKED => match (
+                first.get("code").and_then(|v| v.as_str()),
+                first.get("revoked").and_then(|v| v.as_bool()),
+            ) {
+                (Some(code), Some(revoked)) => vec![Action::Event(Event::InviteRevoked {
+                    code: code.to_string(),
+                    revoked,
+                })],
+                _ => Vec::new(),
+            },
+            events::SERVER_ROLE_DEFINITIONS => {
+                let defs = first
+                    .get("roles")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::RoleDefinitions(defs))]
             }
             events::SERVER_BOTS => {
                 let bots = first
