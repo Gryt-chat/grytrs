@@ -186,6 +186,7 @@ impl Composer {
             return;
         }
         self.content = "".into();
+        crate::wake();
         self.selected_range = 0..0;
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
@@ -221,6 +222,7 @@ impl Composer {
         let (text, selection) =
             crate::format_bar::apply(&self.content, self.selected_range.clone(), format);
         self.content = text.into();
+        crate::wake();
         self.selected_range = selection;
         self.selection_reversed = false;
         self.marked_range = None;
@@ -357,6 +359,7 @@ impl Composer {
         next.replace_range(start..end, &insert);
         let to = start + insert.len();
         self.content = next.into();
+        crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
         self.suggestion = (String::new(), 0);
@@ -461,6 +464,7 @@ impl Composer {
         next.replace_range(q.start..end, &insert);
         let to = q.start + insert.len();
         self.content = next.into();
+        crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
         self.suggestion = (String::new(), 0);
@@ -582,6 +586,7 @@ impl Composer {
         };
         let _ = self.target.lock().expect("active target").commands.send(command);
         self.content = "".into();
+        crate::wake();
         self.selected_range = 0..0;
         self.marked_range = None;
         self.stop_typing();
@@ -599,6 +604,7 @@ impl Composer {
                 return;
             }
             self.content = "".into();
+            crate::wake();
             self.selected_range = 0..0;
             self.marked_range = None;
             window.notify_text_input_changed(&self.focus_handle);
@@ -632,6 +638,7 @@ impl Composer {
         };
         if was_composing || !self.content.is_empty() {
             self.content = "".into();
+            crate::wake();
             self.selected_range = 0..0;
             self.marked_range = None;
             window.notify_text_input_changed(&self.focus_handle);
@@ -654,6 +661,7 @@ impl Composer {
         let mut next = self.content.to_string();
         next.insert_str(at, &insert);
         self.content = next.into();
+        crate::wake();
         let to = at + insert.len();
         self.selected_range = to..to;
         self.marked_range = None;
@@ -667,6 +675,7 @@ impl Composer {
     /// keeping in step with a list rather than typing into.
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
+        crate::wake();
         let end = self.content.len();
         self.selected_range = end..end;
         self.marked_range = None;
@@ -680,6 +689,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         self.content = text.into();
+        crate::wake();
         let end = self.content.len();
         self.selected_range = end..end;
         self.marked_range = None;
@@ -934,6 +944,7 @@ impl EntityInputHandler for Composer {
 
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+        crate::wake();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
@@ -962,6 +973,7 @@ impl EntityInputHandler for Composer {
 
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+        crate::wake();
         self.marked_range = (!new_text.is_empty())
             .then(|| range.start..range.start + new_text.len());
 

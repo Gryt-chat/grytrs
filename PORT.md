@@ -11,6 +11,30 @@ components, 52 settings components, 35 top-level components, 14 webRTC
 components** and 385 other TypeScript files. This file lists all of them, so
 the size of the job is written down rather than discovered.
 
+## Client — the look, redone first
+
+Sivert put Gryt and the port side by side on 2026-11-09, and the parts you
+see most didn't match: letters in a thick ring where Gryt has owls, the chat
+on the bare page where Gryt has a card, clock times where Gryt says "3 days
+ago". Those rows were ticked early against a looser bar. They're redone
+here, ahead of everything else, against the TSX.
+
+- [ ] `@gryt/owl` as `owl.rs` in Core, and `Avatar` drawing it. The same
+      seed has to give the same owl as Gryt, so the RNG and the palette come
+      over exactly and a check compares the SVG against the JS for a set of
+      seeds. `Avatar` is a full circle with a 1px `--gryt-border` ring, and
+      the thick coloured ring goes.
+- [ ] `ChatView` as a card: the header with the channel's own icon rather
+      than `#`, the date divider, "Message #General" in the composer.
+- [ ] `MessageRow` again: the avatar size, relative times ("3 days ago"),
+      names in their role colour, grouping, reaction chips, the reply quote.
+- [ ] `MemberSidebar` again: role groups ("OWNER — 1"), owls with no ring,
+      names in role colours. The engine-state line at the bottom is the
+      port's own and goes behind the debug socket.
+- [ ] The server rail's server icons and your own avatar at the bottom, and
+      `ServerHeader` showing the name only. The connection status line under
+      it is the port's own.
+
 ## Client — done
 
 - [x] `theme.rs` — `@gryt/ui/src/styles/theme.css`, the twelve-step scales verbatim
