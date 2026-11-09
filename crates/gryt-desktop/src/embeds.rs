@@ -36,6 +36,18 @@ pub fn trust(host: &str) {
     trusted().lock().expect("trusted hosts").insert(host.to_string());
 }
 
+/// `useTrustedEmbedHosts`, sorted so the list doesn't shuffle.
+pub fn trusted_list() -> Vec<String> {
+    let mut list: Vec<String> = trusted().lock().expect("trusted hosts").iter().cloned().collect();
+    list.sort();
+    list
+}
+
+/// `forgetEmbedHost`.
+pub fn forget(host: &str) {
+    trusted().lock().expect("trusted hosts").remove(host);
+}
+
 pub fn is_trusted(host: &str) -> bool {
     trusted().lock().expect("trusted hosts").contains(host)
 }

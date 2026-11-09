@@ -669,6 +669,8 @@ pub struct Shared {
     pub dismissing_embed: Option<String>,
     /// Settings -> Chat: load every embed without asking.
     pub auto_load_embeds: bool,
+    /// `blurProfanity` turned off. Gryt's default is on, so this is the inverse.
+    pub profanity_unblurred: bool,
     /// `NewFolderDialog`, which names a folder before it exists.
     pub folder_open: bool,
     /// `SidebarEditDialog`: the row being edited and everything about it that

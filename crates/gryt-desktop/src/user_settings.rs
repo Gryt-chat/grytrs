@@ -294,6 +294,70 @@ fn group(title: &'static str, description: &'static str) -> gpui::Div {
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description))
 }
 
+/// `ToggleSetting`: the group, then "Enable {title}" on the left and the
+/// switch on the right.
+fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+    group(title, description).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::enable_label(title)))
+            .child(ui::switch(id, on).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    flip(this, !on);
+                    cx.notify();
+                }),
+            )),
+    )
+}
+
+/// `ChatSettings`. `SmileySettings` under the divider is the appearance
+/// row's.
+fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let trusted = crate::embeds::trusted_list();
+    let mut page = container()
+        .child(div().child(us::CHAT_TITLE))
+        .child(toggle("blur-profanity", us::BLUR_PROFANITY, us::BLUR_PROFANITY_TEXT, !view.profanity_unblurred, |c, on| {
+            c.shared.lock().expect("ui state").profanity_unblurred = !on;
+        }, cx))
+        .child(toggle("auto-embeds", us::AUTO_EMBEDS, us::AUTO_EMBEDS_TEXT, view.auto_load_embeds, |c, on| {
+            c.shared.lock().expect("ui state").auto_load_embeds = on;
+        }, cx));
+    if !view.auto_load_embeds && !trusted.is_empty() {
+        page = page.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::TRUSTED_SITES))
+                .child(div().flex().flex_wrap().gap_2().children(trusted.into_iter().map(|host| {
+                    let forget = host.clone();
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(t::RADIUS_MD))
+                        .border_1()
+                        .border_color(rgb(t::BORDER))
+                        .text_size(px(t::TEXT_XS))
+                        .child(host.clone())
+                        .child(ui::button(gpui::SharedString::from(format!("forget-{host}")), ui::Tone::Ghost, ui::Size::XSmall).child(us::FORGET).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                crate::embeds::forget(&forget);
+                                cx.notify();
+                            }),
+                        ))
+                }))),
+        );
+    }
+    page.child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER))).into_any_element()
+}
+
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(cx: &mut Context<Client>) -> AnyElement {
@@ -362,8 +426,9 @@ fn server_identities() -> AnyElement {
 
 /// The page pane. A page that isn't ported names itself and says so rather
 /// than drawing a guess at it.
-fn page(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
+        ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
         _ => {}
@@ -433,7 +498,7 @@ pub fn dialog(view: &Shared, search: &Entity<crate::composer::Composer>, window_
     let content = if results_in_page {
         div().id("settings-results").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(results(&query, view.user_settings_picked, cx))
     } else {
-        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(active, active_page, cx))
+        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(view, active, active_page, cx))
     };
     let body = div().flex().when(!fits, |d| d.flex_col()).flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content);
     let popup = div()

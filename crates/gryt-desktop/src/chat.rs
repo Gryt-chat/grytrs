@@ -2396,13 +2396,12 @@ fn row_inner(
     // which it cannot do if the whole body is one element.
     // `MarkdownRenderer` is handed the flagged ranges and puts its markers in
     // before parsing, so a flagged word survives emphasis or a link around it.
-    let flagged: Vec<(usize, usize)> = m
-        .profanity_matches
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .map(|r| (r.start, r.end))
-        .collect();
+    // `blurProfanity`, on unless it's been turned off.
+    let flagged: Vec<(usize, usize)> = if view.profanity_unblurred {
+        Vec::new()
+    } else {
+        m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
+    };
     let marked = markdown::with_profanity(m.body(), &flagged);
     // What `channelName` resolves against: the channels this reader can see.
     // One that is not in the list draws as `#private-channel`.
