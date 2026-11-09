@@ -137,6 +137,13 @@ const WANTED = [
   "Archive:fill",
   "EyeSlash:fill",
   "Lock:fill",
+  "Link:fill",
+  "HandWaving:fill",
+  "UsersThree:fill",
+  "ListChecks:fill",
+  "WebhooksLogo:fill",
+  "ArrowsLeftRight:fill",
+  "HardDrives:fill",
 ];
 
 const kebab = (name) =>

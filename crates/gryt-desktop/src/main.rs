@@ -51,6 +51,7 @@ mod states;
 mod poll_dialog;
 mod previews;
 mod scope_picker;
+mod server_settings;
 mod sidebar_edit;
 mod sidebar_menu;
 mod skeletons;
@@ -326,6 +327,14 @@ pub struct Shared {
     pub friend_request_open: Option<(String, String)>,
     /// `GroupDialog`: which group's settings are open.
     pub group_open: Option<String>,
+    /// `server_settings_open`: whether the modal is up, and which tab it is
+    /// showing. The tab is a request rather than an instruction.
+    pub server_settings_open: bool,
+    pub server_settings_tab: String,
+    /// `useServerPermissions().known`: whether this server sent a list at
+    /// all. A server that predates permissions sends none, and that is not
+    /// the same as an empty one.
+    pub permissions_known: bool,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
     pub group_picked: Vec<String>,
@@ -945,6 +954,25 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["close"] => self.close_server_settings(),
+                    // The permission list this connection holds, so every
+                    // rail state can be drawn on one dev server.
+                    ["perms", ref names @ ..] => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        st.permissions =
+                            names.iter().map(|n| (*n).to_string()).collect();
+                        st.permissions_known = true;
+                    }
+                    ["unknown"] => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        st.permissions.clear();
+                        st.permissions_known = false;
+                    }
+                    [tab] => self.open_server_settings(tab),
+                    [] => self.open_server_settings("overview"),
+                    _ => println!("settings usage: [tab]|close|perms <names>|unknown"),
+                },
                 R::Group(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["open", id] => self.open_group_dialog(id),
                     ["close"] => self.close_group_dialog(),
@@ -2540,6 +2568,24 @@ impl Client {
                 stacked: true,
             },
         );
+    }
+
+    /// The `server_settings_open` event, which carries the tab to land on.
+    pub fn open_server_settings(&self, tab: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.server_settings_open = true;
+        st.server_settings_tab = if tab.is_empty() { "overview".into() } else { tab.into() };
+    }
+
+    pub fn close_server_settings(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.server_settings_open = false;
+        st.server_settings_tab = "overview".into();
+    }
+
+    pub fn set_server_settings_tab(&self, tab: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.server_settings_tab = tab.to_string();
     }
 
     pub fn toggle_filtered(&self) {
@@ -6326,6 +6372,7 @@ impl Render for Client {
             // another server moves.
             .children(new_message::dialog(&view, cx))
             // Both are above the card, since both are opened from one.
+            .children(server_settings::dialog(&view, cx))
             .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
@@ -6512,7 +6559,9 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListFriends);
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
-                                st.permissions = info.permissions.clone();
+                                st.permissions_known = info.permissions.is_some();
+                                st.permissions =
+                                    info.permissions.clone().unwrap_or_default();
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.sfu_hosts = s.sfu_hosts().to_vec();

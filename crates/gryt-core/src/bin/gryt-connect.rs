@@ -160,7 +160,15 @@ async fn main() {
             let info = s.info().expect("ready implies info");
             println!("ready    {} ({})", info.name, info.server_id);
             println!("  role         {}", if info.role.is_empty() { "none" } else { &info.role });
-            println!("  permissions  {}", if info.permissions.is_empty() { "none".into() } else { info.permissions.join(", ") });
+            println!(
+                "  permissions  {}",
+                match info.permissions.as_deref() {
+                    // A server that predates permissions sends no list.
+                    None => "not sent".to_string(),
+                    Some([]) => "none".to_string(),
+                    Some(list) => list.join(", "),
+                }
+            );
             if !info.permission_catalogue.is_empty() {
                 println!("  catalogue    {} known", info.permission_catalogue.len());
             }

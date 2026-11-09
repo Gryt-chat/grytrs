@@ -1,0 +1,300 @@
+//! `ServerSettingsModal.tsx`: the shell its tabs live in.
+//!
+//! `min(1320px, 100vw - 4rem)` by `min(860px, 100vh - 4rem)`. Sized rather
+//! than bounded: 1040x700 was chosen for a column of fields and then
+//! inherited by the role editor, which is a table of every role against
+//! every permission, so the widest thing in here decides the size.
+//!
+//! A 200px rail on the left, its headings at 12px bold `--gryt-muted` with
+//! `0 12px` and 12px above each one after the first, then the version lines
+//! in the code font at `12px 16px`. The page takes the rest.
+//!
+//! `useRoomForSettingsRail` swaps the rail for a picker below a width, which
+//! `narrow_layout.rs` already answers. The picker is `SettingsPicker` and has
+//! no row yet, so a narrow window keeps the rail here.
+//!
+//! Which tabs exist is `server_settings.rs` in Core. Every page inside them
+//! is its own row; this draws the shell, the rail and an empty page.
+
+use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+
+use gryt_core::server_settings as ss;
+
+use crate::{icons, theme as t, ui, Client, Shared};
+
+const RAIL: f32 = 200.0;
+
+fn glyph(value: &str) -> &'static str {
+    match value {
+        "overview" => icons::GEAR_FILL,
+        "invites" => icons::LINK_FILL,
+        "requests" => icons::HAND_WAVING_FILL,
+        "roles" => icons::USERS_THREE_FILL,
+        "role-editor" | "permission-templates" => icons::SHIELD_CHECK_FILL,
+        "emojis" => icons::SMILEY_WINK_FILL,
+        "reports" => icons::FLAG_FILL,
+        "bans" => icons::PROHIBIT_BOLD,
+        "audit" => icons::LIST_CHECKS_FILL,
+        "bots" => icons::ROBOT_FILL,
+        "webhooks" => icons::WEBHOOKS_LOGO_FILL,
+        "replace-user" => icons::ARROWS_LEFT_RIGHT_FILL,
+        _ => icons::HARD_DRIVES_FILL,
+    }
+}
+
+pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !view.server_settings_open {
+        return None;
+    }
+    // `known = Array.isArray(list)`: whether the server sent a list at all,
+    // which is not the same as sending an empty one.
+    let known = view.permissions_known;
+    let has = |p: &str| view.permissions.iter().any(|held| held == p);
+    // `hostedServerAt`: this machine running the server. No embedded server
+    // here, so nobody is hosted.
+    let hosted = false;
+
+    let w = ss::width(view.window_width() as f32);
+    // No height override, and the window is the one `restart.sh` opens.
+    let h = ss::height(832.0);
+
+    let mut card = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .w(px(w))
+        .h(px(h))
+        .p(px(20.0))
+        .rounded(px(t::RADIUS_POPUP))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .child(
+            div()
+                .text_size(px(18.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(ss::TITLE),
+        )
+        .child(
+            div()
+                .id("server-settings-close")
+                .absolute()
+                .top(px(8.0))
+                .right(px(8.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(28.0))
+                .rounded(px(t::RADIUS_CONTROL))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.close_server_settings();
+                        cx.notify();
+                    }),
+                ),
+        );
+
+    if !ss::can_manage(known, has, hosted) {
+        card = card.child(
+            div()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::MUTED))
+                .child(ss::NO_PERMISSIONS),
+        );
+    } else {
+        let tabs = ss::visible(known, has, hosted);
+        let open = ss::settle(&tabs, &view.server_settings_tab).copied();
+        card = card.child(
+            div()
+                .flex()
+                .gap_4()
+                .flex_1()
+                .min_h(px(0.0))
+                .min_w(px(0.0))
+                .child(rail(view, &tabs, open.map(|t| t.value), cx))
+                .child(page(known, open)),
+        );
+    }
+
+    Some(
+        div()
+            .id("server-settings-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x06070ab8))
+            .child(card)
+            .into_any_element(),
+    )
+}
+
+fn rail(
+    view: &Shared,
+    tabs: &[ss::Tab],
+    open: Option<&'static str>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let mut rail = div()
+        .id("server-settings-rail")
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap_1()
+        .w(px(RAIL))
+        .overflow_y_scroll();
+
+    for (i, (group, options)) in ss::groups(tabs).into_iter().enumerate() {
+        rail = rail
+            .child(
+                div()
+                    .px_3()
+                    .when(i > 0, |d| d.mt_3())
+                    .text_size(px(t::TEXT_XS))
+                    .font_family(t::FONT_BODY_BOLD)
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(t::MUTED))
+                    .child(group.label()),
+            )
+            .children(
+                options
+                    .into_iter()
+                    .map(|tab| {
+                        let active = open == Some(tab.value);
+                        div()
+                            .id(gpui::SharedString::from(format!("tab-{}", tab.value)))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .rounded(px(t::RADIUS_MD))
+                            .px_3()
+                            .py(px(6.0))
+                            .cursor_pointer()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
+                            .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
+                            .hover(|d| d.text_color(rgb(t::TEXT)))
+                            .child(icons::icon(
+                                glyph(tab.value),
+                                16.0,
+                                if active { t::TEXT } else { t::MUTED },
+                            ))
+                            .child(tab.label)
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.set_server_settings_tab(tab.value);
+                                    cx.notify();
+                                }),
+                            )
+                    })
+                    .collect::<Vec<_>>(),
+            );
+    }
+
+    // The version lines, in the code font under the rail.
+    rail.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_4()
+            .py_3()
+            .font_family(t::FONT_MONO)
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::MUTED))
+            .children(version_lines(view)),
+    )
+    .into_any_element()
+}
+
+/// One set of lines for both layouts. A server without a media worker is a
+/// normal deployment, so that line is absent rather than dashed — a
+/// permanent "—" would read as something being broken.
+fn version_lines(view: &Shared) -> Vec<AnyElement> {
+    let mut out = Vec::new();
+    if let Some(version) = view.version.as_deref().filter(|v| !v.is_empty()) {
+        out.push(
+            div()
+                .opacity(0.5)
+                .child(format!("Server v{version}"))
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+fn page(known: bool, open: Option<ss::Tab>) -> AnyElement {
+    let mut page = div()
+        .id("server-settings-page")
+        .flex()
+        .flex_col()
+        .gap_3()
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(0.0))
+        .overflow_y_scroll();
+
+    if !known {
+        page = page.child(
+            div()
+                .mb_3()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::MUTED))
+                .child(ss::LOADING_PERMISSIONS),
+        );
+    }
+    // Every page is its own row. The shell says which one it would draw
+    // rather than drawing a blank.
+    page.children(open.map(|tab| {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .flex_1()
+            .gap_2()
+            .child(icons::icon(glyph(tab.value), 24.0, t::NEUTRAL_10))
+            .child(
+                div()
+                    .text_size(px(t::TEXT_SM))
+                    .text_color(rgb(t::NEUTRAL_10))
+                    .child(format!("{} is its own row.", tab.label)),
+            )
+    }))
+    .into_any_element()
+}
+
+/// The rail swaps for `SettingsPicker` below this width. Its row has not
+/// landed, so the rail stays and this is here to be used when it does.
+#[allow(dead_code)]
+pub fn rail_fits(window_width: i64) -> bool {
+    gryt_core::narrow_layout::has_room_for_settings_rail(
+        window_width,
+        gryt_core::narrow_layout::SERVER_SETTINGS_CHROME,
+    )
+}
+
+/// The one button that opens it, for anywhere that wants one.
+#[allow(dead_code)]
+pub fn open_button(cx: &mut Context<Client>) -> AnyElement {
+    ui::button("open-server-settings", ui::Tone::Neutral, ui::Size::Small)
+        .flex_none()
+        .child(icons::icon(icons::GEAR_FILL, 14.0, t::TEXT))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.open_server_settings("overview");
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
