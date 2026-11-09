@@ -13,6 +13,7 @@ pub mod call_controls;
 pub mod challenge_host;
 pub mod channel_kind;
 pub mod channel_selection;
+pub mod chat_error;
 pub mod chat_view;
 pub mod confirm_phrase;
 pub mod connection;

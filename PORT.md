@@ -87,11 +87,18 @@ here, ahead of everything else, against the TSX.
       run under node, so dates parse the way V8 parses them. A member muted
       before signing in learns it from their own `server:clients` entry,
       found by socket id, as in Gryt. Kicking, banning, muting and
-      deafening someone get Gryt's quiet "Kicked." style toasts now. Not
-      done: a send the server refuses as muted doesn't set the mute yet,
-      since the port has no `chat:error` handling. And the composer still
-      takes typing while muted, the same as it does without permission to
-      post. Built and tested, not run yet.
+      deafening someone get Gryt's quiet "Kicked." style toasts now. A send
+      the server refuses as muted sets the mute too, through `chat:error`.
+      That's Gryt's `handleChatErrorEvent`, in Core as `chat_error.rs`. 199
+      steps from Gryt's own handler match. They run under node with fake
+      timers. A rate limit shows "Please wait 5 seconds..." in the composer
+      while its countdown runs. Its toast isn't shown twice in two seconds.
+      A contact refusal shows the server's words. Anything else shows the
+      server's message or "Something went wrong. Try again in a moment."
+      Gryt's retry queue has nothing to do here, since the port doesn't send
+      optimistically. The rate limit's hold on history fetches isn't ported.
+      Not done: the composer still takes typing while muted, the same as it
+      does without permission to post. Built and tested, not run yet.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets

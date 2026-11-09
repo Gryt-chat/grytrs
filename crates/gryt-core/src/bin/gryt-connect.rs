@@ -388,6 +388,10 @@ async fn main() {
             println!("deafen   {deafened}");
             true
         }
+        Event::ChatError(error) => {
+            println!("chat     error {error}");
+            true
+        }
         Event::ModerationDone(text) => {
             println!("moderate {text}");
             true

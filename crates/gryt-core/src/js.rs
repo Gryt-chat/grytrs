@@ -102,6 +102,14 @@ fn join_part(v: &Value) -> String {
     }
 }
 
+/// `String(value)` for anything JSON can hold.
+pub fn string(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        other => join_part(other),
+    }
+}
+
 /// `Number(value)` for anything JSON can hold. An array goes through its join.
 pub fn number(v: &Value) -> f64 {
     match v {
