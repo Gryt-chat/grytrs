@@ -356,6 +356,14 @@ async fn main() {
             println!("deleted  {}", d.message_id);
             true
         }
+        Event::MergeUser { from, to } => {
+            println!("merged   {from} into {to}");
+            true
+        }
+        Event::PurgeUser { gone } => {
+            println!("purged   {gone}");
+            true
+        }
         Event::Latency(ms) => {
             println!("latency  {ms} ms");
             true
