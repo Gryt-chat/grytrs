@@ -1946,7 +1946,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `presets.ts`: Gryt's 47 presets in its ten collections, with the data
       in `data/theme_presets.json`. Each one's link and CSS variables match
       Gryt's in both appearances, 94 cases. That's all of `@gryt/theme` in
-      Core.
+      Core. `theme/editor.rs` is the theme editor's logic from `@gryt/ui`:
+      the contrast report, generating a theme and repairing one, with the
+      labels the editor shows. `theme/share.rs` writes a theme out as code
+      or JSON and reads one back. Gryt's own code wrote 117 rows: 20
+      generated themes, the 47 presets and three broken links, each
+      checked, repaired and shared, plus 40 contrast fixes and 7 imports.
+      The Rust matches all of them. Contrast ratios are compared to ten
+      places, since JavaScriptCore's `pow` and the CRT's differ by an ulp on
+      some inputs.
       Not done: the pages, and the window itself. Its colours are still the
       constants in `theme.rs`, so picking a theme has nothing to change yet.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
