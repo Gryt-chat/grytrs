@@ -198,7 +198,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 div()
                     .absolute()
                     .left(open.at.x + px(2.0))
-                    .top(open.at.y + px(2.0))
+                    .top(open.at.y - px(crate::titlebar::HEIGHT) + px(2.0))
                     .flex()
                     .flex_col()
                     .min_w(px(176.0))
