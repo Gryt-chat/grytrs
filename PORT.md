@@ -1867,10 +1867,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `card_extras_fixtures.jsonl`: the five styles, 60 Surprise me cards
       from a seeded mulberry32, and 5 test banners. The Rust matches all of
       them. Surprise me draws its numbers in the same order, so a seed gives
-      the same card on both.
+      the same card on both. `card_pattern.rs` is `patternSvg.ts` and
+      `scatter.ts`: the SVG each pattern draws, as the CSS layers the card
+      puts over its banner. It reads the 306 tiles from
+      `data/card_tiles.json`. That's Gryt's `tiles.generated.ts` written out
+      as JSON, with pattern.monster's licence beside it. Gryt's own files
+      under bun wrote the 109 lines of `card_pattern_fixtures.jsonl`: 6
+      draws over the classic patterns, 7 tiles and 3 kinds of mark, plus 3
+      scatters and 4 seeds. The Rust gives the same strings for all of them.
       Not done: the page, the editor, presets, the banner, and drawing a
-      styled card. The member card doesn't read the style yet. Nor is
-      `patternSvg`, which draws the patterns themselves.
+      styled card. The member card doesn't read the style yet.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
