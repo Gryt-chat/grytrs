@@ -63,6 +63,11 @@ pub enum Event {
     /// A message whose text or reactions changed. Replace the one with this id.
     Edited(protocol::Message),
     Deleted(protocol::Deleted),
+    /// `chat:attachments`.
+    AttachmentsSettled(protocol::AttachmentsSettled),
+    /// `token:error` that a refresh can't fix, or with nothing to refresh with.
+    /// `message` is the server's, if it sent one.
+    TokenError { message: Option<String>, terminal: bool },
     /// `chat:merge_user`.
     MergeUser { from: String, to: String },
     /// `chat:purge_user`.
@@ -1273,6 +1278,26 @@ impl Session {
         }
     }
 
+    /// `token:error`: the access token is gone either way. Codes a refresh token
+    /// can't fix drop it too, since sending it back would loop forever.
+    fn on_token_error(&mut self, info: &Value) -> Vec<Action> {
+        const TERMINAL: [&str; 4] = ["refresh_token_invalid", "refresh_token_expired", "membership_required", "banned"];
+        self.access_token = None;
+        let error = info.get("error").and_then(Value::as_str).unwrap_or("");
+        let message = info.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from);
+        if TERMINAL.contains(&error) {
+            self.refresh_token = None;
+            return vec![Action::Event(Event::TokenError { message, terminal: true })];
+        }
+        match self.refresh_token.clone().filter(|t| !t.is_empty()) {
+            Some(t) => vec![Action::Send(socketio::encode_event(events::TOKEN_REFRESH, &[json!({ "refreshToken": t })]))],
+            None => {
+                self.refresh_token = None;
+                vec![Action::Event(Event::TokenError { message, terminal: false })]
+            }
+        }
+    }
+
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
         let first = data.into_iter().next().unwrap_or(Value::Null);
         match name {
@@ -1307,6 +1332,11 @@ impl Session {
                     )))],
                 }
             }
+            events::CHAT_ATTACHMENTS => match serde_json::from_value::<protocol::AttachmentsSettled>(first) {
+                Ok(a) if !a.conversation_id.is_empty() && !a.message_id.is_empty() => vec![Action::Event(Event::AttachmentsSettled(a))],
+                _ => Vec::new(),
+            },
+            events::TOKEN_ERROR => self.on_token_error(&first),
             events::CHAT_MERGE_USER => {
                 let id = |k: &str| first.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
                 match (id("from_server_user_id"), id("to_server_user_id")) {
@@ -2067,6 +2097,27 @@ mod tests {
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::RefreshToken) else { panic!("a frame") };
         assert_eq!(frame, r#"42["token:refresh",{"accessToken":"at"}]"#);
+    }
+
+    #[test]
+    fn a_token_error_refreshes_unless_it_cannot() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_frame(r#"42["token:error",{"error":"token_expired"}]"#);
+        assert!(matches!(&out[..], [Action::Send(f)] if f == r#"42["token:refresh",{"refreshToken":"rt"}]"#));
+        assert!(s.access_token().is_none());
+        let out = s.on_frame(r#"42["token:error",{"error":"banned","message":"You were banned."}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::TokenError { message: Some(m), terminal: true })] if m == "You were banned."));
+        let out = s.on_frame(r#"42["token:error",{"error":"token_expired","message":""}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::TokenError { message: None, terminal: false })]));
+    }
+
+    #[test]
+    fn settled_attachments_come_through() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["chat:attachments",{"conversation_id":"c","message_id":"m","enriched_attachments":[{"file_id":"f","processing":false}]}]"#);
+        assert!(matches!(&out[..], [Action::Event(Event::AttachmentsSettled(a))] if a.message_id == "m" && a.enriched_attachments.len() == 1));
+        assert!(s.on_frame(r#"42["chat:attachments",{"conversation_id":"c","message_id":"m"}]"#).is_empty());
     }
 
     #[test]
