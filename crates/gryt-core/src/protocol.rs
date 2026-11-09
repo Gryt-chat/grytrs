@@ -62,6 +62,7 @@ pub mod events {
     pub const USER_BLOCK: &str = "user:block";
     pub const USER_BLOCKED: &str = "user:blocked";
     pub const USER_UNBLOCKED: &str = "user:unblocked";
+    pub const USER_UNBLOCK: &str = "user:unblock";
     pub const REPORTS_LIST: &str = "reports:list";
     pub const REPORTS_RESOLVE: &str = "reports:resolve";
     pub const REPORTS_RESOLVED: &str = "reports:resolved";
