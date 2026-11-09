@@ -56,9 +56,19 @@ here, ahead of everything else, against the TSX.
       have their own ticked rows. Role colours are used as the server sends
       them, where Gryt adjusts them for contrast against the theme, and an
       event row's text is 16px where Gryt's sits in a `text-sm` span.
-- [ ] `MemberSidebar` again: role groups ("OWNER — 1"), owls with no ring,
-      names in role colours. The engine-state line at the bottom is the
-      port's own and goes behind the debug socket.
+- [x] `MemberSidebar` again. `groupMembersByRole` from `@gryt/core` is
+      `member_groups.rs` in Core: online people under their role, highest
+      rank first, then "Everyone else" (or "Members" when no role has
+      anyone), then Offline. Names sort case-blind, the way `localeCompare`
+      does at base sensitivity, except that accents still count. 2 tests.
+      Names take their role's colour, at 0.7 when offline. Only In Voice and
+      AFK get a status line now. The port printed "Online" or "Offline"
+      under every name.
+      The engine-state line is gone from the list, and `state` on the debug
+      socket reports it as `engine`.
+      Role colours are used as the server sends them. Gryt clamps their
+      lightness with `readableRoleColor` so they stay legible on the theme.
+      And the headings aren't sticky, since GPUI has no sticky positioning.
 - [ ] The server rail's server icons, as eggs from `@gryt/owl` when there's
       no picture, and your own avatar at the bottom, and
       `ServerHeader` showing the name only. The connection status line under

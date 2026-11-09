@@ -507,6 +507,9 @@ pub struct Shared {
     /// The identity prompts: the guest-claim question, key resets and who has
     /// been answered, and the 24-words dialog (inner `Some` once the words show).
     pub claim_ask: Option<(String, Option<i64>)>,
+    /// The voice engine's state, for the debug socket's `state`. The member
+    /// list used to print it, which Gryt's doesn't.
+    pub engine: &'static str,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -2301,6 +2304,12 @@ impl Client {
             // actually flowing, not when the seat was taken. A route
             // answering is what "live" means here.
             let live = self.real_voice && self.routed;
+            let engine = match self.voice_state() {
+                VoiceState::Flowing => "voice engine live",
+                VoiceState::Spawned => "engine idle, no route",
+                VoiceState::Synthetic => "halos simulated",
+            };
+            self.shared.lock().expect("ui state").engine = engine;
             let mut st = self.shared.lock().expect("ui state");
             // `peerConnectedSettles`: a route answering settles a call that
             // is on its way in, and nothing reports it twice.
@@ -7565,7 +7574,6 @@ fn settle_new_message(st: &mut Shared) {
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
-    voice: VoiceState,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     match panel {
@@ -7575,7 +7583,7 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
         }
-        None => members_pane(view, voice, cx).into_any_element(),
+        None => members_pane(view, cx).into_any_element(),
     }
 }
 
@@ -7852,19 +7860,24 @@ fn card_action(
 /// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
 /// There is deliberately no "Members — n" heading above the groups: GRYT-904
 /// took it out because it and a group heading were the same construct.
-fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>) -> impl IntoElement {
-    // Online first, then everyone else, which is what `groupMembersByRole`
-    // leaves once a server has no roles configured.
-    let mut online: Vec<Row> = Vec::new();
-    let mut offline: Vec<Row> = Vec::new();
-    for m in &view.members {
-        if m.presence == "offline" {
-            offline.push(m.clone());
-        } else {
-            online.push(m.clone());
-        }
-    }
-    let groups = [("Online", online), ("Offline", offline)];
+fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+    // `groupMembersByRole`: online people by role, highest rank first, then
+    // anyone whose role isn't known, then everyone offline.
+    let roles: Vec<gryt_core::member_groups::RoleInfo> = view
+        .roles
+        .iter()
+        .map(|r| gryt_core::member_groups::RoleInfo { id: &r.id, rank: r.rank, name: &r.name, color: r.color.as_deref() })
+        .collect();
+    let groups: Vec<(String, Vec<Row>)> = gryt_core::member_groups::group_by_role(
+        &view.members,
+        &roles,
+        |m: &Row| m.name.clone(),
+        |m: &Row| m.role.clone(),
+        |m: &Row| m.presence == "offline",
+    )
+    .into_iter()
+    .map(|g| (g.title, g.members))
+    .collect();
     // `UserSkeleton` while the list has not arrived. Four of them, which is
     // about what a small server fills the column with.
     let loading = view.members.is_empty() && !view.failed;
@@ -7919,34 +7932,7 @@ fn members_pane(view: &Shared, voice_state: VoiceState, cx: &mut Context<Client>
                 )
                 .children(server_plugins::panels(view)),
         )
-        .child(
-            // Not in the TSX: three states of the voice engine, which is the
-            // one thing this port has that the original does not need to say.
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .text_size(px(t::TEXT_2XS))
-                .text_color(rgb(t::MUTED))
-                .child(
-                    div()
-                        .size(px(6.0))
-                        .rounded(px(3.0))
-                        .bg(rgb(match voice_state {
-                            VoiceState::Flowing => t::SUCCESS_9,
-                            VoiceState::Spawned => t::SECONDARY_9,
-                            VoiceState::Synthetic => t::WARNING_9,
-                        })),
-                )
-                .child(match voice_state {
-                    VoiceState::Flowing => "voice engine live",
-                    VoiceState::Spawned => "engine idle, no route",
-                    VoiceState::Synthetic => "halos simulated",
-                }),
-        )
+
 }
 
 /// `MemberItem`: `flex items-center gap-2 w-full`, a 32px avatar, then the
@@ -7993,6 +7979,12 @@ fn activity_line(m: &Row) -> Option<gpui::AnyElement> {
     )
 }
 
+/// A role's `#rrggbb`, off the server's role list.
+fn role_colour(view: &Shared, role: &str) -> Option<u32> {
+    let hex = view.roles.iter().find(|r| r.id == role)?.color.clone()?;
+    u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()
+}
+
 fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let id = m.id.clone();
     let open = view.card.as_deref() == Some(m.id.as_str());
@@ -8031,16 +8023,25 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                         .items_baseline()
                         .gap(px(2.0))
                         .text_size(px(t::TEXT_SM))
-                        .text_color(rgb(t::TEXT))
-                        .child(m.name.clone())
+                        // The role's colour, dimmed to 0.7 rather than greyed
+                        // when offline, so it still reads as that role.
+                        .child(
+                            div()
+                                .text_color(rgb(role_colour(view, &m.role).unwrap_or(t::TEXT)))
+                                .when(m.presence == "offline", |d| d.opacity(0.7))
+                                .child(m.name.clone()),
+                        )
                         .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, t::TEXT_SM))),
                 )
-                .child(
+                // Only In Voice and AFK say anything. A column of "Online"
+                // under people who are all here says nothing.
+                .children(gryt_core::member_groups::status_line(&m.presence).map(|label| {
                     div()
                         .text_size(px(t::TEXT_XS))
+                        .line_height(px(t::TEXT_XS * 1.2))
                         .text_color(rgb(t::presence_colour(&m.presence)))
-                        .child(t::presence_label(&m.presence).to_string()),
-                )
+                        .child(label)
+                }))
                 // `MemberSidebar`: the activity line under the presence, with
                 // the game's own icon in front of it at 14px.
                 .children(activity_line(m)),
@@ -8509,7 +8510,7 @@ impl Render for Client {
                             cx,
                         ))
                         .into_any_element(),
-                    members_pane_or_panel(&view, panel, self.voice_state(), cx),
+                    members_pane_or_panel(&view, panel, cx),
                 ])
                 .collect(),
             })
