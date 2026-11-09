@@ -598,10 +598,28 @@ the size of the job is written down rather than discovered.
       tree still has an old copy of the array, which is the kind of confident
       wrong answer `findings/speaking-halo.md` is about. The disc uses this
       port's own per-person colour instead.
-- [ ] `VoiceGrip` — the drag handle on the call panel's edge.
-      `voice_grip.rs` already has every stop and the snap arithmetic, and
-      the panel's header button takes its click; what is missing is the
-      3px strip you can drag.
+- [x] `VoiceGrip` — the handle in the gap after the call panel. A 22×56
+      pill at radius 11 with its three dots, centred in the 16px gutter and
+      tucked to the edge at Full where there is no gutter. Dragging it moves
+      the panel live and lands on the nearest stop on release, with every
+      stop drawn as a rule and a label while the drag is going, the one you
+      would land on lit.
+      `stop_marks` and `step` went into `voice_grip.rs` with tests; the
+      stops and the snapping were already there.
+      GPUI has no pointer capture, so this is `on_drag` to start and
+      `on_drag_move` on the window root — which GPUI's own docs name as the
+      way to build a resize handle, since the pointer leaves the 22px pill
+      the moment it moves. The arrow keys are `alt-left` and `alt-right`
+      rather than plain arrows: nothing in this window takes keyboard focus
+      yet, so they are window-wide and have to stay out of the composer's
+      way.
+      Checked with `grip drag 500`, `grip release`, `grip narrower` and
+      `grip wider` on the debug socket: the marks lit Preset 2, the release
+      landed on it, and the steps walked to Preset 1 and on to Full.
+      It also found a geometry bug of this port's own: `ROOM` was the
+      window's width less the columns, forgetting the root's own `p-4` and
+      two of the three `gap-4` gutters, so the middle was 24px wider than it
+      is. Both it and `MIDDLE_LEFT` are walked across the row now.
 - [ ] `VoiceSheetButton` — the floating phone button that opens the call in
       a `MobileSheet`. Waits on `MobileSheet`, in the shell section.
 - [ ] `controls` — `packages/webRTC`'s call bar. Most of it is drawn

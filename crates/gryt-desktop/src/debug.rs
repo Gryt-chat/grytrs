@@ -39,6 +39,7 @@ pub enum Request {
     Fake(String),
     Alone(String),
     Grip,
+    GripAt(String),
     Tiles(String),
     Ring(String),
     Bubble(String),
@@ -166,6 +167,7 @@ fn snapshot(st: &Shared) -> Value {
         })).collect::<Vec<_>>(),
         "hidden": st.hidden.keys().cloned().collect::<Vec<_>>(),
         "voiceStop": format!("{:?}", st.voice_stop),
+        "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
         "tileOrder": st.tile_order,
         "ringing": st.ringing.as_ref().map(|r| r.from_nickname.clone()),
@@ -345,7 +347,11 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // alone <seconds>: what the SFU says its call-alone timeout is
         "alone" => send(Request::Alone(rest.trim().into())),
         // grip: the call panel's next stop
-        "grip" => send(Request::Grip),
+        "grip" => match rest.trim() {
+            "" => send(Request::Grip),
+            // grip wider | narrower | drag <x> | release
+            other => send(Request::GripAt(other.into())),
+        },
         // tiles bento|meet: voiceTileLayout, which is bento out of the box
         "tiles" => send(Request::Tiles(rest.trim().into())),
         // ring <nickname> [title] | ring off: an incoming call card

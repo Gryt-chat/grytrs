@@ -120,6 +120,40 @@ pub fn drag_width(x: i64, room: i64) -> i64 {
     x.clamp(0, room)
 }
 
+/// Where a stop puts the grip, and what the label over it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub stop: Stop,
+    /// Pixels from the left of the middle area.
+    pub x: i64,
+    pub label: &'static str,
+}
+
+/// `stopMarks`: the stops a drag can land on. Hidden and Full are always
+/// there; the two presets only when the room has any.
+pub fn stop_marks(room: i64) -> Vec<Mark> {
+    let mut out = vec![Mark { stop: Stop::Hidden, x: 0, label: "Hidden" }];
+    if let Some((one, two)) = presets(room) {
+        out.push(Mark { stop: Stop::At(one), x: one, label: "Preset 1" });
+        out.push(Mark { stop: Stop::Preset2, x: two, label: "Preset 2" });
+    }
+    out.push(Mark { stop: Stop::Full, x: room, label: "Full" });
+    out
+}
+
+/// The arrow keys: one mark along, clamped at each end. A width that is not
+/// itself a stop is read as the nearest one first, so the step is from where
+/// it looks rather than from where it is.
+pub fn step(marks: &[Mark], stop: Stop, by: i64, room: i64) -> Option<Stop> {
+    let from = match stop {
+        Stop::At(px) => dragged_stop(px, room),
+        other => other,
+    };
+    let at = marks.iter().position(|m| m.stop == from)? as i64;
+    let next = (at + by).clamp(0, marks.len() as i64 - 1) as usize;
+    marks.get(next).map(|m| m.stop)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +180,41 @@ mod tests {
     #[test]
     fn the_panel_opens_at_preset_one() {
         assert_eq!(Stop::default(), Stop::At(PRESET_1));
+    }
+
+    #[test]
+    fn a_wide_middle_has_four_marks_in_order() {
+        let marks = stop_marks(WIDE);
+        assert_eq!(
+            marks.iter().map(|m| m.label).collect::<Vec<_>>(),
+            vec!["Hidden", "Preset 1", "Preset 2", "Full"]
+        );
+        assert_eq!(marks.iter().map(|m| m.x).collect::<Vec<_>>(), vec![0, 352, 742, WIDE]);
+    }
+
+    #[test]
+    fn a_narrow_middle_has_only_the_two_ends() {
+        let marks = stop_marks(600);
+        assert_eq!(marks.iter().map(|m| m.label).collect::<Vec<_>>(), vec!["Hidden", "Full"]);
+    }
+
+    #[test]
+    fn an_arrow_key_walks_one_mark_and_stops_at_each_end() {
+        let marks = stop_marks(WIDE);
+        assert_eq!(step(&marks, Stop::Hidden, -1, WIDE), Some(Stop::Hidden));
+        assert_eq!(step(&marks, Stop::Hidden, 1, WIDE), Some(Stop::At(352)));
+        assert_eq!(step(&marks, Stop::At(352), 1, WIDE), Some(Stop::Preset2));
+        assert_eq!(step(&marks, Stop::Preset2, 1, WIDE), Some(Stop::Full));
+        assert_eq!(step(&marks, Stop::Full, 1, WIDE), Some(Stop::Full));
+    }
+
+    #[test]
+    fn a_dragged_width_steps_from_the_mark_it_looks_like() {
+        // 700 is nearest Preset 2, so one step right is Full rather than
+        // whatever an exact-match search would have failed to find.
+        let marks = stop_marks(WIDE);
+        assert_eq!(step(&marks, Stop::At(700), 1, WIDE), Some(Stop::Full));
+        assert_eq!(step(&marks, Stop::At(700), -1, WIDE), Some(Stop::At(352)));
     }
 
     #[test]
