@@ -947,9 +947,42 @@ fn bar_button(
 /// items-baseline`, `3px 6px` with 4 above, a 13px glyph centred in a 51px
 /// column so it lines up with where an avatar would be, and the text at 14px
 /// in `--gryt-neutral-11` with the time beside it at 0.75 opacity.
+/// `COMPACT_TIME_WIDTH`: 8.5ch of Atkinson Hyperlegible Next at 11px,
+/// measured on app.gryt.chat in en-US.
+const COMPACT_TIME_W: f32 = 60.578125;
+
+/// The compact row's time: `toLocaleTimeString` with a two-digit hour and
+/// minute, in en-US like the rest of this port's times.
+fn compact_time(m: &Message) -> AnyElement {
+    let text = m
+        .created_at_ms()
+        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
+        .map(|d| chrono::DateTime::<chrono::Local>::from(d).format("%I:%M %p").to_string())
+        .unwrap_or_default();
+    div().flex_none().w(px(COMPACT_TIME_W)).text_right().text_size(px(11.0)).text_color(rgb(t::NEUTRAL_9)).child(text).into_any_element()
+}
+
 fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
     // The server writes "X joined" and "X left"; the glyph follows the verb.
     let left = m.body().contains(" left");
+    let glyph = if left { icons::DOOR_OPEN_BOLD } else { icons::SIGN_IN_BOLD };
+    // Compact: the time in the messages' column and the icon where their
+    // names start, so the line sits on the same grid.
+    if crate::message_style::style() == gryt_core::message_style::Style::Compact {
+        return div()
+            .id(ix)
+            .flex()
+            .items_baseline()
+            .gap(px(8.0))
+            .w_full()
+            .py(px(4.0))
+            .text_size(px(t::TEXT_SM))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(compact_time(m))
+            .child(div().flex_none().relative().top(px(2.0)).child(icons::icon(glyph, 13.0, t::NEUTRAL_9)))
+            .child(div().flex().flex_col().min_w(px(0.0)).children(text))
+            .into_any_element();
+    }
     div()
         .id(ix)
         .flex()
@@ -2693,6 +2726,11 @@ fn row_inner(
                 .then(|| picker(&m.message_id, view, search, cx)),
         );
 
+    let compact = crate::message_style::style() == gryt_core::message_style::Style::Compact;
+    let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
+    let has_text = !m.body().trim().is_empty();
+    // One element, drawn by whichever layout is on.
+    let mut content = Some(content);
     // The column beside the avatar, or the whole row on a continuation.
     let column = div()
         .flex()
@@ -2700,8 +2738,32 @@ fn row_inner(
         .items_start()
         .flex_1()
         .min_w(px(0.0))
-        .children(name_line)
-        .child(content);
+        .children(name_line.filter(|_| !compact))
+        .children(if compact { None } else { content.take() });
+
+    // Compact: time in a column so times scan down one line, then the name,
+    // then the message, on the text's baseline or the top when there's none.
+    let compact_row = compact.then(|| {
+        div()
+            .flex()
+            .w_full()
+            .gap(px(8.0))
+            .mt(px(if first_in_group { 6.0 } else { 0.0 }))
+            .when(has_text, |d| d.items_baseline())
+            .when(!has_text, |d| d.items_start())
+            .child(compact_time(&m))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(t::TEXT_SM))
+                    .font_family(t::FONT_BODY_BOLD)
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(name_colour))
+                    .child(m.who().to_string()),
+            )
+            .children(m.sender_is_bot.then(bot_tag))
+            .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
+    });
 
     let hovered = div()
         .flex()
@@ -2713,6 +2775,7 @@ fn row_inner(
                 .gap_3()
                 .items_start()
                 .w_full()
+                .when(compact, |d| d.hidden())
                 .child(if first_in_group {
                     avatar(&m, view, 51.0)
                 } else {
@@ -2721,7 +2784,8 @@ fn row_inner(
                     div().flex_none().w(px(51.0)).into_any_element()
                 })
                 .child(column),
-        );
+        )
+        .children(compact_row);
 
     let menu_for = m.message_id.clone();
     div()
@@ -2731,7 +2795,7 @@ fn row_inner(
         .flex_col()
         .w_full()
         .pr(px(14.0))
-        .mt(px(if first_in_group { 12.0 } else { 0.0 }))
+        .mt(px(if first_in_group && !compact { 12.0 } else { 0.0 }))
         .child(hovered)
         // `ContextMenu.Trigger` around the row. A picture inside stops the
         // event first and adds its own half, the way `media && e.stopPropagation()`
