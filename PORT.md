@@ -1954,7 +1954,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       checked, repaired and shared, plus 40 contrast fixes and 7 imports.
       The Rust matches all of them. Contrast ratios are compared to ten
       places, since JavaScriptCore's `pow` and the CRT's differ by an ulp on
-      some inputs.
+      some inputs. `theme/fonts.rs` is the editor's font list.
+      `theme/saved.rs` is the client's `useCustomThemes`: the saved list,
+      its storage, and which theme is in use. Gryt's own hook ran under bun
+      with stand-ins for React and `localStorage` and gave 30 rows. The
+      Rust matches all of them. That includes a bug in `@gryt/theme`. A
+      theme with `lightHue: null` comes back from storage or a link with
+      Gryt's violet light hues, so a saved Ember is violet in light mode. 39
+      of the 47 presets have a null `lightHue`. The port keeps the bug,
+      since the fix belongs in `@gryt/theme`.
       Not done: the pages, and the window itself. Its colours are still the
       constants in `theme.rs`, so picking a theme has nothing to change yet.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
