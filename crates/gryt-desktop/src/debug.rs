@@ -67,6 +67,7 @@ pub enum Request {
     Plugins(String),
     Discord(String),
     Identity(String),
+    Game(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -554,6 +555,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // identity claim [never] | reset [elsewhere] | words [shown] | off: the
         // guest-claim question, a key reset, and the 24-words dialog
         "identity" => send(Request::Identity(rest.trim().into())),
+        // game <app id> [name] | game off: GameDetectPrompt, as if the scan saw it
+        "game" => send(Request::Game(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

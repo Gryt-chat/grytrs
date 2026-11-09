@@ -285,8 +285,16 @@ here, ahead of everything else, against the TSX.
       server cannot hand over a script. Two gaps: the clock is read per frame
       rather than on a one-second timer, which is the same thing while the
       window draws; and the icon slot stays empty for the AVIF reason above.
-- [ ] `gameDetectPrompt` — the "we saw you playing X, share it?" prompt.
-      Needs the desktop app's own process scan, which this POC has none of.
+- [x] `gameDetectPrompt` as `game_detect.rs` in Core and a card in the
+      toast stack: the game's icon, "Show Factorio on your card?", the line
+      under it, and Wrong game?, Not this one and Show it. Wrong game? also
+      opens the feedback form with "Gryt thought I was playing Factorio
+      (427520), but it's actually: " in it. 1 test.
+      `node scripts/gq.mjs game <app id> [name]` stands in for the scan.
+      Blocked in part. The port has no process scan, and an answer isn't
+      stored or shown on the card yet. Game icons are AVIF from the
+      rich-presence mirror, so they don't draw, which is the AVIF gap
+      `MessageAttachment` already has.
 - [x] `ChatEditorBar` — the reply and editing banners over the composer.
       This port had invented them: the real ones are `6px 12px` on
       `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and

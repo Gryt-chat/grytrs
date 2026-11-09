@@ -90,7 +90,7 @@ const MAX_W: f32 = 350.0;
 /// The stack, bottom right, over every dialog and menu. Only the incoming
 /// call card is drawn after it.
 pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if view.toasts.is_empty() {
+    if view.toasts.is_empty() && view.game_prompts.is_empty() {
         return None;
     }
     Some(
@@ -102,6 +102,7 @@ pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_col()
             .items_end()
             .gap_2()
+            .children(view.game_prompts.iter().map(|(id, name)| game_prompt(id, name.as_deref(), cx)))
             .children(view.toasts.iter().map(|toast| one(toast, cx)))
             .into_any_element(),
     )
@@ -153,6 +154,79 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
         );
     }
     card.into_any_element()
+}
+
+/// `GameDetectPrompt`: a toast that stays until it's answered. The icon is
+/// the game's when this client has it, from the same mirror the card uses.
+fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::game_detect as gd;
+    let game = gd::name(name).to_string();
+    let icon = gryt_core::activity::game_icon_url(Some(id)).and_then(|url| crate::images::cache().get(&url));
+    let button = |key: &str, tone: ui::Tone, label: &'static str| {
+        ui::button(gpui::SharedString::from(format!("game-{key}-{id}")), tone, ui::Size::XSmall).flex_none().child(label)
+    };
+    let (show_id, hide_id, wrong_id, wrong_name) = (id.to_string(), id.to_string(), id.to_string(), game.clone());
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w(px(MAX_W))
+        .px(px(10.0))
+        .py_2()
+        .rounded(px(8.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .text_color(rgb(t::TEXT))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(t::TEXT_SM))
+                .font_family(t::FONT_BODY_MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .children(icon.map(|image| gpui::img(image).flex_none().size(px(20.0)).rounded(px(4.0))))
+                .child(gd::title(&game)),
+        )
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .line_height(px(t::TEXT_XS * 1.5))
+                .text_color(rgb(t::MUTED))
+                .child(gd::BODY),
+        )
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(button("wrong", ui::Tone::Ghost, gd::WRONG).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.answer_game(&wrong_id);
+                        let draft = gd::wrong_draft(&wrong_name, &wrong_id);
+                        this.open_bug_report(gryt_core::bug_report::Kind::Feedback, &draft, window, cx);
+                        cx.notify();
+                    }),
+                ))
+                .child(button("hide", ui::Tone::Ghost, gd::NOT_THIS).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.answer_game(&hide_id);
+                        cx.notify();
+                    }),
+                ))
+                .child(button("show", ui::Tone::Primary, gd::SHOW).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.answer_game(&show_id);
+                        cx.notify();
+                    }),
+                )),
+        )
+        .into_any_element()
 }
 
 fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
