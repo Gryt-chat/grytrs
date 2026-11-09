@@ -47,6 +47,8 @@ pub enum Request {
     Sheet(String),
     ServerMute(String),
     Width(String),
+    VoiceFail(String),
+    VoiceState(String),
     Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
@@ -172,6 +174,8 @@ fn snapshot(st: &Shared) -> Value {
         "voiceStop": format!("{:?}", st.voice_stop),
         "voiceSheet": st.voice_sheet,
         "windowWidth": st.window_width(),
+        "voiceState": format!("{:?}", st.voice_state),
+        "everConnected": st.voice_life.ever_connected(),
         "gripTarget": st.grip_target.map(|t| format!("{t:?}")),
         "tileLayout": format!("{:?}", st.tile_layout),
         "tileOrder": st.tile_order,
@@ -371,6 +375,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "servermute" => send(Request::ServerMute(rest.trim().into())),
         // width <px> | width off: what narrow_layout is asked about
         "width" => send(Request::Width(rest.trim().into())),
+        // voicefail <error> | voicefail reconnect-failed: how a call ended
+        "voicefail" => send(Request::VoiceFail(rest.trim().into())),
+        // voicestate connecting|connected|reconnecting|failed|disconnected
+        "voicestate" => send(Request::VoiceState(rest.trim().into())),
         // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse
