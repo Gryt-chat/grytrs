@@ -4,6 +4,7 @@
 use super::motion::{DURATIONS, SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
 use super::oklch::{alpha_scale, hue_scale, hue_scale_light, neutral_scale, neutral_scale_light, Anchors};
 use crate::card_colour::to_fixed;
+use crate::js::number_to_string;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -99,23 +100,8 @@ pub struct ThemeOptions {
     pub motion: Option<Motion>,
 }
 
-/// A number as JavaScript's `String()` prints it.
-pub fn js_number(v: f64) -> String {
-    if v == 0.0 {
-        return "0".into();
-    }
-    if v.abs() < 1e-6 || v.abs() >= 1e21 {
-        let s = format!("{v:e}");
-        return match s.split_once('e') {
-            Some((m, e)) if !e.starts_with('-') => format!("{m}e+{e}"),
-            _ => s,
-        };
-    }
-    format!("{v}")
-}
-
 fn linear_fn(samples: &[f64]) -> String {
-    let parts: Vec<String> = samples.iter().map(|n| js_number(to_fixed(*n, 4).parse().unwrap_or(*n))).collect();
+    let parts: Vec<String> = samples.iter().map(|n| number_to_string(to_fixed(*n, 4).parse().unwrap_or(*n))).collect();
     format!("linear({})", parts.join(", "))
 }
 
@@ -189,12 +175,12 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     if let Some(m) = o.motion {
         if m.scale != 1.0 {
             for (name, ms) in DURATIONS {
-                vars.insert(format!("--gryt-dur-{}", kebab(name)), format!("{}ms", js_number((ms * m.scale + 0.5).floor())));
+                vars.insert(format!("--gryt-dur-{}", kebab(name)), format!("{}ms", number_to_string((ms * m.scale + 0.5).floor())));
             }
         }
         let (spring, tight) = match m.curve {
             Curve::Bezier(b) => {
-                let f = format!("cubic-bezier({})", b.map(js_number).join(", "));
+                let f = format!("cubic-bezier({})", b.map(number_to_string).join(", "));
                 (f.clone(), f)
             }
             Curve::Smooth => (linear_fn(&SPRING_TIGHT_SAMPLES), linear_fn(&SPRING_TIGHT_SAMPLES)),
@@ -221,7 +207,7 @@ pub fn create_gryt_theme(o: &ThemeOptions) -> BTreeMap<String, String> {
     ] {
         both(&kebab(key), c(key));
     }
-    let px = |v: f64| format!("{}px", js_number(v));
+    let px = |v: f64| format!("{}px", number_to_string(v));
     for key in ["sm", "md", "lg", "xl", "full"] {
         vars.insert(format!("--gryt-radius-{key}"), px(radius[key]));
     }

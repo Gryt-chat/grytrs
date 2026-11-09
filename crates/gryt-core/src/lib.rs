@@ -57,6 +57,7 @@ pub mod invite_dialog;
 pub mod message_style;
 pub mod lan_discovery;
 pub mod invites;
+pub mod js;
 pub mod links;
 pub mod mark_read;
 pub mod member_facts;
