@@ -1827,9 +1827,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
       jumps to where it lands and a drag follows the pointer. The page has
-      Chat font size, 10 to 24 with a preview line in that size, and
-      Standalone emoji size, 12 to 96 in steps of 4 with a 😀 preview. Both
-      reach the chat. Messages are set in the chat font size, with headings
+      two sliders. Chat font size goes from 10 to 24, with a preview line in
+      that size. Standalone emoji size goes from 12 to 96 in steps of 4,
+      with a 😀 preview. Both reach the chat. Messages are set in the chat font size, with headings
       at 1.4, 1.2 and 1.1 times it and code at 0.85, as Gryt's ems are. A
       message that's only emoji is drawn at the emoji size, line height
       1.25, the way `.emoji-only` does. `is_emoji_only` has 1 test.
@@ -1837,9 +1837,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       page and the chat at 20px.
       Not done: UI scale, since the port draws in fixed pixels rather than
       rems. The slider stops following a drag once the pointer leaves it.
-      `is_emoji_only` asks the port's emoji catalogue, where Gryt tests
-      `\p{Extended_Pictographic}`, so a glyph the catalogue lacks doesn't
-      count. Both sizes live in memory. No emoji-only message was on the
+      `is_emoji_only` asks the port's emoji catalogue. Gryt tests
+      `\p{Extended_Pictographic}` instead. A glyph the catalogue lacks
+      doesn't count here. Both sizes live in memory. No emoji-only message was on the
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`, `messageStyleSettings`,
