@@ -1,7 +1,7 @@
 # What sits over what
 
 The client's `style.css` keeps one z-index scale, because `@gryt/ui` sets
-none: its Dialog and Drawer portal to `body` and win on DOM order, and that
+none. Its Dialog and Drawer portal to `body` and win on DOM order, which
 loses to anything with a positive z-index (GRYT-188).
 
 ```css
@@ -17,7 +17,7 @@ loses to anything with a positive z-index (GRYT-188).
 --gryt-z-splash: 90;  /* auth loading overlay */
 ```
 
-The lightbox has no token. It's a bare `z-50`, and the theme editor carried
+The lightbox has no token. It's a bare `z-50`. The theme editor carried
 the same `z-50` until GRYT-785, so every Select inside it opened behind it.
 
 ## Toasts sit over dialogs
@@ -35,12 +35,12 @@ The call capsule sets no z-index at all, so a toast covers it.
 ## The port had it the other way round
 
 GPUI paints later children over earlier ones, so order in `render` is the
-whole z-index. The toast stack was mounted before the menus and dialogs,
-under a comment saying `main.tsx` puts those above it. That was wrong, and
-every toast fired from inside the settings dialog was hidden under it: the
+whole z-index. The port mounted the toast stack before the menus and dialogs,
+under a comment saying `main.tsx` puts those above it. That was wrong. Every
+toast fired from inside the settings dialog drew under it: the
 webhook, invite and bot toasts, and the server's own refusals.
 
 It's now the second-last child, with the incoming call card last. The
 lightbox is still drawn before the dialogs, where `z-50` says it should be
-over them. A lightbox can't be opened while a dialog covers the chat, so
-that one is left as it is.
+over them. Nobody can open a lightbox while a dialog covers the chat, so
+that one stays as it is.
