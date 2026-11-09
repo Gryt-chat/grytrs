@@ -32,6 +32,7 @@ pub mod forum_tags;
 pub mod hidden;
 pub mod http;
 pub mod identity;
+pub mod invites;
 pub mod links;
 pub mod mark_read;
 pub mod member_facts;

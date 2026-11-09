@@ -47,6 +47,15 @@ pub mod events {
     pub const SERVER_JOIN_REQUESTS: &str = "server:joinRequests";
     pub const SERVER_JOIN_REQUESTS_DECIDE: &str = "server:joinRequests:decide";
     pub const SERVER_JOIN_REQUEST_DECIDED: &str = "server:joinRequest:decided";
+    pub const SERVER_INVITES_LIST: &str = "server:invites:list";
+    pub const SERVER_INVITES: &str = "server:invites";
+    pub const SERVER_INVITES_CREATE: &str = "server:invites:create";
+    pub const SERVER_INVITE_CREATED: &str = "server:invite:created";
+    pub const SERVER_INVITES_REVOKE: &str = "server:invites:revoke";
+    pub const SERVER_INVITE_REVOKED: &str = "server:invite:revoked";
+    /// Every role, with whether an invite may hand it out.
+    pub const SERVER_ROLE_DEFINITIONS_LIST: &str = "server:roles:definitions:list";
+    pub const SERVER_ROLE_DEFINITIONS: &str = "server:roles:definitions";
     pub const SERVER_BOTS_LIST: &str = "server:bots:list";
     pub const SERVER_BOTS: &str = "server:bots";
     pub const SERVER_BOTS_POLICY_SET: &str = "server:bots:policy:set";

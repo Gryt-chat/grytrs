@@ -18,6 +18,7 @@ mod bots;
 mod chat;
 mod composer;
 mod icons;
+mod invites;
 mod incoming_call;
 mod ui;
 mod voice_grip;
@@ -427,6 +428,11 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `ServerInvitesTab`: the list, what the form holds, and the roles an
+    /// invite may hand out as id and name.
+    pub invites: Vec<gryt_core::invites::Invite>,
+    pub invite_draft: gryt_core::invites::Draft,
+    pub invite_roles: Vec<(String, String)>,
     /// `ServerWebhooksTab`, over HTTP rather than the socket. Newest
     /// first, because a create goes on the front.
     pub webhooks: Vec<gryt_core::webhooks::Webhook>,
@@ -1090,6 +1096,38 @@ impl Client {
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Invite(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let tail = |ws: &[&str]| ws.join(" ");
+                    match words[..] {
+                        ["create"] => self.create_invite(),
+                        ["infinite"] => self.toggle_infinite_uses(),
+                        ["revoke", code] => self.revoke_invite(code),
+                        ["copy", code] => self.copy_invite(code, cx),
+                        ["open", on] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.overview.join = if on == "on" {
+                                gryt_core::server_overview::JoinPolicy::Open
+                            } else {
+                                gryt_core::server_overview::JoinPolicy::Invite
+                            };
+                        }
+                        [field, ref value @ ..] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            let d = &mut st.invite_draft;
+                            let v = tail(value);
+                            match field {
+                                "max" => d.max_uses = v,
+                                "hours" => d.expires_in_hours = v,
+                                "code" => d.custom_code = gryt_core::invites::filter_code_input(&v),
+                                "note" => d.note = v,
+                                "role" => d.grants_role = v,
+                                other => println!("invite unknown: {other}"),
+                            }
+                        }
+                        _ => println!("invite usage: max|hours|code|note|role <v>|infinite|create|revoke|copy|open"),
+                    }
+                }
                 R::Hook(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     match words[..] {
@@ -2821,6 +2859,10 @@ impl Client {
             "audit" => send(self, Command::ListAudit),
             "requests" => send(self, Command::ListJoinRequests),
             "bots" => send(self, Command::ListBots),
+            "invites" => {
+                send(self, Command::ListRoleDefinitions);
+                send(self, Command::ListInvites);
+            }
             "webhooks" => self.refresh_webhooks(cx),
             _ => {}
         }
@@ -3174,6 +3216,88 @@ impl Client {
             &mut st,
             toasts::line("bot-copied", gryt_core::bots::COPIED, toasts::Tone::Good, now_ms()),
         );
+    }
+
+    /// The guard every invite emit runs, toasting rather than sending into
+    /// a dead socket. True when it may go.
+    fn invite_guard(&self) -> bool {
+        let mut st = self.shared.lock().expect("ui state");
+        let token = st.token.clone();
+        match gryt_core::moderation::refusal(!st.failed, Some(token.as_str())) {
+            None => true,
+            Some(refused) => {
+                toasts::push(
+                    &mut st,
+                    toasts::line("invites", refused.text(), toasts::Tone::Bad, now_ms()),
+                );
+                false
+            }
+        }
+    }
+
+    pub fn refresh_invites(&self) {
+        if self.invite_guard() {
+            let _ = self.commands.send(Command::ListInvites);
+        }
+    }
+
+    pub fn create_invite(&self) {
+        if !self.invite_guard() {
+            return;
+        }
+        let payload = {
+            let st = self.shared.lock().expect("ui state");
+            gryt_core::invites::create_payload(&st.invite_draft)
+        };
+        let _ = self.commands.send(Command::CreateInvite(payload));
+    }
+
+    pub fn revoke_invite(&self, code: &str) {
+        if self.invite_guard() {
+            let _ = self.commands.send(Command::RevokeInvite(code.to_string()));
+        }
+    }
+
+    pub fn toggle_infinite_uses(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.invite_draft.infinite = !st.invite_draft.infinite;
+    }
+
+    /// GRYT-135. Connected over 127.0.0.1 with nothing better known, a link
+    /// would point whoever opens it at their own machine, so it refuses.
+    /// This POC runs no server of its own, so there is no advertisement.
+    pub fn copy_invite(&self, code: &str, cx: &mut Context<Self>) {
+        use gryt_core::invites as inv;
+        let host = self.shared.lock().expect("ui state").host.clone();
+        match inv::copy(&host, None, code) {
+            inv::Copy::Link { url, toast } => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+                let mut st = self.shared.lock().expect("ui state");
+                toasts::push(&mut st, toasts::line("invite-copy", toast, toasts::Tone::Good, now_ms()));
+            }
+            inv::Copy::Refused => {
+                let now = now_ms();
+                let mut st = self.shared.lock().expect("ui state");
+                let mut wrong = toasts::line("invite-unreachable", inv::UNREACHABLE, toasts::Tone::Bad, now);
+                wrong.until = now + inv::UNREACHABLE_MS;
+                let mut fix = toasts::line("invite-unreachable-fix", inv::UNREACHABLE_FIX, toasts::Tone::Plain, now);
+                fix.until = now + inv::UNREACHABLE_FIX_MS;
+                fix.stacked = true;
+                toasts::push(&mut st, wrong);
+                toasts::push(&mut st, fix);
+            }
+        }
+    }
+
+    /// The code-less link on an open server.
+    pub fn copy_open_link(&self, cx: &mut Context<Self>) {
+        use gryt_core::invites as inv;
+        let host = self.shared.lock().expect("ui state").host.clone();
+        if let inv::OpenLink::Ok(url) = inv::open_server_link(&host, None) {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(&mut st, toasts::line("invite-copy", inv::COPIED, toasts::Tone::Good, now_ms()));
+        }
     }
 
     /// The emoji tab's text fields, for whichever place mounts it.
@@ -7825,6 +7949,27 @@ fn spawn_session(
                         }
                         Event::Clients(clients) => {
                             st.clients = clients;
+                        }
+                        Event::Invites(list) => {
+                            st.invites = list;
+                        }
+                        Event::InviteCreated(invite) => {
+                            gryt_core::invites::add_created(&mut st.invites, invite);
+                            toasts::push(
+                                &mut st,
+                                toasts::line(
+                                    "invites",
+                                    gryt_core::invites::CREATED,
+                                    toasts::Tone::Good,
+                                    now_ms(),
+                                ),
+                            );
+                        }
+                        Event::InviteRevoked { code, revoked } => {
+                            gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
+                        }
+                        Event::RoleDefinitions(defs) => {
+                            st.invite_roles = gryt_core::invites::grantable(&defs);
                         }
                         Event::Bots { bots, policy } => {
                             // Seeded once per registration: a refresh

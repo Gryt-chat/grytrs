@@ -496,6 +496,22 @@ async fn main() {
             }
             true
         }
+        Event::Invites(list) => {
+            println!("invites  {}", list.len());
+            true
+        }
+        Event::InviteCreated(invite) => {
+            println!("invite   {} created", invite.code);
+            true
+        }
+        Event::InviteRevoked { code, revoked } => {
+            println!("invite   {code} revoked={revoked}");
+            true
+        }
+        Event::RoleDefinitions(defs) => {
+            println!("roles    {} definitions", defs.len());
+            true
+        }
         Event::Bots { bots, policy } => {
             println!("bots     {} (policy {})", bots.len(), policy.as_str());
             true
