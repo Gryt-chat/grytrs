@@ -46,8 +46,14 @@ the size of the job is written down rather than discovered.
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
 - [x] `EmojiText` — a shortcode becomes its glyph, through gemoji's own alias map
-- [ ] `EmojiList`, `EmojiAutocomplete`, and custom and server emoji, which are
-      images rather than glyphs and need the emoji protocol first
+- [x] `EmojiAutocomplete` — and `emojiQuery.ts`, which mobile's `queryAt`
+      matches. Up, down, Enter, Tab and Escape, driven from the debug socket
+      with `type` and `suggest`.
+- [ ] custom and server emoji — images at `/api/emojis/img/:id` rather than
+      glyphs, so they need the emoji protocol first. Until then no
+      autocomplete row carries the "custom" chip.
+- [ ] `EmojiList` — the upload, rename and delete page. Settings, not chat,
+      and it draws the custom emoji above.
 - [ ] the picker's own search box: this client has one text field and the
       composer is it, so the box shows the query rather than taking it
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the

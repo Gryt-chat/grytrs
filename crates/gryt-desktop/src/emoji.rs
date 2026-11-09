@@ -3944,9 +3944,71 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static Emoji> {
     matches.into_iter().map(|(_, item)| item).collect()
 }
 
+/// `searchEmojis` in `emojiData.ts`, which tiers differently from the
+/// picker's `filterEmojiItems`: the name's own prefix first, then a word of
+/// the name, then anywhere in the name, and only then a tag or an alias.
+///
+/// The picker matches on the whole term string, so the two are kept apart
+/// rather than shared: a list under the caret wants the name it is spelling.
+pub fn autocomplete(query: &str, limit: usize) -> Vec<&'static Emoji> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<(u8, &'static Emoji)> = Vec::new();
+    for group in GROUPS {
+        for item in group.items {
+            let name = item.name.to_lowercase();
+            let tier = if name.starts_with(&needle) {
+                0
+            } else if name.split(['_', '-']).any(|part| part.starts_with(&needle)) {
+                1
+            } else if name.contains(&needle) {
+                2
+            } else if item
+                .terms
+                .to_lowercase()
+                .split(' ')
+                .any(|term| term.starts_with(&needle))
+            {
+                3
+            } else {
+                continue;
+            };
+            matches.push((tier, item));
+        }
+    }
+    matches.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(b.1.name)));
+    if limit > 0 {
+        matches.truncate(limit);
+    }
+    matches.into_iter().map(|(_, item)| item).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_autocomplete_puts_the_name_it_is_spelling_first() {
+        let hits = autocomplete("tada", 5);
+        assert_eq!(hits[0].name, "tada");
+    }
+
+    #[test]
+    fn the_tiers_go_in_order() {
+        // "no_mouth" starts with it, "see_no_evil" has it as a word, and
+        // "innocent" only contains it.
+        let hits = autocomplete("no", 0);
+        let at = |name: &str| hits.iter().position(|e| e.name == name).expect(name);
+        assert!(at("no_mouth") < at("see_no_evil"));
+        assert!(at("see_no_evil") < at("innocent"));
+    }
+
+    #[test]
+    fn a_tag_still_matches_when_nothing_in_the_name_does() {
+        assert!(!autocomplete("lol", 10).is_empty());
+    }
 
     #[test]
     fn the_catalogue_is_whole() {

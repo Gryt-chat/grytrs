@@ -409,6 +409,21 @@ impl Client {
                         None => open.push(at),
                     }
                 }
+                R::Type(text) => {
+                    let composer = self.composer.clone();
+                    composer.update(cx, |c, cx| c.set_text(text, window, cx));
+                    window.focus(&composer.read(cx).focus_handle.clone(), cx);
+                }
+                R::Suggest(by) => {
+                    let composer = self.composer.clone();
+                    composer.update(cx, |c, cx| match by {
+                        0 => {
+                            let at = c.highlighted();
+                            c.pick_suggestion(at, window, cx);
+                        }
+                        n => c.step_suggestion_by(n, cx),
+                    });
+                }
                 R::Picker(id) => self.toggle_picker(&id),
                 R::Hover(id) => {
                     let mut st = self.shared.lock().expect("ui state");

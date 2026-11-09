@@ -1854,6 +1854,90 @@ fn voice_view(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     )
 }
 
+/// `EmojiAutocomplete.tsx`: the shortcode list over the composer.
+/// `--gryt-neutral-2` behind a `--gryt-neutral-6` border at
+/// `--gryt-radius-lg`, 4px of padding, 280px tall at most, with a row of
+/// `6px 10px` at `--gryt-radius-md` and `--gryt-neutral-4` under the
+/// highlighted one.
+///
+/// Two things are not here. Custom and server emoji, which are images at
+/// `/api/emojis/img/:id` and need the emoji protocol first, so no row carries
+/// the "custom" chip. And the recents list the real one shows for an empty
+/// query, which has nothing to read recents from yet. `emojiQueryAt` refuses
+/// a name under two characters, so the composer never asks for that list.
+fn emoji_suggestions(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let (hits, at) = {
+        let c = composer.read(cx);
+        (c.suggestions(), c.highlighted())
+    };
+    if hits.is_empty() {
+        return None;
+    }
+    let composer = composer.clone();
+    Some(
+        div()
+            .id("emoji-autocomplete")
+            .absolute()
+            .bottom_full()
+            .left_0()
+            .right_0()
+            .mb(px(4.0))
+            .p(px(4.0))
+            .max_h(px(280.0))
+            .overflow_y_scroll()
+            .rounded(px(t::RADIUS_LG))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_6))
+            .shadow_lg()
+            .children(hits.iter().enumerate().map(|(ix, hit)| {
+                let composer = composer.clone();
+                div()
+                    .id(("emoji-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .text_size(px(20.0))
+                            .child(hit.emoji),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(format!(":{}:", hit.name)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
 /// Above the composer: what is being replied to, or that a message is being
 /// edited. Both are cancelled with Escape, which the composer binds.
 fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -1979,7 +2063,13 @@ pub fn pane(
                 .gap_1()
                 .pt_2()
                 .children(composing_banner(view, cx))
-                .child(composer.clone())
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(composer.clone())
+                        .children(emoji_suggestions(composer, cx)),
+                )
                 // Keeps its line always, so the composer does not jump when
                 // somebody starts typing.
                 .child(
