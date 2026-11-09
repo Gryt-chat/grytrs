@@ -50,6 +50,7 @@ pub enum Request {
     VoiceFail(String),
     VoiceState(String),
     Dm(String),
+    FakeDms(String),
     Switched(String),
     Reorder { active: String, over: String },
     Hide(String),
@@ -390,6 +391,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "voicestate" => send(Request::VoiceState(rest.trim().into())),
         // dm list | dm open <server user id>
         "dm" => send(Request::Dm(rest.trim().into())),
+        // fakedms [off]: the boards' conversations, as ?fakedms does there
+        "fakedms" => send(Request::FakeDms(rest.trim().into())),
         // switched [other device]: the device-switch modal; `off` clears
         "switched" => send(Request::Switched(rest.trim().into())),
         // reorder <dragged id> <dropped on id>: a tile drag, without a mouse

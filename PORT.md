@@ -723,9 +723,30 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server unreachable, so one contact preference turning down one DM read
       as "Can't reach it" in the sidebar. `chat:error` had the same problem
       and nobody had noticed. A refusal after the handshake is a toast now.
-- [ ] `DmFeeds`, `DmSpaceList`, `DmSpaceSidebar`, `DmInfoPanel` — the rows
-      and panels over the directory. About a thousand lines of TSX between
-      them, so they take an iteration each rather than one.
+- [x] `DmSpaceList`, with `dm_rows.rs` in Core. One row per conversation:
+      the 40px face with a presence dot cut out of its corner, the name at
+      15px going bold while unread, the server after it when the name
+      clashes, the pin and the stamp on the right, and the preview under it.
+      The stamp is `when`'s three forms — a time today, a weekday, then a
+      date — and the dev server's own rows show all three.
+      `dmPins` came with it: a pin carries the account as well as the server,
+      pinning something already pinned moves it to the bottom of the group
+      rather than adding a second, and a reorder leaves another account's
+      pins alone. `previewLine` and `clashes` too, both with their reasons in
+      `findings/direct-messages.md`.
+      `fakeDms` is ported like `fakeParticipants`, because a fresh server
+      refuses every `dm:open` and the list would otherwise have nothing in
+      it. `fakedms` on the debug socket.
+      The list lives in a Messages panel off the rail's own button, which was
+      decoration until now. `DmSpaceSidebar` is the column it really belongs
+      in, and the pinned/listed/hidden split with it.
+      Two gaps. `GroupFace` is a grid of up to four faces and has its own
+      row; a group takes a person's disc for now. And the pinned group is a
+      `Reorder.Group` there — `Pins::reorder` is ready and no row is
+      draggable yet.
+- [ ] `DmFeeds`, `DmSpaceSidebar`, `DmInfoPanel` — the column the list sits
+      in, with the pinned, listed and hidden groups, and the panel beside it.
+      About 740 lines of TSX between them.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`

@@ -59,3 +59,39 @@ sidebar. `chat:error` had the same problem and nobody had noticed.
 The session already knows the difference — `server:error` is "fatal before the
 tokens arrive, a report afterwards" — so the client asks whether the session
 actually gave up, and a refusal after the handshake is a toast instead.
+
+## A name on two rows names its server, and only a person's does
+
+`clashes` counts titles across every list, and the row shows `· {server}` for
+the ones that appear twice. The comment ties it back to GRYT-1134: the client
+cannot tell whether two people with one name are one person.
+
+Only `kind === "dm"` is counted. Two groups may share a name and neither is a
+person, so a clash between them says nothing worth saying.
+
+## The preview says who spoke, except where that is obvious
+
+`previewLine` puts "You: " on yours, "Name: " in a group, and nothing at all
+in front of the other person's line in a one-to-one — because in a
+one-to-one there is only one other person, and the row already says who.
+
+A group's "added" line is rewritten as words rather than mention markup, so
+board 7 reads "Al added you" rather than the raw `[Al](mention:…)` text.
+
+An attachment with no words reads "Sent a file", and a message with neither
+is left blank rather than drawing an empty quote.
+
+## A pin is keyed by the account, not just the server
+
+`pinFor` carries `host`, `serverUserId` and `conversationId`. Two people
+sharing a device do not share a pinned list — the same reason
+`hiddenConversations` keys its storage by both.
+
+`reorderPins` takes only one account's order and keeps every other account's
+pins behind it, so a drag in one account cannot reshuffle another's.
+
+## Pinning something already pinned moves it rather than adding a second
+
+`setPinned` filters the pin out first and then appends, so "pin" on an
+already-pinned row sends it to the bottom of the pinned group — which is
+where a drag can then move it. A naive `push` would have left two.
