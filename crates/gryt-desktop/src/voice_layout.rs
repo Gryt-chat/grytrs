@@ -194,13 +194,14 @@ fn wide_layout(width: f32, height: f32, count: usize) -> GridLayout {
     })
 }
 
-/// The participant grid for a container of this size. Only the `meet` rule is
-/// here; `large` is the area rule everywhere, which is `narrow_layout`.
-pub fn compute_grid_layout(width: f32, height: f32, count: usize) -> GridLayout {
+/// The participant grid for a container of this size, by the `meet` rule, or
+/// the `large` one when `large` is set: the area rule everywhere, which is
+/// what `meet` uses at sidebar proportions too.
+pub fn compute_grid_layout(width: f32, height: f32, count: usize, large: bool) -> GridLayout {
     if count == 0 || width <= 0.0 || height <= 0.0 {
         return GridLayout { rows: Vec::new(), tile_height: 0.0 };
     }
-    if width / height >= WIDE_LAYOUT_MIN_ASPECT {
+    if !large && width / height >= WIDE_LAYOUT_MIN_ASPECT {
         wide_layout(width, height, count)
     } else {
         narrow_layout(width, height, count)
@@ -225,13 +226,13 @@ pub const PIP_RADIUS: f32 = 12.0;
 /// search runs upward and keeps the last count whose tiles cleared
 /// `MIN_READABLE_TILE_HEIGHT`, which is not the same as the first that failed
 /// — a taller row can appear again when the column count changes.
-pub fn grid_capacity(width: f32, height: f32, count: usize) -> usize {
+pub fn grid_capacity(width: f32, height: f32, count: usize, large: bool) -> usize {
     if width <= 0.0 || height <= 0.0 {
         return count;
     }
     let mut capacity = 1;
     for k in 1..=count.min(49) {
-        if compute_grid_layout(width, height, k).tile_height >= MIN_READABLE_TILE_HEIGHT {
+        if compute_grid_layout(width, height, k, large).tile_height >= MIN_READABLE_TILE_HEIGHT {
             capacity = k;
         }
     }
@@ -284,16 +285,16 @@ mod tests {
     fn capacity_is_the_last_count_that_stayed_readable() {
         // A 352-wide panel, preset 1, with the grid area it leaves.
         let (w, h, _, _) = grid_area(352.0, 700.0, false);
-        let fits = grid_capacity(w, h, 20);
+        let fits = grid_capacity(w, h, 20, false);
         assert!(fits >= 1 && fits <= 20, "{fits}");
         // Every count up to it clears the floor.
-        assert!(compute_grid_layout(w, h, fits).tile_height >= MIN_READABLE_TILE_HEIGHT);
+        assert!(compute_grid_layout(w, h, fits, false).tile_height >= MIN_READABLE_TILE_HEIGHT);
     }
 
     #[test]
     fn a_box_with_no_room_takes_everyone_rather_than_nobody() {
-        assert_eq!(grid_capacity(0.0, 400.0, 9), 9);
-        assert_eq!(grid_capacity(400.0, 0.0, 9), 9);
+        assert_eq!(grid_capacity(0.0, 400.0, 9, false), 9);
+        assert_eq!(grid_capacity(400.0, 0.0, 9, false), 9);
     }
 
     #[test]
@@ -358,7 +359,7 @@ mod tests {
 
     #[test]
     fn four_on_a_stage_is_an_exact_two_by_two() {
-        let layout = compute_grid_layout(1200.0, 700.0, 4);
+        let layout = compute_grid_layout(1200.0, 700.0, 4, false);
         assert_eq!(layout.rows.len(), 2);
         assert!(layout.rows.iter().all(|r| r.count == 2));
         let r = layout.rows[0];
@@ -367,7 +368,7 @@ mod tests {
 
     #[test]
     fn one_participant_fills_the_stage() {
-        let layout = compute_grid_layout(1200.0, 700.0, 1);
+        let layout = compute_grid_layout(1200.0, 700.0, 1, false);
         assert_eq!(layout.rows.len(), 1);
         assert_eq!(layout.rows[0].count, 1);
         assert!(layout.tile_height > 0.0);
@@ -376,14 +377,23 @@ mod tests {
     #[test]
     fn a_sidebar_takes_the_area_rule() {
         // Taller than wide, so narrow_layout: a single column.
-        let layout = compute_grid_layout(300.0, 800.0, 3);
+        let layout = compute_grid_layout(300.0, 800.0, 3, false);
         assert!(layout.rows.iter().all(|r| r.count == 1), "{layout:?}");
     }
 
     #[test]
+    fn large_is_the_area_rule_on_a_wide_stage_too() {
+        let large = compute_grid_layout(880.0, 495.0, 9, true);
+        assert_eq!(large.rows.len(), narrow_layout(880.0, 495.0, 9).rows.len());
+        assert!((large.tile_height - narrow_layout(880.0, 495.0, 9).tile_height).abs() < 0.001);
+        let meet = compute_grid_layout(880.0, 495.0, 9, false);
+        assert_ne!(meet.rows.iter().map(|r| r.count).collect::<Vec<_>>(), large.rows.iter().map(|r| r.count).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn nothing_to_draw_is_an_empty_layout() {
-        assert!(compute_grid_layout(1200.0, 700.0, 0).rows.is_empty());
-        assert!(compute_grid_layout(0.0, 700.0, 4).rows.is_empty());
+        assert!(compute_grid_layout(1200.0, 700.0, 0, false).rows.is_empty());
+        assert!(compute_grid_layout(0.0, 700.0, 4, false).rows.is_empty());
     }
 
     #[test]

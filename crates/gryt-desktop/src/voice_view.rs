@@ -283,7 +283,8 @@ fn grid(
     // `gridCapacity` is asked even under bento, which is the one place the
     // two rules meet: how many tiles fit is decided by the grid search and
     // then handed to the packer.
-    let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len());
+    let large = view.tile_layout == TileLayout::Large;
+    let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, false);
 
     if view.tile_layout == TileLayout::Bento {
@@ -297,7 +298,7 @@ fn grid(
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
-    let layout = voice_layout::compute_grid_layout(usable_w, area_h, slots.laid_out);
+    let layout = voice_layout::compute_grid_layout(usable_w, area_h, slots.laid_out, large);
     let mut faces = here.iter().take(slots.visible);
     let rows: Vec<AnyElement> = layout
         .rows
@@ -338,6 +339,7 @@ pub enum TileLayout {
     #[default]
     Bento,
     Meet,
+    Large,
 }
 
 /// `computeBentoLayout` over the same slots the grid would take. Every tile
@@ -425,7 +427,7 @@ fn hero_pip(
     controls: f32,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let hero = voice_layout::compute_grid_layout(usable_w, area_h, 1);
+    let hero = voice_layout::compute_grid_layout(usable_w, area_h, 1, false);
     let (w, h) = hero
         .rows
         .first()
