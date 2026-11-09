@@ -79,6 +79,7 @@ pub enum Request {
     InviteAccept(String),
     LeaveServer(String),
     Discovery,
+    UserSettings(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -590,6 +591,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
         // discovery: the rail's broadcast button, opening or closing the pane
         "discovery" => send(Request::Discovery),
+        // usersettings [tab] | usersettings off: the user settings dialog, on a tab like "account/security"
+        "usersettings" => send(Request::UserSettings(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

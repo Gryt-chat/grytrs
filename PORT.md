@@ -1747,7 +1747,31 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Client — settings (52 components)
 
-- [ ] `settings`, `settingsComponents`, `SettingsPicker`
+- [x] `settings`, the user settings dialog's shell, as `user_settings.rs`
+      in Core and in the desktop crate. Core has the destinations as the
+      desktop release build has them, how a saved tab resolves (a bare
+      destination, a bare page name like "audio", or "account/security"),
+      and `settingAnchorId`. It also has the 73-entry search index, which
+      `scripts/settings-index.ts` writes from Gryt's own `settingsSearch.ts`,
+      and `matchSettings` with its typo tolerance. The fixture test runs 20
+      queries through Gryt's matcher and checks the order matches. The
+      dialog is 60rem wide and at most 700px tall. It has the close button,
+      a search field with its clear button, and the 220px rail with You,
+      App and Servers headings. A category opens to show its pages, with
+      the rule down the left, and Support Gryt is pinned at the bottom in
+      the accent. Typing searches, and a hit lands on its page. The New
+      device linked toast and the approve dialog's Your devices button open
+      it on Security. 2 tests in Core plus the fixture test.
+      `node scripts/gq.mjs usersettings [tab]|off`, and `type` writes into
+      its search while it's open. Checked Security, a search for "mic", and
+      Support.
+      Blocked in part. Every page is a row of its own, so the pane names
+      the page and says it isn't ported. A hit lands on the page but has
+      nothing to scroll to or highlight yet. Enter doesn't jump to the
+      first hit. A category's pages open without the 180ms slide.
+- [ ] `settingsComponents` and `SettingsPicker`. The components come with
+      the first page that uses them. The picker replaces the rail in a
+      window too narrow for it.
 - [ ] account and profile: `accountSettings`, `profileSettings`, `cardSettings`,
       `CardPresetTile`, `BannerCropDialog`, `localIdentitySection`,
       `messageKeySection`, `recoveryWords`, `ownDevicesSection`,

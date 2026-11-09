@@ -62,6 +62,7 @@ mod whats_new;
 mod service_banner;
 mod invite_accept;
 mod discovery;
+mod user_settings;
 mod images;
 mod notices;
 mod states;
@@ -543,6 +544,10 @@ pub struct Shared {
     pub leave_server: Option<(String, bool)>,
     /// `showDiscovery`, with when it opened, which the empty state counts from.
     pub discovery_opened: Option<i64>,
+    /// `showSettings` and `settingsTab`: open on this tab, or closed.
+    pub user_settings: Option<String>,
+    /// The search hit last picked, which the results list marks.
+    pub user_settings_picked: Option<&'static str>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -998,6 +1003,7 @@ struct Client {
     pairing_words: gpui::Entity<composer::Composer>,
     approve_code: gpui::Entity<composer::Composer>,
     invite_code: gpui::Entity<composer::Composer>,
+    settings_search: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
@@ -1286,6 +1292,14 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::UserSettings(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.user_settings = match rest.trim() {
+                        "off" => None,
+                        "" => Some(String::new()),
+                        tab => Some(tab.to_string()),
+                    };
+                }
                 R::LeaveServer(rest) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
                     self.shared.lock().expect("ui state").leave_server = match rest.trim() {
@@ -2522,9 +2536,14 @@ impl Client {
                 R::Type(text) => {
                     // Whichever field has the caret, so this drives the
                     // picker's search box while it is open.
-                    let picking = self.shared.lock().expect("ui state").picking_for.is_some();
+                    let (picking, settings) = {
+                        let st = self.shared.lock().expect("ui state");
+                        (st.picking_for.is_some(), st.user_settings.is_some())
+                    };
                     let field = if picking {
                         self.emoji_search.clone()
+                    } else if settings {
+                        self.settings_search.clone()
                     } else {
                         self.composer.clone()
                     };
@@ -2728,6 +2747,15 @@ impl Client {
                 Some(now_ms())
             }
         };
+    }
+
+    /// `openUserSettings(tab)`.
+    pub fn open_user_settings(&self, tab: &str) {
+        self.shared.lock().expect("ui state").user_settings = Some(tab.to_string());
+    }
+
+    fn clear_settings_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_search.update(cx, |f, cx| f.clear(window, cx));
     }
 
     /// Switches to the server at `host`, if it's one of this client's.
@@ -5372,10 +5400,7 @@ impl Client {
                 st.dm_key_warnings_off = true;
             }
             toasts::Action::YourDevices => {
-                toasts::dismiss(&mut st, id);
-                drop(st);
-                self.say_not_ported("Settings, Security");
-                return;
+                st.user_settings = Some("security".into());
             }
         }
         toasts::dismiss(&mut st, id);
@@ -8943,6 +8968,10 @@ impl Render for Client {
             .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            .children({
+                let h = f32::from(window.viewport_size().height);
+                user_settings::dialog(&view, &self.settings_search.clone(), h, cx)
+            })
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
             .children(invite_accept::leave(&view, cx))
@@ -10049,6 +10078,7 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
+                let settings_search = cx.new(|cx| composer::Composer::search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
@@ -10161,6 +10191,7 @@ fn main() {
                     pairing_words,
                     approve_code,
                     invite_code,
+                    settings_search,
                     invite_note,
                     bug_message,
                     discord_query,
