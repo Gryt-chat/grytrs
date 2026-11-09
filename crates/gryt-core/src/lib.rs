@@ -56,6 +56,7 @@ pub mod identity_prompts;
 pub mod add_server;
 pub mod addons;
 pub mod invite_dialog;
+pub mod message_merge;
 pub mod message_style;
 pub mod lan_discovery;
 pub mod invites;
