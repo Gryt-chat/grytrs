@@ -63,7 +63,17 @@ the size of the job is written down rather than discovered.
       GPUI draws no video and plays no audio, so this needs a decoder and an
       output device before any of its geometry matters.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
-- [ ] `GlobalLightbox`, `MediaContextMenu` — the app-wide one and right-click
+- [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
+      beside the rest of the window's rather than under whatever opened it,
+      and the element is the last child of the shell. What this row added was
+      its other caller, the member card's avatar, which is the case the store
+      exists for: the card closes under the picture.
+- [x] `MediaContextMenu` — the right-click menu, over `@gryt/ui`'s
+      `ContextMenu`. Three gaps: "Copy Image" wants image bytes on the
+      clipboard and GPUI writes text only, so it is left out rather than drawn
+      dead; the emoji submenu is a whole picker nested in the menu, so the
+      smiley opens this client's own picker; and there is no Report row,
+      because nothing here reports a message yet.
 - [ ] `LinkEmbed`, `LinkPreviewCard`, `EmbedRenderers`, `EmbedConsent`
 - [ ] `MessageCards` — webhook cards
 - [ ] `PollCard`, `PollDialog`

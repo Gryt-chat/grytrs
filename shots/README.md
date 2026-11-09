@@ -26,6 +26,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `18-unread-scroller.png` | UnreadScroller: the pill under the channel list when an unread channel is out of view. |
 | `19-emoji-autocomplete.png` | EmojiAutocomplete: `:par` over the composer, with the first hit highlighted. |
 | `20-picker-search.png` | The picker's own search box, live, with the grid collapsed to one "Search results" group. |
+| `21-context-menu.png` | MediaContextMenu: the quick reactions, the media half, and the message actions under it. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

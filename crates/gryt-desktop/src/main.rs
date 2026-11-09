@@ -131,8 +131,16 @@ pub struct Shared {
     pub revealed: std::collections::HashMap<String, Vec<usize>>,
     /// The pictures the lightbox is showing and which one is in front: the
     /// file ids of the message that was clicked, in its own order.
+    ///
+    /// This is `lightboxStore` and `GlobalLightbox` in one: it lives beside
+    /// the rest of the window state rather than under whatever opened it, and
+    /// the element is the last child of the shell, so a hover card closing
+    /// under it takes nothing with it.
     pub lightbox: Vec<String>,
     pub lightbox_at: usize,
+    /// An open right-click menu: where the pointer was, the message it is
+    /// about, and the picture under it if there was one.
+    pub menu: Option<ContextMenu>,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
     /// The first message that arrived in a channel while it was closed, per
@@ -230,6 +238,18 @@ pub enum Panel {
     Pins,
     Search,
     Settings,
+}
+
+/// `MessageContextMenu`'s state. The real one is Base UI's `ContextMenu.Root`
+/// around each row; here one menu is open at a time and it knows what it is
+/// about.
+#[derive(Clone)]
+pub struct ContextMenu {
+    pub at: gpui::Point<gpui::Pixels>,
+    pub message: String,
+    /// The picture that was right-clicked. Without one the menu has no media
+    /// half, which is what `media &&` does there.
+    pub file: Option<String>,
 }
 
 #[derive(Clone)]
@@ -411,6 +431,11 @@ impl Client {
                         }
                         None => open.push(at),
                     }
+                }
+                R::Menu { message, file } => {
+                    // Near the middle, so the menu is on screen wherever the
+                    // row happens to be.
+                    self.open_menu(gpui::point(px(420.0), px(300.0)), &message, file);
                 }
                 R::Type(text) => {
                     // Whichever field has the caret, so this drives the
@@ -642,6 +667,15 @@ impl Client {
         }
         let n = st.lightbox.len() as i32;
         st.lightbox_at = (st.lightbox_at as i32 + by).rem_euclid(n) as usize;
+    }
+
+    fn open_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: Option<String>) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.menu = Some(ContextMenu { at, message: message.to_string(), file });
+    }
+
+    fn close_menu(&self) {
+        self.shared.lock().expect("ui state").menu = None;
     }
 
     fn react(&self, message_id: &str, src: &str) {
@@ -1200,6 +1234,7 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
     let picture = view
         .avatar_url(&row.id)
         .and_then(|url| images::cache().get(&url));
+    let avatar_file = row.avatar.clone();
     let name_for_mention = row.name.clone();
     let id_for_copy = row.id.clone();
     let id_for_gain = row.id.clone();
@@ -1238,6 +1273,19 @@ fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyEleme
                             .rounded(px(t::RADIUS_FULL))
                             .bg(rgb(t::tile_colour(&row.id)))
                             .p(px(3.0))
+                            .when(avatar_file.is_some(), |d| d.cursor_pointer())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    // `onAvatarClick` in `MemberIdentityCard`:
+                                    // the card closes under it, which is the
+                                    // reason the lightbox is app-wide.
+                                    if let Some(file) = avatar_file.clone() {
+                                        this.open_lightbox(vec![file], 0);
+                                        cx.notify();
+                                    }
+                                }),
+                            )
                             .child(match picture {
                                 Some(image) => gpui::img(image)
                                     .size_full()
@@ -1895,6 +1943,7 @@ impl Render for Client {
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
+            .children(chat::context_menu(&view, cx))
     }
 }
 

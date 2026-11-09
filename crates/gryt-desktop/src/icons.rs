@@ -11,11 +11,14 @@ use std::borrow::Cow;
 
 use gpui::{px, svg, AnyElement, IntoElement, Styled};
 
+// GENERATED BEGIN
 /// Every icon, by the path `svg()` asks for.
 pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/airplane-tilt-bold.svg", include_bytes!("../assets/icons/airplane-tilt-bold.svg")),
     ("icons/arrow-bend-up-left-bold.svg", include_bytes!("../assets/icons/arrow-bend-up-left-bold.svg")),
+    ("icons/arrow-bend-up-left-fill.svg", include_bytes!("../assets/icons/arrow-bend-up-left-fill.svg")),
     ("icons/arrow-down-bold.svg", include_bytes!("../assets/icons/arrow-down-bold.svg")),
+    ("icons/arrow-square-out-fill.svg", include_bytes!("../assets/icons/arrow-square-out-fill.svg")),
     ("icons/arrow-up-bold.svg", include_bytes!("../assets/icons/arrow-up-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
@@ -31,6 +34,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
     ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
+    ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
@@ -42,6 +46,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/file-video-fill.svg", include_bytes!("../assets/icons/file-video-fill.svg")),
     ("icons/file-zip-fill.svg", include_bytes!("../assets/icons/file-zip-fill.svg")),
     ("icons/flag-bold.svg", include_bytes!("../assets/icons/flag-bold.svg")),
+    ("icons/flag-fill.svg", include_bytes!("../assets/icons/flag-fill.svg")),
     ("icons/folder-fill.svg", include_bytes!("../assets/icons/folder-fill.svg")),
     ("icons/fork-knife-bold.svg", include_bytes!("../assets/icons/fork-knife-bold.svg")),
     ("icons/gear-fill.svg", include_bytes!("../assets/icons/gear-fill.svg")),
@@ -59,10 +64,12 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/paperclip-bold.svg", include_bytes!("../assets/icons/paperclip-bold.svg")),
     ("icons/paw-print-bold.svg", include_bytes!("../assets/icons/paw-print-bold.svg")),
     ("icons/pencil-simple-bold.svg", include_bytes!("../assets/icons/pencil-simple-bold.svg")),
+    ("icons/pencil-simple-fill.svg", include_bytes!("../assets/icons/pencil-simple-fill.svg")),
     ("icons/phone-disconnect-fill.svg", include_bytes!("../assets/icons/phone-disconnect-fill.svg")),
     ("icons/plus-regular.svg", include_bytes!("../assets/icons/plus-regular.svg")),
     ("icons/prohibit-fill.svg", include_bytes!("../assets/icons/prohibit-fill.svg")),
     ("icons/push-pin-fill.svg", include_bytes!("../assets/icons/push-pin-fill.svg")),
+    ("icons/push-pin-slash-fill.svg", include_bytes!("../assets/icons/push-pin-slash-fill.svg")),
     ("icons/robot-fill.svg", include_bytes!("../assets/icons/robot-fill.svg")),
     ("icons/shield-check-fill.svg", include_bytes!("../assets/icons/shield-check-fill.svg")),
     ("icons/sign-in-bold.svg", include_bytes!("../assets/icons/sign-in-bold.svg")),
@@ -74,6 +81,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/speaker-high-fill.svg", include_bytes!("../assets/icons/speaker-high-fill.svg")),
     ("icons/speaker-slash-fill.svg", include_bytes!("../assets/icons/speaker-slash-fill.svg")),
     ("icons/trash-simple-bold.svg", include_bytes!("../assets/icons/trash-simple-bold.svg")),
+    ("icons/trash-simple-fill.svg", include_bytes!("../assets/icons/trash-simple-fill.svg")),
     ("icons/user-plus-fill.svg", include_bytes!("../assets/icons/user-plus-fill.svg")),
     ("icons/users-bold.svg", include_bytes!("../assets/icons/users-bold.svg")),
     ("icons/x-bold.svg", include_bytes!("../assets/icons/x-bold.svg")),
@@ -81,7 +89,9 @@ pub const ICONS: &[(&str, &[u8])] = &[
 
 pub const AIRPLANE_TILT_BOLD: &str = "icons/airplane-tilt-bold.svg";
 pub const ARROW_BEND_UP_LEFT_BOLD: &str = "icons/arrow-bend-up-left-bold.svg";
+pub const ARROW_BEND_UP_LEFT_FILL: &str = "icons/arrow-bend-up-left-fill.svg";
 pub const ARROW_DOWN_BOLD: &str = "icons/arrow-down-bold.svg";
+pub const ARROW_SQUARE_OUT_FILL: &str = "icons/arrow-square-out-fill.svg";
 pub const ARROW_UP_BOLD: &str = "icons/arrow-up-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
@@ -97,6 +107,7 @@ pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
 pub const CHECK_BOLD: &str = "icons/check-bold.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
+pub const COPY_FILL: &str = "icons/copy-fill.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
@@ -108,6 +119,7 @@ pub const FILE_TEXT_FILL: &str = "icons/file-text-fill.svg";
 pub const FILE_VIDEO_FILL: &str = "icons/file-video-fill.svg";
 pub const FILE_ZIP_FILL: &str = "icons/file-zip-fill.svg";
 pub const FLAG_BOLD: &str = "icons/flag-bold.svg";
+pub const FLAG_FILL: &str = "icons/flag-fill.svg";
 pub const FOLDER_FILL: &str = "icons/folder-fill.svg";
 pub const FORK_KNIFE_BOLD: &str = "icons/fork-knife-bold.svg";
 pub const GEAR_FILL: &str = "icons/gear-fill.svg";
@@ -125,10 +137,12 @@ pub const MICROPHONE_SLASH_FILL: &str = "icons/microphone-slash-fill.svg";
 pub const PAPERCLIP_BOLD: &str = "icons/paperclip-bold.svg";
 pub const PAW_PRINT_BOLD: &str = "icons/paw-print-bold.svg";
 pub const PENCIL_SIMPLE_BOLD: &str = "icons/pencil-simple-bold.svg";
+pub const PENCIL_SIMPLE_FILL: &str = "icons/pencil-simple-fill.svg";
 pub const PHONE_DISCONNECT_FILL: &str = "icons/phone-disconnect-fill.svg";
 pub const PLUS_REGULAR: &str = "icons/plus-regular.svg";
 pub const PROHIBIT_FILL: &str = "icons/prohibit-fill.svg";
 pub const PUSH_PIN_FILL: &str = "icons/push-pin-fill.svg";
+pub const PUSH_PIN_SLASH_FILL: &str = "icons/push-pin-slash-fill.svg";
 pub const ROBOT_FILL: &str = "icons/robot-fill.svg";
 pub const SHIELD_CHECK_FILL: &str = "icons/shield-check-fill.svg";
 pub const SIGN_IN_BOLD: &str = "icons/sign-in-bold.svg";
@@ -140,9 +154,12 @@ pub const SOCCER_BALL_BOLD: &str = "icons/soccer-ball-bold.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
 pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
 pub const TRASH_SIMPLE_BOLD: &str = "icons/trash-simple-bold.svg";
+pub const TRASH_SIMPLE_FILL: &str = "icons/trash-simple-fill.svg";
 pub const USER_PLUS_FILL: &str = "icons/user-plus-fill.svg";
 pub const USERS_BOLD: &str = "icons/users-bold.svg";
 pub const X_BOLD: &str = "icons/x-bold.svg";
+
+// GENERATED END
 
 /// Atkinson Hyperlegible Next and Mono, the faces `@gryt/theme` names. The
 /// client has to carry them: they are not installed on a normal machine, and
@@ -196,8 +213,6 @@ impl gpui::AssetSource for Assets {
     }
 }
 
-/// One icon at `size`, taking the colour from whatever sets `text_color`
-/// above it, the way a Phosphor icon takes `currentColor`.
 /// One icon at `size`, in `colour`.
 ///
 /// The colour is an argument rather than inherited: GPUI's `Svg::paint` reads
