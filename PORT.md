@@ -27,6 +27,13 @@ here, ahead of everything else, against the TSX.
       list, the member card, DMs, groups, friends, voice tiles, calls.
       The member list's halo is gone, since Gryt's has none, and offline
       faces are at 0.4. See `findings/owls.md`.
+      `owl.rs` also takes Gryt's options now: palette, scheme, ears, what
+      each slot wears, tints and no background. `decode_worn` reads a
+      member's `avatarWorn` code the way `decodeWorn` does. Gryt's own
+      files under bun wrote 70 worn codes into `card_marks_fixtures.jsonl`,
+      including short, padded, upper-case and broken ones. The Rust decodes
+      and draws every one the same. The faces in the app still draw the
+      name's owl, since nothing passes a member's code to `ui::avatar` yet.
       Servers are eggs in Gryt, which is the rail's row below.
 - [x] `ChatView` as a card: `--gryt-neutral-3` at `--gryt-radius-lg`. The
       old row's note said "on the page background: no card", which was
@@ -1875,6 +1882,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       under bun wrote the 109 lines of `card_pattern_fixtures.jsonl`: 6
       draws over the classic patterns, 7 tiles and 3 kinds of mark, plus 3
       scatters and 4 seeds. The Rust gives the same strings for all of them.
+      `card_marks.rs` is `marks.ts` and `grytMark.ts`: the Gryt mark, a
+      member's own owl head and a unicode emoji, the three things a scatter
+      pattern strews. They match Gryt's for those 70 codes and 5 emoji. An
+      image emoji needs a fetch, so it's left out, as it is in `marks.ts`.
       Not done: the page, the editor, presets, the banner, and drawing a
       styled card. The member card doesn't read the style yet.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from

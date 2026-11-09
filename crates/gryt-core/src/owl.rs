@@ -16,6 +16,8 @@ pub struct AccessoryPath {
 
 pub struct Accessory {
     pub name: &'static str,
+    /// Its two letters in a worn code.
+    pub key: &'static str,
     pub slot: &'static str,
     pub layer: &'static str,
     pub excludes: &'static [&'static str],
@@ -329,16 +331,41 @@ fn accessory(name: &str) -> Option<&'static Accessory> {
     crate::owl_data::ACCESSORIES.iter().find(|a| a.name == name)
 }
 
-/// What a seed wears, slot by slot. A slot conflicting with one already worn
-/// comes up empty.
-fn choose_accessories(seed: &str) -> Vec<&'static Accessory> {
-    let mut worn: Vec<&'static Accessory> = Vec::new();
+/// `OwlOptions`: what a caller pins instead of letting the seed choose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    /// A palette name. One this build doesn't know falls back to the seed's.
+    pub palette: Option<String>,
+    pub scheme: Option<String>,
+    pub ears: Option<String>,
+    /// Per slot, `None` is nothing worn. A slot left out is the seed's choice.
+    pub wearing: Vec<(&'static str, Option<String>)>,
+    pub tint: Vec<(&'static str, String)>,
+    pub background: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { palette: None, scheme: None, ears: None, wearing: Vec::new(), tint: Vec::new(), background: true }
+    }
+}
+
+/// What a seed wears, slot by slot, with the caller's picks taking over. A
+/// slot conflicting with one already worn comes up empty.
+fn choose_accessories(seed: &str, asked: &[(&'static str, Option<String>)]) -> Vec<(&'static str, &'static Accessory)> {
+    let mut worn: Vec<(&'static str, &'static Accessory)> = Vec::new();
     for slot in SLOTS {
+        if let Some((_, pinned)) = asked.iter().find(|(s, _)| *s == slot) {
+            if let Some(a) = pinned.as_deref().and_then(accessory) {
+                worn.push((slot, a));
+            }
+            continue;
+        }
         let available: Vec<&'static Accessory> = crate::owl_data::ACCESSORIES
             .iter()
             .filter(|a| a.slot == slot)
             .filter(|a| {
-                !worn.iter().any(|t| a.excludes.contains(&t.slot)) && !worn.iter().any(|t| t.excludes.contains(&slot))
+                !worn.iter().any(|(t, _)| a.excludes.contains(t)) && !worn.iter().any(|(_, w)| w.excludes.contains(&slot))
             })
             .collect();
         if available.is_empty() {
@@ -347,33 +374,51 @@ fn choose_accessories(seed: &str) -> Vec<&'static Accessory> {
         let mut entries: Vec<(Option<&'static Accessory>, &str, f64)> = vec![(None, "", EMPTY_WEIGHT)];
         entries.extend(available.iter().map(|a| (Some(*a), a.name, a.weight)));
         if let Some(a) = pick_weighted_by_name(seed, &format!("wear:{slot}"), &entries) {
-            worn.push(a);
+            worn.push((slot, a));
         }
     }
     worn
 }
 
-/// `resolveOwl`'s choices, with no options passed.
+/// `resolveOwl`'s choices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
     pub palette_name: &'static str,
     pub scheme: &'static str,
     pub ears: &'static str,
-    pub wearing: Vec<&'static str>,
+    /// Slot and accessory name, in slot order.
+    pub wearing: Vec<(&'static str, &'static str)>,
+    pub tint: Vec<(&'static str, &'static str)>,
+}
+
+fn known(list: &[&'static str], asked: Option<&str>) -> Option<&'static str> {
+    asked.and_then(|a| list.iter().find(|x| **x == a).copied())
 }
 
 pub fn resolve(seed: &str) -> Resolved {
+    resolve_with(seed, &Options::default())
+}
+
+pub fn resolve_with(seed: &str, o: &Options) -> Resolved {
     Resolved {
-        palette_name: pick(seed, "palette", &PALETTE_NAMES),
-        scheme: pick(seed, "scheme", &SCHEMES),
-        ears: pick_weighted(seed, "ears", &[("tufts", 68.0), ("none", 32.0)]),
-        wearing: choose_accessories(seed).into_iter().map(|a| a.name).collect(),
+        palette_name: known(&PALETTE_NAMES, o.palette.as_deref()).unwrap_or_else(|| pick(seed, "palette", &PALETTE_NAMES)),
+        scheme: known(&SCHEMES, o.scheme.as_deref()).unwrap_or_else(|| pick(seed, "scheme", &SCHEMES)),
+        ears: known(&["tufts", "none"], o.ears.as_deref())
+            .unwrap_or_else(|| pick_weighted(seed, "ears", &[("tufts", 68.0), ("none", 32.0)])),
+        wearing: choose_accessories(seed, &o.wearing).into_iter().map(|(s, a)| (s, a.name)).collect(),
+        tint: SLOTS
+            .iter()
+            .filter_map(|slot| {
+                let name = o.tint.iter().find(|(s, _)| s == slot).map(|(_, n)| n.as_str());
+                known(&PALETTE_NAMES, name).map(|n| (*slot, n))
+            })
+            .collect(),
     }
 }
 
-fn render_accessories(worn: &[&'static Accessory], p: &Palette, layer: &str) -> String {
+fn render_accessories(worn: &[(&'static Accessory, Palette)], layer: &str) -> String {
     let mut out = String::new();
-    for a in worn.iter().filter(|a| a.layer == layer) {
+    for (a, p) in worn.iter().filter(|(a, _)| a.layer == layer) {
         for ap in a.paths {
             out += &format!(r#"<path d="{}""#, ap.d);
             if ap.evenodd {
@@ -397,12 +442,16 @@ fn render_accessories(worn: &[&'static Accessory], p: &Palette, layer: &str) -> 
 
 /// `owlAvatarSvg(seed, { size })`, back to front.
 pub fn svg(seed: &str, size: u32) -> String {
-    let r = resolve(seed);
-    let worn: Vec<&'static Accessory> = r.wearing.iter().filter_map(|n| accessory(n)).collect();
+    svg_with(seed, size, &Options::default())
+}
+
+pub fn svg_with(seed: &str, size: u32, o: &Options) -> String {
+    let r = resolve_with(seed, o);
+    let worn: Vec<(&'static str, &'static Accessory)> = r.wearing.iter().filter_map(|(s, n)| accessory(n).map(|a| (*s, a))).collect();
     let base = palette(r.palette_name, r.scheme);
     let background = base.get("background").to_string();
     let mut p = base;
-    for a in &worn {
+    for (_, a) in &worn {
         if a.recolour.is_empty() {
             continue;
         }
@@ -411,28 +460,101 @@ pub fn svg(seed: &str, size: u32) -> String {
             p.set(part, before.get(source).to_string());
         }
     }
-    let hidden: HashSet<&str> = worn.iter().flat_map(|a| a.hides.iter().copied()).collect();
+    // A tinted slot is painted from the repainted palette with that palette's colours over it.
+    let painted: Vec<(&'static Accessory, Palette)> = worn
+        .iter()
+        .map(|(slot, a)| {
+            let mut own = p.clone();
+            if let Some((_, name)) = r.tint.iter().find(|(s, _)| s == slot) {
+                for (k, v) in palette(name, r.scheme).0 {
+                    own.set(k, v);
+                }
+            }
+            (*a, own)
+        })
+        .collect();
+    let hidden: HashSet<&str> = worn.iter().flat_map(|(_, a)| a.hides.iter().copied()).collect();
     let gone = |part: &str, pair: Option<&str>| hidden.contains(part) || pair.is_some_and(|q| hidden.contains(q));
     let draw = |part: &str, pair: Option<&str>, markup: String| if gone(part, pair) { String::new() } else { markup };
 
-    let parts = render_accessories(&worn, &p, "behind")
+    let parts = render_accessories(&painted, "behind")
         + &draw("earTufts", None, ears(r.ears, p.get("body")))
         + &draw("body", None, path(&symmetric(&SILHOUETTE, 0.0, CX, CROWN, HALF, HEAD_HEIGHT), p.get("body")))
         + &draw("wingLeft", Some("wings"), wing(p.get("wing"), -1.0))
         + &draw("wingRight", Some("wings"), wing(p.get("wing"), 1.0))
-        + &render_accessories(&worn, &p, "underFace")
+        + &render_accessories(&painted, "underFace")
         + &draw("face", None, path(&symmetric(&PLATE, 0.0, CX, FACE_TOP, FACE_HALF, FACE_HEIGHT), p.get("face")))
-        + &render_accessories(&worn, &p, "overFace")
+        + &render_accessories(&painted, "overFace")
         + &draw("eyeLeft", Some("eyes"), eye(p.get("accent"), -1.0))
         + &draw("eyeRight", Some("eyes"), eye(p.get("accent"), 1.0))
         + &draw("beak", None, path(&symmetric(&BEAK, BEAK_CAP, CX, BEAK_TOP, BEAK_HALF, BEAK_HEIGHT), p.get("accent")))
-        + &render_accessories(&worn, &p, "overEyes")
-        + &render_accessories(&worn, &p, "overAll");
+        + &render_accessories(&painted, "overEyes")
+        + &render_accessories(&painted, "overAll");
 
     let v = VIEWBOX as u32;
+    let field = if o.background { format!(r#"<rect width="{v}" height="{v}" fill="{background}"/>"#) } else { String::new() };
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {v} {v}" fill="none" role="img" aria-hidden="true"><rect width="{v}" height="{v}" fill="{background}"/>{parts}</svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {v} {v}" fill="none" role="img" aria-hidden="true">{field}{parts}</svg>"#
     )
+}
+
+/// The slots a worn code lists first; the later ones come after the colours.
+const FIRST_SLOTS: usize = 5;
+const PALETTE_KEYS: [(&str, &str); 10] = [
+    ("violet", "aa"), ("amber", "ab"), ("teal", "ac"), ("pink", "ad"), ("blue", "ae"),
+    ("green", "af"), ("red", "ag"), ("gold", "ah"), ("indigo", "ai"), ("cyan", "aj"),
+];
+const SCHEME_KEYS: [(&str, &str); 3] = [("night", "aa"), ("day", "ab"), ("dusk", "ac")];
+const EAR_KEYS: [(&str, &str); 2] = [("none", "aa"), ("tufts", "ab")];
+
+fn by_key(keys: &[(&'static str, &str)], key: &str) -> Option<&'static str> {
+    keys.iter().find(|(_, k)| *k == key).map(|(n, _)| *n)
+}
+
+/// `decodeWorn` and `wornToOptions`: a member's designed look, two letters a
+/// field, read by position so a code from a newer build still reads.
+pub fn decode_worn(value: Option<&str>) -> Option<Options> {
+    let value = value.filter(|v| !v.is_empty())?;
+    // JavaScript's trim: no U+0085, but U+FEFF.
+    let trimmed = value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}').to_lowercase();
+    if trimmed.is_empty() || !trimmed.is_ascii() || trimmed.len() % 2 != 0 {
+        return None;
+    }
+    let fields: Vec<&str> = (0..trimmed.len()).step_by(2).map(|i| &trimmed[i..i + 2]).collect();
+    if !fields.iter().all(|f| *f == "--" || f.bytes().all(|b| b.is_ascii_lowercase())) || fields.len() < FIRST_SLOTS {
+        return None;
+    }
+    let read = |slot: &'static str, key: &str| -> (&'static str, Option<String>) {
+        let name = (key != "--")
+            .then(|| crate::owl_data::ACCESSORIES.iter().find(|a| a.slot == slot && a.key == key))
+            .flatten()
+            .map(|a| a.name.to_string());
+        (slot, name)
+    };
+    let later_at = FIRST_SLOTS * 2 + 3;
+    let later = &SLOTS[FIRST_SLOTS..];
+    let mut wearing: Vec<(&'static str, Option<String>)> = SLOTS[..FIRST_SLOTS].iter().zip(&fields).map(|(s, k)| read(s, k)).collect();
+    for (i, slot) in later.iter().enumerate() {
+        if let Some(key) = fields.get(later_at + i).filter(|k| **k != "--") {
+            wearing.push(read(slot, key));
+        }
+    }
+    let at = |i: usize| fields.get(i).copied().unwrap_or("--");
+    let tint_at = |slot: &'static str, i: usize| by_key(&PALETTE_KEYS, at(i)).map(|n| (slot, n.to_string()));
+    let tint = SLOTS[..FIRST_SLOTS]
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| tint_at(s, FIRST_SLOTS + 3 + i))
+        .chain(later.iter().enumerate().filter_map(|(i, s)| tint_at(s, later_at + later.len() + i)))
+        .collect();
+    Some(Options {
+        palette: by_key(&PALETTE_KEYS, at(FIRST_SLOTS)).map(String::from),
+        scheme: by_key(&SCHEME_KEYS, at(FIRST_SLOTS + 1)).map(String::from),
+        ears: by_key(&EAR_KEYS, at(FIRST_SLOTS + 2)).map(String::from),
+        wearing,
+        tint,
+        background: true,
+    })
 }
 
 /// `owlAvatarColour`: the field's colour, which voice tiles are tinted from.
