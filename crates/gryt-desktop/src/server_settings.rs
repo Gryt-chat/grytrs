@@ -192,6 +192,7 @@ fn rail(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
                                     this.set_server_settings_tab(tab.value);
+                                    this.load_settings_tab(tab.value, cx);
                                     cx.notify();
                                 }),
                             )
@@ -261,6 +262,9 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
         }
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
+        }
+        Some("webhooks") => {
+            return page.child(crate::webhooks::tab(view, cx)).into_any_element()
         }
         Some("bots") => {
             return page.child(crate::bots::tab(view, cx)).into_any_element()

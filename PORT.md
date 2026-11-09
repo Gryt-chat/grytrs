@@ -1225,7 +1225,33 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       deployed". See `findings/bots.md`.
       Two gaps. The copy button writes nothing to the clipboard, and the
       name field draws its text rather than taking the caret.
-- [ ] `ServerWebhooksTab` — the other Integrations tab. 335 lines.
+- [x] `ServerWebhooksTab` as `webhooks.rs` in Core and in the client.
+      The one settings tab on HTTP. It calls `GET`, `POST`, `PATCH` and
+      `DELETE` on `/api/webhooks`. A REST answer is the webhook itself, so
+      the list gets patched in place rather than asked for again. A create
+      goes on the front, and a PATCH answer is spread over what was there.
+      There are no choices on create. A new webhook goes into the first
+      text channel as "New Webhook", and you rename and move it on the
+      card.
+      The URL is the secret. The token is in the path, and it's drawn in
+      full under every card. The bin deletes on the first click with no
+      confirmation.
+      A blank name never saves, so clearing the field and clicking away
+      leaves the server on the old name while the field shows nothing.
+      The loading line is `Loading...` with three full stops, where every
+      other tab writes an ellipsis.
+      15 tests. Every call went to a real dev server: the existing webhook
+      loaded, create put a new one at the front, a rename and a channel
+      move came back merged, a blank
+      name sent nothing, copy put the URL on the clipboard, and delete held
+      on a fresh `GET`. See `findings/webhooks.md`.
+      The bans, audit, requests and bots tabs only loaded on Refresh until
+      now. The TSX fetches on mount, so `load_settings_tab` asks for the list
+      when any of the five opens.
+      Three gaps. The name field draws its text, so only leaving it saves
+      and nothing starts the 600 ms wait. The channel picker draws its
+      current option, with the menu its own row. The avatar upload isn't
+      ported.
 - [ ] `ServerEmojisTab`, `ServerUserReplaceTab`, `ServerInvitesTab`,
       `ServerPermissionTemplatesTab` — the four the shell names that no row
       covers yet.

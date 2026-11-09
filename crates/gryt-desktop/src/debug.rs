@@ -55,6 +55,7 @@ pub enum Request {
     Role(String),
     Moderation(String),
     Bots(String),
+    Hook(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -148,6 +149,9 @@ fn snapshot(st: &Shared) -> Value {
         "subject": st.subject,
         "role": st.role,
         "permissions": st.permissions.len(),
+        "webhooks": st.webhooks.iter().map(|w| json!({
+            "id": w.webhook_id, "name": w.display_name, "channel": w.channel_id,
+        })).collect::<Vec<_>>(),
         "latencyMs": st.latency_ms,
         "open": st.open,
         "panel": format!("{:?}", st.panel),
@@ -490,6 +494,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // bots fill | bots empty | bots token | bots busy on|off
         // | bots policy on|off: the bots tab without a real bot
         "bots" => send(Request::Bots(rest.trim().into())),
+        // hook create | hook delete <id> | hook copy <id> | hook blur <id>
+        // | hook name <id> <text> | hook channel <id> <channel id>
+        // | hook load | hook fake: the webhooks tab, over real HTTP
+        "hook" => send(Request::Hook(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
