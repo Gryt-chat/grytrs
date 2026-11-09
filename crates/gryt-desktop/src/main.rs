@@ -792,6 +792,8 @@ pub struct Shared {
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
+    /// Every message deleted this run, so a late page can't bring one back.
+    pub deleted_ids: std::collections::HashSet<String>,
     /// A fetch with `before` prepends instead of replacing, and a short answer
     /// means there is nothing older to ask for.
     pub loading_older: bool,
@@ -9940,16 +9942,13 @@ fn spawn_session(
                         }
                         Event::History(ms) => {
                             st.revision += 1;
-                            if st.loading_older {
-                                st.exhausted = ms.len() < PAGE as usize;
-                                st.loading_older = false;
-                                let mut older = ms;
-                                older.extend(st.messages.drain(..));
-                                st.messages = older;
-                            } else {
-                                st.exhausted = ms.len() < PAGE as usize;
-                                st.messages = ms;
-                            }
+                            st.exhausted = ms.len() < PAGE as usize;
+                            st.loading_older = false;
+                            // `handleHistoryPayload`: merged into what's shown, and a page
+                            // for a channel no longer open is dropped.
+                            let open = st.open.clone();
+                            let page: Vec<Message> = ms.into_iter().filter(|m| open.as_deref() == Some(m.conversation_id.as_str())).collect();
+                            st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
                         }
                         Event::Message(m) => {
                             st.revision += 1;
@@ -9985,8 +9984,11 @@ fn spawn_session(
                                     }
                                 }
                             } else if st.open.as_deref() == Some(m.conversation_id.as_str()) {
-                                st.messages.push(m);
-                                st.appended += 1;
+                                let before = st.messages.len();
+                                st.messages = gryt_core::message_merge::merge_messages(&st.messages, &[m], &st.deleted_ids, &|_| false);
+                                if st.messages.len() > before {
+                                    st.appended += 1;
+                                }
                             } else {
                                 st.first_unread
                                     .entry(m.conversation_id.clone())
@@ -10050,6 +10052,7 @@ fn spawn_session(
                         }
                         Event::Deleted(d) => {
                             st.revision += 1;
+                            st.deleted_ids.insert(d.message_id.clone());
                             st.messages.retain(|m| m.message_id != d.message_id);
                             st.pins.retain(|m| m.message_id != d.message_id);
                         }
