@@ -116,6 +116,8 @@ const WANTED = [
   "Flag:bold",
   "Sparkle:bold",
   "Play:fill",
+  "Stop:fill",
+  "Flask:fill",
   "UploadSimple:fill",
   "Prohibit:bold",
   "CaretLeft:bold",

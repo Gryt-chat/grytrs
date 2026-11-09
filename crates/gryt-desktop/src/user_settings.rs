@@ -24,6 +24,7 @@ fn glyph(value: &str) -> &'static str {
         "appearance" => icons::PALETTE_FILL,
         "behaviour" => icons::FADERS_HORIZONTAL_FILL,
         "extensions" => icons::PUZZLE_PIECE_FILL,
+        "developer" => icons::FLASK_FILL,
         "about" => icons::INFO_FILL,
         "servers" => icons::HARD_DRIVES_FILL,
         _ => icons::GIFT_FILL,
@@ -285,18 +286,18 @@ pub(crate) fn heading(text: &'static str) -> gpui::Div {
 
 /// `SettingGroup`: the title, the line under it, then the control. Gryt
 /// passes advanced ones `color="cyan"` on a plain span, which does nothing.
-pub(crate) fn group(title: &'static str, description: &'static str) -> gpui::Div {
+pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description))
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title.into()))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description.into()))
 }
 
 /// `ToggleSetting`: the group, then "Enable {title}" on the left and the
 /// switch on the right.
-fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     group(title, description).child(
         div()
             .flex()
@@ -490,7 +491,7 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
                 }),
             ));
         }
-        page = page.child(group(title, text).child(div().flex().items_center().justify_between().gap_2().child(chip).child(buttons)));
+        page = page.child(group(*title, *text).child(div().flex().items_center().justify_between().gap_2().child(chip).child(buttons)));
     }
     page.into_any_element()
 }
@@ -646,6 +647,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("appearance", Some("display")) => return crate::display::page(cx),
         ("appearance", Some("messages")) => return crate::message_style::page(cx),
+        ("developer", _) => return crate::developer::page(cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
