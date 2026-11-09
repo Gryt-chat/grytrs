@@ -1857,11 +1857,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       buttons can't be bound, and a modifier on its own isn't caught. Push
       to Talk Key isn't there, since the port has no push-to-talk mode. The
       bindings live in memory and go when the window closes.
+- [x] `AboutSettings` from `aboutSettings.tsx`, in `user_settings.rs`. It
+      shows the wordmark in bold at 20px, this port's version in mono, the
+      copyright and the licence link, with Terms of use and Privacy policy
+      as underlined links. GitHub opens the repo. Give feedback and Report a bug close
+      settings and open the bug report dialog on that kind. Show me around
+      closes settings and starts the tour. Checked the page with
+      `usersettings about`.
+      Blocked in part. The version is 0.1.0, the port's own. The Updates
+      page beside it needs an updater, so it stays on the list below.
 - [ ] the rest: `securitySettings`,
       `desktopSettings`, `advancedSettings`,
       `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
-      `watchedPrograms`, `aboutSettings`, `howItWorks`. `gameDetectPrompt`
-      was ported with its own row.
+      `watchedPrograms`, `UpdatesSettings` from `aboutSettings`,
+      `howItWorks`. `gameDetectPrompt` was ported with its own row.
 - [ ] servers: `addServer`, `createServer`, `myServersSettings`,
       `embeddedServerLogs`
 
