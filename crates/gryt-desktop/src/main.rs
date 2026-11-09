@@ -212,6 +212,27 @@ pub fn message_time(ms: i64, now: i64) -> String {
     d.format("%b %-d, %Y").to_string()
 }
 
+/// `muteLiftsAt`, in en-US: the time alone today, the date in front otherwise.
+pub fn mute_lifts_at(ms: i64, now: i64) -> String {
+    let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
+    let time = d.format("%-I:%M %p").to_string();
+    if d.date_naive() == n.date_naive() {
+        time
+    } else {
+        format!("{}, {time}", d.format("%b %-d"))
+    }
+}
+
+/// A redraw once a mute lifts, as Gryt's `scheduleLift` timer does.
+fn redraw_at(at: Option<f64>) {
+    let Some(at) = at else { return };
+    let wait = (at - now_ms() as f64).max(0.0) as u64;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        wake();
+    });
+}
+
 /// `formatDateSeparator`: "Today", "Yesterday", or the whole date.
 /// `toLocaleDateString(undefined, { year, month: "short", day })`.
 pub fn short_month_date(ms: i64) -> String {
@@ -675,10 +696,11 @@ pub struct Shared {
     pub pretend_width: Option<i64>,
     /// The window's own width, written each frame.
     pub real_width: Option<i64>,
-    /// An admin's mute and deafen, which outrank your own. This client has
-    /// no event for either; the state is here because the bar draws it.
+    /// An admin's mute and deafen, which outrank your own.
     pub server_muted: bool,
     pub server_deafened: bool,
+    /// `textMute`: the same mute, for the composer. Lapses on its own clock.
+    pub text_mutes: gryt_core::text_mute::TextMutes,
     /// `VoiceSheetButton`: whether the call is open in a sheet over the
     /// layout rather than beside the chat.
     pub voice_sheet: bool,
@@ -3580,6 +3602,7 @@ impl Client {
                 server_user_id: person(1).server_user_id,
                 voice_channel_id: channel,
                 has_joined_channel: true,
+                ..Default::default()
             }];
         }
     }
@@ -10222,6 +10245,29 @@ fn spawn_session(
                         Event::Clients(clients) => {
                             st.clients = clients;
                         }
+                        Event::OwnClient(me) => {
+                            st.server_muted = me.is_server_muted;
+                            let host = st.host.clone();
+                            st.text_mutes.note_server_mute(&host, me.is_server_muted);
+                            st.server_deafened = me.is_server_deafened;
+                        }
+                        Event::ServerMuted { muted, until, reason } => {
+                            st.server_muted = muted;
+                            let host = st.host.clone();
+                            st.text_mutes.set(&host, muted.then_some(gryt_core::text_mute::TextMute { until }));
+                            redraw_at(st.text_mutes.next_lift(now_ms() as f64));
+                            let at = until.map(|u| mute_lifts_at(u as i64, now_ms()));
+                            let text = gryt_core::text_mute::muted_toast(muted, reason.as_deref(), at.as_deref());
+                            toasts::push(&mut st, toasts::line("server-muted", text, toasts::Tone::Plain, now_ms()));
+                        }
+                        Event::ServerDeafened(deafened) => {
+                            st.server_deafened = deafened;
+                            let text = gryt_core::text_mute::deafened_toast(deafened);
+                            toasts::push(&mut st, toasts::line("server-deafened", text, toasts::Tone::Plain, now_ms()));
+                        }
+                        Event::ModerationDone(text) => {
+                            toasts::push(&mut st, toasts::line("moderation", text, toasts::Tone::Good, now_ms()));
+                        }
                         Event::UserReplaced { target, owner_updated } => {
                             st.replace_since = None;
                             st.replace_target.clear();
@@ -10416,6 +10462,7 @@ fn spawn_session(
                             st.bans_loaded = true;
                         }
                         Event::Unbanned => {
+                            toasts::push(&mut st, toasts::line("moderation", "Unbanned.", toasts::Tone::Good, now_ms()));
                             // Answered on its own rather than with a
                             // fresh list, so ask for one.
                             let _ = auto_tx.send(Command::ListBans);

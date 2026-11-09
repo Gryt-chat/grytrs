@@ -376,6 +376,22 @@ async fn main() {
             println!("verify   refused: the challenge names {claimed:?}, not the host dialled");
             true
         }
+        Event::OwnClient(c) => {
+            println!("me       server muted {}, server deafened {}", c.is_server_muted, c.is_server_deafened);
+            true
+        }
+        Event::ServerMuted { muted, until, reason } => {
+            println!("mute     {muted}, until {until:?}, reason {}", reason.as_deref().unwrap_or("-"));
+            true
+        }
+        Event::ServerDeafened(deafened) => {
+            println!("deafen   {deafened}");
+            true
+        }
+        Event::ModerationDone(text) => {
+            println!("moderate {text}");
+            true
+        }
         Event::SignedOutHere => {
             println!("token    signed out here, challenge left unanswered");
             true

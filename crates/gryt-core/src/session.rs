@@ -209,6 +209,15 @@ pub enum Event {
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
+    /// Our own entry in `server:clients`, found by socket id. How a member
+    /// muted before this session learns it.
+    OwnClient(crate::protocol::PublicClient),
+    /// `server:muted`. `until` is `parseMuteExpiry` of its `expiresAt`.
+    ServerMuted { muted: bool, until: Option<f64>, reason: Option<String> },
+    /// `server:deafened`.
+    ServerDeafened(bool),
+    /// `moderationResult`: one of ours went through. The toast's words.
+    ModerationDone(&'static str),
     /// `friend:list`: friends, and requests each way. What the book is
     /// reconciled against rather than taken from (GRYT-1471).
     Friends(crate::friend_list::List),
@@ -565,6 +574,8 @@ pub struct Session {
     signed_out: bool,
     /// The host this session dialled, which a challenge has to name.
     host: String,
+    /// Socket.IO's id for this connection, which keys `server:clients`.
+    sid: Option<String>,
 }
 
 impl Session {
@@ -573,6 +584,7 @@ impl Session {
             identity,
             nickname: nickname.into(),
             host: host.into(),
+            sid: None,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -677,7 +689,10 @@ impl Session {
             // The server pings and we answer, which is the v4 direction.
             Packet::Ping => vec![Action::Send(socketio::encode_pong())],
             Packet::Pong => Vec::new(),
-            Packet::Connect(_) => self.send_join(),
+            Packet::Connect(ack) => {
+                self.sid = ack.as_ref().and_then(|a| a.get("sid")).and_then(Value::as_str).map(String::from);
+                self.send_join()
+            }
             Packet::Disconnect | Packet::Close => {
                 self.state = State::Failed;
                 Vec::new()
@@ -1787,6 +1802,20 @@ impl Session {
                 vec![Action::Event(Event::Bans(list))]
             }
             events::SERVER_UNBAN_SUCCESS => vec![Action::Event(Event::Unbanned)],
+            events::SERVER_KICK_SUCCESS | events::SERVER_BAN_SUCCESS | events::SERVER_MUTE_SUCCESS | events::SERVER_DEAFEN_SUCCESS => {
+                crate::text_mute::moderation_result(name, &first).map(|t| Action::Event(Event::ModerationDone(t))).into_iter().collect()
+            }
+            // `data.muted` on a missing payload throws there, so nothing happens.
+            events::SERVER_MUTED | events::SERVER_DEAFENED if first.is_null() => Vec::new(),
+            events::SERVER_MUTED => {
+                let muted = first.get("muted").is_some_and(crate::js::truthy);
+                let until = first.get("expiresAt").and_then(crate::text_mute::parse_mute_expiry);
+                let reason = first.get("reason").and_then(Value::as_str).map(String::from);
+                vec![Action::Event(Event::ServerMuted { muted, until, reason })]
+            }
+            events::SERVER_DEAFENED => {
+                vec![Action::Event(Event::ServerDeafened(first.get("deafened").is_some_and(crate::js::truthy)))]
+            }
             events::SERVER_AUDIT => {
                 let list = first
                     .get("items")
@@ -1825,7 +1854,14 @@ impl Session {
                             .collect()
                     })
                     .unwrap_or_default();
-                vec![Action::Event(Event::Clients(clients))]
+                let mine = self
+                    .sid
+                    .as_deref()
+                    .and_then(|sid| first.get(sid))
+                    .and_then(|v| serde_json::from_value::<crate::protocol::PublicClient>(v.clone()).ok());
+                let mut out = vec![Action::Event(Event::Clients(clients))];
+                out.extend(mine.map(|c| Action::Event(Event::OwnClient(c))));
+                out
             }
             events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
                 Some(list) => vec![Action::Event(Event::Friends(list))],
@@ -2185,6 +2221,22 @@ mod tests {
         let out = s.on_frame(r#"42["server:challenge",{"serverHost":"chat.example.com"}]"#);
         assert_eq!(s.state(), State::Failed);
         assert!(matches!(events(&out)[0], Event::Refused(_, _)));
+    }
+
+    #[test]
+    fn a_server_mute_and_our_own_client_entry_come_through() {
+        let mut s = session();
+        s.on_frame(r#"40{"sid":"me"}"#);
+        let out = s.on_frame(r#"42["server:clients",{"other":{"serverUserId":"u2"},"me":{"serverUserId":"u1","isServerMuted":true}}]"#);
+        assert!(matches!(&events(&out)[..], [Event::Clients(all), Event::OwnClient(c)] if all.len() == 2 && c.is_server_muted && !c.is_server_deafened));
+        let out = s.on_frame(r#"42["server:muted",{"muted":true,"expiresAt":"2026-11-09T22:30:00.000Z","reason":"spam"}]"#);
+        assert_eq!(events(&out), vec![Event::ServerMuted { muted: true, until: Some(1_794_263_400_000.0), reason: Some("spam".into()) }]);
+        let out = s.on_frame(r#"42["server:muted",{"muted":false,"expiresAt":null}]"#);
+        assert_eq!(events(&out), vec![Event::ServerMuted { muted: false, until: None, reason: None }]);
+        assert!(s.on_frame(r#"42["server:deafened"]"#).is_empty());
+        assert_eq!(events(&s.on_frame(r#"42["server:deafened",{"deafened":1}]"#)), vec![Event::ServerDeafened(true)]);
+        assert_eq!(events(&s.on_frame(r#"42["server:mute:success",{"muted":false}]"#)), vec![Event::ModerationDone("Server mute removed.")]);
+        assert_eq!(events(&s.on_frame(r#"42["server:kick:success",null]"#)), vec![Event::ModerationDone("Kicked.")]);
     }
 
     #[test]

@@ -3592,6 +3592,27 @@ fn card() -> gpui::Div {
         .bg(rgb(t::NEUTRAL_3))
 }
 
+/// ChatView's `muteLine`, over the composer while a server mute holds.
+fn mute_line(view: &Shared) -> Option<AnyElement> {
+    let now = crate::now_ms();
+    let mute = view.text_mutes.mute_for(&view.host, now as f64)?;
+    let at = mute.until.map(|u| crate::mute_lifts_at(u as i64, now));
+    Some(
+        div()
+            .mb(px(6.0))
+            .flex()
+            .items_start()
+            .gap(px(6.0))
+            .px_1()
+            .text_size(px(t::TEXT_XS))
+            .line_height(px(t::TEXT_XS * 1.375))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::PROHIBIT_FILL, 13.0, t::NEUTRAL_11)))
+            .child(gryt_core::text_mute::mute_line(at.as_deref()))
+            .into_any_element(),
+    )
+}
+
 /// `placeholderFor`, pushed into the composer when it changes.
 fn set_placeholder(
     view: &Shared,
@@ -3601,7 +3622,8 @@ fn set_placeholder(
 ) {
     let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
     let offline = gryt_core::chat_view::connection_line(false, view.failed, &name);
-    let may_send = view.may_here("send_messages");
+    // A mute is on top of the channel's answer, and server-wide.
+    let may_send = view.may_here("send_messages") && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
     let may_read = view.may_here("read_messages");
     let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
     let text = gryt_core::chat_view::placeholder_for(&gryt_core::chat_view::Placeholder {
@@ -3717,6 +3739,7 @@ pub fn pane(
                 .gap_1()
                 .pt_2()
                 .children(composing_banner(view, cx))
+                .children(mute_line(view))
                 .child(
                     div()
                         .relative()
