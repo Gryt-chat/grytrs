@@ -244,6 +244,13 @@ pub struct Shared {
     pub call_since: Option<i64>,
     /// `voiceTileLayout`, which is `"bento"` out of the box.
     pub tile_layout: voice_view::TileLayout,
+    /// What `narrow_layout` is asked about, so the narrow steps are
+    /// reachable in a window this wide. `None` is the window's own width.
+    pub pretend_width: Option<i64>,
+    /// An admin's mute and deafen, which outrank your own. This client has
+    /// no event for either; the state is here because the bar draws it.
+    pub server_muted: bool,
+    pub server_deafened: bool,
     /// `VoiceSheetButton`: whether the call is open in a sheet over the
     /// layout rather than beside the chat.
     pub voice_sheet: bool,
@@ -394,6 +401,13 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// The width every `narrow_layout` question is asked about. The real
+    /// client measures the window; this takes the override first so a wide
+    /// window can still be driven through the narrow steps.
+    pub fn window_width(&self) -> i64 {
+        self.pretend_width.unwrap_or(1282)
+    }
+
     /// The URL for a file on this server, or None before the server said what
     /// reads uploads. `thumb` asks for the small copy, which is what an avatar
     /// wants.
@@ -822,6 +836,15 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Width(what) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.pretend_width = what.trim().parse().ok();
+                }
+                R::ServerMute(which) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.server_muted = which.trim() == "mic";
+                    st.server_deafened = which.trim() == "headset";
+                }
                 R::Sheet(rest) => {
                     if rest.trim() == "off" {
                         self.close_voice_sheet();
@@ -1656,6 +1679,52 @@ impl Client {
         if let Some(next) = grip::step(&marks, st.voice_stop, by, room) {
             st.voice_stop = next;
         }
+    }
+
+    /// `handleMute`: an admin's mute refuses rather than toggling, and says
+    /// so. The real bar puts that in a toast with the mic glyph on it.
+    pub fn press_mic(&mut self) {
+        use gryt_core::call_controls::{blocked_reason, Which};
+        let (blocked, muted) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.server_muted, st.muted)
+        };
+        if blocked {
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(
+                &mut st,
+                toasts::line(
+                    "server-muted",
+                    blocked_reason(Which::Mic),
+                    toasts::Tone::Plain,
+                    now_ms(),
+                ),
+            );
+            return;
+        }
+        self.set_muted(!muted);
+    }
+
+    pub fn press_headset(&mut self) {
+        use gryt_core::call_controls::{blocked_reason, Which};
+        let (blocked, deafened) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.server_deafened, st.deafened)
+        };
+        if blocked {
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(
+                &mut st,
+                toasts::line(
+                    "server-deafened",
+                    blocked_reason(Which::Headset),
+                    toasts::Tone::Plain,
+                    now_ms(),
+                ),
+            );
+            return;
+        }
+        self.set_deafened(!deafened);
     }
 
     pub fn open_voice_sheet(&self) {

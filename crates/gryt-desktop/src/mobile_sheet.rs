@@ -88,6 +88,12 @@ pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyEleme
 /// `VoiceSheetButton`. Only while this device is in a call on this server:
 /// the real one is inside an `AnimatePresence` that mounts on `connected`.
 pub fn button(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    // `MobileServerView` is what draws this, and that view is only used at a
+    // tiny window. A wide one has the panel beside the chat, so the way back
+    // to the call is already on screen.
+    if !gryt_core::narrow_layout::is_tiny_window(view.window_width(), true) {
+        return None;
+    }
     if view.in_voice.is_none() || view.voice_sheet {
         return None;
     }
