@@ -702,7 +702,30 @@ the size of the job is written down rather than discovered.
 
 Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
-- [ ] `DmFeeds`, `DmSpaceList`, `DmSpaceSidebar`, `DmInfoPanel`
+- [x] `dmDirectory.ts` and the DM protocol, as `dm.rs` in Core. Every direct
+      conversation across every connected server, newest first, never merged
+      across hosts (GRYT-1134).
+      `dm:list`, `dm:open`, `dm:opened`, `dm:left` and `dm:error` are in
+      `protocol.rs` and `session.rs`, and the list is asked for as soon as
+      the socket is up, the way `useDirectMessages` does it. `dm list` and
+      `dm open <user id>` drive it from the debug socket.
+      The store is the real thing: rebuilt on write, an empty answer drops
+      the host rather than keeping a blank, and `sameList` compares what a
+      row would draw rather than the reference, so a group renamed or joined
+      is a change while a repeated answer is not.
+      `conversationTitle` is rebuilt rather than copied: it lives in
+      `@gryt/core`, which this checkout does not carry, the same gap
+      `TILE_HUES` has. The empty-group case GRYT-898 is about is in.
+      Checked on the dev server: the list comes back empty and every
+      `dm:open` is refused with the server's own words, which is correct —
+      `findings/direct-messages.md` has why a fresh server has no DMs at all.
+      It caught a real bug on the way. `Event::Refused` marked the whole
+      server unreachable, so one contact preference turning down one DM read
+      as "Can't reach it" in the sidebar. `chat:error` had the same problem
+      and nobody had noticed. A refusal after the handshake is a toast now.
+- [ ] `DmFeeds`, `DmSpaceList`, `DmSpaceSidebar`, `DmInfoPanel` — the rows
+      and panels over the directory. About a thousand lines of TSX between
+      them, so they take an iteration each rather than one.
 - [ ] `MessagesHome`, `NewMessageDialog`, `FilteredContacts`
 - [ ] `FriendsPanel`, `FriendButton`, `FriendRequestDialog`
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`

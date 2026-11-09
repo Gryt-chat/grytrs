@@ -23,6 +23,13 @@ pub mod events {
     /// Sent to the device being dropped, just before the three that actually
     /// drop it. Only `type: "device_switch"` means anything to a client.
     pub const VOICE_DEVICE_DISCONNECT: &str = "voice:device:disconnect";
+    /// Opening and listing only. Once a DM exists it goes through the same
+    /// `chat:*` events, gated by the server's `conversationAccess`.
+    pub const DM_LIST: &str = "dm:list";
+    pub const DM_OPEN: &str = "dm:open";
+    pub const DM_OPENED: &str = "dm:opened";
+    pub const DM_LEFT: &str = "dm:left";
+    pub const DM_ERROR: &str = "dm:error";
     pub const VOICE_KICKED: &str = "voice:kicked";
     pub const DIAGNOSTICS_PING: &str = "diagnostics:ping";
 

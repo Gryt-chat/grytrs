@@ -70,6 +70,20 @@ pub enum Event {
     /// The server put us out of the channel: another device took over, an
     /// admin disconnected us, or the channel went away.
     VoiceLeft(String),
+    /// `dm:list`: every direct conversation on this server, and whether it
+    /// takes new ones. A server from before direct messages answers neither
+    /// this nor `dm:opened`, so the list stays empty and the section never
+    /// appears.
+    DirectMessages {
+        conversations: Vec<crate::dm::Conversation>,
+        /// `None` from a server too old to say; it is heard from when it
+        /// refuses one.
+        allow_dms: Option<bool>,
+    },
+    /// `dm:opened`: one conversation, new or brought forward.
+    DirectOpened(Box<crate::dm::Conversation>),
+    /// `dm:left`: a group this account is out of for good.
+    DirectLeft(String),
     /// `voice:device:disconnect`: the same account joined voice somewhere
     /// else, so this device was put out. The server's own wording and the
     /// device it says took over, neither of which the web client draws.
@@ -211,6 +225,12 @@ pub enum Command {
         position: i64,
         parent_item_id: Option<String>,
     },
+    /// `dm:list`, which also carries the access token the way the server's
+    /// own handler asks for it.
+    ListDirectMessages,
+    /// `openDm`: open one with this person, or bring the existing one
+    /// forward. The server answers with `dm:opened` either way.
+    OpenDirectMessage { target_server_user_id: String },
     /// `MarkAsReadItem`'s two emits, one `mark_read::Emit` at a time. Kept
     /// as one command per emit so the scope's order is the caller's.
     MarkRead(crate::mark_read::Emit),
@@ -573,6 +593,16 @@ impl Session {
                     "forumTags": tags,
                     "defaultNotificationLevel": level,
                     "parentItemId": parent_item_id,
+                }),
+            ),
+            Command::ListDirectMessages => {
+                self.emit(events::DM_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::OpenDirectMessage { target_server_user_id } => self.emit(
+                events::DM_OPEN,
+                json!({
+                    "accessToken": self.access_token,
+                    "targetServerUserId": target_server_user_id,
                 }),
             ),
             Command::MarkRead(emit) => match emit {
@@ -989,6 +1019,35 @@ impl Session {
                 let why = Refusal::from_value(&first);
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
+            events::DM_LIST => {
+                let conversations = first
+                    .get("items")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::DirectMessages {
+                    conversations,
+                    allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
+                })]
+            }
+            // A report, never fatal. A contact preference refusing one DM
+            // says nothing about the connection, and `fail` marked the whole
+            // server unreachable over it.
+            events::DM_ERROR => {
+                let refusal = Refusal::from_value(&first);
+                vec![Action::Event(Event::Refused(refusal.describe(), refusal))]
+            }
+            events::DM_OPENED => match serde_json::from_value(first.clone()) {
+                Ok(c) => vec![Action::Event(Event::DirectOpened(Box::new(c)))],
+                Err(e) => self.fail(format!("dm:opened unreadable: {e}")),
+            },
+            events::DM_LEFT => vec![Action::Event(Event::DirectLeft(
+                first
+                    .get("conversationId")
+                    .or_else(|| first.get("conversation_id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+            ))],
             events::VOICE_DEVICE_DISCONNECT => {
                 // `data.type === "device_switch"` there. The server has sent
                 // no other kind, and a client that assumed so would draw the
