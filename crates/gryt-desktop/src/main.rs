@@ -13,6 +13,7 @@ mod composer;
 mod icons;
 mod ui;
 mod voice_layout;
+mod custom_emoji;
 mod debug;
 mod doctor;
 mod emoji;
@@ -244,6 +245,15 @@ impl Shared {
             self.file_access
                 .url(&self.host, self.secure, file_id, thumb, now_ms()),
         )
+    }
+
+    /// `getServerHttpBase`: this server over http, which the routes that
+    /// are not signed uploads are reached through.
+    pub fn http_base(&self) -> String {
+        if self.host.is_empty() {
+            return String::new();
+        }
+        format!("{}://{}", if self.secure { "https" } else { "http" }, self.host)
     }
 
     /// A link card's picture, which the server keeps its own copy of.

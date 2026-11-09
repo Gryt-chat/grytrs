@@ -50,3 +50,22 @@ and `drawsMessageText` is what stops a capable client drawing both. The Rust
 port drew both for webhook cards and again for polls, in two separate ticks,
 because the flag is on the message and easy to miss. If a third such feature
 lands, the flag is the thing to look for first.
+
+## The real picker is one long scroll, not one group at a time
+
+`@gryt/ui`'s `EmojiPicker` builds `rowsFor(visibleGroups)` — every group's
+heading and rows in one virtualized list — and the category rail calls
+`jumpToGroup`, which scrolls to that heading. Scrolling back up sets the rail's
+highlight from the topmost heading on screen.
+
+The Rust port shows one group at a time and the rail switches between them. It
+looks close and reads differently: there, scrolling past the end of Smileys
+runs into People, and here it stops.
+
+A GPUI port of the real shape wants mixed-height rows (32 for a heading, 44 for
+a row of cells), which `uniform_list` doesn't do. Left as is for now; it is its
+own row, not part of custom emoji.
+
+Two things the footer also doesn't do yet: name whatever the pointer is over
+(`pointed`, a 32px glyph and `:name:` in bold), and drop back to the count when
+it leaves. The count and the search-result count are there.

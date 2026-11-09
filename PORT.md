@@ -49,9 +49,15 @@ the size of the job is written down rather than discovered.
 - [x] `EmojiAutocomplete` — and `emojiQuery.ts`, which mobile's `queryAt`
       matches. Up, down, Enter, Tab and Escape, driven from the debug socket
       with `type` and `suggest`.
-- [ ] custom and server emoji — images at `/api/emojis/img/:id` rather than
-      glyphs, so they need the emoji protocol first. Until then no
-      autocomplete row carries the "custom" chip.
+- [x] custom and server emoji — `GET /api/emojis` needs no token, and the
+      picture is `/api/emojis/img/:name`. The picker gains a "This server"
+      group with a Sparkle in the rail, hidden while the server has none, the
+      way `availableGroups` drops an empty group. Search runs over them first,
+      and the shortcode list puts them above the catalogue with the "custom"
+      chip. Picking one inserts `:name:`, which is `pickedText`.
+      Half blocked: inside a message a shortcode stays text, because a GPUI
+      text run takes no inline picture. Most real custom emoji are AVIF too,
+      which GPUI cannot decode — see `findings/custom-emoji.md`.
 - [ ] `EmojiList` — the upload, rename and delete page. Settings, not chat,
       and it draws the custom emoji above.
 - [x] the picker's own search box. The composer grew a `Role`, so the same
