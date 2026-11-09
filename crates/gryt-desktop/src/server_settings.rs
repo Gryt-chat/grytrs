@@ -252,8 +252,14 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
                 .child(ss::LOADING_PERMISSIONS),
         );
     }
-    if open.map(|t| t.value) == Some("overview") {
-        return page.child(crate::server_overview::tab(view, cx)).into_any_element();
+    match open.map(|t| t.value) {
+        Some("overview") => {
+            return page.child(crate::server_overview::tab(view, cx)).into_any_element()
+        }
+        Some("roles") => {
+            return page.child(crate::server_roles::tab(view, cx)).into_any_element()
+        }
+        _ => {}
     }
     // Every other page is its own row. The shell says which one it would
     // draw rather than drawing a blank.

@@ -31,6 +31,11 @@ pub mod events {
     pub const DM_LEFT: &str = "dm:left";
     pub const DM_ERROR: &str = "dm:error";
     pub const SERVER_CLIENTS: &str = "server:clients";
+    pub const SERVER_ROLES_LIST: &str = "server:roles:list";
+    pub const SERVER_ROLES: &str = "server:roles";
+    pub const SERVER_ROLES_ADD: &str = "server:roles:add";
+    pub const SERVER_ROLES_REMOVE: &str = "server:roles:remove";
+    pub const SERVER_ROLE_UPDATED: &str = "server:role:updated";
     pub const DM_GROUP_CREATE: &str = "dm:group:create";
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
     pub const DM_GROUP_ADD: &str = "dm:group:add";
@@ -257,6 +262,10 @@ pub struct Member {
     /// A game's Rich Presence, checked and trimmed by the server.
     #[serde(rename = "richActivity", alias = "rich_activity", default)]
     pub rich_activity: Option<crate::activity::RichActivity>,
+    /// What is behind them: an account, a key on one device, or a
+    /// program. Absent from a server that does not say.
+    #[serde(rename = "identityTier", alias = "identity_tier", default)]
+    pub identity_tier: Option<String>,
 }
 
 impl Member {
@@ -985,6 +994,32 @@ pub struct PublicClient {
     pub voice_channel_id: String,
     #[serde(rename = "hasJoinedChannel", default)]
     pub has_joined_channel: bool,
+}
+
+/// One member's roles, as `server:roles` and `server:role:updated` carry
+/// them.
+///
+/// `roles` is what a server that knows about more than one per member
+/// sends; `role` is what an older one sends, and it keeps working with the
+/// one it has.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct MemberRoles {
+    #[serde(rename = "serverUserId", alias = "server_user_id", default)]
+    pub server_user_id: String,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub roles: Option<Vec<String>>,
+}
+
+impl MemberRoles {
+    /// The set this member holds, whichever way the server said it.
+    pub fn held(&self) -> Vec<String> {
+        match &self.roles {
+            Some(list) => list.clone(),
+            None => self.role.clone().into_iter().filter(|r| !r.is_empty()).collect(),
+        }
+    }
 }
 
 /// The pinned messages of one conversation, newest pin first.

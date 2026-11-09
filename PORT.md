@@ -1103,8 +1103,39 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       file picker here. And `server:settings` is not asked for, so the form
       starts from what the handshake said and the debug socket fills the
       rest.
-- [ ] `ServerRolesTab`, `ServerRoleEditorTab` — the member list by role, and
-      the table of every role against every permission. 1317 lines together.
+- [x] `ServerRolesTab`, with `lib/memberFacts.ts` as `member_facts.rs` in
+      Core. Who holds which role, and the facts every surface showing a
+      member has to answer the same way.
+      `memberFacts.ts` exists because rank and permission used to be one
+      question asked of a four-rung ladder. They are two now: rank decides
+      who may be acted on, permissions decide what the action is, and the
+      server enforces both again.
+      Somebody's rank is the highest role they hold, not the first. Taking
+      whichever the server listed first would let a moderator ban an admin
+      who also holds `member`. `outranked` is a strict `>`, so two
+      moderators cannot act on each other.
+      Ownership is not a role to hand out, which shows up three times: owner
+      is filtered out of what can be given, the owner's chip has no remove,
+      and an owner gets no picker at all.
+      Eighteen tests across the two. A role nobody has heard of ranks below
+      everything, a server that defined its own rank overrides the built-in
+      ladder, amber marks "no account" and nothing else, and permanent is
+      the one ban with no minutes.
+      `server:roles`, `server:roles:list`, `server:roles:add`,
+      `server:roles:remove` and `server:role:updated` came with it, along
+      with `identityTier` on a member row. The payload carries `roles` from
+      a server that knows about more than one per member and `role` from an
+      older one, and `held()` answers either way.
+      Checked against the real dev server: the owner row with a violet chip,
+      no remove and no actions menu; my own admin row with a picker but no
+      menu, since equal rank does not outrank; and the member rows with all
+      three — `findings/server-roles.md`.
+      Three gaps. The search draws its text rather than taking the caret.
+      Kick and Ban live behind a `Menu` and a confirm, and this port has
+      neither. And the invite column needs `server:members:invites`, which
+      is `ServerInvitesTab`'s row.
+- [ ] `ServerRoleEditorTab` — the table of every role against every
+      permission, and what sized the whole dialog. 824 lines.
 - [ ] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab` — the three
       short Moderation and General tabs. 328 lines together.
 - [ ] `ServerBotsTab`, `ServerWebhooksTab` — the two Integrations tabs. 783

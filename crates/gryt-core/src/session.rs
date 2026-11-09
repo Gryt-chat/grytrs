@@ -84,6 +84,8 @@ pub enum Event {
     DirectOpened(Box<crate::dm::Conversation>),
     /// `dm:left`: a group this account is out of for good.
     DirectLeft(String),
+    /// `server:roles`: who holds which role, for the whole server.
+    MemberRoles(Vec<crate::protocol::MemberRoles>),
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
@@ -254,6 +256,12 @@ pub enum Command {
     AddToGroup { conversation_id: String, target_server_user_id: String },
     /// `dm:group:leave`.
     LeaveGroup { conversation_id: String },
+    /// `server:roles:list`: who holds which role, for the whole server.
+    ListMemberRoles,
+    /// `server:roles:add` and `server:roles:remove`. Add and remove rather
+    /// than replace: `server:roles:set` still replaces the whole set, and
+    /// sending that here would make every change a chance to drop one.
+    MemberRole { add: bool, server_user_id: String, role: String },
     ListFriends,
     /// One of `friend:request`, `friend:accept`, `friend:decline`,
     /// `friend:cancel` or `friend:remove`.
@@ -668,6 +676,17 @@ impl Session {
                 json!({
                     "accessToken": self.access_token,
                     "conversationId": conversation_id,
+                }),
+            ),
+            Command::ListMemberRoles => {
+                self.emit(events::SERVER_ROLES_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::MemberRole { add, server_user_id, role } => self.emit(
+                if add { events::SERVER_ROLES_ADD } else { events::SERVER_ROLES_REMOVE },
+                json!({
+                    "accessToken": self.access_token,
+                    "serverUserId": server_user_id,
+                    "role": role,
                 }),
             ),
             Command::ListFriends => {
@@ -1115,6 +1134,22 @@ impl Session {
                     conversations,
                     allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
                 })]
+            }
+            events::SERVER_ROLES => {
+                let list = first
+                    .get("roles")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                vec![Action::Event(Event::MemberRoles(list))]
+            }
+            // One member changing, in the same shape as a whole list of one.
+            events::SERVER_ROLE_UPDATED => {
+                match serde_json::from_value::<crate::protocol::MemberRoles>(first.clone()) {
+                    Ok(one) if !one.server_user_id.is_empty() => {
+                        vec![Action::Event(Event::MemberRoles(vec![one]))]
+                    }
+                    _ => Vec::new(),
+                }
             }
             events::SERVER_CLIENTS => {
                 // Keyed by socket id, and one member can hold two. The value
