@@ -35,6 +35,7 @@ use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
 struct Tile {
     id: String,
     name: String,
+    worn: Option<String>,
     level: f32,
 }
 
@@ -75,7 +76,7 @@ pub fn panel(
     let here: Vec<Tile> = order
         .iter()
         .filter_map(|id| view.members.iter().find(|m| &m.id == id))
-        .map(|m| Tile { id: m.id.clone(), name: m.name.clone(), level: m.level })
+        .map(|m| Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level })
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
 
@@ -587,7 +588,9 @@ fn tile(
         // loudly somebody is talking. Before the avatar, so it is behind it.
         .child(halo(&m.id, m.level, avatar))
         .child(
-            match view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)) {
+            match crate::owls::designed_for(&m.name, m.worn.as_deref())
+                .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
+            {
                 Some(image) => img(image)
                     .flex_none()
                     .size(px(avatar))

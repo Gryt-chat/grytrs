@@ -307,8 +307,23 @@ pub fn avatar_frame(side: f32) -> Div {
 /// `Avatar` filled: the uploaded picture when there is one, otherwise this
 /// person's owl, and the initial only for a blank name.
 pub fn avatar(name: &str, picture: Option<std::sync::Arc<gpui::Image>>, side: f32) -> Div {
+    avatar_for(name, None, picture, side)
+}
+
+/// `resolveAvatarSrc`: the owl they designed, then their picture, then the
+/// owl their name draws.
+pub fn face(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc<gpui::Image>>) -> Option<std::sync::Arc<gpui::Image>> {
+    use gryt_core::owl_avatar::Face;
+    match gryt_core::owl_avatar::face(picture, name, worn)? {
+        Face::Designed { seed, worn } => crate::owls::designed(&seed, &worn),
+        Face::Uploaded(image) => Some(image),
+        Face::Named(_) => crate::owls::for_name(name),
+    }
+}
+
+pub fn avatar_for(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc<gpui::Image>>, side: f32) -> Div {
     let frame = avatar_frame(side);
-    match picture.or_else(|| crate::owls::for_name(name)) {
+    match face(name, worn, picture) {
         Some(image) => frame.child(gpui::img(image).size(px(side)).rounded(px(t::RADIUS_FULL))),
         None => frame.child(t::initial(name)),
     }
@@ -317,7 +332,11 @@ pub fn avatar(name: &str, picture: Option<std::sync::Arc<gpui::Image>>, side: f3
 /// The owl filling whatever round frame it's put in, or the initial for a
 /// blank name. For the places that draw their own frame.
 pub fn owl_fill(name: &str) -> gpui::AnyElement {
-    match crate::owls::for_name(name) {
+    owl_fill_for(name, None)
+}
+
+pub fn owl_fill_for(name: &str, worn: Option<&str>) -> gpui::AnyElement {
+    match face(name, worn, None) {
         Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).into_any_element(),
         None => div().child(t::initial(name)).into_any_element(),
     }

@@ -65,6 +65,7 @@ pub mod mentions;
 pub mod messages_home;
 pub mod moderation;
 pub mod owl;
+pub mod owl_avatar;
 pub mod owl_data;
 pub mod pairing;
 pub mod narrow_layout;
