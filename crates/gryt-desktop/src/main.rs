@@ -56,6 +56,7 @@ mod identity_prompts;
 mod pairing;
 mod linking;
 mod first_run;
+mod tour;
 mod images;
 mod notices;
 mod states;
@@ -524,6 +525,7 @@ pub struct Shared {
     pub pairing: pairing::State,
     pub linking: linking::State,
     pub first_run: first_run::State,
+    pub tour: Option<tour::State>,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -1242,6 +1244,19 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Tour(rest) => {
+                    let size = window.viewport_size();
+                    let mut st = self.shared.lock().expect("ui state");
+                    match rest.trim() {
+                        "off" => st.tour = None,
+                        arg => {
+                            tour::start(&mut st, (f32::from(size.width), f32::from(size.height)));
+                            if let (Ok(n), Some(t)) = (arg.parse::<usize>(), st.tour.as_mut()) {
+                                t.index = n.clamp(1, gryt_core::tour::STEPS.len()) - 1;
+                            }
+                        }
+                    }
+                }
                 R::FirstRun(rest) => {
                     use gryt_core::first_run::Reach;
                     let now = now_ms();
@@ -2425,6 +2440,7 @@ impl Client {
             if !st.toasts.is_empty() {
                 toasts::expire(&mut st, now_ms());
             }
+            tour::tick(&mut st);
             // The dialog's `setTimeout(ANSWER_MS)`. On a frame rather than a
             // timer, like the toasts: the window redraws while the dialog is
             // up, and a dead server has nothing else to wake this.
@@ -8313,7 +8329,9 @@ fn server_rail(
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
-                        .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED)),
+                        .relative()
+                        .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::MUTED))
+                        .child(tour::anchor("add-server")),
                 ),
         )
         .child(
@@ -8333,7 +8351,7 @@ fn server_rail(
                 }))
                 // The settings-and-account menu's trigger: your own `Avatar`,
                 // at its default 40px. The menu isn't ported yet.
-                .child(ui::avatar(me_name, None, 40.0)),
+                .child(div().relative().child(ui::avatar(me_name, None, 40.0)).child(tour::anchor("profile"))),
         )
         .into_any_element()
 }
@@ -8446,6 +8464,7 @@ impl Client {
             || st.dragging.is_some()
             || st.bug_report.as_ref().is_some_and(|f| f.sending)
             || st.linking.ticking()
+            || st.tour.is_some()
     }
 }
 
@@ -8762,6 +8781,10 @@ impl Render for Client {
             // Decline in testing (GRYT-1759).
             .children(incoming_call::card(&view, cx))
             // `--gryt-z-splash`: over everything, toasts and calls included.
+            .children({
+                let size = window.viewport_size();
+                tour::overlay(&view, (f32::from(size.width), f32::from(size.height)), cx)
+            })
             .children(first_run::splash(&view))
     }
 }

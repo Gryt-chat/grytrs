@@ -71,6 +71,7 @@ pub enum Request {
     Pairing(String),
     Link(String),
     FirstRun(String),
+    Tour(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -566,6 +567,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "link" => send(Request::Link(rest.trim().into())),
         // firstrun splash [slow|down|offline] | welcome | off
         "firstrun" => send(Request::FirstRun(rest.trim().into())),
+        // tour [n|off]: OnboardingTour from step one, or from step n
+        "tour" => send(Request::Tour(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
