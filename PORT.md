@@ -393,7 +393,45 @@ the size of the job is written down rather than discovered.
       server sends both `created_by` and `creator_server_id`, and a serde
       alias makes that a duplicate-field error rather than the fallback the
       TypeScript gets from `??`.
-- [ ] `MarkAsReadItem`, `hideConversation`
+- [x] `MarkAsReadItem` and `hideConversation`, with `mark_read.rs` and
+      `hidden.rs` in Core, and the sidebar row menu they live in.
+      Right-click a channel or a folder in the column and the menu opens off
+      the pointer: the row's name as the group label, Mark as read, Copy
+      channel mention on a channel, then Edit, Create channel in this folder
+      or below, and Add folder for somebody who can manage channels. Mark as
+      read is drawn dim when nothing is waiting, which is what says there is
+      nothing to do rather than leaving the row out.
+      A folder stands for its channels, read off the flattened rows rather
+      than off what is on screen, so a shut folder still marks its channels.
+      `mark_read::work_for` keeps the order the TypeScript has: the local
+      clears, then `mentions:seen` with the threads, then `read:set`. The
+      server scope sends one bare `mentions:seen` and a `read:set` per unread
+      conversation, which is the asymmetry `findings/mark-as-read.md` is
+      mostly about.
+      Checked on the dev server with Kari posting into Random, Design and
+      Rust from `gryt-connect`: Mark as read on the Build log folder cleared
+      Design and Rust and left Random alone, and `read_markers` in the
+      server's own SQLite had rows for both by the time the badge went.
+      Two gaps. `NotificationLevelMenu` is a submenu over the per-channel
+      level and nothing has ported that yet. Move up, Move down and Delete
+      need a reorder and a delete emit this client does not send, though
+      `sidebar::move_among_drawn` and `reorder_payload` already do the
+      arithmetic for the first two.
+      `hideConversation` is here whole — the store, the clamp, the split, the
+      confirm wording and the Undo toast — and has no caller yet, because
+      hiding is a Messages-list action and `DmSpaceList` is further down. The
+      debug socket's `hide <id> [name]` drives it so the toast and the undo
+      are not taken on trust.
+      Two real things this caught. One is in `findings/mark-as-read.md`: the
+      server's rate limiter refuses the 34th `read:set` of a burst without
+      answering, so Mark as read on a whole server stops there while the
+      badge clears anyway. The other is this port's own: opening a channel
+      cleared the badge here and never told the server, so it came back on
+      the next connection. `open_channel` emits `read:set` now, the way
+      `serverView`'s effect does.
+      One thing that came with it: a toast stack, since Undo lives inside a
+      toast. `react-hot-toast`'s own geometry as `main.tsx` configures it,
+      bottom right, dropped on a frame rather than on a timer.
 
 ## Client — voice and video
 

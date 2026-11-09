@@ -86,3 +86,19 @@ way — but the behaviour is not the same.
 
 Fixing it properly needs a web view. Showing the consent card and then nothing
 would be a dead button.
+
+## Badges here only ever counted what this window saw
+
+`st.unread` is filled by messages arriving while another channel is open, and
+nothing seeds it. The web client starts from `read:list`, which carries the
+server's markers and `countUnreadInUnopenedChannels` for the channels nobody
+has opened, and feeds both into `setServerUnread`.
+
+Two things follow from the gap. A fresh window shows no badges at all until
+somebody posts, so a channel with forty unread reads as quiet. And until this
+row, opening a channel cleared the badge locally and sent nothing, so the
+server's marker never moved — invisible here, because nothing reads the marker
+back, and visible everywhere else, since the phone and the web client share it.
+
+The emit is in now. The seeding belongs with `useUnreadTracker`, which has its
+own row.

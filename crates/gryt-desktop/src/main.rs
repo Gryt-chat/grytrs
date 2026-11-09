@@ -32,12 +32,14 @@ mod poll_dialog;
 mod previews;
 mod scope_picker;
 mod sidebar_edit;
+mod sidebar_menu;
 mod skeletons;
 mod markdown;
 mod mention_bar;
 mod panels;
 mod theme;
 mod thread_panel;
+mod toasts;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -189,6 +191,15 @@ pub struct Shared {
     /// An open right-click menu: where the pointer was, the message it is
     /// about, and the picture under it if there was one.
     pub menu: Option<ContextMenu>,
+    /// `wrapWithContextMenu`: the right-click menu on a sidebar row. Its own
+    /// field rather than `menu`'s, because the two draw different items and a
+    /// right-click in the sidebar must not reopen a message's menu.
+    pub row_menu: Option<sidebar_menu::Open>,
+    /// `react-hot-toast`'s stack, bottom right.
+    pub toasts: Vec<toasts::Toast>,
+    /// `hiddenConversations`: what this device holds back from the Messages
+    /// list. In memory, where the web client uses `localStorage`.
+    pub hidden: gryt_core::hidden::HiddenAt,
     /// `MessageEmbeds`: the URLs the reader has said yes to this run, the
     /// ones they have hidden, and the one the dismiss button is asking about.
     /// Both sets are keyed by URL rather than by message and URL, which is
@@ -232,6 +243,9 @@ pub struct Shared {
     pub create_kind: gryt_core::channel_kind::Kind,
     pub create_level: Option<gryt_core::channel_kind::Level>,
     pub create_folder: Option<String>,
+    /// `ChannelPlacement.afterItemId`: the row Create channel below was asked
+    /// from. Only honoured while that row is in `create_folder`.
+    pub create_after: Option<String>,
     pub create_menu: Option<create_channel::Menu>,
     pub create_tags: Vec<gryt_core::forum_tags::Tag>,
     /// `sidebar_items`, flat as the server stores them, and the folders this
@@ -712,6 +726,83 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::MarkRead(what) => {
+                    let scope = if what.trim() == "server" {
+                        Some(gryt_core::mark_read::Scope::Server)
+                    } else {
+                        let st = self.shared.lock().expect("ui state");
+                        let rows = gryt_core::sidebar::flatten(&st.sidebar, &[], false);
+                        rows.iter()
+                            .find(|r| {
+                                r.item.id == what
+                                    || r.item.channel_id.as_deref() == Some(what.as_str())
+                            })
+                            .map(|r| sidebar_menu::Open {
+                                at: gpui::point(px(0.0), px(0.0)),
+                                item_id: r.item.id.clone(),
+                                channel_id: r.item.channel_id.clone(),
+                                folder: r.item.kind == gryt_core::sidebar::Kind::Folder,
+                                name: String::new(),
+                            })
+                            .map(|open| sidebar_menu::scope_for(&st, &open))
+                    };
+                    match scope {
+                        Some(scope) => {
+                            self.mark_read(&scope);
+                            self.close_row_menu();
+                        }
+                        None => println!("markread no sidebar item {what}"),
+                    }
+                }
+                R::RowMenu(id) => {
+                    let open = {
+                        let st = self.shared.lock().expect("ui state");
+                        let rows = gryt_core::sidebar::flatten(&st.sidebar, &[], false);
+                        // By item id, or by the channel it points at: a
+                        // script knows the channel, and the item id only
+                        // exists once the server sends a sidebar.
+                        rows.iter()
+                            .find(|r| {
+                                r.item.id == id
+                                    || r.item.channel_id.as_deref() == Some(id.as_str())
+                            })
+                            .map(|r| {
+                                let channel_id = r.item.channel_id.clone();
+                                let name = match (&channel_id, &r.item.label) {
+                                    (Some(c), _) => st
+                                        .channels
+                                        .iter()
+                                        .find(|ch| &ch.id == c)
+                                        .map(|ch| ch.name.clone())
+                                        .unwrap_or_else(|| c.clone()),
+                                    (None, Some(l)) => l.clone(),
+                                    (None, None) => r.item.id.clone(),
+                                };
+                                sidebar_menu::Open {
+                                    // Off the pointer in the real menu; a
+                                    // script has no pointer, so it opens
+                                    // where the column is.
+                                    at: gpui::point(px(120.0), px(220.0)),
+                                    item_id: r.item.id.clone(),
+                                    channel_id,
+                                    folder: r.item.kind
+                                        == gryt_core::sidebar::Kind::Folder,
+                                    name,
+                                }
+                            })
+                    };
+                    match open {
+                        Some(open) => self.open_row_menu(open),
+                        None => println!("rowmenu  no sidebar item {id}"),
+                    }
+                }
+                R::Hide(rest) => {
+                    let (id, name) = match rest.split_once(' ') {
+                        Some((id, name)) => (id.trim(), name.trim()),
+                        None => (rest.trim(), rest.trim()),
+                    };
+                    self.hide_conversation(id, name);
+                }
                 R::Thread(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
@@ -1004,6 +1095,15 @@ impl Client {
     /// Levels are keyed by position, because the synthetic feeder numbers its
     /// senders 1..n while real member ids are opaque. Real voice replaces this.
     fn tick(&mut self) {
+        // Dropped on a frame rather than on a timer. The window redraws while
+        // a toast is up, so the only frames this misses are ones where there
+        // is nothing on screen to be stale.
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if !st.toasts.is_empty() {
+                toasts::expire(&mut st, now_ms());
+            }
+        }
         let mut levels: Vec<f32> = Vec::new();
         while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
             // Route >= 0 is the engine saying one of the offered addresses
@@ -1196,6 +1296,138 @@ impl Client {
     fn open_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: Option<String>) {
         let mut st = self.shared.lock().expect("ui state");
         st.menu = Some(ContextMenu { at, message: message.to_string(), file });
+    }
+
+    fn open_row_menu(&self, open: sidebar_menu::Open) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.menu = None;
+        st.row_menu = Some(open);
+    }
+
+    pub fn close_row_menu(&self) {
+        self.shared.lock().expect("ui state").row_menu = None;
+    }
+
+    /// `MarkAsReadItem`'s `onClick`. The local clears first, then the emits,
+    /// in the order `mark_read::work_for` lays them out.
+    pub fn mark_read(&self, scope: &gryt_core::mark_read::Scope) {
+        use gryt_core::mark_read::Clear;
+        let work = {
+            let st = self.shared.lock().expect("ui state");
+            let unread: Vec<String> = st.unread.keys().cloned().collect();
+            gryt_core::mark_read::work_for(scope, &unread)
+        };
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            for clear in &work.clears {
+                match clear {
+                    Clear::Server => {
+                        st.unread.clear();
+                        st.first_unread.clear();
+                    }
+                    Clear::Conversation { id } => {
+                        st.unread.remove(id);
+                        st.first_unread.remove(id);
+                    }
+                }
+            }
+        }
+        for emit in work.emits {
+            let _ = self.commands.send(Command::MarkRead(emit));
+        }
+    }
+
+    /// Carries the server, so it links from any server the reader is also in.
+    pub fn copy_channel_mention(&self, channel_id: &str, host: &str, cx: &mut Context<Self>) {
+        let href = gryt_core::mentions::channel_href(channel_id, Some(host));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(
+            "[#channel]({href})"
+        )));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(
+            &mut st,
+            toasts::line(
+                "channel-mention",
+                "Channel mention copied. Paste it into any message.",
+                toasts::Tone::Good,
+                now_ms(),
+            ),
+        );
+    }
+
+    /// Opened, so the channel is in sight when it lands.
+    pub fn create_channel_in_folder(
+        &mut self,
+        folder_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let collapsed = {
+            let st = self.shared.lock().expect("ui state");
+            st.collapsed.iter().any(|c| c == folder_id)
+        };
+        if collapsed {
+            self.toggle_folder(folder_id);
+        }
+        self.open_create_channel(
+            gryt_core::channel_kind::Kind::Chat,
+            Some(folder_id.to_string()),
+            window,
+            cx,
+        );
+    }
+
+    pub fn create_channel_below(
+        &mut self,
+        after_item_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let folder = {
+            let st = self.shared.lock().expect("ui state");
+            gryt_core::sidebar::folder_of(&st.sidebar, after_item_id)
+        };
+        self.open_create_channel(gryt_core::channel_kind::Kind::Chat, folder, window, cx);
+        self.shared.lock().expect("ui state").create_after =
+            Some(after_item_id.to_string());
+    }
+
+    /// `hideConversationWithUndo`. Hiding, with the way back attached: an Undo
+    /// toast, and the Hidden group holds it.
+    pub fn hide_conversation(&self, conversation_id: &str, title: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        gryt_core::hidden::hide(&mut st.hidden, conversation_id, now_ms());
+        /* Otherwise a badge counted for a row nobody can see, and the
+           server's own dot kept pointing at a conversation that is not in
+           the list. */
+        st.unread.remove(conversation_id);
+        st.first_unread.remove(conversation_id);
+        let until = now_ms() + gryt_core::hidden::UNDO_MS as i64;
+        toasts::push(
+            &mut st,
+            toasts::Toast {
+                id: format!("hidden:{conversation_id}"),
+                text: gryt_core::hidden::hid_line(title),
+                action: Some((
+                    "Undo".into(),
+                    toasts::Action::UnhideConversation {
+                        conversation_id: conversation_id.to_string(),
+                    },
+                )),
+                until,
+                tone: toasts::Tone::Plain,
+            },
+        );
+    }
+
+    pub fn toast_action(&self, id: &str, action: &toasts::Action) {
+        let mut st = self.shared.lock().expect("ui state");
+        match action {
+            toasts::Action::UnhideConversation { conversation_id } => {
+                gryt_core::hidden::show(&mut st.hidden, conversation_id);
+            }
+        }
+        toasts::dismiss(&mut st, id);
     }
 
     fn close_menu(&self) {
@@ -2238,6 +2470,7 @@ impl Client {
             st.create_kind = kind;
             st.create_level = None;
             st.create_folder = folder;
+            st.create_after = None;
             st.create_menu = None;
         }
         self.create_name.update(cx, |f, cx| f.clear(window, cx));
@@ -2253,6 +2486,7 @@ impl Client {
         {
             let mut st = self.shared.lock().expect("ui state");
             st.create_open = false;
+            st.create_after = None;
             st.create_menu = None;
         }
         self.create_name.update(cx, |f, cx| f.clear(window, cx));
@@ -2287,12 +2521,13 @@ impl Client {
             return;
         }
         let description = self.create_desc.read(cx).text().trim().to_string();
-        let (kind, level, folder, items, tags) = {
+        let (kind, level, folder, after, items, tags) = {
             let st = self.shared.lock().expect("ui state");
             (
                 st.create_kind,
                 st.create_level.unwrap_or_else(|| kinds::default_level(st.create_kind)),
                 st.create_folder.clone(),
+                st.create_after.clone(),
                 st.sidebar.clone(),
                 st.create_tags.clone(),
             )
@@ -2302,7 +2537,7 @@ impl Client {
             &items,
             &gryt_core::sidebar::Placement {
                 folder_id: folder,
-                after_item_id: None,
+                after_item_id: after,
             },
         );
         let channel_id = format!("chan_{}", create_channel::short_id());
@@ -2841,6 +3076,12 @@ impl Client {
             st.picking_for = None;
             st.revision += 1;
         }
+        // `serverView`'s own effect on the open channel. No message id:
+        // the server reads up to its newest. Without this the badge cleared
+        // here and came back on the next connection.
+        let _ = self.commands.send(Command::MarkRead(
+            gryt_core::mark_read::Emit::ReadSet { conversation_id: id.to_string() },
+        ));
         let _ = self.commands.send(Command::FetchHistory {
             conversation_id: id.to_string(),
             limit: PAGE,
@@ -3099,6 +3340,7 @@ fn sidebar_row(
             // Read in rather than looked up: an entity cannot be read
             // while it is being updated, and render is inside one.
             let collapsed = collapsed.iter().any(|c| *c == id);
+            let (menu_item_id, menu_label) = (row.item.id.clone(), label.clone());
             div()
                 .id(("folder", n as u64))
                 .flex()
@@ -3148,6 +3390,19 @@ fn sidebar_row(
                         cx.notify();
                     }),
                 )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.open_row_menu(sidebar_menu::Open {
+                            at: e.position,
+                            item_id: menu_item_id.clone(),
+                            channel_id: None,
+                            folder: true,
+                            name: menu_label.clone(),
+                        });
+                        cx.notify();
+                    }),
+                )
                 .into_any_element()
         }
         Kind::Channel => {
@@ -3165,6 +3420,9 @@ fn sidebar_row(
             let voice = c.kind == "voice";
             let count = unread.get(&c.id).copied().unwrap_or(0);
             let connected = in_voice.as_deref() == Some(c.id.as_str());
+            // `rowLabel`: a channel row is named by its channel.
+            let (menu_item_id, menu_channel, menu_name) =
+                (row.item.id.clone(), c.id.clone(), c.name.clone());
             ui::button(
                 gpui::SharedString::from(c.id.clone()),
                 if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
@@ -3206,6 +3464,19 @@ fn sidebar_row(
                     } else {
                         this.open_channel(&id);
                     }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.open_row_menu(sidebar_menu::Open {
+                        at: e.position,
+                        item_id: menu_item_id.clone(),
+                        channel_id: Some(menu_channel.clone()),
+                        folder: false,
+                        name: menu_name.clone(),
+                    });
                     cx.notify();
                 }),
             )
@@ -4352,6 +4623,10 @@ impl Render for Client {
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
             .children(chat::lightbox(&view, cx))
+            // Under a menu and a dialog, which `main.tsx` puts above the
+            // toast layer: whoever opened one is looking at that.
+            .children(toasts::stack(&view, cx))
+            .children(sidebar_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
             .children(sidebar_edit::new_folder(&view, &self.folder_name, cx))

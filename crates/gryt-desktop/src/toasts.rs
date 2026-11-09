@@ -1,0 +1,152 @@
+//! `react-hot-toast` as `main.tsx` configures it: bottom right, on
+//! `--gryt-neutral-2` behind a `--gryt-neutral-6` border, text at
+//! `--gryt-neutral-12`.
+//!
+//! Its geometry is the library's own default, so it is written out here
+//! rather than read off a stylesheet: `8px 10px` of padding at radius 8,
+//! capped at 350px, stacked bottom-up with 8px between and a 16px gutter.
+//!
+//! A toast with a button in it is why this exists at all. `hideConversation`
+//! puts Undo inside one, and a line of text with no way back would be a
+//! different feature.
+
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+
+use crate::{theme as t, ui, Client, Shared};
+
+/// One toast. `id` is `toast.dismiss(id)`'s handle, and re-pushing the same
+/// id replaces the toast rather than stacking a second one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    pub id: String,
+    pub text: String,
+    /// The label on the one button, if it has one, and what the button means.
+    pub action: Option<(String, Action)>,
+    /// When it goes, in epoch milliseconds.
+    pub until: i64,
+    pub tone: Tone,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Good,
+    Bad,
+}
+
+/// What a toast's button does. An enum rather than a closure so the toast
+/// stays `Clone` and can live in the shared state a render reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// `showConversation(host, serverUserId, conversationId)`.
+    UnhideConversation { conversation_id: String },
+}
+
+/// Gone before the next thing you do. `react-hot-toast`'s own default for a
+/// plain toast; `hidden::UNDO_MS` is the same number for the Undo one.
+pub const DEFAULT_MS: i64 = 4_000;
+
+pub fn push(st: &mut Shared, toast: Toast) {
+    match st.toasts.iter().position(|t| t.id == toast.id) {
+        Some(at) => st.toasts[at] = toast,
+        None => st.toasts.push(toast),
+    }
+}
+
+pub fn dismiss(st: &mut Shared, id: &str) {
+    st.toasts.retain(|t| t.id != id);
+}
+
+/// Dropped on the next frame rather than on a timer: the window redraws while
+/// a toast is up, and when it does not nothing is on screen to be stale.
+pub fn expire(st: &mut Shared, now_ms: i64) {
+    st.toasts.retain(|t| t.until > now_ms);
+}
+
+pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast {
+    Toast {
+        id: id.to_string(),
+        text: text.into(),
+        action: None,
+        until: now_ms + DEFAULT_MS,
+        tone,
+    }
+}
+
+const GUTTER: f32 = 16.0;
+const MAX_W: f32 = 350.0;
+
+/// The stack, bottom right. Drawn last in the window so it sits over the
+/// panes, and before a menu or a dialog, which `main.tsx` puts above it.
+pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.toasts.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .absolute()
+            .right(px(GUTTER))
+            .bottom(px(GUTTER))
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap_2()
+            .children(view.toasts.iter().map(|toast| one(toast, cx)))
+            .into_any_element(),
+    )
+}
+
+fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
+    let colour = match toast.tone {
+        Tone::Plain => t::TEXT,
+        Tone::Good => t::SUCCESS_11,
+        Tone::Bad => t::DANGER_11,
+    };
+    let row = div()
+        .flex()
+        .items_center()
+        // `.flex items-center gap-3` on the Undo toast's own span.
+        .gap_3()
+        .max_w(px(MAX_W))
+        .px(px(10.0))
+        .py_2()
+        .rounded(px(8.0))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(colour))
+        .child(
+            div()
+                .min_w(px(0.0))
+                .flex_1()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(toast.text.clone()),
+        );
+    match toast.action.clone() {
+        None => row.into_any_element(),
+        Some((label, action)) => {
+            let id = toast.id.clone();
+            row.child(
+                ui::button(
+                    gpui::SharedString::from(format!("toast-{}", toast.id)),
+                    ui::Tone::Ghost,
+                    ui::Size::XSmall,
+                )
+                .flex_none()
+                .child(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toast_action(&id, &action);
+                        cx.notify();
+                    }),
+                ),
+            )
+            .into_any_element()
+        }
+    }
+}
