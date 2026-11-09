@@ -23,6 +23,7 @@ mod ui;
 mod voice_grip;
 mod voice_layout;
 mod voice_view;
+mod webhooks;
 mod create_channel;
 mod custom_emoji;
 mod emoji_list;
@@ -168,6 +169,58 @@ fn at(ms: i64, format: &str) -> String {
                 .to_string()
         })
         .unwrap_or_default()
+}
+
+/// What a finished `/api/webhooks` call does to the list.
+#[derive(Clone)]
+pub enum Hook {
+    Listed,
+    Created,
+    Saved(String),
+    Deleted(String),
+}
+
+/// A REST answer is the thing itself, so the list is patched in place
+/// rather than asked for again. A failed call toasts and changes nothing.
+fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::Value>) {
+    use gryt_core::webhooks as wh;
+    let failed = |st: &mut Shared, text: &str| {
+        toasts::push(st, toasts::line("webhooks", text, toasts::Tone::Bad, now_ms()));
+    };
+    match (then, answer) {
+        (Hook::Listed, Some(body)) => {
+            st.webhooks = serde_json::from_value::<wh::List>(body).unwrap_or_default().items;
+            st.webhooks_loading = false;
+        }
+        (Hook::Listed, None) => {
+            st.webhooks_loading = false;
+            failed(st, wh::LOAD_FAILED);
+        }
+        (Hook::Created, Some(body)) => match serde_json::from_value::<wh::Webhook>(body) {
+            Ok(created) => {
+                // On the front: `[created, ...prev]`.
+                st.webhooks.insert(0, created);
+                toasts::push(st, toasts::line("webhooks", wh::CREATED, toasts::Tone::Good, now_ms()));
+            }
+            Err(_) => failed(st, wh::CREATE_FAILED),
+        },
+        (Hook::Created, None) => failed(st, wh::CREATE_FAILED),
+        (Hook::Saved(id), Some(body)) => {
+            if let Some(slot) = st.webhooks.iter_mut().find(|w| w.webhook_id == id) {
+                let old = serde_json::to_value(&*slot).unwrap_or_default();
+                if let Ok(merged) = serde_json::from_value(wh::merge(&old, &body)) {
+                    *slot = merged;
+                }
+            }
+        }
+        (Hook::Saved(_), None) => failed(st, wh::SAVE_FAILED),
+        (Hook::Deleted(id), Some(_)) => {
+            st.webhooks.retain(|w| w.webhook_id != id);
+            st.webhook_names.remove(&id);
+            toasts::push(st, toasts::line("webhooks", wh::DELETED, toasts::Tone::Good, now_ms()));
+        }
+        (Hook::Deleted(_), None) => failed(st, wh::DELETE_FAILED),
+    }
 }
 
 #[derive(Default, Clone)]
@@ -374,6 +427,13 @@ pub struct Shared {
     pub bot_token: Option<(String, String)>,
     /// What the register form has typed in it.
     pub bot_name: String,
+    /// `ServerWebhooksTab`, over HTTP rather than the socket. Newest
+    /// first, because a create goes on the front.
+    pub webhooks: Vec<gryt_core::webhooks::Webhook>,
+    pub webhooks_loading: bool,
+    /// What each card's name field holds, by webhook id. Separate from
+    /// the saved name, because a blank field never saves.
+    pub webhook_names: std::collections::HashMap<String, String>,
     /// `ServerJoinRequestsTab`, and the one row being decided.
     pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
     pub join_requests_loaded: bool,
@@ -1029,6 +1089,50 @@ impl Client {
                 R::Capsule => self.toggle_capsule_card(),
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
+                R::Hook(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    match words[..] {
+                        ["create"] => self.create_webhook(cx),
+                        ["load"] => self.refresh_webhooks(cx),
+                        ["delete", id] => self.delete_webhook(id, cx),
+                        ["copy", id] => self.copy_webhook_url(id, cx),
+                        ["blur", id] => self.commit_webhook_name(id, cx),
+                        ["channel", id, channel] => self.set_webhook_channel(id, channel, cx),
+                        ["name", id, ref text @ ..] => self.type_webhook_name(id, &text.join(" ")),
+                        ["fake"] => {
+                            let first_text = {
+                                let st = self.shared.lock().expect("ui state");
+                                st.channels
+                                    .iter()
+                                    .filter(|c| gryt_core::webhooks::is_text(&c.kind))
+                                    .map(|c| c.id.clone())
+                                    .collect::<Vec<_>>()
+                            };
+                            let at = |i: usize| first_text.get(i).cloned().unwrap_or_default();
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.webhooks = vec![
+                                gryt_core::webhooks::Webhook {
+                                    webhook_id: "wh_3c9e1f".into(),
+                                    token: "Zk8pQ2mVt7RxLc4NbH0sYwJd".into(),
+                                    channel_id: at(1),
+                                    display_name: "CI".into(),
+                                    avatar_file_id: None,
+                                    url: None,
+                                },
+                                gryt_core::webhooks::Webhook {
+                                    webhook_id: "wh_a07b44".into(),
+                                    token: "Fq3sLm9XpTe2WcRv6NdKyBu1".into(),
+                                    channel_id: at(0),
+                                    display_name: "Releases".into(),
+                                    avatar_file_id: None,
+                                    url: None,
+                                },
+                            ];
+                            st.webhooks_loading = false;
+                        }
+                        _ => println!("hook usage: create|load|delete|copy|blur|name|channel|fake"),
+                    }
+                }
                 R::Role(rest) => {
                     let which = rest.trim();
                     let mut st = self.shared.lock().expect("ui state");
@@ -1076,7 +1180,10 @@ impl Client {
                         st.permissions.clear();
                         st.permissions_known = false;
                     }
-                    [tab] => self.open_server_settings(tab),
+                    [tab] => {
+                        self.open_server_settings(tab);
+                        self.load_settings_tab(tab, cx);
+                    }
                     [] => self.open_server_settings("overview"),
                     _ => println!("settings usage: [tab]|close|perms <names>|unknown"),
                 },
@@ -2696,6 +2803,28 @@ impl Client {
         st.server_settings_tab = tab.to_string();
     }
 
+    /// Each of these tabs asks for its list on mount there, so opening one
+    /// here does the same. The webhooks tab has no Refresh button at all.
+    pub fn load_settings_tab(&mut self, tab: &str, cx: &mut Context<Self>) {
+        let send = |this: &Self, command: Command| {
+            let ok = {
+                let st = this.shared.lock().expect("ui state");
+                !st.failed && !st.token.is_empty()
+            };
+            if ok {
+                let _ = this.commands.send(command);
+            }
+        };
+        match tab {
+            "bans" => send(self, Command::ListBans),
+            "audit" => send(self, Command::ListAudit),
+            "requests" => send(self, Command::ListJoinRequests),
+            "bots" => send(self, Command::ListBots),
+            "webhooks" => self.refresh_webhooks(cx),
+            _ => {}
+        }
+    }
+
     /// Every switch saves on change there, and flips back where the server
     /// refuses. Nothing is sent here: `server:settings:update` is the
     /// Overview tab's own row and this draws the form.
@@ -2872,6 +3001,164 @@ impl Client {
             name
         };
         self.bot_emit(Command::RegisterBot(name));
+    }
+
+    /// One call to `/api/webhooks`, off the UI thread, and what to do with
+    /// the answer once it lands. A refusal toasts and leaves the list.
+    fn webhook_request(
+        &mut self,
+        method: &'static str,
+        path: String,
+        body: Option<String>,
+        then: Hook,
+        cx: &mut Context<Self>,
+    ) {
+        let (base, token) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.http_base(), st.token.clone())
+        };
+        if base.is_empty() {
+            return;
+        }
+        let url = format!("{base}/api/webhooks{path}");
+        let shared = self.shared.clone();
+        let (done, wait) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt,
+                Err(e) => {
+                    eprintln!("webhooks no runtime: {e}");
+                    return;
+                }
+            };
+            let bearer = (!token.is_empty()).then_some(token.as_str());
+            let sent = body.as_deref().map(|b| gryt_core::http::Body::json(b.as_bytes()));
+            let got = rt.block_on(gryt_core::http::send(
+                method,
+                &url,
+                256 * 1024,
+                bearer,
+                sent.as_ref(),
+            ));
+            let answer = match got {
+                Ok(r) if (200..300).contains(&r.status) => {
+                    Some(serde_json::from_slice::<serde_json::Value>(&r.body).unwrap_or_default())
+                }
+                Ok(r) => {
+                    eprintln!("webhooks {method} {url} answered {}", r.status);
+                    None
+                }
+                Err(e) => {
+                    eprintln!("webhooks {method} {url}: {e}");
+                    None
+                }
+            };
+            let mut st = shared.lock().expect("ui state");
+            apply_webhook_answer(&mut st, then, answer);
+            let _ = done.send(());
+        });
+        cx.spawn(async move |this, cx| {
+            let _ = wait.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn refresh_webhooks(&mut self, cx: &mut Context<Self>) {
+        self.shared.lock().expect("ui state").webhooks_loading = true;
+        self.webhook_request("GET", String::new(), None, Hook::Listed, cx);
+    }
+
+    /// No picker on create. It goes into the first text channel under a
+    /// placeholder name, and is renamed after.
+    pub fn create_webhook(&mut self, cx: &mut Context<Self>) {
+        let target = {
+            let st = self.shared.lock().expect("ui state");
+            let ids: Vec<&str> = st
+                .channels
+                .iter()
+                .filter(|c| gryt_core::webhooks::is_text(&c.kind))
+                .map(|c| c.id.as_str())
+                .collect();
+            gryt_core::webhooks::create_target(&ids).map(str::to_string)
+        };
+        let Some(channel_id) = target else {
+            return;
+        };
+        self.webhook_request(
+            "POST",
+            String::new(),
+            Some(gryt_core::webhooks::create_body(&channel_id)),
+            Hook::Created,
+            cx,
+        );
+    }
+
+    /// No confirmation there: the bin deletes on the first click.
+    pub fn delete_webhook(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.webhook_request("DELETE", format!("/{id}"), None, Hook::Deleted(id.to_string()), cx);
+    }
+
+    pub fn type_webhook_name(&self, id: &str, text: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.webhook_names.insert(id.to_string(), text.to_string());
+    }
+
+    /// `handleNameBlur`. A blank field or the same name sends nothing.
+    pub fn commit_webhook_name(&mut self, id: &str, cx: &mut Context<Self>) {
+        let send = {
+            let st = self.shared.lock().expect("ui state");
+            let current = st
+                .webhooks
+                .iter()
+                .find(|w| w.webhook_id == id)
+                .map(|w| w.display_name.clone())
+                .unwrap_or_default();
+            st.webhook_names
+                .get(id)
+                .and_then(|typed| gryt_core::webhooks::name_to_save(typed, &current))
+        };
+        if let Some(name) = send {
+            self.webhook_request(
+                "PATCH",
+                format!("/{id}"),
+                Some(serde_json::json!({ "display_name": name }).to_string()),
+                Hook::Saved(id.to_string()),
+                cx,
+            );
+        }
+    }
+
+    /// The channel picker saves on change, with no wait.
+    pub fn set_webhook_channel(&mut self, id: &str, channel_id: &str, cx: &mut Context<Self>) {
+        self.webhook_request(
+            "PATCH",
+            format!("/{id}"),
+            Some(serde_json::json!({ "channel_id": channel_id }).to_string()),
+            Hook::Saved(id.to_string()),
+            cx,
+        );
+    }
+
+    /// The URL is the secret: whoever has it can post as this webhook.
+    pub fn copy_webhook_url(&self, id: &str, cx: &mut Context<Self>) {
+        let url = {
+            let st = self.shared.lock().expect("ui state");
+            st.webhooks
+                .iter()
+                .find(|w| w.webhook_id == id)
+                .map(|w| gryt_core::webhooks::url(w, &st.http_base()))
+        };
+        let Some(url) = url else {
+            return;
+        };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(
+            &mut st,
+            toasts::line("webhook-copied", gryt_core::webhooks::COPIED, toasts::Tone::Good, now_ms()),
+        );
     }
 
     pub fn dismiss_bot_token(&self) {
