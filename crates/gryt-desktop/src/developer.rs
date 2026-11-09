@@ -6,7 +6,12 @@ use crate::{icons, theme as t, ui, Client};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 use gryt_core::developer_settings as ds;
 use gryt_core::fake_participants as fake;
-use std::sync::Mutex;
+use gryt_core::fake_chat as fc;
+use gryt_core::protocol::{Message, Reaction};
+use gryt_core::session::{Command, Event};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Clone, Copy)]
 pub struct Dev {
@@ -35,10 +40,168 @@ fn change(c: &Client, f: impl FnOnce(&mut Dev)) {
     c.set_fakes(fake::options(d.count, d.members, d.muted, d.share, d.deafened, d.speak));
 }
 
+/// `fakeChatController`: module state rather than a setting, so fake
+/// messages never turn up in a real conversation after a restart.
+static CHAT_ON: AtomicBool = AtomicBool::new(false);
+/// Bumped on every start and stop, so a stopped player's thread ends even
+/// when it's started again before it wakes.
+static CHAT_RUN: AtomicU64 = AtomicU64::new(0);
+
+pub fn chat_running() -> bool {
+    CHAT_ON.load(Ordering::Relaxed)
+}
+
+pub fn set_chat_running(c: &Client, on: bool) {
+    if CHAT_ON.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let run = CHAT_RUN.fetch_add(1, Ordering::SeqCst) + 1;
+    if on {
+        let (target, nickname) = (c.target.clone(), c.session.nickname.clone());
+        std::thread::spawn(move || play(run, target, nickname));
+    }
+    crate::wake();
+}
+
+fn alive(run: u64) -> bool {
+    CHAT_ON.load(Ordering::Relaxed) && CHAT_RUN.load(Ordering::Relaxed) == run
+}
+
+/// A sleep that ends early, and says false, once the player is stopped.
+fn nap(run: u64, ms: u64) -> bool {
+    let mut left = ms;
+    while left > 0 {
+        if !alive(run) {
+            return false;
+        }
+        let step = left.min(100);
+        std::thread::sleep(Duration::from_millis(step));
+        left -= step;
+    }
+    alive(run)
+}
+
+/// `fakeChatSendersFrom`: the fakes in voice, then the ones in the server.
+fn senders() -> Vec<(String, &'static str)> {
+    let d = get();
+    let o = fake::options(d.count, d.members, 0, false, false, false);
+    let Some(o) = o else { return Vec::new() };
+    (0..o.count)
+        .map(|i| (fake::participant_id(i), fake::participant_name(i)))
+        .chain((0..o.members).map(|i| (fake::member_id(i), fake::member_name(i))))
+        .collect()
+}
+
+/// `useFakeChat`'s schedule: a script start to finish, then a lull. Each
+/// beat goes through the server on screen's own handler as if it had come
+/// over the socket.
+fn play(run: u64, target: Arc<Mutex<crate::ActiveTarget>>, nickname: String) {
+    while alive(run) {
+        let cast_from = senders();
+        let open = {
+            let t = target.lock().expect("active target");
+            let st = t.shared.lock().expect("ui state");
+            st.open.clone()
+        };
+        if cast_from.is_empty() || open.is_none() {
+            if !nap(run, 2000) {
+                return;
+            }
+            continue;
+        }
+        let script = fc::SCRIPTS[fc::pick(fc::SCRIPTS.len())];
+        let cast = fc::cast(cast_from.len());
+        let mut sent: Vec<Message> = Vec::new();
+        for (i, beat) in script.iter().enumerate() {
+            if !alive(run) {
+                return;
+            }
+            let said = play_beat(beat, &cast, &cast_from, &mut sent, &target, &nickname);
+            let together = script.get(i + 1).is_some_and(|b| b.together);
+            if !nap(run, fc::gap_for(said.as_deref(), together)) {
+                return;
+            }
+        }
+        if !nap(run, fc::lull(get().chat_seconds)) {
+            return;
+        }
+    }
+}
+
+/// `playBeat`. Returns what was said, so the next gap can be sized from it.
+fn play_beat(
+    beat: &fc::Beat,
+    cast: &[usize],
+    senders: &[(String, &'static str)],
+    sent: &mut Vec<Message>,
+    target: &Arc<Mutex<crate::ActiveTarget>>,
+    nickname: &str,
+) -> Option<String> {
+    let (tx, open, base) = {
+        let t = target.lock().expect("active target");
+        let st = t.shared.lock().expect("ui state");
+        (t.commands.clone(), st.open.clone()?, st.http_base())
+    };
+    let names: Vec<String> = crate::custom_emoji::cache().get(&base).into_iter().map(|e| e.name).collect();
+    let ctx = fc::Ctx {
+        self_nickname: nickname,
+        emoji: names.first().map(String::as_str),
+        other_emoji: names.get(1).or(names.first()).map(String::as_str),
+    };
+    let (sender_id, sender_name) = &senders[cast[beat.who % cast.len()]];
+    let deliver = |e: Event| {
+        let _ = tx.send(Command::Deliver(Box::new(e)));
+    };
+
+    if let Some(back) = beat.react_to {
+        let at = sent.len().checked_sub(1 + back)?;
+        let src = match beat.react_with {
+            Some(f) => f(&ctx),
+            None => fc::custom_or((!names.is_empty()).then(|| names[fc::pick(names.len())].as_str()), "\u{1f44d}"),
+        };
+        let target_message = &mut sent[at];
+        let mut reactions = target_message.reactions.clone().unwrap_or_default();
+        match reactions.iter_mut().find(|r| r.src == src) {
+            Some(r) => {
+                r.amount += 1;
+                r.users.push(sender_id.clone());
+            }
+            None => reactions.push(Reaction { src, amount: 1, users: vec![sender_id.clone()] }),
+        }
+        // In place as well as sent, so a later beat adds to what's there.
+        target_message.reactions = Some(reactions);
+        deliver(Event::Edited(target_message.clone()));
+        return None;
+    }
+
+    let text = beat.say?(&ctx);
+    // Answering the line before, when there is one and it was somebody else.
+    let reply_to = sent
+        .last()
+        .filter(|prev| prev.sender_id.as_deref() != Some(sender_id.as_str()) && fc::random() < 0.2)
+        .map(|prev| prev.message_id.clone());
+    let message: Message = serde_json::from_value(serde_json::json!({
+        "conversation_id": open,
+        "message_id": format!("fake-msg-{}-{}", crate::now_ms(), fc::pick(1000)),
+        "sender_server_id": sender_id,
+        "sender_nickname": sender_name,
+        "text": text,
+        "created_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "reply_to_message_id": reply_to,
+    }))
+    .ok()?;
+    sent.push(message.clone());
+    deliver(Event::Message(message));
+    Some(text)
+}
+
 /// The debug verb's way in: `dev <field> <value>`, through the same change.
 pub fn set_field(c: &Client, field: &str, value: &str) {
     let n = value.parse::<usize>().unwrap_or(0);
     let on = matches!(value, "on" | "1" | "true");
+    if field == "chat" {
+        return set_chat_running(c, on);
+    }
     change(c, |d| match field {
         "voice" => d.count = n.min(fake::MAX_PARTICIPANTS),
         "members" => d.members = n.min(fake::MAX_MEMBERS),
@@ -74,6 +237,7 @@ fn slider_setting(
 
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let d = get();
+    let running = chat_running();
     let toggle = |id: &'static str, title: &'static str, text: &'static str, on: bool, set: fn(&mut Dev, bool), cx: &mut Context<Client>| {
         crate::user_settings::toggle(id, title, text, on, move |c, v| change(c, |d| set(d, v)), cx)
     };
@@ -101,14 +265,14 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .gap_2()
                 .child(
                     ui::button("dev-chat-start", ui::Tone::Primary, ui::Size::Small)
-                        .child(icons::icon(icons::PLAY_FILL, 16.0, t::ON_ACCENT))
-                        .child("Start")
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.say_not_ported("Fake chat");
+                        .child(icons::icon(if running { icons::STOP_FILL } else { icons::PLAY_FILL }, 16.0, t::ON_ACCENT))
+                        .child(if running { "Stop" } else { "Start" })
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            set_chat_running(this, !running);
                             cx.notify();
                         })),
                 )
-                .child(muted(ds::STOPPED)),
+                .child(muted(if running { ds::RUNNING } else { ds::STOPPED })),
         );
     container()
         .child(
