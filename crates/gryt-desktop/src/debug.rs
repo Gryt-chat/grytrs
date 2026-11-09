@@ -58,6 +58,7 @@ pub enum Request {
     Hook(String),
     Invite(String),
     Replace(String),
+    Templates(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -513,6 +514,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | replace confirm on|off | replace go | replace busy: the user
         // replace tab, with go sending the real emit
         "replace" => send(Request::Replace(rest.trim().into())),
+        // tpl fake | tpl load | tpl select <id> | tpl new | tpl cancel
+        // | tpl name <text> | tpl cell <role> <permission> | tpl saving
+        "tpl" => send(Request::Templates(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

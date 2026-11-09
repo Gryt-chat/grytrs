@@ -62,9 +62,17 @@ fn cell_icon(state: Cell, inherited: bool) -> AnyElement {
         .into_any_element()
 }
 
+/// Whose rules a cell click changes: a channel's or folder's in the sidebar
+/// dialog, or the template being edited in server settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Scope,
+    Template,
+}
+
 /// `ChannelPermissionMatrix`: a row per permission, a column per role, and a
 /// 24px cell at each crossing.
-fn matrix(state: &State, locked: bool, cx: &mut Context<Client>) -> AnyElement {
+pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Client>) -> AnyElement {
     // Low rank first, so the columns run from the people a channel is
     // usually being closed to towards the people it is being kept open for.
     let mut roles = state.roles.clone();
@@ -144,7 +152,10 @@ fn matrix(state: &State, locked: bool, cx: &mut Context<Client>) -> AnyElement {
                         .justify_center()
                         .child(
                             div()
-                                .id(("cell", (row * 64 + col) as u64))
+                                .id((
+                                    if target == Target::Scope { "cell" } else { "tpl-cell" },
+                                    (row * 64 + col) as u64,
+                                ))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -158,7 +169,14 @@ fn matrix(state: &State, locked: bool, cx: &mut Context<Client>) -> AnyElement {
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
                                         if !disabled {
-                                            this.click_scope_cell(&role_id, &permission);
+                                            match target {
+                                                Target::Scope => {
+                                                    this.click_scope_cell(&role_id, &permission)
+                                                }
+                                                Target::Template => {
+                                                    this.click_template_cell(&role_id, &permission)
+                                                }
+                                            }
                                         }
                                         cx.notify();
                                     }),
@@ -259,7 +277,7 @@ pub fn picker(
             .into_any_element(),
     );
     if state.choice == scope::CUSTOM_VALUE || locked {
-        out.push(matrix(state, locked, cx));
+        out.push(matrix(state, locked, Target::Scope, cx));
     }
     out
 }

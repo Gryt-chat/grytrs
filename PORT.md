@@ -1308,7 +1308,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dates, Kari picked as the target, Jonas picked in the second field,
       and the confirmation. See `findings/user-replace.md`.
       One gap. The fields draw their text rather than taking the caret.
-- [ ] `ServerPermissionTemplatesTab` — 227 lines.
+- [x] `ServerPermissionTemplatesTab` as `templates.rs` in Core and in the
+      client. The matrix is `ChannelPermissionMatrix`, already ported in
+      `scope_picker.rs`, which now takes a `Target` so a cell click reaches
+      either the sidebar dialog's rules or the template being edited.
+      Deleting a template opens its channels to everyone. The bin deletes on
+      one click, and the server moves every channel and folder on it to
+      Everyone. The server's comment counts that as safe, because nobody
+      gets put out of a voice room. But a "Staff only" template exists to
+      keep channels closed. Nothing warns at the bin, though the row says how
+      many channels it is.
+      A fresh list replaces the open template's name and rules, on purpose,
+      so unsaved edits go when anybody saves any template. A new one goes
+      without an id, or the server would make one called `__new__`.
+      10 tests. Checked on the dev server: the real list request was refused
+      for `manage_roles` and the tab showed "No templates yet". With a filled
+      list, "Staff only" opened with its matrix, a cell cycled to allow, and
+      the warning showed above Save. See `findings/permission-templates.md`.
+      One gap. The name field draws its text rather than taking the caret.
 - [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`

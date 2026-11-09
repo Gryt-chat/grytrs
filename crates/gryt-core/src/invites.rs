@@ -545,14 +545,18 @@ pub fn create_payload(draft: &Draft) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
-/// A role an invite may hand out. The server has already left out admin,
-/// owner and anything that hands out permissions.
+/// One role from `server:roles:definitions`. The invite form reads the flag,
+/// and the template matrix reads the rank and what the role already holds.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct Definition {
     #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub rank: i64,
+    #[serde(default)]
+    pub permissions: Vec<String>,
     #[serde(rename = "grantableByInvite", default)]
     pub grantable_by_invite: bool,
 }
