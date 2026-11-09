@@ -35,6 +35,8 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `27-format-bar.png` | ComposerFormatBar over a selection, with bold and italic both on. |
 | `28-mention-list.png` | MentionAutocomplete on a bare `@`: members with their tags, then @everyone. |
 | `29-security-notice.png` | SecurityNoticeBanner, off the real changelog feed, above the channel header. |
+| `30-unreachable.png` | UnreachableServer: a dead port, with Try now and the dimmed doctor button. |
+| `31-refused.png` | ServerLoadingStates: a real invite_required refusal from the server. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

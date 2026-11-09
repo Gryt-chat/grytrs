@@ -18,6 +18,7 @@ mod emoji;
 mod format_bar;
 mod images;
 mod notices;
+mod states;
 mod poll_dialog;
 mod previews;
 mod markdown;
@@ -114,6 +115,14 @@ fn at(ms: i64, format: &str) -> String {
 pub struct Shared {
     pub status: String,
     pub failed: bool,
+    /// The refusal's own code and message, which is what decides between
+    /// "you can't join this server" and "failed to load server".
+    pub failure: Option<String>,
+    pub failure_message: Option<String>,
+    /// What "Try now" rings. The connect loop waits on this as well as on
+    /// its backoff, so the button cuts the wait short rather than sitting
+    /// there doing nothing.
+    pub retry_now: Option<std::sync::Arc<tokio::sync::Notify>>,
     pub server: String,
     pub role: String,
     /// What this role may do here, as the server spells it. Needed by name
@@ -862,6 +871,16 @@ impl Client {
         });
     }
 
+    /// `onTryNow`, and the Retry on a failure card. The connect loop is
+    /// already waiting on its backoff; this rings the bell beside it.
+    fn reconnect(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if let Some(nudge) = st.retry_now.clone() {
+            st.status = "trying again".into();
+            nudge.notify_one();
+        }
+    }
+
     fn react(&self, message_id: &str, src: &str) {
         let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
             return;
@@ -1564,6 +1583,19 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
     }
 
     band.into_any_element()
+}
+
+/// The members pane, or whatever panel is open in its place.
+fn members_pane_or_panel(
+    view: &Shared,
+    panel: Option<gpui::AnyElement>,
+    voice: VoiceState,
+    cx: &mut Context<Client>,
+) -> gpui::AnyElement {
+    match panel {
+        Some(panel) => panel,
+        None => members_pane(view, voice, cx).into_any_element(),
+    }
 }
 
 fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
@@ -2316,10 +2348,17 @@ impl Render for Client {
             .font(t::font())
             .text_color(rgb(t::TEXT))
             .child(rail)
-            .child(sidebar(&view, self.channels.clone(), cx))
-            .child(chat)
-            .children(panel.is_none().then(|| members_pane(&view, self.voice_state(), cx)))
-            .children(panel)
+            .children(match states::pane(&view, cx) {
+                // `ServerLoadingStates` and `UnreachableServer` replace the
+                // whole view, sidebar included: there are no channels to show
+                // from a server that has not answered.
+                Some(state) => vec![state],
+                None => vec![
+                    sidebar(&view, self.channels.clone(), cx).into_any_element(),
+                    chat,
+                    members_pane_or_panel(&view, panel, self.voice_state(), cx),
+                ],
+            })
             // The member card is a popover in the real client, so it is drawn
             // over the layout rather than inside the 200px column it opens
             // from: at 320 it would wrap a name one character per line. After
@@ -2465,11 +2504,13 @@ fn spawn_session(
         println!("secret   {}", b64url(&identity.secret_bytes()));
     }
 
+    let nudge = std::sync::Arc::new(tokio::sync::Notify::new());
     {
         let mut st = shared.lock().expect("ui state");
         st.status = format!("connecting to {host}");
         st.host = host.clone();
         st.secure = secure;
+        st.retry_now = Some(nudge.clone());
     }
 
     let secret = identity.secret_bytes();
@@ -2492,6 +2533,8 @@ fn spawn_session(
             {
                 let mut st = shared.lock().expect("ui state");
                 st.failed = false;
+                st.failure = None;
+                st.failure_message = None;
                 st.latency_ms = None;
             }
             let shared = shared.clone();
@@ -2638,9 +2681,11 @@ fn spawn_session(
                                 *st.unread.entry(m.conversation_id).or_insert(0) += 1;
                             }
                         }
-                        Event::Refused(why) => {
+                        Event::Refused(why, refusal) => {
                             st.status = format!("refused: {why}");
                             st.failed = true;
+                            st.failure = refusal.error.clone().or(refusal.code.clone());
+                            st.failure_message = refusal.message.clone();
                         }
                         Event::Edited(m) => {
                             st.revision += 1;
@@ -2696,7 +2741,12 @@ fn spawn_session(
                         st.status = format!("{e} — retrying in {backoff}s");
                         st.failed = true;
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
+                    // Whichever comes first: the backoff running out, or
+                    // somebody pressing Try now.
+                    tokio::select! {
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(backoff)) => {}
+                        _ = nudge.notified() => {}
+                    }
                     backoff = (backoff * 2).min(30);
                 }
             }

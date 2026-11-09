@@ -357,7 +357,7 @@ async fn main() {
             }
             true
         }
-        Event::Refused(why) => {
+        Event::Refused(why, _) => {
             println!("refused  {why}");
             // Fatal during the handshake, a report once joined.
             s.state() != gryt_core::session::State::Failed
