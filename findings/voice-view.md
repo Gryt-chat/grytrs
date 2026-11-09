@@ -121,3 +121,34 @@ strips the types itself, and the file imports nothing — and prints every rect
 for 24 cases. `crates/gryt-core/tests/fixtures/bento.json` is that output, and
 the Rust is asserted against it to six decimals. Two of the hand-written tests
 written first were wrong; the fixture was right.
+
+## A drag writes an order, it does not move anybody
+
+`handleDragEnd` sets `customOrder`, and `orderedItems` is that list filtered
+to who is actually in the call, followed by anyone in the call it has not
+heard of. Nothing is sent anywhere.
+
+Two things fall out of the merge. Somebody who leaves keeps their place in
+`customOrder` — only `orderedItems` drops them — so coming back puts them
+where they were rather than on the end. And somebody new always goes last,
+which is what stops a stale index from scattering the grid.
+
+## The drag is subordinate to the ranking, not the other way round
+
+`prioritisedPeople` sorts `peopleItems` by rank after the custom order is
+applied, and the sort is stable. So dragging somebody above a person with a
+camera does not put them above the camera: it puts them first among the people
+without one.
+
+Nothing on screen says this. A drag that appears not to have worked has
+usually worked, one rank down.
+
+## `SHARE_STRIP_MAX_SLOTS` is a different kind of cap from `gridCapacity`
+
+With a share pinned, the participant strip is six slots flat rather than
+however many `gridCapacity` says fit. The strip's height comes from
+`computeShareLayout`, so asking the grid would be asking about a box that is
+not the one being filled.
+
+Six is not derived from anything. It is the number of faces that stay legible
+in a strip under a share at preset 1.

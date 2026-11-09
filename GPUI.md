@@ -125,3 +125,18 @@ link fails with "Access is denied". `scripts/restart.sh` does that.
 Both write into the crate. Re-run them when a component needs something new
 rather than adding an entry by hand, or the generated file and the real one
 drift at the next update.
+
+## A drag's source is never told it ended
+
+`on_drag` fires once, when the gesture starts. There is no matching hook for
+the release, and `on_drop` only fires on the element the pointer was over —
+nothing at all if it was over nothing.
+
+So a source that dims itself while being dragged has no way to undim. The fix
+is `App::has_active_drag()`, read in `render`: the drag is over when the app
+stops holding one.
+
+A drag constructor is handed `&mut App`, not the view's `Context`, so it
+cannot reach the entity that spawned it. Capturing a `Weak<Mutex<_>>` of the
+shared state works. Strong would be a cycle, since that state is what holds
+the handle.
