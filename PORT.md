@@ -1477,7 +1477,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Client — identity, devices and onboarding
 
-- [ ] `MainIdentity`, `identityClaimPrompt`, `keyResetDialog`, `saveWordsDialog`
+- [x] `MainIdentity`, `identityClaimPrompt`, `keyResetDialog`, `saveWordsDialog`
+      as `identity_prompts.rs` in Core and in the desktop crate.
+      `MainIdentity` draws nothing, so it's `main_identity_changes` with
+      tests. The three dialogs draw with their copy and widths: 36rem with
+      the buttons in a row, 28rem, and 30rem with the words panel.
+      7 tests. `node scripts/gq.mjs identity claim|reset [elsewhere]|words [shown]|off`.
+      Checked each dialog, and that a reset on a device without the key
+      shows nothing. See `findings/identity-prompts.md`.
+      Blocked in part. The port has no account sign-in, MLS or account key,
+      so moving a guest, stopping a reset and reading the words say they
+      aren't ported. And there's no stored profile for `MainIdentity` to
+      write into.
 - [ ] `linkDevice`, `approveDevice`, `approveThisDevice`, `pairingParts`,
       `signInApproval`, `handoverRequestDialog`, `linkedDeviceToast`
 - [ ] `AuthLoadingOverlay`, `welcome`, `OnboardingTour`, `TourCursor`

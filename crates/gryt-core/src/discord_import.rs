@@ -175,6 +175,12 @@ pub fn year(ms: i64) -> i64 {
     civil(ms).0
 }
 
+/// (year, month 1-12, day) in UTC, for other modules' dates.
+pub fn ymd(ms: i64) -> (i64, usize, i64) {
+    let (y, m, d, ..) = civil(ms);
+    (y, m, d)
+}
+
 /// A line with bold runs in it: `(text, bold)` pieces in order.
 pub type Rich = Vec<(&'static str, bool)>;
 

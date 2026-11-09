@@ -52,6 +52,7 @@ mod friends;
 mod group_dialog;
 mod group_face;
 mod forum_tags;
+mod identity_prompts;
 mod images;
 mod notices;
 mod states;
@@ -461,6 +462,12 @@ pub struct Shared {
     pub discord_dialog: Option<discord_import::Dialog>,
     pub discord_job: Option<gryt_core::discord_import::State>,
     pub discord_receipt: bool,
+    /// The identity prompts: the guest-claim question, key resets and who has
+    /// been answered, and the 24-words dialog (inner `Some` once the words show).
+    pub claim_ask: Option<(String, Option<i64>)>,
+    pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
+    pub key_seen: std::collections::HashSet<String>,
+    pub save_words: Option<Option<String>>,
     /// `PluginPanels`. Nothing fills it but the debug verb: the port runs no client plugins.
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
@@ -1174,6 +1181,38 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Identity(rest) => {
+                    let now = now_ms();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    match verb {
+                        "claim" => {
+                            let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+                            st.claim_ask = Some((name, (arg != "never").then_some(now - 3 * 86_400_000)));
+                        }
+                        "reset" => {
+                            let host = st.host.clone();
+                            st.key_resets.push(gryt_core::identity_prompts::KeyReset {
+                                host,
+                                at: now + 7 * 86_400_000,
+                                holds_current_key: arg != "elsewhere",
+                            });
+                        }
+                        "words" => {
+                            st.save_words = Some(match arg {
+                                "shown" => Some("abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual".into()),
+                                _ => None,
+                            })
+                        }
+                        "off" => {
+                            st.claim_ask = None;
+                            st.key_resets.clear();
+                            st.key_seen.clear();
+                            st.save_words = None;
+                        }
+                        _ => println!("identity usage: claim [never]|reset [elsewhere]|words [shown]|off"),
+                    }
+                }
                 R::Discord(rest) => {
                     use gryt_core::discord_import::{Count, Dm, LeftOut, Reason, State};
                     let now = now_ms();
@@ -8483,6 +8522,9 @@ impl Render for Client {
             .children(server_plugins::modal(&view, cx))
             .children(discord_import::dialog(&view, &self.discord_query.clone(), cx))
             .children(discord_import::receipt(&view, cx))
+            .children(identity_prompts::claim(&view, cx))
+            .children(identity_prompts::key_reset(&view, cx))
+            .children(identity_prompts::save_words(&view, cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))

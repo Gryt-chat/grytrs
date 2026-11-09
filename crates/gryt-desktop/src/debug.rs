@@ -66,6 +66,7 @@ pub enum Request {
     Notice(String),
     Plugins(String),
     Discord(String),
+    Identity(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -546,6 +547,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // discord open | error <text> | dms [expired] | next | close | receipt [off]
         // | job running|paused|asked|missing|stopped|done|off: the Discord import
         "discord" => send(Request::Discord(rest.trim().into())),
+        // identity claim [never] | reset [elsewhere] | words [shown] | off: the
+        // guest-claim question, a key reset, and the 24-words dialog
+        "identity" => send(Request::Identity(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),
