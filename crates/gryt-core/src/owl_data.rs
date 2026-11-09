@@ -5,6 +5,7 @@ use crate::owl::{Accessory, AccessoryPath};
 pub static ACCESSORIES: &[Accessory] = &[
     Accessory {
         name: r#"eyes-annoyed"#,
+        key: r#"aa"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -20,6 +21,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-big"#,
+        key: r#"ab"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -33,6 +35,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-dead"#,
+        key: r#"ac"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -46,6 +49,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-evil"#,
+        key: r#"ad"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -59,6 +63,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-evil-sad"#,
+        key: r#"ae"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -72,6 +77,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-eyelashes"#,
+        key: r#"af"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -85,6 +91,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-eyelashes-closed"#,
+        key: r#"ag"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -98,6 +105,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-eyelashes-surprised"#,
+        key: r#"ah"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -111,6 +119,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-happy"#,
+        key: r#"ai"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -124,6 +133,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-hollow"#,
+        key: r#"bl"#,
         slot: r#"expression"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -137,6 +147,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-nosleep"#,
+        key: r#"bm"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -152,6 +163,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-sleeping"#,
+        key: r#"bn"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -165,6 +177,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-small"#,
+        key: r#"bo"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -178,6 +191,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-star"#,
+        key: r#"bp"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -191,6 +205,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-starry"#,
+        key: r#"aj"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -208,6 +223,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-tired"#,
+        key: r#"ak"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -221,6 +237,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-tired-extreme"#,
+        key: r#"al"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -236,6 +253,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-wink-left"#,
+        key: r#"am"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -248,6 +266,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"eyes-wink-right"#,
+        key: r#"an"#,
         slot: r#"expression"#,
         layer: r#"overFace"#,
         excludes: &[],
@@ -260,6 +279,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-blind"#,
+        key: r#"ao"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -274,6 +294,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-fbi"#,
+        key: r#"ap"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -288,6 +309,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-heart"#,
+        key: r#"aq"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -302,6 +324,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-hexagon"#,
+        key: r#"by"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -314,6 +337,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-military-skigoggles"#,
+        key: r#"bz"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -337,6 +361,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-pilot"#,
+        key: r#"ar"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -351,6 +376,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-pilotshades"#,
+        key: r#"ca"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -365,6 +391,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-pilotshades-v2"#,
+        key: r#"cb"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -385,6 +412,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-round"#,
+        key: r#"as"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -397,6 +425,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-secretary"#,
+        key: r#"at"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -409,6 +438,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-square"#,
+        key: r#"au"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -421,6 +451,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-squirkle"#,
+        key: r#"cc"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -433,6 +464,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"glasses-superman"#,
+        key: r#"av"#,
         slot: r#"eyewear"#,
         layer: r#"overEyes"#,
         excludes: &[],
@@ -445,6 +477,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bear"#,
+        key: r#"aw"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -464,6 +497,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bear-oversize"#,
+        key: r#"ax"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -483,6 +517,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bowtie"#,
+        key: r#"bq"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -497,6 +532,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bowties"#,
+        key: r#"br"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -514,6 +550,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bucket"#,
+        key: r#"ay"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -530,6 +567,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-bucket-large"#,
+        key: r#"bs"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -546,6 +584,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-cap"#,
+        key: r#"az"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -568,6 +607,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-cap-oversize"#,
+        key: r#"ba"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -590,6 +630,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-flower"#,
+        key: r#"bb"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -605,6 +646,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-hardhat"#,
+        key: r#"cd"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -622,6 +664,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-hardhat-small"#,
+        key: r#"ce"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -639,6 +682,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-headset"#,
+        key: r#"bc"#,
         slot: r#"head"#,
         layer: r#"behind"#,
         excludes: &[],
@@ -653,6 +697,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-headset-overears"#,
+        key: r#"bt"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -667,6 +712,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-military-cap"#,
+        key: r#"cf"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -686,6 +732,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-military-fish"#,
+        key: r#"cg"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -712,6 +759,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-military-helmet"#,
+        key: r#"ch"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -749,6 +797,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-tophat"#,
+        key: r#"bu"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -764,6 +813,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-tophat-huge"#,
+        key: r#"bv"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -779,6 +829,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-tophat-small"#,
+        key: r#"bw"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -794,6 +845,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-winter"#,
+        key: r#"bd"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -823,6 +875,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-winter-oversize"#,
+        key: r#"bx"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -852,6 +905,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-winter-small"#,
+        key: r#"be"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -875,6 +929,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"hat-winter-top"#,
+        key: r#"bf"#,
         slot: r#"head"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -904,6 +959,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"holding-hammer"#,
+        key: r#"cj"#,
         slot: r#"held"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -933,6 +989,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"necklace-bowtie"#,
+        key: r#"bg"#,
         slot: r#"neck"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -947,6 +1004,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"necklace-pearl"#,
+        key: r#"bh"#,
         slot: r#"neck"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -969,6 +1027,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"necklace-scarf"#,
+        key: r#"bi"#,
         slot: r#"neck"#,
         layer: r#"overAll"#,
         excludes: &[],
@@ -982,6 +1041,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"shirt-hoodie"#,
+        key: r#"bj"#,
         slot: r#"body"#,
         layer: r#"overAll"#,
         excludes: &[r#"neck"#],
@@ -1002,6 +1062,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"shirt-jacket-winter"#,
+        key: r#"bk"#,
         slot: r#"body"#,
         layer: r#"overAll"#,
         excludes: &[r#"neck"#],
@@ -1031,6 +1092,7 @@ pub static ACCESSORIES: &[Accessory] = &[
     },
     Accessory {
         name: r#"shirt-wrapped"#,
+        key: r#"ci"#,
         slot: r#"body"#,
         layer: r#"overAll"#,
         excludes: &[r#"neck"#],

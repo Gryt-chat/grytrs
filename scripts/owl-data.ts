@@ -30,7 +30,7 @@ for (const a of owl.ACCESSORIES) {
     .map(([k, v]) => `(${rs(k)}, ${rs(v as string)})`)
     .join(", ");
   out += `    Accessory {\n`;
-  out += `        name: ${rs(a.name)},\n        slot: ${rs(a.slot)},\n        layer: ${rs(a.layer)},\n`;
+  out += `        name: ${rs(a.name)},\n        key: ${rs(a.key)},\n        slot: ${rs(a.slot)},\n        layer: ${rs(a.layer)},\n`;
   out += `        excludes: ${list(a.excludes)},\n        weight: ${a.weight}f64,\n`;
   out += `        recolour: &[${recolour}],\n        hides: ${list(a.hides)},\n        paths: &[\n`;
   for (const p of a.paths) {
