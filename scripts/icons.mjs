@@ -144,6 +144,8 @@ const WANTED = [
   "Boot:fill",
   "Bug:fill",
   "X:regular",
+  "Pause:fill",
+  "UploadSimple:regular",
   "ArrowCircleUp:fill",
   "Check:regular",
   "WarningCircle:regular",
