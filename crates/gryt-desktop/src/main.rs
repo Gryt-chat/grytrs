@@ -23,6 +23,7 @@ mod debug;
 mod doctor;
 mod emoji;
 mod format_bar;
+mod forum_tags;
 mod images;
 mod notices;
 mod states;
@@ -209,6 +210,8 @@ pub struct Shared {
     pub edit_esports: bool,
     pub edit_text_in_voice: bool,
     pub edit_bitrate: Option<i64>,
+    /// `ForumTagsField`'s palette, one per dialog. Only drawn for a forum.
+    pub edit_tags: Vec<gryt_core::forum_tags::Tag>,
     /// `ScopePicker`: who may use whatever is being edited, and whether its
     /// dropdown is open.
     pub scope: scope_picker::State,
@@ -223,6 +226,7 @@ pub struct Shared {
     pub create_level: Option<gryt_core::channel_kind::Level>,
     pub create_folder: Option<String>,
     pub create_menu: Option<create_channel::Menu>,
+    pub create_tags: Vec<gryt_core::forum_tags::Tag>,
     /// `sidebar_items`, flat as the server stores them, and the folders this
     /// window has shut. The collapsed set is a view preference there too,
     /// kept per server in local storage; here it goes with the window.
@@ -374,6 +378,7 @@ pub struct ChannelRow {
     pub esports: bool,
     pub text_in_voice: bool,
     pub max_bitrate: Option<i64>,
+    pub forum_tags: Vec<gryt_core::forum_tags::Tag>,
 }
 
 /// Which right-hand panel is up.
@@ -473,6 +478,10 @@ struct Client {
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
+    /// The two tag drafts: one field per dialog, since both can be open in
+    /// turn and the text should not follow.
+    create_tag: gpui::Entity<composer::Composer>,
+    edit_tag: gpui::Entity<composer::Composer>,
     /// `NewFolderDialog`'s one, and `SidebarEditDialog`'s four.
     folder_name: gpui::Entity<composer::Composer>,
     edit_name: gpui::Entity<composer::Composer>,
@@ -684,6 +693,27 @@ impl Client {
                     }
                 }
                 R::Fold(id) => self.toggle_folder(&id),
+                R::Tag(line) => {
+                    let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let owner = if which.trim() == "edit" {
+                        forum_tags::Owner::Edit
+                    } else {
+                        forum_tags::Owner::Create
+                    };
+                    match verb {
+                        "add" => self.add_forum_tag(owner, window, cx),
+                        "pop" => self.pop_forum_tag(owner),
+                        "type" => {
+                            let field = match owner {
+                                forum_tags::Owner::Create => self.create_tag.clone(),
+                                forum_tags::Owner::Edit => self.edit_tag.clone(),
+                            };
+                            field.update(cx, |f, cx| f.set_text(text.to_string(), window, cx));
+                        }
+                        _ => {}
+                    }
+                }
                 R::Sidebar(line) => {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
@@ -1894,6 +1924,7 @@ impl Client {
             st.edit_esports = channel.as_ref().is_some_and(|c| c.esports);
             st.edit_text_in_voice = channel.as_ref().is_some_and(|c| c.text_in_voice);
             st.edit_bitrate = channel.as_ref().and_then(|c| c.max_bitrate);
+            st.edit_tags = channel.as_ref().map(|c| c.forum_tags.clone()).unwrap_or_default();
             st.edit_menu = None;
             st.edit_item = Some(item.clone());
         }
@@ -1940,6 +1971,8 @@ impl Client {
         self.edit_desc.update(cx, |f, cx| f.set_text(desc, window, cx));
         self.edit_label.update(cx, |f, cx| f.set_text(label, window, cx));
         self.edit_height.update(cx, |f, cx| f.set_text(height, window, cx));
+        self.edit_tag.update(cx, |f, cx| f.clear(window, cx));
+        self.bind_tag_fields(cx);
     }
 
     /// Changing the kind keeps the voice block in step, which is what
@@ -2098,6 +2131,11 @@ impl Client {
                     layout: fields.layout.to_string(),
                     automated: fields.automated,
                     level: st.edit_level.wire().to_string(),
+                    tags: if st.edit_kind == kinds::Kind::Forum {
+                        st.edit_tags.clone()
+                    } else {
+                        Vec::new()
+                    },
                 };
                 drop(st);
                 let _ = self.commands.send(command);
@@ -2151,6 +2189,9 @@ impl Client {
         }
         self.create_name.update(cx, |f, cx| f.clear(window, cx));
         self.create_desc.update(cx, |f, cx| f.clear(window, cx));
+        self.create_tag.update(cx, |f, cx| f.clear(window, cx));
+        self.shared.lock().expect("ui state").create_tags.clear();
+        self.bind_tag_fields(cx);
         let handle = self.create_name.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
     }
@@ -2193,13 +2234,14 @@ impl Client {
             return;
         }
         let description = self.create_desc.read(cx).text().trim().to_string();
-        let (kind, level, folder, items) = {
+        let (kind, level, folder, items, tags) = {
             let st = self.shared.lock().expect("ui state");
             (
                 st.create_kind,
                 st.create_level.unwrap_or_else(|| kinds::default_level(st.create_kind)),
                 st.create_folder.clone(),
                 st.sidebar.clone(),
+                st.create_tags.clone(),
             )
         };
         let fields = kinds::to_fields(kind);
@@ -2220,6 +2262,8 @@ impl Client {
             description: (!description.is_empty()).then_some(description),
             level: level.wire().to_string(),
             parent_item_id: spot.parent_item_id.clone(),
+            // Only a forum keeps them; the picker clears them otherwise.
+            tags: if kind == kinds::Kind::Forum { tags } else { Vec::new() },
         });
         let _ = self.commands.send(Command::UpsertSidebarItem {
             item_id: format!("sb_{}", create_channel::short_id()),
@@ -2229,6 +2273,73 @@ impl Client {
             parent_item_id: spot.parent_item_id,
         });
         self.close_create_channel(window, cx);
+    }
+
+    /// Both tag fields bind Enter to add. Escape clears the draft, which is
+    /// what a `Role::Field` does with no handler of its own.
+    fn bind_tag_fields(&mut self, cx: &mut Context<Self>) {
+        for (owner, field) in [
+            ("create", self.create_tag.clone()),
+            ("edit", self.edit_tag.clone()),
+        ] {
+            let post = self.actions.clone();
+            field.update(cx, |f, _| {
+                let post = post.clone();
+                f.keys = Some((
+                    std::rc::Rc::new(move |_| {
+                        let _ = post.send(debug::Request::Tag(format!("add {owner}")));
+                    }),
+                    std::rc::Rc::new(|_| {}),
+                ));
+            });
+        }
+    }
+
+    /// Enter in the tag field. A duplicate, a full palette and an empty
+    /// draft all clear it and change nothing, which is what the field does
+    /// there rather than saying no.
+    pub fn add_forum_tag(
+        &mut self,
+        owner: forum_tags::Owner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use gryt_core::forum_tags::{add, Added};
+        let field = match owner {
+            forum_tags::Owner::Create => self.create_tag.clone(),
+            forum_tags::Owner::Edit => self.edit_tag.clone(),
+        };
+        let typed = field.read(cx).text().to_string();
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            let tags = match owner {
+                forum_tags::Owner::Create => &mut st.create_tags,
+                forum_tags::Owner::Edit => &mut st.edit_tags,
+            };
+            if let Added::Tag(tag) = add(tags, &typed) {
+                tags.push(tag);
+            }
+        }
+        field.update(cx, |f, cx| f.clear(window, cx));
+    }
+
+    /// Backspace in an empty field takes the last one off.
+    pub fn pop_forum_tag(&mut self, owner: forum_tags::Owner) {
+        let mut st = self.shared.lock().expect("ui state");
+        let tags = match owner {
+            forum_tags::Owner::Create => &mut st.create_tags,
+            forum_tags::Owner::Edit => &mut st.edit_tags,
+        };
+        tags.pop();
+    }
+
+    pub fn drop_forum_tag(&mut self, owner: forum_tags::Owner, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let tags = match owner {
+            forum_tags::Owner::Create => &mut st.create_tags,
+            forum_tags::Owner::Edit => &mut st.edit_tags,
+        };
+        tags.retain(|t| t.id != id);
     }
 
     /// `toggleCollapsed`. A view preference there, kept per server in local
@@ -3947,6 +4058,7 @@ impl Render for Client {
                     description: &self.edit_desc,
                     label: &self.edit_label,
                     height: &self.edit_height,
+                    tags: &self.edit_tag,
                 },
                 cx,
             ))
@@ -3954,6 +4066,7 @@ impl Render for Client {
                 &view,
                 &self.create_name,
                 &self.create_desc,
+                &self.create_tag,
                 cx,
             ))
             .children(emoji_list::confirm(&view, cx))
@@ -4198,6 +4311,7 @@ fn spawn_session(
                                     esports: c.esports,
                                     text_in_voice: c.text_in_voice,
                                     max_bitrate: c.max_bitrate,
+                                    forum_tags: c.forum_tags,
                                 })
                                 .collect();
                             // Opens the first text channel rather than landing
@@ -4505,6 +4619,12 @@ fn main() {
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
                 });
+                let create_tag = cx.new(|cx| {
+                    composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
+                });
+                let edit_tag = cx.new(|cx| {
+                    composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
+                });
                 let folder_name =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Games"));
                 let edit_name =
@@ -4571,6 +4691,8 @@ fn main() {
                     emoji_names,
                     create_name,
                     create_desc,
+                    create_tag,
+                    edit_tag,
                     folder_name,
                     edit_name,
                     edit_desc,

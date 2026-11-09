@@ -236,6 +236,7 @@ pub fn dialog(
     view: &Shared,
     name: &gpui::Entity<crate::composer::Composer>,
     description: &gpui::Entity<crate::composer::Composer>,
+    tags: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
     if !view.create_open {
@@ -331,6 +332,22 @@ pub fn dialog(
                     cx,
                 )),
         );
+
+    if kind == kinds::Kind::Forum {
+        card = card.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(field_label("Tags", true))
+                .child(crate::forum_tags::field(
+                    view,
+                    crate::forum_tags::Owner::Create,
+                    tags,
+                    cx,
+                )),
+        );
+    }
 
     if !folders.is_empty() {
         let chosen = picked
