@@ -1822,8 +1822,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `twoPersonLayoutPicker`
 - [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
-- [ ] notifications: `notificationSettings`, `notificationOverrideList`,
-      `serverNotificationList`, `serverPreferencesSettings`
+- [x] notifications: `notificationSettings`, `notificationOverrideList`
+      and `serverNotificationList`, on `notificationPrefs.ts` as Core's
+      `notification_prefs.rs`. The store has the global ceiling and a level
+      for each server, folder and channel. The most specific one wins, and
+      a channel's default from the server only quietens. The page in
+      `notify_prefs.rs` has the level as a toggle group. Under it, each
+      server has its picture and a Default / Everything / Only mentions /
+      Nothing select. Then come the channels and folders set differently.
+      A server the
+      ceiling beats says "Limited to mentions by your global level". A
+      muted channel now drops its badge, and the rail leaves it out of both
+      counts (GRYT-1465). 3 tests. `node scripts/gq.mjs notify global|
+      server|channel|folder ...` sets levels. Checked by muting Random with
+      3 mentions on it: its badge went and the rail fell from 4 to 1.
+      Blocked in part. Desktop notifications, the taskbar badge and the two
+      sounds need OS notifications and sound playback the port doesn't
+      have, so they're not drawn. The prefs live in memory. Gryt keeps them
+      in local storage. Nothing makes a noise yet, so the level
+      only changes what's drawn. The right-click level menu on a channel is
+      still to come with `NotificationLevelMenu`.
+- [ ] `serverPreferencesSettings`
 - [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
       `@gryt/ui`'s `Switch` as `ui::switch`, in `user_settings.rs`. The
       switch is Gryt's: 40 by 24 with a 1px border on surface-raised and an
