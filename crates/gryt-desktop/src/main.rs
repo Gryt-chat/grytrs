@@ -9186,10 +9186,12 @@ fn spawn_session(
             .expect("runtime");
         rt.block_on(async move {
             // Tokens belong to one connection, so a reconnect is a fresh
-            // session on the same key. Backoff caps at 30s: a server that is
-            // down stays down, and hammering it does not help.
+            // session on the same key. socket.io's numbers in `useSockets`:
+            // the wait doubles to 10s, and 15 misses in a row is giving up.
             let mut backoff = 1u64;
+            let mut misses = 0u32;
             loop {
+            let came_up = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
             let mut session = Session::new(identity, &nickname);
             if let Some(code) = invite.clone() {
@@ -9220,6 +9222,7 @@ fn spawn_session(
                     }
                     match event {
                         Event::Ready => {
+                            came_up.set(true);
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
                                 // The Messages column names any server, not
@@ -9883,19 +9886,22 @@ fn spawn_session(
                                 &st.contact_prefs,
                                 &st.host.clone(),
                             );
-                            if gryt_core::friend_list::request_allowed(&prefs) {
+                            if gryt_core::friend_list::request_allowed(&prefs)
+                                && friends::store().first_notice(&st.host.clone(), &p.server_user_id)
+                            {
                                 let who = p
                                     .nickname
                                     .clone()
-                                    .unwrap_or_else(|| p.server_user_id.clone());
-                                let until = now_ms() + toasts::DEFAULT_MS;
+                                    .filter(|n| !n.is_empty())
+                                    .unwrap_or_else(|| gryt_core::friend_button::SOMEBODY.to_string());
+                                let until = now_ms() + gryt_core::friend_button::TOAST_MS;
                                 let where_ = st.host.clone();
                                 let server =
                                     dm_feeds::store().name(&where_);
                                 toasts::push(
                                     &mut st,
                                     toasts::Toast {
-                                        id: format!("friend-{}", p.server_user_id),
+                                        id: format!("friend:{}:{}", where_, p.server_user_id),
                                         text: gryt_core::friend_button::toast_line(
                                             &who, &server,
                                         ),
@@ -9985,9 +9991,25 @@ fn spawn_session(
                 // on_event returned false, which only this client decides.
                 Ok(()) => return,
                 Err(e) => {
+                    if came_up.get() {
+                        misses = 0;
+                        backoff = 1;
+                    }
+                    misses += 1;
+                    let gave_up = misses >= RECONNECT_ATTEMPTS;
+                    println!("connect  {host} miss {misses}{}: {e}", if gave_up { ", gave up" } else { "" });
                     {
                         let mut st = shared.lock().expect("ui state");
-                        st.status = format!("{e} — retrying in {backoff}s");
+                        st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
+                        if gave_up {
+                            // `showReconnectGaveUpToast`.
+                            let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+                            let id = format!("conn-{}", st.host);
+                            let mut toast = toasts::line(&id, gryt_core::connection::gave_up(&name), toasts::Tone::Bad, now_ms());
+                            toast.until = now_ms() + gryt_core::connection::GAVE_UP_MS;
+                            toasts::push(&mut st, toast);
+                            wake();
+                        }
                         st.failed = true;
                         st.blocked.clear();
                         st.report_waiting.clear();
@@ -10002,18 +10024,27 @@ fn spawn_session(
                         friends::store().forget_host(&st.host.clone());
                     }
                     // Whichever comes first: the backoff running out, or
-                    // somebody pressing Try now.
+                    // somebody pressing Try now. Having given up, only the latter.
+                    if gave_up {
+                        nudge.notified().await;
+                        misses = 0;
+                        backoff = 1;
+                        continue;
+                    }
                     tokio::select! {
                         _ = tokio::time::sleep(std::time::Duration::from_secs(backoff)) => {}
                         _ = nudge.notified() => {}
                     }
-                    backoff = (backoff * 2).min(30);
+                    backoff = (backoff * 2).min(10);
                 }
             }
             }
         });
     });
 }
+
+/// `RECONNECT_ATTEMPTS` in `useSockets`.
+const RECONNECT_ATTEMPTS: u32 = 15;
 
 fn main() {
     bug_report::mark_started();

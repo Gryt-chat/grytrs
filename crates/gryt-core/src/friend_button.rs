@@ -152,6 +152,9 @@ pub fn toast_line(name: &str, server_name: &str) -> String {
 }
 
 pub const SEE_WHO: &str = "See who it is";
+/// `useFriendsSync`: the name when the request carries no nickname.
+pub const SOMEBODY: &str = "Somebody";
+pub const TOAST_MS: i64 = 10_000;
 
 #[cfg(test)]
 mod tests {

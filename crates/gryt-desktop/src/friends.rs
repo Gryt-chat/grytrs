@@ -39,6 +39,7 @@ const FACE: f32 = 34.0;
 pub struct Books {
     books: Mutex<HashMap<String, Book>>,
     lists: Mutex<HashMap<String, List>>,
+    notified: Mutex<std::collections::HashSet<(String, String)>>,
 }
 
 pub fn store() -> &'static Books {
@@ -46,10 +47,16 @@ pub fn store() -> &'static Books {
     BOOKS.get_or_init(|| Books {
         books: Mutex::new(HashMap::new()),
         lists: Mutex::new(HashMap::new()),
+        notified: Mutex::new(std::collections::HashSet::new()),
     })
 }
 
 impl Books {
+    /// `firstNoticeOf`: true the first time this run hears of a request from them.
+    pub fn first_notice(&self, host: &str, server_user_id: &str) -> bool {
+        self.notified.lock().expect("friend notices").insert((host.to_string(), server_user_id.to_string()))
+    }
+
     /// `friend:list` arriving: reconciled into the book rather than taken as
     /// it is.
     pub fn reconcile(&self, host: &str, list: List, now: i64) {
