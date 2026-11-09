@@ -180,6 +180,18 @@ pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpu
         .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_BOLD))])
 }
 
+/// The same with an italic stretch, which is its own family too.
+pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText {
+    let text = format!("{before}{italic}{after}");
+    let range = before.len()..before.len() + italic.len();
+    gpui::StyledText::new(text)
+        .with_highlights(vec![(
+            range.clone(),
+            gpui::HighlightStyle { font_style: Some(gpui::FontStyle::Italic), ..Default::default() },
+        )])
+        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_ITALIC))])
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))

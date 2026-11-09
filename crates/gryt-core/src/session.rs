@@ -123,6 +123,11 @@ pub enum Event {
         /// The permissions this server knows, in its own order. The grid
         /// draws a row for each.
         permissions: Vec<String>,
+        /// Which role a new member starts in, by how they signed in.
+        defaults: crate::role_settings::Defaults,
+        /// The identity tiers the server takes. None from a server too old
+        /// to say, which isn't the same as an empty list.
+        identity_tiers: Option<Vec<String>>,
     },
     /// `server:roles:definition:updated`: a save landed.
     RoleSaved,
@@ -322,6 +327,8 @@ pub enum Command {
     ListRoleDefinitions,
     /// `server:roles:definitions:save`, with the whole role in it.
     SaveRole(serde_json::Value),
+    /// `server:roles:defaults:set`, with `role_settings::defaults_payload`.
+    SetRoleDefault(serde_json::Value),
     /// `server:bots:policy:set`: whether a bot may knock at all.
     BotPolicy(crate::bots::Policy),
     /// `server:bots:decide`, keyed by the bot rather than by the
@@ -807,6 +814,12 @@ impl Session {
                 events::SERVER_INVITES_REVOKE,
                 json!({ "accessToken": self.access_token, "code": code }),
             ),
+            Command::SetRoleDefault(mut payload) => {
+                if let Some(map) = payload.as_object_mut() {
+                    map.insert("accessToken".into(), json!(self.access_token));
+                }
+                self.emit(events::SERVER_ROLE_DEFAULTS_SET, payload)
+            }
             Command::SaveRole(mut payload) => {
                 if let Some(map) = payload.as_object_mut() {
                     map.insert("accessToken".into(), json!(self.access_token));
@@ -1406,7 +1419,19 @@ impl Session {
                     .get("permissions")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                vec![Action::Event(Event::RoleDefinitions { roles: defs, permissions })]
+                let defaults = first
+                    .get("defaults")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let identity_tiers = first
+                    .get("identityTiers")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok());
+                vec![Action::Event(Event::RoleDefinitions {
+                    roles: defs,
+                    permissions,
+                    defaults,
+                    identity_tiers,
+                })]
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_BOTS => {
