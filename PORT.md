@@ -1990,9 +1990,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `usersettings about`.
       Blocked in part. The version is 0.1.0, the port's own. The Updates
       page beside it needs an updater, so it stays on the list below.
+- [ ] `developerSettings`, in `developer.rs`, as Settings > Developer.
+      Gryt shows it in a dev build, and this port is one. It has the Dev
+      build only chip, both groups and the query-string note. A bare `h2`
+      measured 16px at weight 400 on app.gryt.chat, and the title's drawn
+      that way. Fake participants drives `fake_participants.rs`: people in
+      voice, people in the server across online, AFK and offline, how many
+      are muted, the last one deafened, and whether they talk.
+      `node scripts/gq.mjs dev <field> <value>` changes one the way the page
+      does. Checked with 4 in voice, 6 in the server, 1 muted and one
+      deafened.
+      Not done: fake chat, which is next. Muted and deafened fakes only go
+      silent, since the voice tiles draw nobody's mute badge but yours. Fake
+      screen share does nothing, because screen share is blocked. The query
+      string doesn't apply, since the port has no URL. The choices live in
+      memory.
 - [ ] the rest: `securitySettings`,
       `desktopSettings`, `advancedSettings`,
-      `developerSettings`, `addonsSettings`, `richPresence`, `presenceHelper`,
+      `addonsSettings`, `richPresence`, `presenceHelper`,
       `watchedPrograms`, `UpdatesSettings` from `aboutSettings`,
       `howItWorks`. `gameDetectPrompt` was ported with its own row.
 - [x] `myServersSettings`, as the page Gryt shows on a build with no server

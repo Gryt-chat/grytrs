@@ -75,6 +75,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/file-zip-fill.svg", include_bytes!("../assets/icons/file-zip-fill.svg")),
     ("icons/flag-bold.svg", include_bytes!("../assets/icons/flag-bold.svg")),
     ("icons/flag-fill.svg", include_bytes!("../assets/icons/flag-fill.svg")),
+    ("icons/flask-fill.svg", include_bytes!("../assets/icons/flask-fill.svg")),
     ("icons/folder-fill.svg", include_bytes!("../assets/icons/folder-fill.svg")),
     ("icons/fork-knife-bold.svg", include_bytes!("../assets/icons/fork-knife-bold.svg")),
     ("icons/gear-fill.svg", include_bytes!("../assets/icons/gear-fill.svg")),
@@ -141,6 +142,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/sparkle-bold.svg", include_bytes!("../assets/icons/sparkle-bold.svg")),
     ("icons/speaker-high-fill.svg", include_bytes!("../assets/icons/speaker-high-fill.svg")),
     ("icons/speaker-slash-fill.svg", include_bytes!("../assets/icons/speaker-slash-fill.svg")),
+    ("icons/stop-fill.svg", include_bytes!("../assets/icons/stop-fill.svg")),
     ("icons/text-b-bold.svg", include_bytes!("../assets/icons/text-b-bold.svg")),
     ("icons/text-hone-bold.svg", include_bytes!("../assets/icons/text-hone-bold.svg")),
     ("icons/text-hthree-bold.svg", include_bytes!("../assets/icons/text-hthree-bold.svg")),
@@ -226,6 +228,7 @@ pub const FILE_VIDEO_FILL: &str = "icons/file-video-fill.svg";
 pub const FILE_ZIP_FILL: &str = "icons/file-zip-fill.svg";
 pub const FLAG_BOLD: &str = "icons/flag-bold.svg";
 pub const FLAG_FILL: &str = "icons/flag-fill.svg";
+pub const FLASK_FILL: &str = "icons/flask-fill.svg";
 pub const FOLDER_FILL: &str = "icons/folder-fill.svg";
 pub const FORK_KNIFE_BOLD: &str = "icons/fork-knife-bold.svg";
 pub const GEAR_FILL: &str = "icons/gear-fill.svg";
@@ -292,6 +295,7 @@ pub const SOCCER_BALL_BOLD: &str = "icons/soccer-ball-bold.svg";
 pub const SPARKLE_BOLD: &str = "icons/sparkle-bold.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
 pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
+pub const STOP_FILL: &str = "icons/stop-fill.svg";
 pub const TEXT_B_BOLD: &str = "icons/text-b-bold.svg";
 pub const TEXT_HONE_BOLD: &str = "icons/text-hone-bold.svg";
 pub const TEXT_HTHREE_BOLD: &str = "icons/text-hthree-bold.svg";

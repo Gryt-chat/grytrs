@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod tile_picker;
 mod smiley_prefs;
+mod developer;
 mod display;
 mod message_style;
 mod notify_prefs;
@@ -1365,6 +1366,11 @@ impl Client {
                 }
                 R::Discovery => self.toggle_discovery(),
                 R::DiscoveryJoin(name) => discovery::press_join_named(self, &name),
+                R::Dev(rest) => {
+                    if let Some((field, value)) = rest.split_once(' ') {
+                        developer::set_field(self, field, value.trim());
+                    }
+                }
                 R::MessageStyle(rest) => {
                     for word in rest.split_whitespace() {
                         if let Some(s) = gryt_core::message_style::parse_style(word) {
@@ -3146,32 +3152,44 @@ impl Client {
     /// it. The rows go in the member list in voice, which is where the grid
     /// reads them from, and nothing is sent to the server.
     pub fn set_fake_participants(&self, count: usize, muted: usize) {
+        self.set_fakes(gryt_core::fake_participants::options(count, 0, muted, false, false, true));
+    }
+
+    /// All of the Developer panel's fakes: the ones in voice, then the ones
+    /// in the server around them.
+    pub fn set_fakes(&self, options: Option<gryt_core::fake_participants::Options>) {
         use gryt_core::fake_participants as fake;
         let mut st = self.shared.lock().expect("ui state");
         st.members.retain(|m| !fake::is_participant_id(&m.id));
-        let Some(o) = fake::options(count, 0, muted, false, false, true) else {
+        let Some(o) = options else {
             return;
         };
+        let row = |id: String, name: &str, presence: &str, level: f32| Row {
+            id,
+            name: name.to_string(),
+            tag: None,
+            role: "member".into(),
+            presence: presence.into(),
+            level,
+            // The target too, or `tick`'s smoothing pulls it straight back
+            // to silence on the next frame.
+            target: level,
+            avatar: None,
+            activity: None,
+            game: None,
+            tier: String::new(),
+            joined_ms: None,
+        };
         for ix in 0..o.count {
-            st.members.push(Row {
-                id: fake::participant_id(ix),
-                name: fake::participant_name(ix).to_string(),
-                tag: None,
-                role: "member".into(),
-                presence: "in_voice".into(),
-                // `fakeSpeech` has everyone who is not muted talking on and
-                // off. Stepped by index rather than driven, so a shot is
-                // stable and one of them shows the halo at full.
-                level: if ix < o.muted { 0.0 } else { (ix % 4) as f32 / 3.0 },
-                // The target too, or `tick`'s smoothing pulls it straight
-                // back to silence on the next frame.
-                target: if ix < o.muted { 0.0 } else { (ix % 4) as f32 / 3.0 },
-                avatar: None,
-                activity: None,
-                game: None,
-                tier: String::new(),
-                joined_ms: None,
-            });
+            // Muted, deafened (the last one) and "They talk" off stay silent.
+            // The rest are stepped by index rather than driven, so a shot is
+            // stable and one of them shows the halo at full.
+            let silent = ix < o.muted || (o.deafened && ix + 1 == o.count) || !o.speak;
+            let level = if silent { 0.0 } else { (ix % 4) as f32 / 3.0 };
+            st.members.push(row(fake::participant_id(ix), fake::participant_name(ix), "in_voice", level));
+        }
+        for ix in 0..o.members {
+            st.members.push(row(fake::member_id(ix), fake::member_name(ix), fake::member_status(ix), 0.0));
         }
     }
 

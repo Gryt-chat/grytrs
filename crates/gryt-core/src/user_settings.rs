@@ -39,9 +39,9 @@ const fn p(value: &'static str, label: &'static str) -> Page {
     Page { value, label }
 }
 
-/// As the desktop release build has them: Desktop and My servers are there,
-/// and Developer isn't.
-pub const DESTINATIONS: [Destination; 11] = [
+/// As the desktop dev build has them, which this port is: Desktop, My
+/// servers and Developer are all there.
+pub const DESTINATIONS: [Destination; 12] = [
     Destination { value: "profile", label: "Profile", section: Some("You"), pages: &[p("profile", "Profile"), p("card", "Edit my card")], pin_bottom: false },
     Destination { value: "devices", label: "Your devices", section: Some("You"), pages: &[p("devices", "Your devices")], pin_bottom: false },
     Destination { value: "account", label: "Account & security", section: Some("You"), pages: &[p("account", "Account"), p("security", "Security"), p("privacy", "Privacy")], pin_bottom: false },
@@ -49,6 +49,7 @@ pub const DESTINATIONS: [Destination; 11] = [
     Destination { value: "sound-video", label: "Voice & video", section: Some("App"), pages: &[p("audio", "Audio"), p("voice", "Voice"), p("camera", "Camera"), p("screen", "Screen share")], pin_bottom: false },
     Destination { value: "appearance", label: "Appearance", section: Some("App"), pages: &[p("theme", "Theme"), p("display", "Display"), p("messages", "Messages")], pin_bottom: false },
     Destination { value: "behaviour", label: "General", section: Some("App"), pages: &[p("desktop", "Desktop"), p("hotkeys", "Hotkeys"), p("advanced", "Advanced")], pin_bottom: false },
+    Destination { value: "developer", label: "Developer", section: Some("App"), pages: &[], pin_bottom: false },
     Destination { value: "extensions", label: "Addons", section: Some("App"), pages: &[], pin_bottom: false },
     Destination { value: "about", label: "About", section: Some("App"), pages: &[p("about", "About"), p("updates", "Updates")], pin_bottom: false },
     Destination { value: "servers", label: "Your servers", section: Some("Servers"), pages: &[p("my-servers", "My servers"), p("adding-servers", "Adding servers"), p("identities", "Server identities")], pin_bottom: false },
@@ -286,7 +287,7 @@ mod tests {
         assert_eq!(resolve("account/privacy"), ("account", Some("privacy")));
         assert_eq!(resolve("account/nope"), ("account", Some("account")));
         assert_eq!(resolve("support"), ("support", None));
-        assert_eq!(resolve("developer"), ("profile", None));
+        assert_eq!(resolve("developer"), ("developer", None));
     }
 
     #[test]
