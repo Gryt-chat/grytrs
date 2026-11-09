@@ -40,7 +40,9 @@ mod emoji;
 mod format_bar;
 mod forum;
 mod friend_button;
+mod dm_privacy;
 mod friends;
+mod group_dialog;
 mod forum_tags;
 mod images;
 mod notices;
@@ -321,6 +323,22 @@ pub struct Shared {
     /// `useOpenFriendRequest`: whose request the dialog is showing, opened
     /// from the toast rather than from a row.
     pub friend_request_open: Option<(String, String)>,
+    /// `GroupDialog`: which group's settings are open.
+    pub group_open: Option<String>,
+    /// What is typed in its name field, and who has been added this session.
+    pub group_name: String,
+    pub group_picked: Vec<String>,
+    /// `SealDecision` for the open conversation. `packages/crypto` is out of
+    /// this port's scope, so nothing computes one and the default is the
+    /// honest answer: unknown, which reads as unencrypted.
+    pub dm_seal: gryt_core::dm_privacy::Decision,
+    pub dm_blocked: Vec<gryt_core::dm_privacy::Blocked>,
+    /// Who sent the newest message without encrypting it while we can.
+    pub dm_peer_in_clear: Option<String>,
+    /// `gryt_dm_key_warnings_off`: "I don't care", for people whose direct
+    /// messages do not need to be private from the server. Per device there,
+    /// in memory here, where this POC stores nothing.
+    pub dm_key_warnings_off: bool,
     /// `useVoiceLifecycle`: where the call was and whether it ever came up,
     /// kept because the engine forgets before the message is written.
     pub voice_life: gryt_core::voice_lifecycle::Lifecycle,
@@ -926,6 +944,63 @@ impl Client {
                 },
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
+                R::Group(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                    ["open", id] => self.open_group_dialog(id),
+                    ["close"] => self.close_group_dialog(),
+                    ["add", id] => {
+                        let open = self.shared.lock().expect("ui state").group_open.clone();
+                        if let Some(conversation) = open {
+                            self.add_to_group(&conversation, id);
+                        }
+                    }
+                    ["leave"] => {
+                        let open = self.shared.lock().expect("ui state").group_open.clone();
+                        if let Some(conversation) = open {
+                            self.leave_group(&conversation);
+                        }
+                    }
+                    ["name", ..] => self.set_group_name(
+                        rest.trim_start().trim_start_matches("name").trim(),
+                    ),
+                    _ => println!("group    usage: open <id>|name <text>|add <id>|leave|close"),
+                },
+                R::Seal(rest) => {
+                    use gryt_core::dm_privacy::{Blocked, Decision, Fix};
+                    let parts: Vec<&str> = rest.split_whitespace().collect();
+                    match parts[..] {
+                        ["warn", fix, ref names @ ..] => {
+                            let names: Vec<String> =
+                                names.iter().map(|n| (*n).to_string()).collect();
+                            self.show_key_warning(
+                                &names,
+                                if fix == "set-up" { Fix::SetUp } else { Fix::None },
+                            );
+                        }
+                        ["blocked", ref kinds @ ..] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.dm_blocked = kinds
+                                .iter()
+                                .filter_map(|k| match *k {
+                                    "changed" => Some(Blocked::Changed),
+                                    "unusable" => Some(Blocked::Unusable),
+                                    "no-key" => Some(Blocked::NoKey),
+                                    _ => None,
+                                })
+                                .collect();
+                        }
+                        [which, ref rest @ ..] => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.dm_seal = match which {
+                                "on" => Decision::Seal,
+                                "off" => Decision::Plaintext,
+                                _ => Decision::Unknown,
+                            };
+                            st.dm_peer_in_clear =
+                                rest.first().map(|p| (*p).to_string());
+                        }
+                        _ => println!("seal     usage: on|off|unknown [peer]|blocked ...|warn ..."),
+                    }
+                }
                 R::FriendStep(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
                     ["close"] => self.clear_friend_pending(),
                     ["request", id] => {
@@ -1966,6 +2041,7 @@ impl Client {
                     // `duration: 8000`, twice a plain toast's.
                     until: now_ms() + 8_000,
                     tone: toasts::Tone::Bad,
+                    stacked: false,
                 },
             );
         }
@@ -2355,6 +2431,116 @@ impl Client {
         self.close_friend_request();
     }
 
+    /// `setGroupDialog`. Resets every time it opens rather than on mount:
+    /// the dialog outlives one use of it, so a previous group's fields would
+    /// still be there next time.
+    pub fn open_group_dialog(&self, conversation_id: &str) {
+        let name = crate::dm_feeds::store()
+            .all()
+            .into_iter()
+            .find(|e| e.conversation.conversation_id == conversation_id)
+            .and_then(|e| e.conversation.name.clone())
+            .unwrap_or_default();
+        let mut st = self.shared.lock().expect("ui state");
+        st.group_open = Some(conversation_id.to_string());
+        st.group_name = name;
+        st.group_picked.clear();
+    }
+
+    pub fn close_group_dialog(&self) {
+        let (id, typed) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.group_open.clone(), st.group_name.clone())
+        };
+        // `commitName` runs on blur and on the way out, so closing never
+        // loses a name.
+        if let Some(id) = id {
+            self.commit_group_name(&id, &typed);
+        }
+        let mut st = self.shared.lock().expect("ui state");
+        st.group_open = None;
+    }
+
+    pub fn set_group_name(&self, name: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.group_name = name.chars().take(gryt_core::group_dialog::MAX_NAME).collect();
+    }
+
+    /// Only sent where it differs, and an emptied name unnames the group
+    /// rather than doing nothing.
+    fn commit_group_name(&self, conversation_id: &str, typed: &str) {
+        let existing = crate::dm_feeds::store()
+            .all()
+            .into_iter()
+            .find(|e| e.conversation.conversation_id == conversation_id)
+            .and_then(|e| e.conversation.name.clone());
+        let Some(name) = gryt_core::group_dialog::name_change(existing.as_deref(), typed)
+        else {
+            return;
+        };
+        let _ = self.commands.send(Command::UpdateGroup {
+            conversation_id: conversation_id.to_string(),
+            name,
+            icon_file_id: None,
+        });
+    }
+
+    /// Adding is one way once picked: there is no Save to cancel out of, so
+    /// this goes straight to the server (GRYT-1350).
+    pub fn add_to_group(&self, conversation_id: &str, server_user_id: &str) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.group_picked.push(server_user_id.to_string());
+        }
+        let _ = self.commands.send(Command::AddToGroup {
+            conversation_id: conversation_id.to_string(),
+            target_server_user_id: server_user_id.to_string(),
+        });
+    }
+
+    pub fn leave_group(&self, conversation_id: &str) {
+        let _ = self.commands.send(Command::LeaveGroup {
+            conversation_id: conversation_id.to_string(),
+        });
+        let mut st = self.shared.lock().expect("ui state");
+        st.group_open = None;
+        if st.dm_open.as_deref() == Some(conversation_id) {
+            st.dm_open = None;
+        }
+    }
+
+    /// `showDmKeyWarning`: every server with the mismatch in one toast
+    /// rather than one each. Never expires, which is what `Infinity` is
+    /// there, and silent where the device has said it does not care.
+    pub fn show_key_warning(
+        &self,
+        server_names: &[String],
+        fix: gryt_core::dm_privacy::Fix,
+    ) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.dm_key_warnings_off {
+            return;
+        }
+        let text = gryt_core::dm_privacy::warning_body(fix, server_names);
+        toasts::push(
+            &mut st,
+            toasts::Toast {
+                id: "dm-key".into(),
+                text,
+                // Two buttons there: Dismiss, which closing already is, and
+                // this one, which is the only one that changes anything.
+                action: Some((
+                    gryt_core::dm_privacy::NEVER_AGAIN.to_string(),
+                    toasts::Action::SilenceKeyWarnings,
+                )),
+                until: i64::MAX,
+                tone: toasts::Tone::Bad,
+                // 350px of warning needs the room.
+                stacked: true,
+            },
+        );
+    }
+
     pub fn toggle_filtered(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.filtered_expanded = !st.filtered_expanded;
@@ -2628,6 +2814,7 @@ impl Client {
                 )),
                 until,
                 tone: toasts::Tone::Plain,
+                stacked: false,
             },
         );
     }
@@ -2641,6 +2828,9 @@ impl Client {
             toasts::Action::OpenFriendRequest { host, server_user_id } => {
                 st.friend_request_open =
                     Some((host.clone(), server_user_id.clone()));
+            }
+            toasts::Action::SilenceKeyWarnings => {
+                st.dm_key_warnings_off = true;
             }
         }
         toasts::dismiss(&mut st, id);
@@ -6135,6 +6325,7 @@ impl Render for Client {
             // another server moves.
             .children(new_message::dialog(&view, cx))
             // Both are above the card, since both are opened from one.
+            .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
     }
@@ -6754,6 +6945,7 @@ fn spawn_session(
                                         )),
                                         until,
                                         tone: toasts::Tone::Plain,
+                                        stacked: false,
                                     },
                                 );
                             }

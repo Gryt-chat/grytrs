@@ -981,7 +981,41 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       says so, and carries the hint as a tooltip there; this port has no
       tooltips, so a compact row says nothing extra. And the dialog's card is
       the face and name rather than `MemberIdentityCard inline`.
-- [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`
+- [x] `GroupDialog`, `DirectMessagePrivacyNotice` and `dmKeyWarningToast`,
+      as `group_dialog.rs` and `dm_privacy.rs` in Core and in the client.
+      `dm:group:add` and `dm:group:leave` came with them.
+      A group has no owner, and the copy says so twice: the description
+      changes with `create_groups` but both halves end on "Nobody can remove
+      anybody else." Adding is one way once picked, since there is no Save to
+      cancel out of (GRYT-1350), so a ticked row is locked. Somebody already
+      in stays listed whatever `contact:reachable` says (GRYT-1815) — a rule
+      turned on after joining would otherwise drop them out of their own
+      group's list. An emptied name unnames the group rather than doing
+      nothing.
+      Unknown reads as unencrypted on purpose, which is the one line in the
+      notice that is a security decision rather than copy: of the two ways to
+      be wrong while the keys are fetched, understating the protection costs
+      nothing. A one-way conversation takes the plaintext link too, because
+      sealed-and-one-way is not the sealed case.
+      Twenty-one tests across the two. The three plaintext reasons are
+      ordered, so a changed key is named ahead of a missing one; and
+      `serversHave` gives "and 1 more server" at three names and "2 more
+      servers" at four.
+      The group card is 440px: title, description, the 80px square with
+      Choose a picture and its caption, the name field with its 80-character
+      cap and hint, then Add people at `max-h-60`, then Leave group in
+      `--gryt-danger` opposite Done.
+      The toast grew a `stacked` shape for this one. `toast.error` takes a
+      render function there so the buttons sit inside the body, and the
+      warning truncated to one line at 350px said nothing.
+      Checked on the dev server with `group` and `seal`: Al, Carlo and Justin
+      ticked as "Already in" with Jonas addable, all three notice sentences
+      with the shield switching, and the stacked warning counting four
+      servers — `findings/group-and-privacy.md`.
+      Three gaps. Choosing a picture is an upload this port has no file
+      picker for. The egg is `@gryt/owl`, so the square is a letter. And the
+      notice sits above the composer in the conversation there; with no DM
+      body here it stands under the card in the info panel instead.
 - [ ] `GroupFace` — a group's four faces. Only a `DirectConversation` has one.
 
 ## Client — server administration

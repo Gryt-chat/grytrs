@@ -100,6 +100,10 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 .flex_col()
                 .gap_4()
                 .px(px(6.0))
+                // `DirectMessagePrivacyNotice` sits above the composer in the
+                // conversation there. No body here yet, so it stands under
+                // the card instead.
+                .child(crate::dm_privacy::notice(view))
                 .child(
                     div()
                         .flex()
@@ -552,10 +556,12 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .child(info::EDIT_GROUP_LABEL)
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                // `GroupDialog` is its own row.
-                                this.say_not_ported(info::EDIT_GROUP_LABEL);
-                                cx.notify();
+                            cx.listener({
+                                let id = c.conversation_id.clone();
+                                move |this, _, _, cx| {
+                                    this.open_group_dialog(&id);
+                                    cx.notify();
+                                }
                             }),
                         ),
                 ),
@@ -591,11 +597,16 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .hover(|d| d.text_color(rgb(t::TEXT)))
                         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ACCENT_LIGHT))
                         .child(info::ADD_LABEL)
+                        // `onAdd` opens the same dialog there, scrolled
+                        // to Add people.
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.say_not_ported(info::ADD_LABEL);
-                                cx.notify();
+                            cx.listener({
+                                let id = c.conversation_id.clone();
+                                move |this, _, _, cx| {
+                                    this.open_group_dialog(&id);
+                                    cx.notify();
+                                }
                             }),
                         ),
                 ),
@@ -619,11 +630,12 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .child(info::LEAVE_LABEL)
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        // `askLeave` is the confirm dialog; `leaveGroup` is
-                        // in `session.rs` and its row has not landed.
-                        this.say_not_ported(info::LEAVE_LABEL);
-                        cx.notify();
+                    cx.listener({
+                        let id = c.conversation_id.clone();
+                        move |this, _, _, cx| {
+                            this.leave_group(&id);
+                            cx.notify();
+                        }
                     }),
                 ),
         )

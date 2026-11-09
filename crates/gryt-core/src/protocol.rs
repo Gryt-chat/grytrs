@@ -33,6 +33,8 @@ pub mod events {
     pub const SERVER_CLIENTS: &str = "server:clients";
     pub const DM_GROUP_CREATE: &str = "dm:group:create";
     pub const DM_GROUP_UPDATE: &str = "dm:group:update";
+    pub const DM_GROUP_ADD: &str = "dm:group:add";
+    pub const DM_GROUP_LEAVE: &str = "dm:group:leave";
     pub const FRIEND_LIST: &str = "friend:list";
     pub const FRIEND_REQUEST: &str = "friend:request";
     pub const FRIEND_ACCEPT: &str = "friend:accept";

@@ -49,6 +49,8 @@ pub enum Request {
     Friend(String),
     NewMessage(String),
     FriendStep(String),
+    Group(String),
+    Seal(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -224,6 +226,17 @@ fn snapshot(st: &Shared) -> Value {
             json!({ "host": h, "id": i, "action": s.action, "label": s.label })
         }),
         "friendRequestOpen": st.friend_request_open.as_ref().map(|(h, i)| format!("{h}/{i}")),
+        "group": json!({
+            "open": st.group_open,
+            "name": st.group_name,
+            "picked": st.group_picked,
+        }),
+        "seal": json!({
+            "decision": format!("{:?}", st.dm_seal),
+            "blocked": st.dm_blocked.iter().map(|b| format!("{b:?}")).collect::<Vec<_>>(),
+            "peerInClear": st.dm_peer_in_clear,
+            "warningsOff": st.dm_key_warnings_off,
+        }),
         "friends": json!({
             "incoming": books.0.len(),
             "unconfirmed": books.1.len(),
@@ -439,6 +452,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // fb step <id> | fb <n> <id> — take the first (or nth) friend step
         // | fb request <id> | fb close — the request dialog
         "fb" => send(Request::FriendStep(rest.trim().into())),
+        // group open <conversation id> | group name <text> | group add <id>
+        // | group leave | group close
+        "group" => send(Request::Group(rest.trim().into())),
+        // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
+        // | seal warn set-up|none <server names...>
+        "seal" => send(Request::Seal(rest.trim().into())),
         // newmsg open|close | newmsg mode message|group | newmsg find <text>
         // | newmsg pick <id> | newmsg go <id> | newmsg create
         "newmsg" => send(Request::NewMessage(rest.trim().into())),

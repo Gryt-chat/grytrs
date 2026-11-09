@@ -249,6 +249,11 @@ pub enum Command {
         name: Option<String>,
         icon_file_id: Option<String>,
     },
+    /// `dm:group:add`: somebody else into a group you are in. There is no
+    /// owner, so anybody in it may.
+    AddToGroup { conversation_id: String, target_server_user_id: String },
+    /// `dm:group:leave`.
+    LeaveGroup { conversation_id: String },
     ListFriends,
     /// One of `friend:request`, `friend:accept`, `friend:decline`,
     /// `friend:cancel` or `friend:remove`.
@@ -641,6 +646,22 @@ impl Session {
                     "conversationId": conversation_id,
                     "name": name,
                     "iconFileId": icon_file_id,
+                }),
+            ),
+            Command::AddToGroup { conversation_id, target_server_user_id } => self
+                .emit(
+                    events::DM_GROUP_ADD,
+                    json!({
+                        "accessToken": self.access_token,
+                        "conversationId": conversation_id,
+                        "targetServerUserId": target_server_user_id,
+                    }),
+                ),
+            Command::LeaveGroup { conversation_id } => self.emit(
+                events::DM_GROUP_LEAVE,
+                json!({
+                    "accessToken": self.access_token,
+                    "conversationId": conversation_id,
                 }),
             ),
             Command::ListFriends => {
