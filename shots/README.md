@@ -31,6 +31,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `23-webhook-card.png` | MessageCards: a build bot's card, with its colour dot, field chips and footer. |
 | `24-poll-card.png` | PollCard after a vote: the accent bar, the check, the percent and the count column. |
 | `25-poll-dialog.png` | PollDialog filled in, with the empty row still waiting and Post poll lit. |
+| `26-rich-presence.png` | The Rich Presence band on a member card: verb, clock, party pips and a button. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

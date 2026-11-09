@@ -139,6 +139,9 @@ pub enum Command {
     /// `speak`, so it may come back muted whatever was asked for.
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
+    /// `presence:activity` carrying a Rich Presence card, the way a game
+    /// client sends one.
+    Playing(serde_json::Value),
     /// Asks the server to re-broadcast the member list, which is how presence
     /// stays current. Also what `presence:stale` answers if we are not properly
     /// registered.
@@ -453,6 +456,12 @@ impl Session {
             Command::Activity(text) => {
                 self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
             }
+            Command::Playing(card) => self.emit(
+                events::PRESENCE_ACTIVITY,
+                // With `rich` and no `activity` the server writes the line
+                // from the card's own name, which is what a game client does.
+                json!({ "rich": card }),
+            ),
         }
     }
 

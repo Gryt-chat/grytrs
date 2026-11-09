@@ -129,9 +129,17 @@ the size of the job is written down rather than discovered.
 - [x] `NameTag` — and `nameTags.ts`, the other file that is byte for byte the
       same in client and mobile. On the member rows, the card and the message
       header. No tooltip, because this client has none yet.
-- [ ] `GameIcon` — waits on rich presence: it draws `richActivity` on a member
-      and nothing on this client carries one yet. Its own row below.
-- [ ] `RichPresenceCard`, `gameCard.ts`, `richActivity.ts`, `gameDetectPrompt`
+- [x] `GameIcon` — the 14px mark on the member list's activity line. The
+      placeholder stripe is what shows, because the mirror serves AVIF: see
+      `findings/avif-avatars.md`.
+- [x] `GameBand`, `gameCard.ts`, `richActivity.ts` — the Rich Presence band
+      on the member card: the verb, the clock, the name, the party pips and
+      the buttons, each checked again by `button_link` so a card from an older
+      server cannot hand over a script. Two gaps: the clock is read per frame
+      rather than on a one-second timer, which is the same thing while the
+      window draws; and the icon slot stays empty for the AVIF reason above.
+- [ ] `gameDetectPrompt` — the "we saw you playing X, share it?" prompt.
+      Needs the desktop app's own process scan, which this POC has none of.
 - [ ] `ChatEditorBar`, `ComposerFormatBar`, `composerLexical`
 - [ ] `MentionAutocomplete`
 - [x] system rows — `MessageRow`'s joined and left lines

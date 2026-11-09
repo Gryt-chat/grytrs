@@ -2,6 +2,7 @@
 //! protocol the Gryt server speaks, the SFU's own signalling, the join
 //! handshake, and a WebSocket under them. No UI, no MLS.
 
+pub mod activity;
 pub mod emoji_query;
 pub mod files;
 pub mod http;

@@ -122,6 +122,12 @@ pub struct Member {
     /// order of the `#1`, `#2` tags on a shared name.
     #[serde(rename = "createdAt", alias = "created_at", default)]
     pub created_at: Option<serde_json::Value>,
+    /// The line under their name: "Playing Factorio", or whatever they set.
+    #[serde(default)]
+    pub activity: Option<String>,
+    /// A game's Rich Presence, checked and trimmed by the server.
+    #[serde(rename = "richActivity", alias = "rich_activity", default)]
+    pub rich_activity: Option<crate::activity::RichActivity>,
 }
 
 impl Member {
