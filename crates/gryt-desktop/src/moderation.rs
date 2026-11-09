@@ -190,7 +190,13 @@ pub fn requests(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(t::TEXT_XS * 1.4))
                 .text_color(rgb(t::MUTED))
-                .child(md::requests_note()),
+                // `<strong>` in a muted span: the weight changes, the colour doesn't.
+                .child(ui::with_bold(
+                    md::REQUESTS_NOTE_BEFORE,
+                    md::REQUESTS_NOTE_BOLD,
+                    md::REQUESTS_NOTE_AFTER,
+                    t::MUTED,
+                )),
         );
 
     if view.join_requests_loaded && view.join_requests.is_empty() {

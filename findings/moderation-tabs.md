@@ -127,8 +127,5 @@ spaces, with `whiteSpace: pre-wrap` so the newlines survive.
 
 ## What the port left out
 
-The note's **Who can join** is bold in the TSX. A GPUI text run is styled
-whole, so the line draws unbolded rather than splitting into three runs.
-
 Unban has no command here. `onUnban` is a prop the settings shell fills in,
 and this POC has no emit behind it, so the button says so.
