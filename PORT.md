@@ -37,7 +37,11 @@ the size of the job is written down rather than discovered.
 - [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
 - [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
       in-list divider in the real client; this port had invented one.
-- [ ] `UnreadScroller` — the sidebar's jump-to-next-unread
+- [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
+      `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
+      `getBoundingClientRect` does. Two gaps: the fade over each end is a
+      `mask-image` and GPUI paints no mask, and nothing counts mentions per
+      channel yet, so every pill reads "New activity" rather than "3 mentions".
 - [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
