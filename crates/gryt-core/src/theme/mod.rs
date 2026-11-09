@@ -8,4 +8,5 @@ pub mod motion;
 pub mod oklch;
 pub mod presets;
 pub mod saved;
+pub mod settings;
 pub mod share;
