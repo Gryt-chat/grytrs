@@ -10,6 +10,7 @@ pub mod bug_report;
 pub mod call_bubbles;
 pub mod call_clock;
 pub mod call_controls;
+pub mod challenge_host;
 pub mod channel_kind;
 pub mod channel_selection;
 pub mod chat_view;

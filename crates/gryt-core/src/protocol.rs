@@ -201,8 +201,9 @@ pub mod events {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Challenge {
     pub nonce: String,
-    #[serde(rename = "serverHost")]
-    pub server_host: String,
+    /// Missing is Gryt's `undefined`, which never matches the host dialled.
+    #[serde(rename = "serverHost", default)]
+    pub server_host: Option<String>,
     #[serde(rename = "identityTiers", default)]
     pub identity_tiers: Vec<String>,
 }
@@ -981,7 +982,7 @@ mod tests {
         let c: Challenge =
             serde_json::from_value(json!({"nonce":"n","serverHost":"h"})).unwrap();
         assert_eq!(c.nonce, "n");
-        assert_eq!(c.server_host, "h");
+        assert_eq!(c.server_host.as_deref(), Some("h"));
         assert!(c.identity_tiers.is_empty());
     }
 

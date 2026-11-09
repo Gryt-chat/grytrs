@@ -152,6 +152,12 @@ pub fn describe_join_error(error: &str, message: Option<&str>) -> (Refused, Stri
     }
 }
 
+/// `joinServerOnce` refusing a challenge for another host. `None` is JS's `undefined`.
+pub fn wrong_host_message(claimed: Option<&str>, dialled: &str) -> String {
+    let claimed = claimed.unwrap_or("undefined");
+    format!("This server identified itself as \"{claimed}\" but you connected to \"{dialled}\". Not signing in.")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
     /// Greyed, on the secondary tone.
