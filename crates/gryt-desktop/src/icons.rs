@@ -120,6 +120,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/shield-warning-fill.svg", include_bytes!("../assets/icons/shield-warning-fill.svg")),
     ("icons/sign-in-bold.svg", include_bytes!("../assets/icons/sign-in-bold.svg")),
     ("icons/sign-out-fill.svg", include_bytes!("../assets/icons/sign-out-fill.svg")),
+    ("icons/signpost-regular.svg", include_bytes!("../assets/icons/signpost-regular.svg")),
     ("icons/smiley-bold.svg", include_bytes!("../assets/icons/smiley-bold.svg")),
     ("icons/smiley-wink-bold.svg", include_bytes!("../assets/icons/smiley-wink-bold.svg")),
     ("icons/smiley-wink-fill.svg", include_bytes!("../assets/icons/smiley-wink-fill.svg")),
@@ -256,6 +257,7 @@ pub const SHIELD_SLASH_FILL: &str = "icons/shield-slash-fill.svg";
 pub const SHIELD_WARNING_FILL: &str = "icons/shield-warning-fill.svg";
 pub const SIGN_IN_BOLD: &str = "icons/sign-in-bold.svg";
 pub const SIGN_OUT_FILL: &str = "icons/sign-out-fill.svg";
+pub const SIGNPOST_REGULAR: &str = "icons/signpost-regular.svg";
 pub const SMILEY_BOLD: &str = "icons/smiley-bold.svg";
 pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";
 pub const SMILEY_WINK_FILL: &str = "icons/smiley-wink-fill.svg";

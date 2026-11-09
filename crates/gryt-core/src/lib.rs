@@ -26,6 +26,7 @@ pub mod emoji_query;
 pub mod emote_import;
 pub mod fake_participants;
 pub mod files;
+pub mod first_run;
 pub mod forum;
 pub mod group_dialog;
 pub mod group_face;
