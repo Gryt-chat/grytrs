@@ -700,8 +700,14 @@ impl Attachment {
 }
 
 impl Message {
+    /// `sender_server_id === "system"`, which is how Gryt tells an event row
+    /// from a message. The server never sends `isSystem` on a message.
+    pub fn is_system_line(&self) -> bool {
+        self.is_system || self.sender_id.as_deref() == Some("system")
+    }
+
     pub fn who(&self) -> &str {
-        if self.is_system {
+        if self.is_system_line() {
             return "";
         }
         self.sender_nickname.as_deref().unwrap_or("someone")
@@ -747,7 +753,7 @@ impl Message {
     /// Whether this line should sit under the previous one with no header: the
     /// same person, within five minutes, neither of them a system line.
     pub fn groups_with(&self, previous: &Message) -> bool {
-        if self.is_system || previous.is_system {
+        if self.is_system_line() || previous.is_system_line() {
             return false;
         }
         if self.sender_id.is_some() && self.sender_id != previous.sender_id {

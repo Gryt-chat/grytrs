@@ -946,7 +946,7 @@ fn bar_button(
 /// items-baseline`, `3px 6px` with 4 above, a 13px glyph centred in a 51px
 /// column so it lines up with where an avatar would be, and the text at 14px
 /// in `--gryt-neutral-11` with the time beside it at 0.75 opacity.
-fn system_row(ix: usize, m: &Message) -> AnyElement {
+fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
     // The server writes "X joined" and "X left"; the glyph follows the verb.
     let left = m.body().contains(" left");
     div()
@@ -984,7 +984,7 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
                 .min_w(px(0.0))
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::NEUTRAL_11))
-                .child(div().min_w(px(0.0)).child(m.body().to_string()))
+                .child(div().flex().flex_col().min_w(px(0.0)).children(text))
                 .child(
                     div()
                         .text_size(px(t::TEXT_XS))
@@ -2314,15 +2314,69 @@ pub fn row_of(
     let Some(m) = messages.get(ix).cloned() else {
         return div().into_any_element();
     };
-    // A system line has its own row: no avatar, no name, no toolbar.
-    if m.is_system {
-        return system_row(ix, &m);
+    // `dayBreak`: the first message of each local day, the first loaded one
+    // included, gets a `DateSeparator` above it.
+    let day = m.created_at_ms().and_then(crate::local_day);
+    let prev_day = ix
+        .checked_sub(1)
+        .and_then(|p| messages.get(p))
+        .and_then(|p| p.created_at_ms())
+        .and_then(crate::local_day);
+    let divider = (day.is_some() && day != prev_day)
+        .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
+        .flatten();
+    let row = row_inner(messages, ix, m, view, actions, search, cx);
+    match divider {
+        Some(d) => div().flex().flex_col().w_full().child(d).child(row).into_any_element(),
+        None => row,
     }
+}
+
+/// `DateSeparator`: `LabelledDivider` at `py-2`, a 1px `--gryt-border` rule
+/// either side of an `xs` muted label at weight 500.
+fn date_separator(label: &str) -> AnyElement {
+    let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER));
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .child(rule())
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(t::TEXT_XS))
+                .font_family(t::FONT_BODY_MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(t::MUTED))
+                .child(label.to_string()),
+        )
+        .child(rule())
+        .into_any_element()
+}
+
+/// The sender's role colour, as `#rrggbb` off the server's role list.
+fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
+    let role = &view.members.iter().find(|r| Some(r.id.as_str()) == sender)?.role;
+    let hex = view.roles.iter().find(|r| &r.id == role)?.color.clone()?;
+    u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()
+}
+
+fn row_inner(
+    messages: &[Message],
+    ix: usize,
+    m: Message,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    search: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let first_in_group = !ix
         .checked_sub(1)
         .and_then(|p| messages.get(p))
         .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
-    let system = m.is_system;
+    let system = m.is_system_line();
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let may_moderate = view.permissions.iter().any(|p| p == "manage_messages");
     let group = gpui::SharedString::from(format!("m{ix}"));
@@ -2369,7 +2423,7 @@ pub fn row_of(
     let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let lines: Vec<AnyElement> = if !draws_text {
         Vec::new()
-    } else if system || markdown::is_plain(&marked) {
+    } else if markdown::is_plain(&marked) {
         marked
             .lines()
             .map(|line| {
@@ -2387,6 +2441,11 @@ pub fn row_of(
             .map(|(b, blk)| block(ix, b, blk, &m.message_id, actions, cx))
             .collect()
     };
+    // A system line has its own row: no avatar, no name, no toolbar. Its
+    // text is Markdown like any message's, so a mention draws as a pill.
+    if system {
+        return system_row(ix, &m, lines);
+    }
     let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
     let body: Vec<AnyElement> = if open || hidden == 0 {
         lines
@@ -2537,13 +2596,13 @@ pub fn row_of(
                     div()
                         .text_size(px(t::TEXT_SM))
                         .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(if system {
-                            t::NEUTRAL_11
-                        } else if mine {
+                        // Role colour first, then the accent for your own and
+                        // `neutral-12` for everyone else.
+                        .text_color(rgb(role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine {
                             t::ACCENT_11
                         } else {
                             t::NEUTRAL_12
-                        }))
+                        })))
                         .child(if system {
                             "system".to_string()
                         } else {
@@ -2552,17 +2611,18 @@ pub fn row_of(
                 )
                 .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
                 .children(m.sender_is_bot.then(bot_tag))
+                // `MessageTimestamp`: 12px `neutral-11`, the AA-readable step.
                 .child(
                     div()
-                        .text_size(px(11.0))
-                        .text_color(rgb(t::NEUTRAL_9))
+                        .text_size(px(12.0))
+                        .text_color(rgb(t::NEUTRAL_11))
                         .child(clock(&m)),
                 )
                 .children(edited.then(|| {
                     div()
-                        .text_size(px(11.0))
-                        .text_color(rgb(t::NEUTRAL_9))
-                        .child("edited")
+                        .text_size(px(10.0))
+                        .text_color(rgb(t::NEUTRAL_8))
+                        .child("(edited)")
                 }))
         }))
         .children(reply_quote(&m, messages, &seen))
