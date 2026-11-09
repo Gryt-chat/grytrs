@@ -1842,8 +1842,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       doesn't count here. Both sizes live in memory. No emoji-only message was on the
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
-      `themePreview`, `importThemeDialog`, `messageStyleSettings`,
-      `twoPersonLayoutPicker`
+      `themePreview`, `importThemeDialog`, `messageStyleSettings`
+- [x] `twoPersonLayoutPicker`, in `tile_picker.rs`, under the tile layout
+      and only for the two grids, since Fill the view places two people
+      itself. One large, one small is the hero with you in the corner,
+      which is what the voice view always did. Same size now hands two
+      people to the grid instead. Each swatch comes from the layout code
+      under the grid rule that's picked, with the corner tile ringed so it
+      shows at that size. Checked the page under Biggest tiles. The tile
+      picker uses the same card for its options now.
 - [x] `tileLayoutPicker`, in `tile_picker.rs`, on the Voice page under
       Voice & video. It offers Fill the view, Match Google Meet and Biggest
       tiles. Each one has a swatch drawn by the layout code the voice view

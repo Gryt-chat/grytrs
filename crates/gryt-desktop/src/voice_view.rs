@@ -294,7 +294,7 @@ fn grid(
     // `isHeroPip`: two people, nothing shared, so the one you are talking to
     // gets the stage and you get the corner. Not under bento, which packs
     // them itself.
-    if slots.laid_out == 2 && here.len() == 2 {
+    if slots.laid_out == 2 && here.len() == 2 && view.two_person == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
@@ -340,6 +340,14 @@ pub enum TileLayout {
     Bento,
     Meet,
     Large,
+}
+
+/// `voiceTwoPersonLayout`: what a one-to-one call does under the grids.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TwoPerson {
+    #[default]
+    Hero,
+    Equal,
 }
 
 /// `computeBentoLayout` over the same slots the grid would take. Every tile

@@ -5,8 +5,8 @@
 use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
 use gryt_core::bento_layout as bento;
 
-use crate::voice_layout::{compute_grid_layout, GRID_GAP};
-use crate::voice_view::TileLayout;
+use crate::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, PIP_WIDTH};
+use crate::voice_view::{TileLayout, TwoPerson};
 use crate::{theme as t, Client, Shared};
 
 /// The size the arrangement is worked out at, before it's scaled down.
@@ -66,41 +66,95 @@ fn bento_swatch() -> gpui::Div {
     }))
 }
 
+const TWO_OPTIONS: &[(TwoPerson, &str, &str)] = &[
+    (TwoPerson::Hero, "One large, one small", "The other person fills the panel, you sit in the corner."),
+    (TwoPerson::Equal, "Same size", "Stacked in the sidebar, side by side once there is room."),
+];
+
+/// `TwoPersonSwatch`: the hero with the corner tile, or the two side by side,
+/// under whichever grid rule is picked.
+fn two_swatch(two: TwoPerson, large: bool) -> gpui::Div {
+    let inner = (SWATCH.0 - 12.0, SWATCH.1 - 12.0);
+    let tile = |w: f32, h: f32| div().w(px(w.max(2.0))).h(px(h.max(2.0))).rounded(px(2.0)).bg(rgb(t::ACCENT_9));
+    if two == TwoPerson::Hero {
+        let Some(hero) = compute_grid_layout(REFERENCE.0, REFERENCE.1, 1, large).rows.first().copied() else { return frame() };
+        let scale = (inner.0 / hero.width).min(inner.1 / hero.height);
+        return frame().flex().items_center().justify_center().child(
+            tile(hero.width * scale, hero.height * scale).relative().child(
+                div()
+                    .absolute()
+                    .right(px(PIP_INSET * scale))
+                    .bottom(px(PIP_INSET * scale))
+                    .w(px((PIP_WIDTH * scale).max(2.0)))
+                    .h(px((PIP_HEIGHT * scale).max(2.0)))
+                    .rounded(px(2.0))
+                    .bg(rgb(t::ACCENT_11))
+                    .border_1()
+                    .border_color(rgb(t::NEUTRAL_3)),
+            ),
+        );
+    }
+    let Some(row) = compute_grid_layout(REFERENCE.0, REFERENCE.1, 2, large).rows.first().copied() else { return frame() };
+    let natural_w = row.count as f32 * row.width + (row.count as f32 - 1.0) * GRID_GAP;
+    let scale = (inner.0 / natural_w).min(inner.1 / row.height);
+    frame().flex().items_center().justify_center().child(
+        div().flex().gap(px((GRID_GAP * scale).max(1.0))).children((0..row.count).map(|_| tile(row.width * scale, row.height * scale))),
+    )
+}
+
+fn choice(id: &'static str, selected: bool, swatch: gpui::Div, label: &'static str, hint: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .p_2()
+        .max_w(px(160.0))
+        .rounded(px(t::RADIUS_MD))
+        .border_1()
+        .border_color(rgb(if selected { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+        .when(selected, |d| d.bg(rgba(ACCENT_A3)))
+        .cursor_pointer()
+        .child(swatch)
+        .child(div().text_size(px(t::TEXT_XS)).when(selected, |d| d.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)).child(label))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_center().child(hint))
+}
+
+fn two_picker(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let large = view.tile_layout == TileLayout::Large;
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_3()
+        .children(TWO_OPTIONS.iter().map(|(two, label, hint)| {
+            let two = *two;
+            choice(label, view.two_person == two, two_swatch(two, large), label, hint).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.shared.lock().expect("ui state").two_person = two;
+                    cx.notify();
+                }),
+            )
+        }))
+        .into_any_element()
+}
+
 fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_wrap()
         .gap_3()
         .children(OPTIONS.iter().map(|(layout, label, hint)| {
-            let (layout, selected) = (*layout, current == *layout);
-            div()
-                .id(*label)
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .p_2()
-                .max_w(px(160.0))
-                .rounded(px(t::RADIUS_MD))
-                .border_1()
-                .border_color(rgb(if selected { t::ACCENT_8 } else { t::NEUTRAL_6 }))
-                .when(selected, |d| d.bg(rgba(ACCENT_A3)))
-                .cursor_pointer()
-                .child(if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) })
-                .child(
-                    div()
-                        .text_size(px(t::TEXT_XS))
-                        .when(selected, |d| d.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD))
-                        .child(*label),
-                )
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_center().child(*hint))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        this.shared.lock().expect("ui state").tile_layout = layout;
-                        cx.notify();
-                    }),
-                )
+            let layout = *layout;
+            let swatch = if layout == TileLayout::Bento { bento_swatch() } else { grid_swatch(layout == TileLayout::Large) };
+            choice(label, current == layout, swatch, label, hint).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.shared.lock().expect("ui state").tile_layout = layout;
+                    cx.notify();
+                }),
+            )
         }))
         .into_any_element()
 }
@@ -109,6 +163,14 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
 /// connect sounds need the engine knobs, idle tracking and sound playback the
 /// port doesn't have yet.
 pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+    // Fill the view places two people itself, so this is only for the grids.
+    let two = (view.tile_layout != TileLayout::Bento).then(|| {
+        group(
+            "Two people",
+            "With exactly two of you in a channel and nobody sharing a screen. One large and one small is what a video call usually does; same size is better when you are both doing something rather than talking to each other.",
+        )
+        .child(two_picker(view, cx))
+    });
     div()
         .flex()
         .flex_col()
@@ -119,5 +181,6 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
             "Tile layout",
             "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",
         ).child(picker(view.tile_layout, cx)))
+        .children(two)
         .into_any_element()
 }
