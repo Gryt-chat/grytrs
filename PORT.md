@@ -948,8 +948,39 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drawn here, since nothing marks a DM unread in this port yet. And the
       card's dots open the card this client draws rather than a menu with
       Message, Call and Open card, because `callRequest` has no row.
-- [ ] `FriendButton`, `FriendRequestDialog`, `friendButtonSteps.ts` — adding
-      somebody, from a member row or a conversation.
+- [x] `FriendButton`, `FriendRequestDialog` and `friendButtonSteps.ts`, as
+      `friend_button.rs` in Core and in the client. GRYT-1573, on top of
+      GRYT-1471.
+      `friendButtonSteps` is a switch over the five friend states that
+      returns the buttons and what each should say. The hint is part of the
+      step rather than decoration added later, so the same string is a
+      tooltip in a compact header and a caption on a card. Four states offer
+      one button, incoming offers two, being friends offers none.
+      One step asks before it fires: cancelling your own outgoing request.
+      Its buttons are "Cancel request" and "Keep waiting", because a dialog
+      about cancelling would otherwise have Cancel on both of them meaning
+      opposite things. Accept and decline do not ask. The request is already
+      in front of you.
+      `confirm` is in the action union but is not a server action. It writes
+      to this device's book and sends nothing, since the server already
+      thinks you are friends. That is GRYT-1471's gap showing up in a button.
+      Ten tests, the caption rule among them: a single step that asks first,
+      and only where the row is not compact.
+      The dialog is 24rem with their name in the title, the server under it,
+      their card, then Accept and Decline sharing a row. A request already
+      answered still opens and says so. A state this device has not worked
+      out yet offers rather than refuses, because a client that has not
+      loaded the list should not claim you already answered.
+      The toast a request raises now carries "See who it is", which opens
+      that dialog. `toasts::Action` grew a second variant for it.
+      Checked on the dev server with `friend fake` and `fb`: Accept and
+      Decline on Ole's card, "Requested" with its caption on Justin's, the
+      confirm dialog naming him, and Carlo's request reading "You've already
+      answered this one." — `findings/friend-button.md`.
+      Two gaps. The compact row drops to bare icons only once `isTinyWindow`
+      says so, and carries the hint as a tooltip there; this port has no
+      tooltips, so a compact row says nothing extra. And the dialog's card is
+      the face and name rather than `MemberIdentityCard inline`.
 - [ ] `GroupDialog`, `DirectMessagePrivacyNotice`, `dmKeyWarningToast`
 - [ ] `GroupFace` — a group's four faces. Only a `DirectConversation` has one.
 

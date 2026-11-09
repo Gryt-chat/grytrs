@@ -48,6 +48,7 @@ pub enum Request {
     Contact(String),
     Friend(String),
     NewMessage(String),
+    FriendStep(String),
     Sheet(String),
     ServerMute(String),
     Width(String),
@@ -219,6 +220,10 @@ fn snapshot(st: &Shared) -> Value {
             "waiting": st.new_message_waiting.as_ref().map(|(h, i)| format!("{h}/{i}")),
             "problem": st.new_message_problem,
         }),
+        "friendStep": st.friend_pending.as_ref().map(|(h, i, s)| {
+            json!({ "host": h, "id": i, "action": s.action, "label": s.label })
+        }),
+        "friendRequestOpen": st.friend_request_open.as_ref().map(|(h, i)| format!("{h}/{i}")),
         "friends": json!({
             "incoming": books.0.len(),
             "unconfirmed": books.1.len(),
@@ -431,6 +436,9 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | friend fake — the panel with rows, since the dev server has no
         // second account to be friends with
         "friend" => send(Request::Friend(rest.trim().into())),
+        // fb step <id> | fb <n> <id> — take the first (or nth) friend step
+        // | fb request <id> | fb close — the request dialog
+        "fb" => send(Request::FriendStep(rest.trim().into())),
         // newmsg open|close | newmsg mode message|group | newmsg find <text>
         // | newmsg pick <id> | newmsg go <id> | newmsg create
         "newmsg" => send(Request::NewMessage(rest.trim().into())),
