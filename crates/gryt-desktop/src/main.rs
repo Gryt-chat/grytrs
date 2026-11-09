@@ -10052,6 +10052,25 @@ fn spawn_session(
                                 *slot = m;
                             }
                         }
+                        Event::AttachmentsSettled(a) => {
+                            st.revision += 1;
+                            if st.open.as_deref() == Some(a.conversation_id.as_str()) {
+                                for m in st.messages.iter_mut().filter(|m| m.message_id == a.message_id) {
+                                    m.enriched_attachments = Some(a.enriched_attachments.clone());
+                                }
+                            }
+                        }
+                        Event::TokenError { message, terminal } => {
+                            let host = st.host.clone();
+                            let text = message.unwrap_or_else(|| {
+                                if terminal {
+                                    format!("Signed out of {host}.")
+                                } else {
+                                    format!("Couldn't sign you in to {host}. Try joining it again.")
+                                }
+                            });
+                            toasts::push(&mut st, toasts::line("token", text, toasts::Tone::Bad, now_ms()));
+                        }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
                             gryt_core::sender_merge::merge_senders(&mut st.messages, &from, &to);

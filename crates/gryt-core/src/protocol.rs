@@ -167,6 +167,9 @@ pub mod events {
     pub const EMOJI_QUEUE_STATE: &str = "server:emojiQueue:state";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
+    /// A message's attachments finished processing, or one was refused.
+    pub const CHAT_ATTACHMENTS: &str = "chat:attachments";
+    pub const TOKEN_ERROR: &str = "token:error";
     /// One account's messages and reactions handed to another.
     pub const CHAT_MERGE_USER: &str = "chat:merge_user";
     /// One account's messages dropped, and its reactions taken off everyone else's.
@@ -905,6 +908,17 @@ pub struct VoiceGrant {
     /// the first of these.
     #[serde(default)]
     pub sfu_urls: Vec<String>,
+}
+
+/// `chat:attachments`: only the attachments change; text and edit time stay.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AttachmentsSettled {
+    #[serde(alias = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(alias = "messageId", default)]
+    pub message_id: String,
+    #[serde(alias = "enrichedAttachments")]
+    pub enriched_attachments: Vec<Attachment>,
 }
 
 /// `chat:deleted` names its fields in snake_case while `chat:new` uses camel,

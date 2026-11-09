@@ -356,6 +356,14 @@ async fn main() {
             println!("deleted  {}", d.message_id);
             true
         }
+        Event::AttachmentsSettled(a) => {
+            println!("files    {} settled on {}", a.enriched_attachments.len(), a.message_id);
+            true
+        }
+        Event::TokenError { message, terminal } => {
+            println!("token    error{}: {}", if terminal { ", signed out" } else { "" }, message.as_deref().unwrap_or("-"));
+            true
+        }
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");
             true
