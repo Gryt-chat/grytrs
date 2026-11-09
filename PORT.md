@@ -1253,9 +1253,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and nothing starts the 600 ms wait. The channel picker draws its
       current option, with the menu its own row. The avatar upload isn't
       ported.
-- [ ] `ServerEmojisTab`, `ServerUserReplaceTab`, `ServerInvitesTab`,
-      `ServerPermissionTemplatesTab` — the four the shell names that no row
-      covers yet.
+- [x] `ServerEmojisTab` in the dialog. The tab was already ported and hung
+      off the side panel, because the settings dialog didn't exist yet. Now
+      `emoji_upload::tab` draws the upload box, the queue, the importers
+      and the list in one `gap-4` column, and the dialog's Emojis tab and
+      the side panel both mount that one function. The text fields live on
+      `Client`, so `emoji_fields()` lends them to whichever place draws it.
+      Checked on the dev server: the intro, the upload box, the importer and
+      the seven emoji. Four of them draw no picture because they're AVIF,
+      which `findings/custom-emoji.md` already covers.
+- [ ] `ServerInvitesTab` — 429 lines.
+- [ ] `ServerUserReplaceTab` — 289 lines.
+- [ ] `ServerPermissionTemplatesTab` — 227 lines.
 - [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`

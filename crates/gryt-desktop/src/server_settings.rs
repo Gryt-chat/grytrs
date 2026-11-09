@@ -42,7 +42,11 @@ fn glyph(value: &str) -> &'static str {
     }
 }
 
-pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(
+    view: &Shared,
+    emoji: &crate::emoji_upload::Fields<'_>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
     if !view.server_settings_open {
         return None;
     }
@@ -119,7 +123,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .child(rail(view, &tabs, open.map(|t| t.value), cx))
-                .child(page(view, known, open, cx)),
+                .child(page(view, known, open, emoji, cx)),
         );
     }
 
@@ -233,7 +237,13 @@ fn version_lines(view: &Shared) -> Vec<AnyElement> {
     out
 }
 
-fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Client>) -> AnyElement {
+fn page(
+    view: &Shared,
+    known: bool,
+    open: Option<ss::Tab>,
+    emoji: &crate::emoji_upload::Fields<'_>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let mut page = div()
         .id("server-settings-page")
         .flex()
@@ -262,6 +272,9 @@ fn page(view: &Shared, known: bool, open: Option<ss::Tab>, cx: &mut Context<Clie
         }
         Some("role-editor") => {
             return page.child(crate::role_editor::tab(view, cx)).into_any_element()
+        }
+        Some("emojis") => {
+            return page.child(crate::emoji_upload::tab(view, emoji, cx)).into_any_element()
         }
         Some("webhooks") => {
             return page.child(crate::webhooks::tab(view, cx)).into_any_element()

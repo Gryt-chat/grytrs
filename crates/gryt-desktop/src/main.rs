@@ -3176,6 +3176,17 @@ impl Client {
         );
     }
 
+    /// The emoji tab's text fields, for whichever place mounts it.
+    pub fn emoji_fields(&self) -> emoji_upload::Fields<'_> {
+        emoji_upload::Fields {
+            names: &self.emoji_names,
+            import_url: &self.import_url,
+            import_filter: &self.import_filter,
+            import_names: &self.import_names,
+            rename: &self.emoji_name,
+        }
+    }
+
     pub fn dismiss_bot_token(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.bot_token = None;
@@ -7213,7 +7224,7 @@ impl Render for Client {
             // another server moves.
             .children(new_message::dialog(&view, cx))
             // Both are above the card, since both are opened from one.
-            .children(server_settings::dialog(&view, cx))
+            .children(server_settings::dialog(&view, &self.emoji_fields(), cx))
             .children(group_dialog::dialog(&view, cx))
             .children(friend_button::request_dialog(&view, cx))
             .children(friend_button::confirm(&view, cx))
