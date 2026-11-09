@@ -9,6 +9,7 @@ pub mod identity;
 pub mod links;
 pub mod mentions;
 pub mod name_tags;
+pub mod polls;
 pub mod protocol;
 pub mod session;
 pub mod sfu;

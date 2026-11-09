@@ -457,6 +457,25 @@ impl Client {
                         None => open.push(at),
                     }
                 }
+                R::Vote { message, choices } => {
+                    if let Some(conversation_id) =
+                        self.shared.lock().expect("ui state").open.clone()
+                    {
+                        self.vote(&conversation_id, &message, choices);
+                    }
+                }
+                R::Poll { question, options } => {
+                    if let Some(conversation_id) =
+                        self.shared.lock().expect("ui state").open.clone()
+                    {
+                        let _ = self.commands.send(Command::Poll {
+                            conversation_id,
+                            question,
+                            options,
+                            multi: false,
+                        });
+                    }
+                }
                 R::Menu { message, file } => {
                     // Near the middle, so the menu is on screen wherever the
                     // row happens to be.
@@ -701,6 +720,15 @@ impl Client {
 
     fn close_menu(&self) {
         self.shared.lock().expect("ui state").menu = None;
+    }
+
+    /// `poll:vote`. An empty `choices` takes the vote back.
+    fn vote(&self, conversation_id: &str, message_id: &str, choices: Vec<usize>) {
+        let _ = self.commands.send(Command::Vote {
+            conversation_id: conversation_id.to_string(),
+            message_id: message_id.to_string(),
+            choices,
+        });
     }
 
     fn react(&self, message_id: &str, src: &str) {
@@ -2194,6 +2222,18 @@ fn spawn_session(
                                     avatar: m.avatar_file_id,
                                 })
                                 .collect();
+                        }
+                        Event::PollUpdated(u) => {
+                            // The server sends the poll rather than the whole
+                            // message, so this patches the row it is about.
+                            if let Some(m) = st
+                                .messages
+                                .iter_mut()
+                                .find(|m| m.message_id == u.message_id)
+                            {
+                                m.poll = Some(u.poll);
+                                st.revision += 1;
+                            }
                         }
                         Event::Pins(ps) => {
                             if st.open.as_deref() == Some(ps.conversation_id.as_str()) {

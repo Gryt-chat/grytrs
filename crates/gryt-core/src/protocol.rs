@@ -9,6 +9,7 @@ pub mod events {
     pub const TOKEN_REFRESH: &str = "token:refresh";
     pub const CHAT_FETCH: &str = "chat:fetch";
     pub const CHAT_SEND: &str = "chat:send";
+    pub const POLL_VOTE: &str = "poll:vote";
     pub const MEMBERS_FETCH: &str = "members:fetch";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
     pub const VOICE_ROOM_REQUEST: &str = "voice:room:request";
@@ -26,6 +27,7 @@ pub mod events {
     pub const DIAGNOSTICS_PONG: &str = "diagnostics:pong";
 
     pub const CHAT_HISTORY: &str = "chat:history";
+    pub const POLL_UPDATED: &str = "poll:updated";
     pub const CHAT_EDITED: &str = "chat:edited";
     pub const CHAT_DELETED: &str = "chat:deleted";
     pub const CHAT_REACTION: &str = "chat:reaction";
@@ -131,6 +133,17 @@ impl Member {
             _ => None,
         }
     }
+}
+
+/// `poll:updated`: the poll alone, not the whole message, so a vote patches
+/// the row it is about.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct PollUpdate {
+    #[serde(rename = "conversation_id", alias = "conversationId", default)]
+    pub conversation_id: String,
+    #[serde(rename = "message_id", alias = "messageId", default)]
+    pub message_id: String,
+    pub poll: crate::polls::PublicPoll,
 }
 
 /// `StoredWebhookCard`: one card a webhook posted. Pictures are file ids,
@@ -262,6 +275,9 @@ pub struct Message {
     pub cards: Option<Vec<WebhookCard>>,
     #[serde(rename = "textFallback", alias = "text_fallback", default)]
     pub text_fallback: bool,
+    /// The server's view of a poll for this reader. Raw votes never arrive.
+    #[serde(default)]
+    pub poll: Option<crate::polls::PublicPoll>,
     /// Where the server's profanity filter matched, when it is set to flag
     /// rather than block. Both ends inclusive, in bytes of `text`.
     #[serde(rename = "profanityMatches", alias = "profanity_matches", default)]

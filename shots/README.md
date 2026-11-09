@@ -29,6 +29,7 @@ pixels through `PrintWindow` and touches nothing else on the desktop.
 | `21-context-menu.png` | MediaContextMenu: the quick reactions, the media half, and the message actions under it. |
 | `22-link-cards.png` | LinkPreviewCard: a large card with its OpenGraph picture, and a bare one, each in its site's brand colour. |
 | `23-webhook-card.png` | MessageCards: a build bot's card, with its colour dot, field chips and footer. |
+| `24-poll-card.png` | PollCard after a vote: the accent bar, the check, the percent and the count column. |
 
 To retake them, run `scripts/restart.sh`, drive the window with
 `scripts/gq.mjs`, and capture.

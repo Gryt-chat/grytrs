@@ -374,6 +374,15 @@ async fn main() {
             );
             true
         }
+        Event::PollUpdated(u) => {
+            println!(
+                "poll     {} now {} vote{}",
+                u.message_id,
+                u.poll.voter_count,
+                if u.poll.voter_count == 1 { "" } else { "s" }
+            );
+            true
+        }
         Event::SearchResults(r) => {
             println!("search   {} of {} for {:?}", r.items.len(), r.total, r.query);
             for h in &r.items {

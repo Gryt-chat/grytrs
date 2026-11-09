@@ -27,6 +27,8 @@ pub enum Request {
     Reveal { message: String, at: usize },
     Type(String),
     Menu { message: String, file: Option<String> },
+    Poll { question: String, options: Vec<String> },
+    Vote { message: String, choices: Vec<usize> },
     Suggest(i32),
     Panel(String),
     Switch(usize),
@@ -56,7 +58,7 @@ messages [n]              the last n messages (default 20)
 open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
-type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message
+type <text>               put text in the composer without sending it\nmenu <id> [file id]       open the right-click menu on a message\npoll <q>|<a>|<b>          post a poll to the open channel\nvote <id> [i...]          vote on it; no indices takes the vote back
 menu <id> [file id]       open the right-click menu on a message
 suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
@@ -194,6 +196,26 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
         "type" => send(Request::Type(rest.replace("\\n", "\n"))),
+        "vote" => {
+            let mut parts = rest.split_whitespace();
+            match parts.next() {
+                Some(message) => send(Request::Vote {
+                    message: message.into(),
+                    choices: parts.filter_map(|c| c.parse().ok()).collect(),
+                }),
+                None => json!({"ok": false, "error": "vote <message id> [index...]"}).to_string(),
+            }
+        }
+        "poll" => {
+            let mut parts = rest.split('|').map(str::trim);
+            let question = parts.next().unwrap_or_default().to_string();
+            let options: Vec<String> = parts.filter(|o| !o.is_empty()).map(str::to_string).collect();
+            if question.is_empty() || options.len() < 2 {
+                json!({"ok": false, "error": "poll <question>|<option>|<option>"}).to_string()
+            } else {
+                send(Request::Poll { question, options })
+            }
+        }
         "menu" => {
             let mut parts = rest.split_whitespace();
             match parts.next() {

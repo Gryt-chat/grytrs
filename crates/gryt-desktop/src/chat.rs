@@ -962,6 +962,244 @@ fn system_row(ix: usize, m: &Message) -> AnyElement {
         .into_any_element()
 }
 
+/// `PollCard.tsx` and `.poll-*` in `style.css`: options to pick before you
+/// vote, bars after (GRYT-1732).
+///
+/// 460px wide on `--gryt-neutral-3` behind a `--gryt-neutral-6` border at 16,
+/// 14px of padding, gap 10. An option is 44px tall at radius 12 on
+/// `--gryt-neutral-2`, its border `--gryt-accent-9` when you picked it. The
+/// bar behind the text is `--gryt-neutral-5`, or `--gryt-accent-5` for a pick
+/// and for a winner.
+///
+/// Three gaps. Who picked an option is a tooltip there and this client has
+/// none, so a named poll's voters are not shown. The "ends in" line is
+/// computed per frame rather than on a thirty-second timer, which comes to
+/// the same thing while the window is drawing. And a poll this reader may not
+/// answer is decided by `add_reactions` and the role list: the role check is
+/// here, the per-channel permission is not, because nothing in this client
+/// reads channel overrides yet.
+fn poll_card(
+    ix: usize,
+    m: &Message,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::polls;
+    let poll = m.poll.as_ref()?;
+    let now = crate::now_ms();
+    let mine: Vec<usize> = poll.mine.clone().unwrap_or_default();
+    let ended = polls::ended(poll, now);
+    // `allowed_roles` against this reader's roles. One role per member here,
+    // by name, which is what the member list carries.
+    let role_ok = match poll.allowed_roles.as_deref() {
+        None => true,
+        Some(roles) => roles.iter().any(|r| *r == view.role),
+    };
+    let may_vote = !ended && role_ok && !view.me.is_empty();
+    let show_results = ended || !mine.is_empty() || !may_vote;
+    let top = poll.options.iter().map(|o| o.count).max().unwrap_or(0);
+
+    let conversation = m.conversation_id.clone();
+    let message = m.message_id.clone();
+
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .w(px(460.0))
+        .max_w_full()
+        .gap(px(10.0))
+        .mt(px(4.0))
+        .p(px(14.0))
+        .rounded(px(16.0))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .bg(rgb(t::NEUTRAL_3))
+        .child(
+            div()
+                .text_size(px(16.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(poll.question.clone()),
+        );
+
+    if !show_results {
+        card = card.child(
+            div()
+                .mt(px(-6.0))
+                .text_size(px(13.0))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(if poll.multi { "Pick one or more" } else { "Pick one" }),
+        );
+    }
+
+    card = card.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(poll.options.iter().enumerate().map(|(i, o)| {
+                let picked = mine.contains(&i);
+                let pct = polls::poll_percent(o.count, poll.voter_count);
+                let winner = ended && o.count > 0 && o.count == top;
+                let next = polls::next_picks(poll.multi, &mine, i);
+                let (conversation, message) = (conversation.clone(), message.clone());
+
+                let mut row = div()
+                    .id(("poll", (ix * 16 + i) as u64))
+                    .relative()
+                    .w_full()
+                    .min_h(px(44.0))
+                    .rounded(px(12.0))
+                    .border_1()
+                    .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 }))
+                    .bg(rgb(t::NEUTRAL_2))
+                    .text_color(rgb(t::NEUTRAL_12))
+                    .overflow_hidden();
+                if may_vote {
+                    row = row
+                        .cursor_pointer()
+                        .hover(|d| d.border_color(rgb(t::NEUTRAL_8)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.vote(&conversation, &message, next.clone());
+                                cx.notify();
+                            }),
+                        );
+                }
+                if show_results {
+                    row = row.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(gpui::relative(pct as f32 / 100.0))
+                            .bg(rgb(if picked || winner { t::ACCENT_5 } else { t::NEUTRAL_5 })),
+                    );
+                }
+
+                let mut inner = div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .min_h(px(42.0))
+                    .px(px(14.0))
+                    .text_size(px(15.0));
+                if show_results {
+                    if picked {
+                        inner = inner.child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .child(icons::icon(icons::CHECK_CIRCLE_FILL, 18.0, t::ACCENT_11)),
+                        );
+                    }
+                } else {
+                    // The unfilled control: a circle for one answer, a rounded
+                    // square for many.
+                    inner = inner.child(
+                        div()
+                            .flex_none()
+                            .size(px(18.0))
+                            .rounded(px(if poll.multi { 5.0 } else { 9.0 }))
+                            .border_2()
+                            .border_color(rgb(t::NEUTRAL_8)),
+                    );
+                }
+                let mut text = div().flex_1().min_w(px(0.0)).py_2().child(o.text.clone());
+                if winner {
+                    text = text
+                        .font_family(t::FONT_BODY_BOLD)
+                        .font_weight(gpui::FontWeight::BOLD);
+                }
+                inner = inner.child(text);
+                if show_results {
+                    inner = inner
+                        .child(
+                            div()
+                                .font_family(t::FONT_BODY_BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(format!("{pct}%")),
+                        )
+                        .child(
+                            div()
+                                .w(px(60.0))
+                                .text_right()
+                                .text_size(px(13.0))
+                                .text_color(rgb(t::NEUTRAL_11))
+                                .child(format!(
+                                    "{} vote{}",
+                                    o.count,
+                                    if o.count == 1 { "" } else { "s" }
+                                )),
+                        );
+                }
+                row.child(inner)
+            })),
+    );
+
+    let votes = format!(
+        "{} vote{}",
+        poll.voter_count,
+        if poll.voter_count == 1 { "" } else { "s" }
+    );
+    let mut line = if ended {
+        format!("Final results \u{b7} {votes}")
+    } else {
+        match polls::ends_in_text(poll.ends_at.as_deref(), now) {
+            Some(ends) => format!("{votes} \u{b7} {ends}"),
+            None => votes,
+        }
+    };
+    if poll.anonymous {
+        line.push_str(" \u{b7} anonymous");
+    }
+
+    let mut foot = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .text_size(px(13.0))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(line);
+
+    if !ended && !mine.is_empty() && may_vote {
+        let (conversation, message) = (conversation.clone(), message.clone());
+        foot = foot.child(div().child("\u{b7}")).child(
+            div()
+                .id(("poll-undo", ix as u64))
+                .text_color(rgb(t::ACCENT_11))
+                .cursor_pointer()
+                .hover(|d| d.underline())
+                .child("Take back vote")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.vote(&conversation, &message, Vec::new());
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+
+    card = card.child(div().flex().flex_col().children([foot.into_any_element()]).children(
+        poll.allowed_roles
+            .as_deref()
+            .filter(|r| !r.is_empty())
+            .map(|roles| {
+                div()
+                    .text_size(px(13.0))
+                    .text_color(rgb(t::NEUTRAL_11))
+                    .child(format!("Only {} can answer", polls::list_of(roles)))
+            }),
+    ));
+
+    Some(card.into_any_element())
+}
+
 /// `@gryt/ui`'s `WebhookCard`, drawn by `MessageCards`: what a webhook posted.
 ///
 /// The app background inside a hairline box, so the row's hover stops at the
@@ -2047,7 +2285,7 @@ pub fn row(
     // `drawsMessageText`: a fallback line is the summary the server wrote for
     // a client that cannot draw the cards, so a client that can draws the
     // cards instead. (The poll and system cases join it in their own rows.)
-    let draws_text = !m.text_fallback && !m.body().trim().is_empty();
+    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
     let lines: Vec<AnyElement> = if !draws_text {
         Vec::new()
     } else if system || markdown::is_plain(&marked) {
@@ -2272,6 +2510,8 @@ pub fn row(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
+        // `PollCard`, which sits where the text would be.
+        .children(poll_card(ix, &m, view, cx))
         // `MessageCards`: what a webhook posted, before the link cards.
         .children(webhook_cards(ix, &m, actions, view, cx))
         // `LinkEmbed` mounts one per link, under the text and the
