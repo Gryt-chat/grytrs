@@ -729,6 +729,16 @@ here, ahead of everything else, against the TSX.
       "New connection from" panel is fed by a `newDevice` the server never
       sends. The port draws both, because the component is already right the
       day something fills them.
+- [ ] The server ending a call, as `useSocketEvents` hears it.
+      `voice:kicked` used to end the call with "unknown" on the status line
+      and no toast. It shows Gryt's toast now, the reason the admin gave or
+      "You were disconnected from voice by an admin." The port ignored three
+      more, and they end the call the same way now: `voice:error` for a
+      `duplicate_connection` with the server's message, an empty
+      `voice:stream:set`, and `voice:channel:joined` false. Session tests
+      cover each. Not done: Gryt then opens the server's first text
+      channel, and the port stays where it was. Built and tested, not run
+      yet.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.

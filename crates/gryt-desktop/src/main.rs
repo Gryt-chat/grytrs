@@ -10588,6 +10588,14 @@ fn spawn_session(
                             st.in_voice = None;
                             st.status = format!("out of voice: {why}");
                         }
+                        Event::VoiceDropped { reason, toast } => {
+                            if let Some(text) = toast {
+                                toasts::push(&mut st, toasts::line("voice-dropped", text, toasts::Tone::Bad, now_ms()));
+                            }
+                            st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
+                            st.in_voice = None;
+                            st.status = format!("out of voice: {reason}");
+                        }
                         // Ahead of the three events that actually drop this
                         // device, so the modal is up before the status line
                         // says the server ended it.
