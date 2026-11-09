@@ -392,6 +392,58 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// A button that opens a page in the browser, with the out-arrow after its
+/// label the way Gryt's `render={<a target="_blank">}` buttons have it.
+fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    let ink = if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT };
+    ui::button(id, tone, ui::Size::Small)
+        .children(icon.map(|i| icons::icon(i, 16.0, ink)))
+        .child(label)
+        .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 14.0, ink))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
+}
+
+/// One of the support page's cards: `Surface p-4` with the mark and title,
+/// the line, then its buttons.
+fn support_card(icon: &'static str, title: &'static str, text: &'static str, buttons: impl IntoElement) -> gpui::Div {
+    ui::surface(false)
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icons::icon(icon, 18.0, t::TEXT))
+                .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title)),
+        )
+        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(text))
+        .child(buttons)
+}
+
+/// `SupportSettings`: GitHub, GitHub Sponsors and Ko-fi, each opening in the
+/// browser.
+fn support(cx: &mut Context<Client>) -> AnyElement {
+    container()
+        .child(heading(us::SUPPORT_TITLE))
+        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::SUPPORT_TEXT))
+        .child(support_card(icons::BRAND_GITHUB, us::STAR, us::STAR_TEXT, link_button("support-star", ui::Tone::Neutral, Some(icons::BRAND_GITHUB), us::STAR, us::GITHUB_URL, cx)))
+        .child(support_card(
+            icons::GIFT_FILL,
+            us::SPONSOR,
+            us::SPONSOR_TEXT,
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(link_button("support-sponsor", ui::Tone::Primary, Some(icons::GIFT_FILL), us::SPONSOR_BUTTON, us::SPONSORS_URL, cx))
+                .child(link_button("support-pays", ui::Tone::Neutral, None, us::PAYS_FOR, us::SPONSORS_PAGE_URL, cx)),
+        ))
+        .child(support_card(icons::BRAND_KOFI, us::KOFI, us::KOFI_TEXT, link_button("support-kofi", ui::Tone::Neutral, Some(icons::BRAND_KOFI), us::KOFI, us::KOFI_URL, cx)))
+        .into_any_element()
+}
+
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
 fn your_devices(cx: &mut Context<Client>) -> AnyElement {
@@ -464,6 +516,7 @@ fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
+        ("support", _) => return support(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(),
         _ => {}
