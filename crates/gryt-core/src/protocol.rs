@@ -86,6 +86,12 @@ pub struct ServerInfo {
     pub permission_catalogue: Vec<String>,
     #[serde(default)]
     pub role: String,
+    /// What this server is running, which is what a security notice is
+    /// checked against. Absent on one too old to say.
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub is_owner: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]

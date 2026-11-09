@@ -17,6 +17,7 @@ mod debug;
 mod emoji;
 mod format_bar;
 mod images;
+mod notices;
 mod poll_dialog;
 mod previews;
 mod markdown;
@@ -119,6 +120,13 @@ pub struct Shared {
     /// rather than counted, because `manage_messages` decides whether pin and
     /// delete show on somebody else's message.
     pub permissions: Vec<String>,
+    /// What this server is running, and whether we own it. Together they
+    /// decide whether a security notice is ours to see.
+    pub version: Option<String>,
+    pub is_owner: bool,
+    /// Notices dismissed on this server, by id. In memory only, where the
+    /// web client keeps them in localStorage: this POC stores nothing.
+    pub dismissed_notices: Vec<String>,
     /// Our own id on this server, read out of the access token. A message is
     /// ours when its sender matches.
     pub me: String,
@@ -2500,6 +2508,8 @@ fn spawn_session(
                                 st.server_id = info.server_id.clone();
                                 st.role = info.role.clone();
                                 st.permissions = info.permissions.clone();
+                                st.version = info.version.clone();
+                                st.is_owner = info.is_owner;
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
