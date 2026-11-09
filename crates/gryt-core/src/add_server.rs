@@ -21,6 +21,24 @@ pub const ACCOUNT_REQUIRED: &str = "Account required";
 
 const DEFAULT_LEGACY_HOST: &str = "app.gryt.chat";
 
+/// `OFFICIAL_SERVER_HOST`, the one Gryt runs. The Terms name it too.
+pub const OFFICIAL_SERVER_HOST: &str = "community.gryt.chat";
+pub const OFFICIAL_FALLBACK_NAME: &str = "The Gryt server";
+pub const HIDE_FOREVER: &str = "Hide forever";
+pub const PREFS_TITLE: &str = "Adding servers";
+pub const PREFS_GROUP: &str = "The server we run";
+pub const PREFS_TEXT: &str = "Gryt runs one server itself, and the dialog for adding a server offers it when you have nothing to paste. Turning this off hides that row for good on this device.";
+pub const PREFS_SWITCH: &str = "Offer it when adding a server";
+
+/// `OfficialServerCard`'s second line: the member count when the server gave
+/// one, its address when it keeps public info off.
+pub fn official_line(host: &str, members: Option<&str>, answered_with_info: bool) -> String {
+    match (answered_with_info, members) {
+        (true, Some(m)) => format!("Run by us. {}.", members_line(m)),
+        _ => format!("Run by us. {host}"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ServerInput {
     pub host: String,
@@ -171,6 +189,13 @@ mod tests {
         // No scheme, so not a link, and the address is what's before the slash.
         assert_eq!(p("gryt.chat/invite?host=x"), ("gryt.chat".into(), "".into()));
         assert_eq!(p("192.168.1.42:5001"), ("192.168.1.42:5001".into(), "".into()));
+    }
+
+    #[test]
+    fn official_line_reads() {
+        assert_eq!(official_line("community.gryt.chat", Some("1"), true), "Run by us. 1 member.");
+        assert_eq!(official_line("community.gryt.chat", Some("40"), true), "Run by us. 40 members.");
+        assert_eq!(official_line("community.gryt.chat", None, false), "Run by us. community.gryt.chat");
     }
 
     #[test]
