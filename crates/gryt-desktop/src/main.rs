@@ -54,6 +54,7 @@ mod group_face;
 mod forum_tags;
 mod identity_prompts;
 mod pairing;
+mod linking;
 mod images;
 mod notices;
 mod states;
@@ -188,6 +189,11 @@ pub fn message_time(ms: i64, now: i64) -> String {
 }
 
 /// `formatDateSeparator`: "Today", "Yesterday", or the whole date.
+/// `toLocaleDateString(undefined, { year, month: "short", day })`.
+pub fn short_month_date(ms: i64) -> String {
+    local(ms).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+}
+
 pub fn day_label(ms: i64, now: i64) -> String {
     let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
     if d.date_naive() == n.date_naive() {
@@ -515,6 +521,7 @@ pub struct Shared {
     /// but the debug verb: the port has no process scan.
     pub game_prompts: Vec<(String, Option<String>)>,
     pub pairing: pairing::State,
+    pub linking: linking::State,
     pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
     pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
@@ -968,6 +975,7 @@ struct Client {
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
     pairing_words: gpui::Entity<composer::Composer>,
+    approve_code: gpui::Entity<composer::Composer>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -1232,6 +1240,74 @@ impl Client {
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
+                R::Link(rest) => {
+                    use linking::{Approver, Device, NewDevice};
+                    let now = now_ms();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let (side, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let history = |complete: bool| gryt_core::pairing::HistoryProgress {
+                        messages: 340,
+                        total: Some(1200),
+                        complete,
+                        oldest: Some(now - 400 * 86_400_000),
+                        truncated: false,
+                        missing: 0,
+                        refused: 0,
+                    };
+                    let server = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+                    let l = &mut st.linking;
+                    match (side, verb) {
+                        ("new", "warn") => l.link = Some(NewDevice::Warn),
+                        ("new", "opening") => l.link = Some(NewDevice::Opening),
+                        ("new", "showing") => {
+                            l.link = Some(NewDevice::Showing {
+                                qr: "eyJ2IjoxLCJyIjoid3NzOi8vcmVsYXkuZ3J5dC5jaGF0In0.k3Jd9_Qx".into(),
+                                code: "7KQM-X4TD".into(),
+                                renewed: arg == "renewed",
+                            })
+                        }
+                        ("new", "comparing") => l.link = Some(NewDevice::Comparing { emoji: linking::sample_emoji(), deadline: now + 60_000 }),
+                        ("new", "signing") => l.link = Some(NewDevice::SigningIn("sivert".into())),
+                        ("new", "joining") => l.link = Some(NewDevice::Joining(arg.parse().unwrap_or(1))),
+                        ("new", "linked" | "done") => {
+                            let done = verb == "done";
+                            l.replaces = if arg == "replaces" { 1 } else { 0 };
+                            l.history = Some(history(done));
+                            l.link = Some(NewDevice::Linked { from: "Pixel 8".into(), done });
+                        }
+                        ("new", "ended") => l.link = Some(NewDevice::Ended(if arg.is_empty() { "mismatch".into() } else { arg.into() })),
+                        ("approve", "code") => l.approve = Some(Approver::Code { wrong: arg == "wrong" }),
+                        ("approve", "claiming") => l.approve = Some(Approver::Claiming),
+                        ("approve", "waiting") => l.approve = Some(Approver::Waiting),
+                        ("approve", "confirm") => {
+                            l.approve = Some(Approver::Confirming {
+                                device: Device { name: "Pixel 8".into(), app: Some("Gryt".into()), platform: Some("Android".into()) },
+                                emoji: linking::sample_emoji(),
+                                deadline: now + 60_000,
+                                location: Some("Oslo, Norway".into()),
+                                yours: Some("Oslo, Norway".into()),
+                                full: if arg == "full" { vec![server.clone()] } else { Vec::new() },
+                            })
+                        }
+                        ("approve", "signing") => l.approve = Some(Approver::SigningIn("Pixel 8".into())),
+                        ("approve", "browser") => l.approve = Some(Approver::Browser("Pixel 8".into())),
+                        ("approve", "ready") => l.approve = Some(Approver::WaitingReady("Pixel 8".into())),
+                        ("approve", "adding") => l.approve = Some(Approver::Adding { name: "Pixel 8".into(), done: 3, total: 8 }),
+                        ("approve", "sending") => {
+                            l.history = Some(history(false));
+                            l.approve = Some(Approver::Sending);
+                        }
+                        ("approve", "done") => {
+                            l.history = Some(history(true));
+                            l.approve = Some(Approver::Done { name: "Pixel 8".into(), failed: arg.parse().unwrap_or(0) });
+                        }
+                        ("approve", "ended") => l.approve = Some(Approver::Ended(if arg.is_empty() { "unknown_code".into() } else { arg.into() })),
+                        ("approve", "failure") => l.approve = Some(Approver::Failure("Couldn't reach the linking service.".into())),
+                        (_, "off") | ("off", _) => *l = linking::State::default(),
+                        _ => println!("link     usage: link new warn|opening|showing [renewed]|comparing|signing|joining [n]|linked|done [replaces]|ended [reason] | link approve code [wrong]|claiming|waiting|confirm [full]|signing|browser|ready|adding|sending|done [failed]|ended [reason]|failure | link off"),
+                    }
+                }
                 R::Pairing(rest) => {
                     let now = now_ms();
                     let mut st = self.shared.lock().expect("ui state");
@@ -8347,6 +8423,7 @@ impl Client {
             || st.reports_loading
             || st.dragging.is_some()
             || st.bug_report.as_ref().is_some_and(|f| f.sending)
+            || st.linking.ticking()
     }
 }
 
@@ -8653,6 +8730,8 @@ impl Render for Client {
             .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
             .children(pairing::warning(&view, cx))
             .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            .children(linking::link(&view, cx))
+            .children(linking::approve(&view, &self.approve_code.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(toasts::stack(&view, cx))
@@ -9742,6 +9821,9 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
+                let approve_code = cx.new(|cx| {
+                    composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
+                });
                 let pairing_words = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::WORDS_PLACEHOLDER)
                 });
@@ -9843,6 +9925,7 @@ fn main() {
                     create_name,
                     report_reason,
                     pairing_words,
+                    approve_code,
                     bug_message,
                     discord_query,
                     create_desc,

@@ -1584,9 +1584,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       aren't ported. Gryt's words field is a password field. The port's
       field can't mask, so the words show as you type them. And Use these
       words isn't greyed out while the field's empty.
-- [ ] `linkDevice`, `approveDevice`, `pairingParts`. The QR code needs an
-      encoder of our own, since Gryt uses `uqr`. Both dialogs also run on
-      the pairing state machines in `@gryt/core`.
+- [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with
+      their copy in Core's `pairing.rs`. The QR code is `qr.rs` in Core, our
+      own encoder. It picks the same version and mask as `uqr`.
+      `tests/qr_matches_uqr.rs` checks it against 320 codes from
+      `scripts/qr-fixtures.ts`, at all four ECC levels.
+      `parsePairingCode` is ported too. The dialogs are 26rem and 28rem.
+      12 tests in `pairing.rs`.
+      `node scripts/gq.mjs link new <phase> | link approve <phase> | link off`.
+      Checked the code with a renewed note, the emoji compare, linked with
+      history and a restart, a wrong code, and the confirm step on a server
+      that's at 5 devices.
+      Blocked in part. The states come from the debug socket: the pairing
+      state machines and the relay aren't ported, so every answer says so.
+      The emoji are four fixed ones from the SAS list. The code has no
+      letter spacing, since GPUI has no tracking. Progress with no total
+      sits at a third where Gryt's slides.
 - [ ] `AuthLoadingOverlay`, `welcome`, `OnboardingTour`, `TourCursor`
 - [ ] `termsPrompt`, `vaultUpgradePrompt`, `whatsNew`, `WhatsNewDialog`
 - [ ] `updateAnnouncement`, `browserBanner`, `serviceStatusBanner`

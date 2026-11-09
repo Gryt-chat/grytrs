@@ -56,6 +56,7 @@ pub mod protocol;
 pub mod permission_labels;
 pub mod planets;
 pub mod planets_data;
+pub mod qr;
 pub mod report_user;
 pub mod reports;
 pub mod role_grid;
