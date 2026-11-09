@@ -25,6 +25,8 @@ pub enum Request {
     Send(String),
     Attach { ids: Vec<String>, text: String },
     Reveal { message: String, at: usize },
+    Type(String),
+    Suggest(i32),
     Panel(String),
     Switch(usize),
     React { message_id: String, src: String },
@@ -53,6 +55,8 @@ messages [n]              the last n messages (default 20)
 open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
+type <text>               put text in the composer without sending it
+suggest <up|down|pick>    drive the shortcode list over the composer
 reply <message id>        set the composer to reply to it
 edit <message id> <text>  rewrite a message
 delete <message id>       delete a message
@@ -187,6 +191,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // The protocol is one command per line, so a multi-line message comes
         // in with its newlines escaped. Nothing else needs unescaping.
         "send" => send(Request::Send(rest.replace("\\n", "\n"))),
+        "type" => send(Request::Type(rest.replace("\\n", "\n"))),
+        "suggest" => match rest.trim() {
+            "up" => send(Request::Suggest(-1)),
+            "down" => send(Request::Suggest(1)),
+            "pick" => send(Request::Suggest(0)),
+            _ => json!({"ok": false, "error": "suggest <up|down|pick>"}).to_string(),
+        },
         "reveal" => match rest.split_once(' ') {
             Some((id, n)) => send(Request::Reveal {
                 message: id.into(),

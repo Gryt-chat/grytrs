@@ -41,6 +41,9 @@ actions!(
         Copy,
         Cut,
         Cancel,
+        Complete,
+        Up,
+        Down,
     ]
 );
 
@@ -49,6 +52,12 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Submit, None),
+        KeyBinding::new("tab", Complete, None),
+        KeyBinding::new("up", Up, None),
+        KeyBinding::new("down", Down, None),
+        KeyBinding::new("tab", Complete, None),
+        KeyBinding::new("up", Up, None),
+        KeyBinding::new("down", Down, None),
         KeyBinding::new("escape", Cancel, None),
         KeyBinding::new("backspace", Backspace, None),
         KeyBinding::new("delete", Delete, None),
@@ -85,6 +94,13 @@ pub struct Composer {
     /// The server rate-limits chat:typing, so this is announced at most once
     /// every two seconds rather than per keystroke.
     typing_sent: Option<std::time::Instant>,
+    /// Which suggestion is highlighted, and the query it belongs to. Keeping
+    /// the query means a new one starts at the top without hooking every
+    /// keystroke.
+    suggestion: (String, usize),
+    /// A query Escape has closed. Typing more reopens it, because the query
+    /// is then a different one.
+    dismissed: Option<String>,
 }
 
 impl Composer {
@@ -100,7 +116,85 @@ impl Composer {
             last_bounds: None,
             target,
             typing_sent: None,
+            suggestion: (String::new(), 0),
+            dismissed: None,
         }
+    }
+
+    /// `emojiQueryAt` over the field, unless Escape has closed this one.
+    pub fn emoji_query(&self) -> Option<gryt_core::emoji_query::Query> {
+        let q = gryt_core::emoji_query::query_at(&self.content, self.cursor())?;
+        if self.dismissed.as_deref() == Some(q.name.as_str()) {
+            return None;
+        }
+        Some(q)
+    }
+
+    /// `EmojiAutocomplete`'s list. Eight, which is what the recents branch
+    /// asks for and about what fits above the field.
+    pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
+        match self.emoji_query() {
+            Some(q) => crate::emoji::autocomplete(&q.name, 8),
+            None => Vec::new(),
+        }
+    }
+
+    /// Which row is highlighted. Zero whenever the query has changed.
+    pub fn highlighted(&self) -> usize {
+        match self.emoji_query() {
+            Some(q) if self.suggestion.0 == q.name => self.suggestion.1,
+            _ => 0,
+        }
+    }
+
+    /// The debug socket's way in, so the list can be driven without the
+    /// keyboard.
+    pub fn step_suggestion_by(&mut self, by: i32, cx: &mut Context<Self>) {
+        self.step_suggestion(by, cx);
+    }
+
+    fn step_suggestion(&mut self, by: i32, cx: &mut Context<Self>) -> bool {
+        let n = self.suggestions().len();
+        if n == 0 {
+            return false;
+        }
+        let Some(q) = self.emoji_query() else { return false };
+        let at = self.highlighted() as i32;
+        self.suggestion = (q.name, (at + by).rem_euclid(n as i32) as usize);
+        cx.notify();
+        true
+    }
+
+    /// Replaces `:name` with the glyph, the way `$replaceQuery` does. A space
+    /// after it, because the next thing typed is a new word.
+    pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(q) = self.emoji_query() else { return };
+        let hits = crate::emoji::autocomplete(&q.name, 8);
+        let Some(hit) = hits.get(at) else { return };
+        let end = self.cursor();
+        let mut next = self.content.to_string();
+        next.replace_range(q.start..end, hit.emoji);
+        let to = q.start + hit.emoji.len();
+        self.content = next.into();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        self.suggestion = (String::new(), 0);
+        self.dismissed = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.highlighted();
+        self.pick_suggestion(at, window, cx);
+    }
+
+    fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_suggestion(-1, cx);
+    }
+
+    fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_suggestion(1, cx);
     }
 
     fn announce_typing(&mut self) {
@@ -128,6 +222,13 @@ impl Composer {
     /// while the search panel is up, an edit while a message is being
     /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        // The suggestion list takes Enter while it is up, which is what the
+        // real one does by stopping the event before the editor sees it.
+        if !self.suggestions().is_empty() {
+            let at = self.highlighted();
+            self.pick_suggestion(at, window, cx);
+            return;
+        }
         let text = self.content.trim().to_string();
         if text.is_empty() {
             return;
@@ -174,6 +275,15 @@ impl Composer {
     /// Escape drops whatever is being composed. With nothing being composed it
     /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        // Same order as there: the suggestions close first and nothing else
+        // sees the key.
+        if let Some(q) = self.emoji_query() {
+            if !self.suggestions().is_empty() {
+                self.dismissed = Some(q.name);
+                cx.notify();
+                return;
+            }
+        }
         let was_composing = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
@@ -763,6 +873,9 @@ impl Render for Composer {
                     .track_focus(&self.focus_handle)
                     .cursor(CursorStyle::IBeam)
                     .on_action(cx.listener(Self::submit))
+                    .on_action(cx.listener(Self::complete))
+                    .on_action(cx.listener(Self::up))
+                    .on_action(cx.listener(Self::down))
                     .on_action(cx.listener(Self::cancel))
                     .on_action(cx.listener(Self::backspace))
                     .on_action(cx.listener(Self::delete))
