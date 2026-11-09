@@ -1,0 +1,151 @@
+//! The notification prefs store and the Notifications settings page. One
+//! store for the app, like Gryt's module-scope one; it lives in memory here.
+
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
+use gryt_core::notification_prefs::{self as np, Level, Placement, Prefs, Scope};
+use std::sync::{Mutex, MutexGuard};
+
+use crate::{theme as t, ui, Client, Shared};
+
+static PREFS: Mutex<Prefs> = Mutex::new(Prefs { global: Level::All, servers: std::collections::BTreeMap::new() });
+/// Which row's select is open, keyed by host and scope.
+static OPEN: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn prefs() -> MutexGuard<'static, Prefs> {
+    PREFS.lock().expect("notification prefs")
+}
+
+/// `getPlacement`: the channel's folder off the sidebar, and its default.
+pub fn placement(st: &Shared, channel_id: &str) -> Placement {
+    Placement {
+        channel_id: channel_id.to_string(),
+        parent: st.sidebar.iter().find(|i| i.channel_id.as_deref() == Some(channel_id)).and_then(|i| i.parent_item_id.clone()),
+        default_level: st.channels.iter().find(|c| c.id == channel_id).and_then(|c| c.level.as_deref()).and_then(Level::parse),
+    }
+}
+
+/// `isChannelMuted` for one of this server's conversations.
+pub fn muted(st: &Shared, channel_id: &str) -> bool {
+    prefs().is_muted(&st.host, Some(&placement(st, channel_id)))
+}
+
+/// A count with this server's muted conversations left out.
+pub fn visible_sum(st: &Shared, counts: &std::collections::HashMap<String, usize>) -> usize {
+    counts.iter().filter(|(id, _)| !muted(st, id)).map(|(_, n)| *n).sum()
+}
+
+/// `menu` takes a `&'static str` id. Each one is leaked once and reused.
+fn intern(id: String) -> &'static str {
+    static SEEN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().expect("select ids");
+    if let Some(found) = seen.iter().find(|s| **s == id) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(id.into_boxed_str());
+    seen.push(leaked);
+    leaked
+}
+
+fn small_select(id: String, level: Option<Level>, host: String, scope: Scope, cx: &mut Context<Client>) -> AnyElement {
+    let open = OPEN.lock().expect("open select").as_deref() == Some(id.as_str());
+    let key = id.clone();
+    let options = np::CHOICES.iter().map(|(label, l)| (label.to_string(), l.map(|l| l.as_str().to_string()))).collect();
+    div()
+        .w(px(160.0))
+        .flex_none()
+        .child(crate::create_channel::menu(
+            intern(id),
+            np::choice_label(level).to_string(),
+            options,
+            open,
+            std::rc::Rc::new(move |_, on| *OPEN.lock().expect("open select") = on.then(|| key.clone())),
+            std::rc::Rc::new(move |_, picked| {
+                prefs().set_level(&host, &scope, picked.as_deref().and_then(Level::parse));
+                *OPEN.lock().expect("open select") = None;
+            }),
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn row(icon: Option<AnyElement>, name: String, line: String, select: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .px_2()
+        .py(px(6.0))
+        .rounded(px(t::RADIUS_MD))
+        .children(icon)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(div().text_size(px(t::TEXT_SM)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(line)),
+        )
+        .child(select)
+        .into_any_element()
+}
+
+fn quiet(text: &'static str) -> AnyElement {
+    div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text).into_any_element()
+}
+
+/// `NotificationSettings`, the parts this port can back.
+pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+    let p = prefs().clone();
+    let levels = ui::toggle_group().children(np::GLOBAL_LEVELS.iter().map(|(label, level)| {
+        let level = *level;
+        ui::toggle(gpui::SharedString::from(format!("global-{}", level.as_str())), *label, p.global == level, false).on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                prefs().global = level;
+                cx.notify();
+            }),
+        )
+    }));
+
+    let servers: Vec<AnyElement> = view
+        .rail_servers
+        .iter()
+        .map(|(host, name)| {
+            let own = p.own_level(host, &Scope::Server);
+            let line = if np::global_overrules(p.global, own.unwrap_or_default()) { np::overruled_by(p.global).to_string() } else { host.clone() };
+            // `Avatar size="small"` at `--gryt-radius-md`, the rail's own picture.
+            let icon = gpui::img(crate::owls::for_server(name)).size(px(t::AVATAR_SM)).flex_none().rounded(px(t::RADIUS_MD)).into_any_element();
+            row(Some(icon), name.clone(), line, small_select(format!("notify-server-{host}"), own, host.clone(), Scope::Server, cx))
+        })
+        .collect();
+
+    let mut overrides = Vec::new();
+    for (host, name) in &view.rail_servers {
+        let Some(entry) = p.servers.get(host) else { continue };
+        let here = *host == view.host;
+        for (id, level) in &entry.folders {
+            let label = if here { view.sidebar.iter().find(|i| &i.id == id).and_then(|i| i.label.clone()) } else { None };
+            overrides.push(row(None, label.unwrap_or_else(|| "A folder".into()), format!("Folder on {name}"), small_select(format!("notify-f-{host}-{id}"), Some(*level), host.clone(), Scope::Folder(id.clone()), cx)));
+        }
+        for (id, level) in &entry.channels {
+            let label = if here { view.channels.iter().find(|c| &c.id == id).map(|c| format!("#{}", c.name)) } else { None };
+            overrides.push(row(None, label.unwrap_or_else(|| "A channel".into()), name.clone(), small_select(format!("notify-c-{host}-{id}"), Some(*level), host.clone(), Scope::Channel(id.clone()), cx)));
+        }
+    }
+
+    let rule = || div().h(px(1.0)).bg(rgb(t::BORDER));
+    div()
+        .flex()
+        .flex_col()
+        .gap_8()
+        .pb_4()
+        .child(div().child(np::TITLE))
+        .child(group(np::LEVEL_TITLE, np::LEVEL_TEXT).child(levels))
+        .child(rule())
+        .child(group(np::PER_SERVER_TITLE, np::PER_SERVER_TEXT).child(if servers.is_empty() { quiet(np::NO_SERVERS) } else { div().flex().flex_col().gap_1().children(servers).into_any_element() }))
+        .child(rule())
+        .child(group(np::OVERRIDES_TITLE, np::OVERRIDES_TEXT).child(if overrides.is_empty() { quiet(np::NO_OVERRIDES) } else { div().flex().flex_col().gap_1().children(overrides).into_any_element() }))
+        .into_any_element()
+}

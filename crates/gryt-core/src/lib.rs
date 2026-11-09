@@ -57,6 +57,7 @@ pub mod pairing;
 pub mod narrow_layout;
 pub mod new_message;
 pub mod name_tags;
+pub mod notification_prefs;
 pub mod polls;
 pub mod protocol;
 pub mod permission_labels;

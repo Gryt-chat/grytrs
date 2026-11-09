@@ -83,6 +83,7 @@ pub enum Request {
     Hotkey(String),
     UserMenu(String),
     Mentions(String),
+    Notify(String),
     Press(String),
     Seal(String),
     Sheet(String),
@@ -617,6 +618,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "usermenu" => send(Request::UserMenu(rest.trim().into())),
         // mentions <conversation id> <n>: as if mentions:list had said so
         "mentions" => send(Request::Mentions(rest.trim().into())),
+        // notify global <level> | notify server <level|default> | notify channel|folder <id> <level|default>
+        "notify" => send(Request::Notify(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key

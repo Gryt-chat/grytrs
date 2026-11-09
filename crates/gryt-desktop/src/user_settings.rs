@@ -643,6 +643,7 @@ fn server_identities() -> AnyElement {
 fn page(view: &Shared, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
+        ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
