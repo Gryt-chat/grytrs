@@ -496,6 +496,14 @@ async fn main() {
             }
             true
         }
+        Event::Bots { bots, policy } => {
+            println!("bots     {} (policy {})", bots.len(), policy.as_str());
+            true
+        }
+        Event::BotRegistered { nickname, .. } => {
+            println!("bot      {nickname} registered, token shown once");
+            true
+        }
         Event::Bans(bans) => {
             println!("bans     {}", bans.len());
             true

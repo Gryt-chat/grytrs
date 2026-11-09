@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod call_capsule;
+mod bots;
 mod chat;
 mod composer;
 mod icons;
@@ -358,6 +359,21 @@ pub struct Shared {
     /// `ServerAuditTab`, which keeps no such flag: an empty list there
     /// reads as no entries while the first answer is still coming.
     pub audit: Vec<gryt_core::protocol::AuditEntry>,
+    /// `ServerBotsTab`. None until the list arrives, which is its own
+    /// loading line rather than an empty list.
+    pub bots: Option<Vec<gryt_core::protocol::BotEntry>>,
+    pub bot_policy: gryt_core::bots::Policy,
+    /// What is still ticked, per registration. Seeded once from what the
+    /// bot asked for, so a refresh does not put back what was unticked.
+    pub bot_ticked:
+        std::collections::HashMap<String, std::collections::BTreeSet<String>>,
+    /// An emit is out and the buttons are dead until the list comes back.
+    pub bots_busy: bool,
+    /// The claim token, held on screen until it is dismissed. The server
+    /// sends it once and never puts it in the list.
+    pub bot_token: Option<(String, String)>,
+    /// What the register form has typed in it.
+    pub bot_name: String,
     /// `ServerJoinRequestsTab`, and the one row being decided.
     pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
     pub join_requests_loaded: bool,
@@ -1012,6 +1028,7 @@ impl Client {
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
+                R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Role(rest) => {
                     let which = rest.trim();
                     let mut st = self.shared.lock().expect("ui state");
@@ -2761,11 +2778,230 @@ impl Client {
         });
     }
 
+    /// Every bot emit goes through the same guard and sets `busy`, which
+    /// the list coming back clears.
+    fn bot_emit(&self, command: Command) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            let token = st.token.clone();
+            if let Some(refused) =
+                gryt_core::moderation::refusal(!st.failed, Some(token.as_str()))
+            {
+                toasts::push(
+                    &mut st,
+                    toasts::line(
+                        "bots-refused",
+                        refused.text(),
+                        toasts::Tone::Bad,
+                        now_ms(),
+                    ),
+                );
+                return;
+            }
+            st.bots_busy = true;
+        }
+        let _ = self.commands.send(command);
+    }
+
+    pub fn set_bot_policy(&self, on: bool) {
+        self.bot_emit(Command::BotPolicy(if on {
+            gryt_core::bots::Policy::Request
+        } else {
+            gryt_core::bots::Policy::Disabled
+        }));
+    }
+
+    /// A tick on one bot's row. Held per registration rather than per
+    /// bot id, because a bot that never claimed its token has no bot id.
+    pub fn toggle_bot_permission(&self, registration_id: &str, permission: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let held = st.bot_ticked.entry(registration_id.to_string()).or_default();
+        if !held.remove(permission) {
+            held.insert(permission.to_string());
+        }
+    }
+
+    /// Approve or decline. A bot asking for more keeps what it holds:
+    /// sending only the new half would take permissions away as the
+    /// price of answering.
+    pub fn decide_bot(&self, registration_id: &str, approved: bool) {
+        let command = {
+            let st = self.shared.lock().expect("ui state");
+            let Some(bot) = st
+                .bots
+                .as_ref()
+                .and_then(|list| list.iter().find(|b| b.registration_id == registration_id))
+            else {
+                return;
+            };
+            let empty = std::collections::BTreeSet::new();
+            let chosen = st.bot_ticked.get(registration_id).unwrap_or(&empty);
+            let status = gryt_core::bots::Status::parse(&bot.status);
+            let wants_more = status == gryt_core::bots::Status::Approved && !bot.more.is_empty();
+            Command::DecideBot {
+                bot_id: bot.bot_id.clone(),
+                approved,
+                permissions: if wants_more {
+                    gryt_core::bots::approve_more(&bot.granted, &bot.more, chosen)
+                } else {
+                    gryt_core::bots::approve_pending(chosen)
+                },
+                rank: wants_more.then_some(bot.rank),
+            }
+        };
+        self.bot_emit(command);
+    }
+
+    pub fn revoke_bot(&self, registration_id: &str) {
+        self.bot_emit(Command::RevokeBot(registration_id.to_string()));
+    }
+
+    pub fn set_bot_name(&self, name: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.bot_name = name.chars().take(gryt_core::bots::MAX_NICKNAME).collect();
+    }
+
+    pub fn register_bot(&self) {
+        let name = {
+            let mut st = self.shared.lock().expect("ui state");
+            let name = st.bot_name.trim().to_string();
+            if name.is_empty() || st.bots_busy {
+                return;
+            }
+            st.bot_name.clear();
+            name
+        };
+        self.bot_emit(Command::RegisterBot(name));
+    }
+
+    pub fn dismiss_bot_token(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.bot_token = None;
+    }
+
     /// `onUnban`. The shell owns that emit there, and this POC has no
     /// unban command, so the button says so rather than looking as if it
     /// took.
     pub fn unban(&self, gryt_user_id: &str) {
         self.say_not_ported(&format!("Unbanning {gryt_user_id}"));
+    }
+
+    /// `bots ...`: the bots tab filled from the debug socket, so a shot can
+    /// be taken without deploying one.
+    fn fake_bots(&self, rest: &str) {
+        use gryt_core::bots::Policy;
+        use gryt_core::protocol::BotEntry;
+        use serde_json::json;
+
+        let mut words = rest.split_whitespace();
+        let verb = words.next().unwrap_or_default();
+        let arg = words.next().unwrap_or_default();
+        let mut st = self.shared.lock().expect("ui state");
+        match verb {
+            "fill" => {
+                let bots = vec![
+                    BotEntry {
+                        registration_id: "r-welcome".into(),
+                        bot_id: Some("bot_4f2a91c7e8d3".into()),
+                        nickname: "Welcomebot".into(),
+                        description: Some("Greets people when they first turn up.".into()),
+                        requested: vec![
+                            "send_messages".into(),
+                            "read_messages".into(),
+                            "mention_everyone".into(),
+                        ],
+                        granted: Vec::new(),
+                        rank: 10,
+                        status: "pending".into(),
+                        awaiting_claim: false,
+                        created_at: Some(json!("2026-11-09T07:30:00Z")),
+                        decided_at: None,
+                        more: Vec::new(),
+                    },
+                    BotEntry {
+                        registration_id: "r-automod".into(),
+                        bot_id: Some("bot_91ce4470aa18".into()),
+                        nickname: "Automod".into(),
+                        description: None,
+                        requested: vec!["read_messages".into(), "manage_messages".into()],
+                        granted: vec!["read_messages".into(), "manage_messages".into()],
+                        rank: 60,
+                        status: "approved".into(),
+                        awaiting_claim: false,
+                        created_at: Some(json!("2026-10-02T11:00:00Z")),
+                        decided_at: Some(json!("2026-10-02T11:04:00Z")),
+                        // Asked for since it was let in (GRYT-2006).
+                        more: vec!["ban_members".into(), "kick_members".into()],
+                    },
+                    BotEntry {
+                        registration_id: "r-quiet".into(),
+                        bot_id: None,
+                        nickname: "Deploybot".into(),
+                        description: None,
+                        requested: Vec::new(),
+                        granted: Vec::new(),
+                        rank: 0,
+                        status: "approved".into(),
+                        awaiting_claim: true,
+                        created_at: Some(json!("2026-11-08T16:20:00Z")),
+                        decided_at: Some(json!("2026-11-08T16:20:00Z")),
+                        more: Vec::new(),
+                    },
+                    BotEntry {
+                        registration_id: "r-scraper".into(),
+                        bot_id: Some("bot_cc01de99f742".into()),
+                        nickname: "Scraper".into(),
+                        description: None,
+                        requested: vec!["read_messages".into()],
+                        granted: Vec::new(),
+                        rank: 0,
+                        status: "denied".into(),
+                        awaiting_claim: false,
+                        created_at: Some(json!("2026-09-14T09:12:00Z")),
+                        decided_at: Some(json!("2026-09-14T09:13:00Z")),
+                        more: Vec::new(),
+                    },
+                ];
+                for bot in &bots {
+                    if let Some(seeded) = gryt_core::bots::seed(
+                        st.bot_ticked.get(&bot.registration_id),
+                        gryt_core::bots::Status::parse(&bot.status),
+                        &bot.requested,
+                        &bot.more,
+                    ) {
+                        st.bot_ticked.insert(bot.registration_id.clone(), seeded);
+                    }
+                }
+                // `bots settled` drops the two waiting ones, so the
+                // answered list fits in one window.
+                st.bots = Some(if arg == "settled" {
+                    bots.into_iter()
+                        .filter(|b| b.status != "pending" && b.more.is_empty())
+                        .collect()
+                } else {
+                    bots
+                });
+                st.bot_policy = Policy::Request;
+                st.bots_busy = false;
+            }
+            "empty" => {
+                st.bots = Some(Vec::new());
+                st.bot_ticked.clear();
+                st.bots_busy = false;
+            }
+            "token" => {
+                st.bot_token = Some((
+                    "Deploybot".into(),
+                    "gbt_7Qa2x9LmR4tVbNc1ZpHyEjWfKdSgUo53".into(),
+                ));
+            }
+            "busy" => st.bots_busy = arg != "off",
+            "policy" => {
+                st.bot_policy = if arg == "off" { Policy::Disabled } else { Policy::Request }
+            }
+            "name" => st.bot_name = rest.trim_start_matches("name").trim().to_string(),
+            other => println!("bots unknown: {other}"),
+        }
     }
 
     /// `mod …`: the three moderation tabs filled from the debug socket, so
@@ -7276,6 +7512,27 @@ fn spawn_session(
                         }
                         Event::Clients(clients) => {
                             st.clients = clients;
+                        }
+                        Event::Bots { bots, policy } => {
+                            // Seeded once per registration: a refresh
+                            // must not put back what was unticked.
+                            for bot in &bots {
+                                if let Some(seeded) = gryt_core::bots::seed(
+                                    st.bot_ticked.get(&bot.registration_id),
+                                    gryt_core::bots::Status::parse(&bot.status),
+                                    &bot.requested,
+                                    &bot.more,
+                                ) {
+                                    st.bot_ticked
+                                        .insert(bot.registration_id.clone(), seeded);
+                                }
+                            }
+                            st.bots = Some(bots);
+                            st.bot_policy = policy;
+                            st.bots_busy = false;
+                        }
+                        Event::BotRegistered { nickname, claim_token } => {
+                            st.bot_token = Some((nickname, claim_token));
                         }
                         Event::Bans(bans) => {
                             st.bans = bans;

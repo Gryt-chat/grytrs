@@ -101,6 +101,14 @@ pub enum Event {
         gryt_user_id: String,
         decision: crate::moderation::Decision,
     },
+    /// `server:bots`: every registration, and whether bots may ask at all.
+    Bots {
+        bots: Vec<crate::protocol::BotEntry>,
+        policy: crate::bots::Policy,
+    },
+    /// `server:bot:registered`: the claim token, once. It is not in the
+    /// list, so losing this is losing it.
+    BotRegistered { nickname: String, claim_token: String },
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
@@ -274,6 +282,24 @@ pub enum Command {
     /// `server:roles:list`: who holds which role, for the whole server.
     ListMemberRoles,
     ListBans,
+    ListBots,
+    /// `server:bots:policy:set`: whether a bot may knock at all.
+    BotPolicy(crate::bots::Policy),
+    /// `server:bots:decide`, keyed by the bot rather than by the
+    /// registration. `rank` only goes with an answer to a bot asking for
+    /// more; a first answer leaves it to the server.
+    DecideBot {
+        bot_id: Option<String>,
+        approved: bool,
+        permissions: Vec<String>,
+        rank: Option<i64>,
+    },
+    /// `server:bots:register`: a name and nothing else. A bot made here
+    /// holds nothing until somebody says otherwise.
+    RegisterBot(String),
+    /// `server:bots:revoke`, keyed by the registration, because a bot
+    /// that never claimed its token has no bot id.
+    RevokeBot(String),
     /// `server:audit:list`. The limit goes every time; the tab has no
     /// paging, so this is the last hundred rather than all of it.
     ListAudit,
@@ -707,6 +733,43 @@ impl Session {
             Command::ListMemberRoles => {
                 self.emit(events::SERVER_ROLES_LIST, json!({ "accessToken": self.access_token }))
             }
+            Command::ListBots => {
+                self.emit(events::SERVER_BOTS_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::BotPolicy(policy) => self.emit(
+                events::SERVER_BOTS_POLICY_SET,
+                json!({ "accessToken": self.access_token, "policy": policy.as_str() }),
+            ),
+            Command::DecideBot { bot_id, approved, permissions, rank } => {
+                let mut payload = json!({
+                    "accessToken": self.access_token,
+                    "botId": bot_id,
+                    "decision": if approved { "approved" } else { "denied" },
+                });
+                // A refusal carries neither, the way the tab sends it.
+                if approved && let Some(map) = payload.as_object_mut() {
+                    map.insert("permissions".into(), json!(permissions));
+                    if let Some(rank) = rank {
+                        map.insert("rank".into(), json!(rank));
+                    }
+                }
+                self.emit(events::SERVER_BOTS_DECIDE, payload)
+            }
+            Command::RegisterBot(nickname) => self.emit(
+                events::SERVER_BOTS_REGISTER,
+                json!({
+                    "accessToken": self.access_token,
+                    "nickname": nickname,
+                    "permissions": Vec::<String>::new(),
+                }),
+            ),
+            Command::RevokeBot(registration_id) => self.emit(
+                events::SERVER_BOTS_REVOKE,
+                json!({
+                    "accessToken": self.access_token,
+                    "registrationId": registration_id,
+                }),
+            ),
             Command::ListBans => {
                 self.emit(events::SERVER_BANS_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1198,6 +1261,35 @@ impl Session {
                     }
                     _ => Vec::new(),
                 }
+            }
+            events::SERVER_BOTS => {
+                let bots = first
+                    .get("bots")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let policy = crate::bots::Policy::parse(
+                    first.get("policy").and_then(|v| v.as_str()).unwrap_or_default(),
+                );
+                vec![Action::Event(Event::Bots { bots, policy })]
+            }
+            events::SERVER_BOT_REGISTERED => {
+                let claim_token = first
+                    .get("claimToken")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                // No token is nothing to show, and the tab drops it.
+                if claim_token.is_empty() {
+                    return Vec::new();
+                }
+                vec![Action::Event(Event::BotRegistered {
+                    nickname: first
+                        .get("nickname")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                    claim_token,
+                })]
             }
             events::SERVER_BANS => {
                 let list = first

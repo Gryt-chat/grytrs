@@ -43,6 +43,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
     ("icons/code-regular.svg", include_bytes!("../assets/icons/code-regular.svg")),
+    ("icons/copy-bold.svg", include_bytes!("../assets/icons/copy-bold.svg")),
     ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/corners-in-fill.svg", include_bytes!("../assets/icons/corners-in-fill.svg")),
@@ -167,6 +168,7 @@ pub const CLOCK_FILL: &str = "icons/clock-fill.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
 pub const CODE_REGULAR: &str = "icons/code-regular.svg";
+pub const COPY_BOLD: &str = "icons/copy-bold.svg";
 pub const COPY_FILL: &str = "icons/copy-fill.svg";
 pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";

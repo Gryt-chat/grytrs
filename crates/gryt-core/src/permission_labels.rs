@@ -4,62 +4,74 @@
 //! `describePermission` falls back to the id when it knows no label, which is
 //! what `label_for` does here.
 
-/// Every permission the client has a word for, in the catalogue's own order.
-pub static LABELS: &[(&str, &str)] = &[
-    ("read_messages", "Read messages"),
-    ("send_messages", "Send messages"),
-    ("edit_own_messages", "Edit own messages"),
-    ("delete_own_messages", "Delete own messages"),
-    ("attach_files", "Attach files"),
-    ("add_reactions", "Add reactions"),
-    ("send_direct_messages", "Send direct messages"),
-    ("create_groups", "Create groups"),
-    ("report_messages", "Report messages"),
-    ("use_link_previews", "See link previews"),
-    ("mention_everyone", "Mention everyone"),
-    ("join_voice", "Join voice"),
-    ("speak", "Speak"),
-    ("share_video", "Share video"),
-    ("share_screen", "Share screen"),
-    ("start_calls", "Start calls"),
-    ("change_nickname", "Change nickname"),
-    ("set_activity", "Set what you are doing"),
-    ("change_avatar", "Change avatar"),
-    ("upload_avatar_image", "Upload an avatar image"),
-    ("upload_banner_image", "Upload a banner image"),
-    ("view_members", "See the member list"),
-    ("create_invite", "Create invites"),
-    ("manage_messages", "Manage messages"),
-    ("kick_members", "Kick members"),
-    ("ban_members", "Ban members"),
-    ("view_bans", "See the ban list"),
-    ("mute_members", "Mute members"),
-    ("deafen_members", "Deafen members"),
-    ("disconnect_members", "Disconnect from voice"),
-    ("view_reports", "See reports"),
-    ("manage_reports", "Handle reports"),
-    ("manage_join_requests", "Handle join requests"),
-    ("manage_invites", "Manage invites"),
-    ("manage_channels", "Manage channels"),
-    ("manage_sidebar", "Manage the sidebar"),
-    ("manage_emojis", "Manage emojis"),
-    ("manage_webhooks", "Manage webhooks"),
-    ("view_audit_log", "View audit log"),
-    ("view_server_status", "See server status"),
-    ("view_diagnostics", "See diagnostics"),
-    ("manage_roles", "Manage roles"),
-    ("manage_bots", "Manage bots"),
-    ("manage_server", "Manage server"),
-    ("replace_identity", "Replace an identity"),
+/// Every permission the client has a word for, in the catalogue's own
+/// order: the id, the label, and the sentence under it.
+pub static LABELS: &[(&str, &str, &str)] = &[
+    ("read_messages", "Read messages", "See channel history, and messages as they arrive."),
+    ("send_messages", "Send messages", "Post in text channels."),
+    ("edit_own_messages", "Edit own messages", "Revise something they posted."),
+    ("delete_own_messages", "Delete own messages", "Take back something they posted."),
+    ("attach_files", "Attach files", "Upload images and files with a message."),
+    ("add_reactions", "Add reactions", "React to somebody else's message."),
+    ("send_direct_messages", "Send direct messages", "Open a conversation with another member, and post in one. Reading one they are already in is not gated on this."),
+    ("create_groups", "Create groups", "Start a group conversation, or add somebody to one. Talking in one they're already in only needs Send direct messages."),
+    ("report_messages", "Report messages", "Put a message in front of the moderators."),
+    ("use_link_previews", "See link previews", "Have links in the channel unfurled. Off means plain links."),
+    ("mention_everyone", "Mention everyone", "Ping @everyone, @here and any role. Without it, those go out as plain text and ping nobody. A role set so anyone can mention it still works."),
+    ("join_voice", "Join voice", "Enter a voice channel."),
+    ("speak", "Speak", "Be unmuted once in. Without it, they can listen."),
+    ("share_video", "Share video", "Turn a camera on."),
+    ("share_screen", "Share screen", "Start a screen share."),
+    ("start_calls", "Start calls", "Ring somebody in a direct message. Answering one is Join voice, so a role without this can still be called."),
+    ("change_nickname", "Change nickname", "Rename themselves on this server."),
+    ("set_activity", "Set what you are doing", "Write a line about themselves under their name, which everybody here reads. A plugin can write it for them."),
+    ("change_avatar", "Change avatar", "Set or clear their own picture."),
+    ("upload_avatar_image", "Upload an avatar image", "Use their own picture rather than an owl. Puts a file from them in front of everybody."),
+    ("upload_banner_image", "Upload a banner image", "Put a picture across the top of their member card."),
+    ("view_members", "See the member list", "Know who else is here."),
+    ("create_invite", "Create invites", "Mint an invite code."),
+    ("manage_messages", "Manage messages", "Delete somebody else's message."),
+    ("kick_members", "Kick members", "Remove somebody, who may come back."),
+    ("ban_members", "Ban members", "Remove somebody and keep them out."),
+    ("view_bans", "See the ban list", "Read who is banned without being able to add to it."),
+    ("mute_members", "Mute members", "Server mute, and time somebody out."),
+    ("deafen_members", "Deafen members", "Decide what somebody may hear in voice."),
+    ("disconnect_members", "Disconnect from voice", "Pull somebody out of a voice channel."),
+    ("view_reports", "See reports", "Read the reported-messages queue."),
+    ("manage_reports", "Handle reports", "Act on what is in it."),
+    ("manage_join_requests", "Handle join requests", "Let people in on a request-only server."),
+    ("manage_invites", "Manage invites", "See and revoke every invite this server has issued."),
+    ("manage_channels", "Manage channels", "Add, rename and remove channels."),
+    ("manage_sidebar", "Manage the sidebar", "Separators, spacers, and what order things are in."),
+    ("manage_emojis", "Manage emojis", "Upload, rename and delete custom emoji."),
+    ("manage_webhooks", "Manage webhooks", "Create and revoke webhooks."),
+    ("view_audit_log", "View audit log", "Read what moderators and admins have done."),
+    ("view_server_status", "See server status", "Whether this server is running a current build."),
+    ("view_diagnostics", "See diagnostics", "Who's in voice, their latency, and the voice server's numbers. What an AI helping debug this server reads."),
+    ("manage_roles", "Manage roles", "Edit roles and hand them out. The keys to the building."),
+    ("manage_bots", "Manage bots", "Answer bots at the door and decide what they may do."),
+    ("manage_server", "Manage server", "Name, description, icon, limits, join policy."),
+    ("replace_identity", "Replace an identity", "Hand an existing membership to a different account. The most dangerous thing here."),
 ];
 
 /// `describePermission(id).label`.
 pub fn label_for(id: &str) -> &str {
     LABELS
         .iter()
-        .find(|(key, _)| *key == id)
-        .map(|(_, label)| *label)
+        .find(|(key, _, _)| *key == id)
+        .map(|(_, label, _)| *label)
         .unwrap_or(id)
+}
+
+/// `describePermission`: the label and the sentence under it. An id this
+/// build has no word for is its own label with nothing under it, so a
+/// permission newer than the client still draws.
+pub fn describe(id: &str) -> (&str, &str) {
+    LABELS
+        .iter()
+        .find(|(key, _, _)| *key == id)
+        .map(|(_, label, description)| (*label, *description))
+        .unwrap_or((id, ""))
 }
 
 #[cfg(test)]
@@ -70,6 +82,15 @@ mod tests {
     fn an_unknown_permission_is_its_own_label() {
         assert_eq!(label_for("read_messages"), "Read messages");
         assert_eq!(label_for("not_a_permission"), "not_a_permission");
+    }
+
+    #[test]
+    fn a_description_comes_with_the_label() {
+        let (label, description) = describe("manage_roles");
+        assert_eq!(label, "Manage roles");
+        assert!(!description.is_empty(), "manage_roles has a sentence");
+        // Newer than this build: its own label, nothing under it.
+        assert_eq!(describe("not_a_permission"), ("not_a_permission", ""));
     }
 
     #[test]
