@@ -243,6 +243,37 @@ fn row(
 }
 
 /// The whole "Upload new emojis" box, which sits above `EmojiList`.
+/// The text fields the tab's three parts draw. They live on `Client`, so
+/// whoever mounts the tab lends them.
+pub struct Fields<'a> {
+    pub names: &'a [gpui::Entity<crate::composer::Composer>],
+    pub import_url: &'a gpui::Entity<crate::composer::Composer>,
+    pub import_filter: &'a gpui::Entity<crate::composer::Composer>,
+    pub import_names: &'a [gpui::Entity<crate::composer::Composer>],
+    pub rename: &'a gpui::Entity<crate::composer::Composer>,
+}
+
+/// `ServerEmojisTab`: the upload box, the queue, the importers, then the
+/// list, in a `gap-4` column.
+pub fn tab(view: &Shared, fields: &Fields<'_>, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .flex()
+        .w_full()
+        .flex_col()
+        .gap_4()
+        .child(pane(view, fields.names, cx))
+        .children(queue(view))
+        .child(crate::emote_import::pane(
+            view,
+            fields.import_url,
+            fields.import_filter,
+            fields.import_names,
+            cx,
+        ))
+        .child(crate::emoji_list::pane(view, fields.rename, cx))
+        .into_any_element()
+}
+
 pub fn pane(
     view: &Shared,
     fields: &[gpui::Entity<crate::composer::Composer>],
