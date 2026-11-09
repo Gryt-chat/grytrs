@@ -3566,14 +3566,41 @@ fn format_bar(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn pane(
     view: &Shared,
     composer: &gpui::Entity<crate::composer::Composer>,
+    topic_title: &gpui::Entity<crate::composer::Composer>,
+    topic_body: &gpui::Entity<crate::composer::Composer>,
     list: gpui::ListState,
     new_below: u64,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
+    // A forum channel lists topics where a chat channel has a stream.
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let forum = channel.is_some_and(|c| c.layout.as_deref() == Some("forum"));
+    let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
+    if forum {
+        let may_post = view.permissions.iter().any(|p| p == "send_messages")
+            || view.permissions.is_empty();
+        return div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(0.0))
+            .h_full()
+            .p_3()
+            .children(crate::notices::banner(view, cx))
+            .child(header(view, cx))
+            .child(crate::forum::view(view, &palette, crate::now_ms(), may_post, cx))
+            .children(crate::forum::composer(view, &palette, topic_title, topic_body, cx))
+            .into_any_element();
+    }
     div()
         .flex()
         .flex_col()

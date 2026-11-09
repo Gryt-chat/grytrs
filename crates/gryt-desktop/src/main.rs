@@ -23,6 +23,7 @@ mod debug;
 mod doctor;
 mod emoji;
 mod format_bar;
+mod forum;
 mod forum_tags;
 mod images;
 mod notices;
@@ -55,7 +56,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
 /// what decides which five-minute step it is signed for.
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -220,6 +221,8 @@ pub struct Shared {
     /// `ThreadPanel`: one thread at a time, the way one picker is open at a
     /// time.
     pub thread: Option<thread_panel::Open>,
+    /// `ForumView`: the topic index for whichever forum channel is open.
+    pub forum: forum::State,
     /// `server_info.roles`, which is where the matrix gets its columns.
     pub roles: Vec<gryt_core::protocol::Role>,
     /// `CreateChannelDialog`: whether it is up, and everything it holds that
@@ -480,6 +483,9 @@ struct Client {
     /// A name field per pending upload row, made up front for the same reason
     /// the poll's option fields are.
     emoji_names: Vec<gpui::Entity<composer::Composer>>,
+    /// `ForumView`'s New topic dialog.
+    topic_title: gpui::Entity<composer::Composer>,
+    topic_body: gpui::Entity<composer::Composer>,
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -715,6 +721,28 @@ impl Client {
                         "expand" => self.toggle_thread_expanded(),
                         "close" => self.close_thread(),
                         "retry" => self.reload_thread(),
+                        "new" => self.open_new_topic(window, cx),
+                        "title" => {
+                            let field = self.topic_title.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "body" => {
+                            let field = self.topic_body.clone();
+                            field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
+                        }
+                        "post" => self.post_topic(cx),
+                        "filter" => {
+                            use gryt_core::forum::Filter;
+                            self.set_forum_filter(match rest.trim() {
+                                "unanswered" => Filter::Unanswered,
+                                "solved" => Filter::Solved,
+                                "closed" => Filter::Closed,
+                                "mine" => Filter::Mine,
+                                _ => Filter::All,
+                            });
+                        }
+                        "topic" => self.open_topic(rest.trim()),
+                        "topictag" => self.toggle_new_topic_tag(rest.trim()),
                         _ => {}
                     }
                 }
@@ -2367,6 +2395,125 @@ impl Client {
         tags.retain(|t| t.id != id);
     }
 
+    /// `useForum`'s fetch, sent when a forum channel opens.
+    pub fn load_topics(&self, conversation_id: &str) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.forum = forum::State { loading: true, ..Default::default() };
+        }
+        let _ = self.commands.send(Command::FetchTopics {
+            conversation_id: conversation_id.to_string(),
+        });
+    }
+
+    pub fn set_forum_filter(&self, which: gryt_core::forum::Filter) {
+        self.shared.lock().expect("ui state").forum.filter = which;
+    }
+
+    pub fn toggle_forum_tag(&self, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        match st.forum.picked.iter().position(|t| t == id) {
+            Some(at) => {
+                st.forum.picked.remove(at);
+            }
+            None => st.forum.picked.push(id.to_string()),
+        }
+    }
+
+    pub fn toggle_new_topic_tag(&self, id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        match st.forum.new_tags.iter().position(|t| t == id) {
+            Some(at) => {
+                st.forum.new_tags.remove(at);
+            }
+            None => st.forum.new_tags.push(id.to_string()),
+        }
+    }
+
+    pub fn open_new_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.forum.composing = true;
+            st.forum.error = None;
+            st.forum.new_tags.clear();
+        }
+        self.topic_title.update(cx, |f, cx| f.clear(window, cx));
+        self.topic_body.update(cx, |f, cx| f.clear(window, cx));
+        let handle = self.topic_title.read(cx).focus_handle.clone();
+        window.focus(&handle, cx);
+    }
+
+    pub fn close_new_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.forum.composing = false;
+            st.forum.error = None;
+        }
+        self.topic_title.update(cx, |f, cx| f.clear(window, cx));
+        self.topic_body.update(cx, |f, cx| f.clear(window, cx));
+    }
+
+    /// Nothing is cleared or closed here. The composer closes when the server
+    /// accepts the topic, so a refusal keeps what was typed.
+    pub fn post_topic(&mut self, cx: &mut Context<Self>) {
+        let title = self.topic_title.read(cx).text().trim().to_string();
+        let text = self.topic_body.read(cx).text().trim().to_string();
+        let (conversation_id, tag_ids) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let Some(id) = st.open.clone() else { return };
+            st.forum.creating = true;
+            st.forum.error = None;
+            (id, st.forum.new_tags.clone())
+        };
+        let _ = self.commands.send(Command::CreateTopic {
+            conversation_id,
+            title,
+            text,
+            tag_ids,
+        });
+    }
+
+    /// A row opens its thread in the panel. The summary is already here, so
+    /// the panel draws its header before `thread:history` lands.
+    pub fn open_topic(&mut self, thread_id: &str) {
+        let about = {
+            let st = self.shared.lock().expect("ui state");
+            st.forum
+                .topics
+                .iter()
+                .find(|t| t.thread_id == thread_id)
+                .cloned()
+        };
+        let Some(topic) = about else { return };
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            st.thread = Some(thread_panel::Open {
+                thread: gryt_core::protocol::Thread {
+                    thread_id: topic.thread_id.clone(),
+                    conversation_id: topic.conversation_id.clone(),
+                    root_message_id: topic.root_message_id.clone(),
+                    title: topic.title.clone(),
+                    created_by: Some(topic.author().to_string()),
+                    status: topic.status.clone(),
+                    reply_count: topic.reply_count,
+                    locked: false,
+                    tags: topic.tags.clone(),
+                    answer_message_id: None,
+                    created_at: topic.created_at.clone(),
+                    last_message_at: topic.last_message_at.clone(),
+                },
+                loading: true,
+                ..Default::default()
+            });
+        }
+        let _ = self.commands.send(Command::FetchThread {
+            conversation_id: topic.conversation_id,
+            thread_id: topic.thread_id,
+            limit: 50,
+            before: None,
+        });
+    }
+
     /// Open a thread on a message, or the one it already has. `thread:create`
     /// is idempotent there, so this sends it either way and the reply names
     /// the thread.
@@ -2667,6 +2814,18 @@ impl Client {
     }
 
     fn open_channel(&self, id: &str) {
+        // A forum channel lists topics rather than a stream, so the index is
+        // asked for as it opens.
+        let forum = {
+            let st = self.shared.lock().expect("ui state");
+            st.channels
+                .iter()
+                .find(|c| c.id == id)
+                .is_some_and(|c| c.layout.as_deref() == Some("forum"))
+        };
+        if forum {
+            self.load_topics(id);
+        }
         {
             let mut st = self.shared.lock().expect("ui state");
             st.open = Some(id.to_string());
@@ -4101,6 +4260,8 @@ impl Render for Client {
         let chat = chat::pane(
             &view,
             &self.composer.clone(),
+            &self.topic_title.clone(),
+            &self.topic_body.clone(),
             self.messages.clone(),
             self.new_below,
             cx,
@@ -4406,6 +4567,30 @@ fn spawn_session(
                         }
                         // `thread:created` and `thread:updated` are the same
                         // summary, and both land on whatever is open.
+                        Event::Topics(list) => {
+                            if st.open.as_deref() == Some(list.conversation_id.as_str())
+                                || list.conversation_id.is_empty()
+                            {
+                                st.forum.topics = list.topics;
+                                st.forum.loading = false;
+                            }
+                        }
+                        // The list is asked for again rather than appended
+                        // to, which is what `useForum` does on every create,
+                        // update and delete.
+                        Event::TopicCreated => {
+                            st.forum.creating = false;
+                            st.forum.composing = false;
+                            st.forum.error = None;
+                            st.forum.new_tags.clear();
+                            if let Some(id) = st.open.clone() {
+                                let _ = auto_tx.send(Command::FetchTopics { conversation_id: id });
+                            }
+                        }
+                        Event::ForumError(said) => {
+                            st.forum.creating = false;
+                            st.forum.error = Some(said);
+                        }
                         Event::ThreadChanged(t) => {
                             if let Some(open) = st.thread.as_mut() {
                                 // `thread:create` answers with the summary
@@ -4820,6 +5005,15 @@ fn main() {
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
                 });
+                let topic_title =
+                    cx.new(|cx| composer::Composer::field(cx, target.clone(), "Title"));
+                let topic_body = cx.new(|cx| {
+                    composer::Composer::field(
+                        cx,
+                        target.clone(),
+                        "Describe what\u{2019}s happening\u{2026}",
+                    )
+                });
                 let create_tag = cx.new(|cx| {
                     composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
                 });
@@ -4893,6 +5087,8 @@ fn main() {
                     emoji_names,
                     create_name,
                     create_desc,
+                    topic_title,
+                    topic_body,
                     create_tag,
                     edit_tag,
                     folder_name,

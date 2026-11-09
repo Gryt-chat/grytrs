@@ -10,6 +10,7 @@ pub mod emoji_files;
 pub mod emoji_query;
 pub mod emote_import;
 pub mod files;
+pub mod forum;
 pub mod forum_tags;
 pub mod http;
 pub mod identity;

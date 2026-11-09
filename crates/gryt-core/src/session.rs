@@ -83,6 +83,14 @@ pub enum Event {
     /// One message's pin state changed.
     Pinned(protocol::Pinned),
     PollUpdated(protocol::PollUpdate),
+    /// A forum channel's topics, whole. The list is refetched rather than
+    /// patched, so this replaces whatever was there.
+    Topics(protocol::ForumTopics),
+    /// One topic landed. The list is asked for again rather than appended
+    /// to, which is what `useForum` does.
+    TopicCreated,
+    /// `forum:error`, which like `thread:error` is sometimes a bare string.
+    ForumError(String),
     /// A thread was started, or its count or status moved.
     ThreadChanged(protocol::Thread),
     /// Its replies, and the root on the first page.
@@ -125,6 +133,15 @@ pub enum Command {
     /// `poll:vote`. An empty `choices` takes a vote back, which is what the
     /// card's own link sends.
     EmojiQueue,
+    /// `forum:topics`: the index for a forum channel.
+    FetchTopics { conversation_id: String },
+    /// `forum:topic:create`, which is a thread and its first message in one.
+    CreateTopic {
+        conversation_id: String,
+        title: String,
+        text: String,
+        tag_ids: Vec<String>,
+    },
     /// `thread:create`. Idempotent at the server: a double click, or two
     /// people at once, resolves to one thread.
     CreateThread {
@@ -680,6 +697,19 @@ impl Session {
                     "tagIds": tag_ids,
                 }),
             ),
+            Command::FetchTopics { conversation_id } => self.emit(
+                events::FORUM_TOPICS,
+                json!({ "conversationId": conversation_id }),
+            ),
+            Command::CreateTopic { conversation_id, title, text, tag_ids } => self.emit(
+                events::FORUM_TOPIC_CREATE,
+                json!({
+                    "conversationId": conversation_id,
+                    "title": title,
+                    "text": text,
+                    "tagIds": tag_ids,
+                }),
+            ),
             Command::EmojiQueue => {
                 let token = self.access_token.clone().unwrap_or_default();
                 self.emit(events::EMOJI_QUEUE_GET, json!({ "accessToken": token }))
@@ -829,6 +859,24 @@ impl Session {
             },
             // No payload: it only says the list moved.
             events::EMOJIS_UPDATED => vec![Action::Event(Event::EmojisUpdated)],
+            events::FORUM_TOPICS_LIST => {
+                match serde_json::from_value::<protocol::ForumTopics>(first) {
+                    Ok(list) => vec![Action::Event(Event::Topics(list))],
+                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
+                        "forum:topics:list unreadable: {e}"
+                    )))],
+                }
+            }
+            events::FORUM_TOPIC_CREATED => vec![Action::Event(Event::TopicCreated)],
+            events::FORUM_ERROR => {
+                let said = first
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .or_else(|| first.as_str())
+                    .unwrap_or("Failed to create the topic")
+                    .to_string();
+                vec![Action::Event(Event::ForumError(said))]
+            }
             events::THREAD_CREATED | events::THREAD_UPDATED => {
                 match serde_json::from_value::<protocol::Thread>(first) {
                     Ok(t) => vec![Action::Event(Event::ThreadChanged(t))],
