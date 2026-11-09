@@ -413,9 +413,15 @@ impl Session {
     }
 
     pub fn can(&self, permission: &str) -> bool {
-        self.info
-            .as_ref()
-            .is_some_and(|i| i.permissions.iter().any(|p| p == permission))
+        // A server that sent no list refuses nothing, so one that predates
+        // permissions is not locked out of its own features.
+        let Some(info) = self.info.as_ref() else {
+            return true;
+        };
+        match &info.permissions {
+            None => true,
+            Some(list) => list.iter().any(|p| p == permission),
+        }
     }
 
     /// Called once the WebSocket is open. Everything after this is a reply.

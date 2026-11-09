@@ -1041,10 +1041,49 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Client — server administration
 
-- [ ] `ServerSettingsModal` and its tabs: `ServerOverviewTab`, `ServerRolesTab`,
-      `ServerRoleEditorTab`, `ServerBansTab`, `ServerBotsTab`,
-      `ServerEmojisTab`, `ServerWebhooksTab`, `ServerAuditTab`,
-      `ServerJoinRequestsTab`, `ServerUserReplaceTab`
+- [x] `ServerSettingsModal`'s shell, as `server_settings.rs` in Core and in
+      the client. The dialog, the rail and which tabs exist; every page
+      inside is its own row below.
+      The gate is the union of what the tabs ask for, fourteen permissions
+      wide. The comment names the bug behind that: the old "owner or admin"
+      gate kept a role built for moderating reports off the screen reports
+      live on. `needs` is any-one-of, so somebody who can view bans without
+      acting still gets the tab.
+      It caught a real bug on the way. `known` there is
+      `Array.isArray(list)`, so a server that predates permissions sends no
+      list and nothing is filtered, while one sending `[]` is saying you have
+      nothing. `#[serde(default)]` on a `Vec<String>` made those the same
+      answer, so a guest on a modern server read as "too old to say" and saw
+      every tab. `ServerInfo.permissions` is an `Option` now, and
+      `Session::can` was reading it the same wrong way.
+      Eleven tests. The rail sorts by group and drops the empty ones, the
+      declaration order stands inside a group, hosting is the one tab that is
+      not about a permission, and an unknown tab falls back to the first
+      visible one rather than to a blank page.
+      1320x860, which the comment attaches a measurement to: 1040x700 was
+      chosen for a column of fields and then inherited by the role editor,
+      which is a table of every role against every permission. Both
+      dimensions give way to the viewport before they clip.
+      Checked on the dev server with `settings perms`: nothing held reads
+      "Your role does not include any of the permissions these settings
+      need.", `manage_roles` alone opens Members, Role editor and Channel
+      permissions across three groups, and a server that sent no list shows
+      all fourteen — `findings/server-settings.md`.
+      Two gaps. `SettingsPicker` replaces the rail below a width and has no
+      row, so a narrow window keeps the rail. And the version lines draw the
+      server's own version only; the SFU and media worker come from
+      `useVersionStatus`, which asks a release feed this port does not call.
+- [ ] `ServerOverviewTab` — the server's name, picture and description, and
+      the switches under them. 875 lines.
+- [ ] `ServerRolesTab`, `ServerRoleEditorTab` — the member list by role, and
+      the table of every role against every permission. 1317 lines together.
+- [ ] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab` — the three
+      short Moderation and General tabs. 328 lines together.
+- [ ] `ServerBotsTab`, `ServerWebhooksTab` — the two Integrations tabs. 783
+      lines together.
+- [ ] `ServerEmojisTab`, `ServerUserReplaceTab`, `ServerInvitesTab`,
+      `ServerPermissionTemplatesTab` — the four the shell names that no row
+      covers yet.
 - [ ] `RolePermissionGrid`, `ChannelPermissionMatrix`, `ScopePicker`
 - [ ] `ReportsPanel`, `ReportUserDialog`, `reportDialog`
 - [ ] `ServerDoctor`, `ServerNoticePanel`, `ServerReleaseNotes`

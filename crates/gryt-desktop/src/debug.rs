@@ -50,6 +50,7 @@ pub enum Request {
     NewMessage(String),
     FriendStep(String),
     Group(String),
+    Settings(String),
     Seal(String),
     Sheet(String),
     ServerMute(String),
@@ -226,6 +227,11 @@ fn snapshot(st: &Shared) -> Value {
             json!({ "host": h, "id": i, "action": s.action, "label": s.label })
         }),
         "friendRequestOpen": st.friend_request_open.as_ref().map(|(h, i)| format!("{h}/{i}")),
+        "serverSettings": json!({
+            "open": st.server_settings_open,
+            "tab": st.server_settings_tab,
+            "known": st.permissions_known,
+        }),
         "group": json!({
             "open": st.group_open,
             "name": st.group_name,
@@ -455,6 +461,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // group open <conversation id> | group name <text> | group add <id>
         // | group leave | group close
         "group" => send(Request::Group(rest.trim().into())),
+        // settings [tab] | settings close | settings perms <names...>
+        "settings" => send(Request::Settings(rest.trim().into())),
         // seal on|off|unknown [peer] | seal blocked changed|unusable|no-key
         // | seal warn set-up|none <server names...>
         "seal" => send(Request::Seal(rest.trim().into())),

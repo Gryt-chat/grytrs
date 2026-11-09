@@ -143,7 +143,11 @@ pub struct ServerInfo {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
-    pub permissions: Vec<String>,
+    /// `known = Array.isArray(list)`: absent from a server that predates
+    /// permissions, empty from one that sent a list you are not on. The
+    /// two are different answers, so this is an Option rather than a
+    /// default that flattens them together.
+    pub permissions: Option<Vec<String>>,
     /// Absent on servers older than the catalogue. Empty means "unknown",
     /// not "nothing".
     #[serde(default)]
@@ -831,7 +835,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(d.server_info.server_id, "s1");
-        assert_eq!(d.server_info.permissions, vec!["read_messages"]);
+        assert_eq!(d.server_info.permissions.as_deref(), Some(&["read_messages".to_string()][..]));
         assert_eq!(d.channels[0].kind, "text");
     }
 
