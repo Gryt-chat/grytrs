@@ -3,6 +3,7 @@
 //! handshake, and a WebSocket under them. No UI, no MLS.
 
 pub mod activity;
+pub mod bento_layout;
 pub mod channel_kind;
 pub mod doctor;
 pub mod embeds;
