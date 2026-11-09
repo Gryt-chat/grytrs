@@ -37,6 +37,7 @@ pub mod game_detect;
 pub mod hidden;
 pub mod http;
 pub mod identity;
+pub mod hotkeys;
 pub mod identity_prompts;
 pub mod invite_dialog;
 pub mod lan_discovery;

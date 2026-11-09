@@ -63,6 +63,7 @@ mod service_banner;
 mod invite_accept;
 mod discovery;
 mod user_settings;
+mod hotkeys;
 mod images;
 mod notices;
 mod states;
@@ -135,6 +136,7 @@ gpui::actions!(
         ServerPrev,
         ToggleMute,
         ToggleDeafen,
+        Disconnect,
         FocusSearch,
         GripWider,
         GripNarrower,
@@ -143,7 +145,7 @@ gpui::actions!(
 
 /// Registered once at startup, alongside the composer's own. Alt rather than
 /// ctrl: ctrl-up is the composer's business, and alt is free in a text field.
-fn bind_keys(cx: &mut App) {
+pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         gpui::KeyBinding::new("alt-up", ChannelUp, None),
         gpui::KeyBinding::new("alt-down", ChannelDown, None),
@@ -154,8 +156,6 @@ fn bind_keys(cx: &mut App) {
         // on them, out of the way of the composer.
         gpui::KeyBinding::new("alt-right", GripWider, None),
         gpui::KeyBinding::new("alt-left", GripNarrower, None),
-        gpui::KeyBinding::new("ctrl-shift-m", ToggleMute, None),
-        gpui::KeyBinding::new("ctrl-shift-d", ToggleDeafen, None),
         gpui::KeyBinding::new("ctrl-f", FocusSearch, None),
     ]);
 }
@@ -1300,6 +1300,32 @@ impl Client {
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
+                R::Hotkey(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    let index = |name: &str| gryt_core::hotkeys::ACTIONS.iter().position(|(a, _, _)| *a == name);
+                    match words.as_slice() {
+                        ["listen", a] => hotkeys::listen(index(a)),
+                        ["set", a, combo] => {
+                            if let Some(i) = index(a) {
+                                hotkeys::set(i, combo.to_string(), cx);
+                            }
+                        }
+                        ["clear", a] => {
+                            if let Some(i) = index(a) {
+                                hotkeys::set(i, String::new(), cx);
+                            }
+                        }
+                        _ => println!("hotkey   usage: hotkey listen|clear <action> | hotkey set <action> <combo>"),
+                    }
+                }
+                R::Press(keys) => match gpui::Keystroke::parse(Box::leak(keys.into_boxed_str())) {
+                    // After this update, or an action the key fires would
+                    // update the client while it's already being updated.
+                    Ok(k) => window.defer(cx, move |window, cx| {
+                        window.dispatch_keystroke(k, cx);
+                    }),
+                    Err(e) => println!("press    {e:?}"),
+                },
                 R::UserSettings(rest) => {
                     let mut st = self.shared.lock().expect("ui state");
                     let (tab, open) = match rest.trim().strip_suffix(" open") {
@@ -8843,6 +8869,10 @@ impl Render for Client {
                 this.step_server(-1);
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &Disconnect, _, cx| {
+                this.leave_voice();
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| {
                 let muted = this.shared.lock().expect("ui state").muted;
                 this.set_muted(!muted);
@@ -10059,8 +10089,8 @@ fn main() {
 
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
         icons::load_fonts(cx);
-        composer::bind_keys(cx);
-        bind_keys(cx);
+        hotkeys::apply(cx);
+        hotkeys::intercept(cx);
         // Gryt's `BrowserWindow` is 1600x900 with its own 36px titlebar inside
         // that, and a 300x300 floor. This port keeps the OS titlebar, so it opens
         // with the same 1600x864 underneath it.
