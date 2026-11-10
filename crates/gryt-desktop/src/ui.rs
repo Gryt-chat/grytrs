@@ -388,8 +388,14 @@ pub fn avatar_frame(side: f32) -> Div {
         .size(px(side))
         .rounded(px(t::RADIUS_FULL))
         .bg(rgb(t::SURFACE_RAISED))
-        .border_1()
-        .border_color(rgb(t::BORDER))
+        // `ring-1` is a box-shadow outside the circle, so it takes no room from the picture.
+        .shadow(vec![gpui::BoxShadow {
+            color: rgb(t::BORDER).into(),
+            offset: gpui::point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: false,
+        }])
         .text_color(rgb(t::TEXT))
         .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
 }
