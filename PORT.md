@@ -2561,6 +2561,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       call's id back onto the members the server still has in a channel, and
       forgets a call once its list comes back empty. It matches Gryt's own
       code for 300 runs in `tests/call_members_fixtures.jsonl`.
+- [x] `lightboxGallery.ts` and `memberInvite.ts`, as `gallery.rs`.
+      `gallery_of` is a message's pictures and videos in the order they were
+      sent, for the lightbox. It leaves out anything still processing,
+      refused, or sealed and not decrypted yet. Gryt keeps SVGs and videos in
+      it. The desktop's own gallery in `chat.rs` doesn't. `invite_state` is
+      how a member's invite reads on the Members tab: its note or code, dead
+      when revoked or deleted, and "3 of 10 used" while it still exists.
+      `Attachment` reads `open_sealed` and `local_url` now. Both match Gryt's
+      own code for 200 cases each in `tests/gallery_fixtures.json`.
+- [ ] The desktop's lightbox still builds its own list in `chat.rs` from
+      pictures only, and nothing on the desktop shows a member's invite yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
