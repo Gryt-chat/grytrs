@@ -38,6 +38,7 @@ pub enum Request {
     ServerMenu(String),
     AccountMenu(String),
     RailMenu(String),
+    HideMuted(bool),
     MarkRead(String),
     Fake(String),
     Alone(String),
@@ -519,6 +520,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "accountmenu" => send(Request::AccountMenu(rest.trim().into())),
         // railmenu <ix> [@x,y] | railmenu off: the right-click menu on a server in the rail
         "railmenu" => send(Request::RailMenu(rest.trim().into())),
+        // hidemuted on|off: Hide muted channels, for the server on screen
+        "hidemuted" => send(Request::HideMuted(rest.trim() == "on")),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
         // fake <n> [muted]: dev voice participants, as ?fake=n does there
@@ -706,7 +709,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "thread" => send(Request::Thread(rest.trim().into())),
         // tag add <create|edit> | tag pop <create|edit> | tag type <create|edit> <text>
         "tag" => send(Request::Tag(rest.trim().into())),
-        // sidebar folder | sidebar edit <item id> | sidebar switch <name>
+        // sidebar scroll <px> | sidebar folder | sidebar edit <item id> | sidebar switch <name>
         // | sidebar level <all|mentions|none> | sidebar bitrate <n|default>
         // | sidebar name <text> | sidebar save | sidebar close
         "sidebar" => send(Request::Sidebar(rest.trim().into())),

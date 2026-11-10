@@ -2568,6 +2568,10 @@ impl Client {
                         None => println!("markread no sidebar item {what}"),
                     }
                 }
+                R::HideMuted(on) => {
+                    let host = self.shared.lock().expect("ui state").host.clone();
+                    notify_prefs::set_hide_muted(&host, on);
+                }
                 R::RailMenu(rest) => {
                     let mut words = rest.split_whitespace();
                     match words.next() {
@@ -2720,6 +2724,10 @@ impl Client {
                     let (verb, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
                     match verb {
                         "folder" => self.open_new_folder(window, cx),
+                        "scroll" => {
+                            let y: f32 = rest.trim().parse().unwrap_or(0.0);
+                            self.channels.set_offset(gpui::point(px(0.0), px(-y)));
+                        }
                         "foldername" => {
                             let field = self.folder_name.clone();
                             field.update(cx, |f, cx| f.set_text(rest.to_string(), window, cx));
@@ -8017,7 +8025,8 @@ fn sidebar_row(
         // does not say.
         Kind::Spacer => {
             let h = row.item.spacer_height.unwrap_or(16).clamp(0, 500) as f32;
-            div().w_full().h(px(h)).into_any_element()
+            // flex_none: the scroller is the flex column, so an overflowing list shrinks an empty div to 0.
+            div().w_full().h(px(h)).flex_none().into_any_element()
         }
         // `renderSeparator` through `LabelledDivider`: a rule, the label in
         // the middle at `text-xs` on `--gryt-muted`, a rule. With no label it
@@ -8221,25 +8230,34 @@ fn sidebar(
 ) -> impl IntoElement {
     // `flattenSidebar`. A server that sends no sidebar items has the channel
     // list for a sidebar, which is every row at depth 0.
-    let rows: Vec<gryt_core::sidebar::Row> = if view.sidebar.is_empty() {
+    let from_channels = view.sidebar.is_empty();
+    let items: Vec<gryt_core::sidebar::Item> = if from_channels {
         view.channels
             .iter()
-            .map(|c| gryt_core::sidebar::Row {
-                item: gryt_core::sidebar::Item {
-                    id: c.id.clone(),
-                    kind: gryt_core::sidebar::Kind::Channel,
-                    position: None,
-                    channel_id: Some(c.id.clone()),
-                    spacer_height: None,
-                    label: None,
-                    parent_item_id: None,
-                },
-                depth: 0,
+            .map(|c| gryt_core::sidebar::Item {
+                id: c.id.clone(),
+                kind: gryt_core::sidebar::Kind::Channel,
+                position: None,
+                channel_id: Some(c.id.clone()),
+                spacer_height: None,
+                label: None,
+                parent_item_id: None,
             })
             .collect()
     } else {
-        gryt_core::sidebar::flatten(&view.sidebar, &view.collapsed, false)
+        view.sidebar.clone()
     };
+    let hiding = notify_prefs::hidden_rows(view, &items);
+    let items: Vec<gryt_core::sidebar::Item> = match &hiding {
+        Some((gone, _)) => items.into_iter().filter(|i| !gone.contains(&i.id)).collect(),
+        None => items,
+    };
+    let rows: Vec<gryt_core::sidebar::Row> = if from_channels {
+        items.into_iter().map(|item| gryt_core::sidebar::Row { item, depth: 0 }).collect()
+    } else {
+        gryt_core::sidebar::flatten(&items, &view.collapsed, false)
+    };
+    let hidden_line = hiding.map(|(_, n)| n).filter(|n| *n > 0).map(|n| hidden_muted_line(n, view.host.clone(), cx));
     // Which drawn row is which channel, for the pills: a separator and a
     // spacer are rows too, so the index is no longer the channel's.
     let drawn: Vec<(usize, String)> = rows
@@ -8378,12 +8396,47 @@ fn sidebar(
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
                     sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx)
-                })),
+                }))
+                .children(hidden_line),
                 )
                 .children(ui::scrollbar(&scroll))
                 .children(pill_above)
                 .children(pill_below),
         )
+}
+
+/// `hiddenLine` in `ChannelList`: styled like the Hidden row over conversations, and
+/// pressing it shows them all again.
+fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gpui::AnyElement {
+    div()
+        .id("hidden-muted")
+        .relative()
+        .child(probe::probe("hidden-muted"))
+        .flex()
+        .w_full()
+        .items_center()
+        .gap_2()
+        .rounded(px(t::RADIUS_MD))
+        .px_2()
+        .py_1()
+        .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
+        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(t::MUTED))
+        .cursor_pointer()
+        .hover(|d| d.text_color(rgb(t::TEXT)))
+        .child(div().flex_none().child(ui::lift("Hidden")))
+        .child(div().h(px(1.0)).min_w(px(8.0)).flex_1().bg(rgb(t::BORDER)))
+        .child(div().flex_none().opacity(0.7).child(ui::lift(count.to_string())))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                notify_prefs::set_hide_muted(&host, false);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
 }
 
 /// Three states, not two. The engine being spawned is not the same as audio
