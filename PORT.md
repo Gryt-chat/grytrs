@@ -154,9 +154,8 @@ here, ahead of everything else, against the TSX.
       The header is the name at 16px semibold and the caret. The port's
       status, latency and refusal text are gone from it. Only "Can't reach
       it" shows, while the server is down.
-      Not ported: the menu behind your avatar, and `ServerStatusRing`'s
-      connecting ring. The header's menu has its own row under Comparing
-      with Gryt.
+      Not ported: `ServerStatusRing`'s connecting ring. The header's menu
+      and the avatar's have their own rows under Comparing with Gryt.
 
 ## Client — done
 
@@ -2766,6 +2765,15 @@ Still open from that pass:
   through `gq overview join`, the same as the invites page.
   `gq servermenu [notify|off]` opens it. Gryt's opens from ArrowDown on the
   focused trigger, since Base UI's menu ignores a synthetic click.
+- [x] Your avatar at the foot of the rail opens Gryt's settings-and-account
+  menu: Settings, then Give feedback and Report a bug. It's 176px wide, 8px
+  above the avatar and 8px in from the window edge, as Gryt's is. Every edge
+  lands on Gryt's, and its text sits 1px low. The avatar sits in Gryt's 32px
+  button now, with the 40px picture spilling 4px over each side. That puts
+  it 4px lower than it was, and the menu anchors to the button. Sign in
+  isn't there. Gryt shows the account items once Keycloak answers. The port
+  has no Keycloak session, so it looks like Gryt before that answer.
+  `gq accountmenu [off]` opens it.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

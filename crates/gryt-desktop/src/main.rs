@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod tile_picker;
 mod server_menu;
+mod account_menu;
 mod smiley_prefs;
 mod developer;
 mod profile;
@@ -450,6 +451,8 @@ pub struct Shared {
     pub row_menu: Option<sidebar_menu::Open>,
     /// `ServerHeader`'s menu, under the server name.
     pub server_menu: bool,
+    /// The settings-and-account menu behind your avatar.
+    pub account_menu: bool,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
     /// `userVolumes`: how loud each person is, 0 to 200, by member id.
@@ -2561,6 +2564,12 @@ impl Client {
                         }
                         None => println!("markread no sidebar item {what}"),
                     }
+                }
+                R::AccountMenu(rest) => {
+                    let open = rest.trim() != "off";
+                    self.close_row_menu();
+                    self.close_server_menu();
+                    self.shared.lock().expect("ui state").account_menu = open;
                 }
                 R::ServerMenu(rest) => match rest.trim() {
                     "off" => self.close_server_menu(),
@@ -5841,6 +5850,10 @@ impl Client {
         }
     }
 
+    pub fn close_account_menu(&self) {
+        self.shared.lock().expect("ui state").account_menu = false;
+    }
+
     pub fn close_server_menu(&self) {
         sidebar_menu::close_sub();
         self.shared.lock().expect("ui state").server_menu = false;
@@ -9098,9 +9111,31 @@ fn server_rail(
                     rows.extend(voice_rail_controls(in_call, muted, deafened, cx));
                     call_capsule::capsule(live_call, rows)
                 }))
-                // The settings-and-account menu's trigger: your own `Avatar`,
-                // at its default 40px. The menu isn't ported yet.
-                .child(div().relative().child(ui::avatar_for(me_name, me_worn, None, 40.0)).child(tour::anchor("profile"))),
+                // The settings-and-account menu's trigger: your own 40px `Avatar` in an xsmall
+                // `IconButton`. The button is 32px, so the avatar spills 4px over each edge.
+                .child(
+                    div()
+                        .id(account_menu::TRIGGER)
+                        .relative()
+                        .size(px(32.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(ui::avatar_for(me_name, me_worn, None, 40.0).flex_none())
+                        .child(tour::anchor("profile"))
+                        .child(probe::probe(account_menu::TRIGGER))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                let open = !this.shared.lock().expect("ui state").account_menu;
+                                this.close_row_menu();
+                                this.close_server_menu();
+                                this.shared.lock().expect("ui state").account_menu = open;
+                                cx.notify();
+                            }),
+                        ),
+                ),
         )
         .into_any_element()
 }
@@ -9521,6 +9556,7 @@ impl Render for Client {
             .children(device_switch::dialog(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
             .children(server_menu::menu(&view, cx))
+            .children(account_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
