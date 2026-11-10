@@ -228,7 +228,7 @@ here, ahead of everything else, against the TSX.
       sat one refresh behind, because staging answers with a job rather than
       an emoji.
       Four gaps: a zip is refused rather than unpacked (`extractImagesFromZip`
-      is fflate there, and an unzip is not a thing to write by hand for this);
+      is fflate there, and Core's `zip.rs` only reads text entries so far);
       a batch goes one at a time rather than six at once; there is no toast,
       so a refusal goes to stderr; and the processing queue card wants
       `server:emojiQueue:state`, which is a row of its own below.
@@ -1666,8 +1666,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with `fakedms` on Carlo's DM: each step, the expired links
       turning red, and the running, missing and done cards and the receipt.
       See `findings/discord-import.md`.
-      Blocked in part. Reading the package needs a zip reader with deflate,
-      which is a new dependency or our own decoder. The import itself sends
+      Blocked in part. Core's `zip.rs` can read the package now, but nothing
+      in the desktop opens one yet. The import itself sends
       into the DM's MLS group, which is blocked with the DM section. Dates
       are UTC in en-US words, since the port has no locale or timezone yet.
       Fixed on the way: the DM panel showed whenever a DM was selected, so
@@ -2607,6 +2607,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       zero-sized picture or frame and its NaNs included. The port has no
       banner editor yet, so nothing calls it. Rendering and encoding the WebP
       wait until it does.
+- [x] `utils/zipReader.ts`, as `zip.rs`, with our own raw deflate in place
+      of the browser's `DecompressionStream`. The inflate is about 200 lines
+      and needs no new crate. It follows zlib, since that's what Chrome
+      runs. So it refuses an incomplete code, a distance too far back, or
+      whole bytes after the last block. The reader takes a byte
+      slice or a `File`, so a big data package is read in pieces the way
+      Gryt slices its `Blob`. Stored entries sniff a UTF-16 BOM, because
+      Chrome's `Blob.text()` does. Deflated ones go through
+      `Response.text()` in Gryt, which doesn't. It matches Chrome on 120
+      deflate streams and Gryt's `openZip` on 90 zips, damaged ones
+      included, in `tests/zip_fixtures.json`. Nothing in the desktop opens
+      a zip yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
