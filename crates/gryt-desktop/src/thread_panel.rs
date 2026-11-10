@@ -255,7 +255,6 @@ pub fn panel(
     beside: bool,
     scroll: &gpui::ScrollHandle,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
-    search: &gpui::Entity<crate::composer::Composer>,
     composer: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -314,7 +313,7 @@ pub fn panel(
                         .pb(px(6.0))
                         .border_b_1()
                         .border_color(rgb(t::BORDER))
-                        .child(crate::chat::row_of(&rows, 0, view, actions, search, cx))
+                        .child(crate::chat::row_of(&rows, 0, view, actions, cx))
                 }))
                 // The root can be gone while the replies are not: deleting it
                 // takes the thread with it, but a blocked sender only hides
@@ -368,7 +367,7 @@ pub fn panel(
                 .children((open.error.is_none() && !open.loading).then(|| {
                     div().flex().flex_col().children(
                         (root_at..rows.len())
-                            .map(|ix| crate::chat::row_of(&rows, ix, view, actions, search, cx)),
+                            .map(|ix| crate::chat::row_of(&rows, ix, view, actions, cx)),
                     )
                 })),
         );

@@ -2645,6 +2645,18 @@ Still open from that pass:
 - [x] `cdp.mjs rclick x,y` right-clicks for real. Gryt leaves the reaction
   row out of a menu opened by a synthetic event, since that's how the hover
   bar's ••• opens it, so a dispatched `contextmenu` shows the wrong menu.
+- [x] The emoji picker floats where Gryt's does. "Above" mode is
+  right-aligned to the message box, 6px above it when there's room, else
+  below, and kept 8px inside the window. The port drew it inline under the
+  message. It's one scrolling list now, as `EmojiPickerContent` has it:
+  This server, Recently used, then every category with its heading. Recently
+  used is Gryt's six defaults, because the port records no use yet. The rail
+  takes the clock for it, follows the scroll and jumps to a section on click.
+  The footer counts what's listed, 1883 here like Gryt's. Glyph emoji sat 4px
+  low at 28px, so they take `EMOJI_LIFT_EM` on top of the 28px line Gryt's
+  `leading-none` gives them. The picker went from 6.34% different to 4.63%.
+  The rail's jump and highlight haven't been driven yet, since the debug
+  socket can't click or scroll the picker.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

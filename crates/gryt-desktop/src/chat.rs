@@ -832,7 +832,8 @@ fn emoji_cell(
         .rounded(px(t::RADIUS_CONTROL))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .children(glyph.map(|g| div().text_size(px(28.0)).child(g)))
+        // `leading-none`: the 28px glyph in a 28px line, centred in the cell.
+        .children(glyph.map(|g| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g)))
         .children(picture.map(|image| {
             gpui::img(image)
                 .size(px(28.0))
@@ -848,57 +849,83 @@ fn emoji_cell(
         )
 }
 
+/// `EmojiPicker` in "above" mode: right-aligned to the message box, 6px above it when
+/// there's room or more room than below, else 6px under it, and kept 8px inside the window.
+pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.picking_for.clone()?;
+    let probe_id: String = id.chars().take(6).collect();
+    let anchor = crate::probe::bounds(&format!("msg-box:{probe_id}"))?;
+    let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
+    let above = top >= 520.0 || top >= view.real_height - bottom;
+    let at = if above { gpui::point(anchor.right(), anchor.top() - px(6.0)) } else { gpui::point(anchor.right(), anchor.bottom() + px(6.0)) };
+    Some(
+        gpui::anchored()
+            .position(at)
+            .anchor(if above { gpui::Anchor::BottomRight } else { gpui::Anchor::TopRight })
+            .snap_to_window_with_margin(px(8.0))
+            .child(picker(&id, view, search, scroll, cx))
+            .into_any_element(),
+    )
+}
+
+/// `DEFAULT_REACTIONS`: what "Recently used" is padded with, and all of it until a use is recorded.
+const RECENT_DEFAULTS: [&str; 6] = ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f44e}"];
+
 fn picker(
     message_id: &str,
     view: &Shared,
     search: &gpui::Entity<crate::composer::Composer>,
+    scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let id = message_id.to_string();
-    // `availableGroups` drops a group with nothing in it, which is what keeps
-    // "This server" out of the rail until the server has emoji of its own.
     let customs = crate::custom_emoji::cache().get(&view.http_base());
-    let mut rail: Vec<(&str, &str)> = Vec::new();
-    if !customs.is_empty() {
-        rail.push(("This server", icons::SPARKLE_BOLD));
-    }
-    rail.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon)));
-    let active = view.picker_group.min(rail.len() - 1);
-    let shift = usize::from(!customs.is_empty());
-    // `filterEmojiItems`: with a query the grid is the hits under one
-    // heading, and the category rail stops deciding what is shown.
+    // `filterEmojiItems`: with a query the grid is the hits under one heading.
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
-    let items: Vec<Cell> = if searching {
-        // It runs over every available group, and this server's is the first
-        // of them, so its hits come before the catalogue's.
-        crate::custom_emoji::filter(&customs, &query)
+    let sections: Vec<(&str, &str, Vec<Cell>)> = if searching {
+        // This server's hits come first, because its group is the first one searched.
+        let hits = crate::custom_emoji::filter(&customs, &query)
             .into_iter()
             .cloned()
             .map(Cell::Custom)
             .chain(crate::emoji::search(&query, 0).into_iter().map(Cell::Glyph))
-            .collect()
-    } else if shift == 1 && active == 0 {
-        customs.iter().cloned().map(Cell::Custom).collect()
+            .collect();
+        vec![("Search results", icons::SPARKLE_BOLD, hits)]
     } else {
-        crate::emoji::GROUPS[active - shift]
-            .items
+        // `availableGroups` drops an empty group, which keeps "This server" out until it has emoji.
+        let mut all = Vec::new();
+        if !customs.is_empty() {
+            all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
+        }
+        let recent = RECENT_DEFAULTS
             .iter()
+            .filter_map(|g| crate::emoji::GROUPS.iter().flat_map(|grp| grp.items.iter()).find(|e| e.emoji == *g))
             .map(Cell::Glyph)
-            .collect()
+            .collect();
+        all.push(("Recently used", icons::CLOCK_BOLD, recent));
+        all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon, g.items.iter().map(Cell::Glyph).collect())));
+        all
     };
-    // One group called "Search results" while there is a query, which is what
-    // `visibleGroups` collapses to in `@gryt/ui`.
-    let heading = if searching {
-        "SEARCH RESULTS".to_string()
-    } else {
-        rail[active].0.to_uppercase()
-    };
+    let count: usize = sections.iter().map(|s| s.2.len()).sum();
+    // Each section is a heading then its rows, so this is where each heading sits among the grid's children.
+    let mut starts = Vec::with_capacity(sections.len());
+    let mut at = 0;
+    for s in &sections {
+        starts.push(at);
+        at += 1 + s.2.len().div_ceil(8);
+    }
+    // The rail follows the scroll: the last section whose heading has reached the top.
+    let grid_top = scroll.bounds().top();
+    let active = starts
+        .iter()
+        .rposition(|&ix| scroll.bounds_for_item(ix).is_some_and(|b| b.top() <= grid_top + px(1.0)))
+        .unwrap_or(0);
+    let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
 
     div()
         .flex()
         .flex_col()
-        .mt_1()
         .w(px(440.0))
         .h(px(520.0))
         .overflow_hidden()
@@ -936,9 +963,9 @@ fn picker(
                         .border_r_1()
                         .border_color(rgb(t::BORDER))
                         .overflow_y_scroll()
-                        .children(rail.iter().enumerate().map(|(i, (_, glyph))| {
+                        .children(rail.iter().enumerate().map(|(i, &(glyph, start))| {
                             let on = i == active;
-                            let glyph = *glyph;
+                            let jump = scroll.clone();
                             div()
                                 .id(("emoji-cat", i as u64))
                                 .flex()
@@ -957,15 +984,19 @@ fn picker(
                                 ))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.shared.lock().expect("ui state").picker_group = i;
+                                    // Scrolls that section's heading to the top, as `scrollToGroup` does.
+                                    cx.listener(move |_, _, _, cx| {
+                                        if let Some(b) = jump.bounds_for_item(start) {
+                                            let content_top = jump.bounds().top() + jump.offset().y;
+                                            jump.set_offset(gpui::point(px(0.0), content_top - b.top()));
+                                        }
                                         cx.notify();
                                     }),
                                 )
                         })),
                 )
                 // The grid, eight to a row.
-                .child(
+                .child(div().relative().flex().flex_1().min_w(px(0.0)).child(
                     div()
                         .id("emoji-grid")
                         .flex()
@@ -974,41 +1005,53 @@ fn picker(
                         .min_w(px(0.0))
                         .px_2()
                         .overflow_y_scroll()
-                        .child(
-                            div()
-                                .flex()
-                                .items_end()
-                                .h_8()
-                                .px_1()
-                                .pb(px(6.0))
-                                .text_size(px(t::TEXT_XS))
-                                .font_family(t::FONT_BODY_BOLD)
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .text_color(rgb(t::MUTED))
-                                .child(heading),
-                        )
-                        .children(items.is_empty().then(|| {
-                            // `emptyMessage`, in the same words.
-                            div()
-                                .flex()
-                                .h_full()
-                                .items_center()
-                                .justify_center()
-                                .p_6()
-                                .text_size(px(t::TEXT_SM))
-                                .text_color(rgb(t::MUTED))
-                                .child("No emoji found")
-                        }))
-                        .children(items.chunks(8).enumerate().map(|(row, chunk)| {
-                            let chunk: Vec<_> = chunk.to_vec();
-                            let id = id.clone();
-                            div().flex().h(px(44.0)).children(
-                                chunk
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(col, item)| emoji_cell(row * 8 + col, &item, &id, cx)),
-                            )
-                        })),
+                        .track_scroll(scroll)
+                        .children({
+                            let mut children: Vec<AnyElement> = Vec::new();
+                            let mut cell = 0;
+                            for (label, _, items) in &sections {
+                                children.push(
+                                    div()
+                                        .flex()
+                                        .flex_none()
+                                        .items_end()
+                                        .h_8()
+                                        .px_1()
+                                        .pb(px(6.0))
+                                        .text_size(px(t::TEXT_XS))
+                                        .line_height(px(16.0))
+                                        .font_family(t::FONT_BODY_BOLD)
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(rgb(t::MUTED))
+                                        .child(crate::ui::lift(label.to_uppercase()))
+                                        .into_any_element(),
+                                );
+                                for chunk in items.chunks(8) {
+                                    let row = div().flex().flex_none().h(px(44.0)).children(chunk.iter().map(|item| {
+                                        cell += 1;
+                                        emoji_cell(cell, item, &id, cx)
+                                    }));
+                                    children.push(row.into_any_element());
+                                }
+                            }
+                            if searching && count == 0 {
+                                // `emptyMessage`, in the same words.
+                                children.push(
+                                    div()
+                                        .flex()
+                                        .h_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .p_6()
+                                        .text_size(px(t::TEXT_SM))
+                                        .text_color(rgb(t::MUTED))
+                                        .child("No emoji found")
+                                        .into_any_element(),
+                                );
+                            }
+                            children
+                        }),
+                    ).children(crate::ui::scrollbar(scroll)),
                 ),
         )
         // "Names whatever you point at, or counts what is there."
@@ -1027,10 +1070,10 @@ fn picker(
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
                         .child(if searching {
-                            let n = items.len();
+                            let n = count;
                             format!("{n} result{}", if n == 1 { "" } else { "s" })
                         } else {
-                            format!("{} emoji", crate::emoji::total() + customs.len())
+                            format!("{count} emoji")
                         }),
                 ),
         )
@@ -2494,10 +2537,9 @@ pub fn row(
     ix: usize,
     view: &Shared,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
-    search: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    row_of(&view.messages, ix, view, actions, search, cx)
+    row_of(&view.messages, ix, view, actions, cx)
 }
 
 /// The same row over a list that is not the channel's. `ThreadPanel` takes
@@ -2508,7 +2550,6 @@ pub fn row_of(
     ix: usize,
     view: &Shared,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
-    search: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let Some(m) = messages.get(ix).cloned() else {
@@ -2525,7 +2566,7 @@ pub fn row_of(
     let divider = (day.is_some() && day != prev_day)
         .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
         .flatten();
-    let row = row_inner(messages, ix, m, view, actions, search, cx);
+    let row = row_inner(messages, ix, m, view, actions, cx);
     match divider {
         Some(d) => div().flex().flex_col().w_full().child(d).child(row).into_any_element(),
         None => row,
@@ -2573,7 +2614,6 @@ fn row_inner(
     m: Message,
     view: &Shared,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
-    search: &gpui::Entity<crate::composer::Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let first_in_group = !ix
@@ -2916,10 +2956,6 @@ fn row_inner(
             })
         })
         .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
-        .children(
-            (view.picking_for.as_deref() == Some(m.message_id.as_str()))
-                .then(|| picker(&m.message_id, view, search, cx)),
-        )
         // Inside the message's own box, as `MessageRow` has it.
         .children(thread_button(&m, view, cx));
     // The outer half stretches across the row and lines the box up on its
@@ -3911,8 +3947,7 @@ pub fn pane(
                 cx.processor(|this, ix: usize, _window, cx| {
                     let view = this.shared.lock().expect("ui state").clone();
                     let actions = this.actions.clone();
-                    let search = this.emoji_search.clone();
-                    row(ix, &view, &actions, &search, cx)
+                    row(ix, &view, &actions, cx)
                 }),
             )
             .flex_1()

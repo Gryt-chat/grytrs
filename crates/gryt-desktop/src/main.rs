@@ -732,6 +732,8 @@ pub struct Shared {
     pub pretend_width: Option<i64>,
     /// The window's own width, written each frame.
     pub real_width: Option<i64>,
+    /// And its height, for a popover choosing between above and below.
+    pub real_height: f32,
     /// An admin's mute and deafen, which outrank your own.
     pub server_muted: bool,
     pub server_deafened: bool,
@@ -1141,6 +1143,7 @@ struct Client {
     /// against: the channel list's own scroller.
     channels: gpui::ScrollHandle,
     thread_scroll: gpui::ScrollHandle,
+    emoji_scroll: gpui::ScrollHandle,
     /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
     /// What `messages` has been told about, so the splice each frame is the
@@ -7535,6 +7538,7 @@ impl Client {
             };
             st.picking_for.is_some()
         };
+        self.emoji_scroll.set_offset(gpui::point(px(0.0), px(0.0)));
         let field = self.emoji_search.clone();
         field.update(cx, |f, cx| f.clear(window, cx));
         let handle = if open {
@@ -9148,6 +9152,7 @@ impl Render for Client {
             if st.real_width != Some(w) {
                 st.real_width = Some(w);
             }
+            st.real_height = f32::from(window.viewport_size().height);
         }
         self.tick();
 
@@ -9394,7 +9399,6 @@ impl Render for Client {
                             true,
                             &self.thread_scroll,
                             &self.actions,
-                            &self.emoji_search,
                             &self.composer,
                             cx,
                         ))
@@ -9408,6 +9412,7 @@ impl Render for Client {
             // from: at 320 it would wrap a name one character per line. After
             // the panes, because a later child paints over an earlier one and
             // a card drawn before the chat is a card the chat covers.
+            .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
             .children(member_card::card(&view, cx).map(|card| {
                 // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
@@ -11024,6 +11029,7 @@ fn main() {
                     doctor: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
                     channels: gpui::ScrollHandle::new(),
                     thread_scroll: gpui::ScrollHandle::new(),
+                    emoji_scroll: gpui::ScrollHandle::new(),
                     settings_scroll: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
