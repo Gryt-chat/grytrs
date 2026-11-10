@@ -2381,10 +2381,9 @@ impl Client {
                             println!("contact  unknown rule: {rule}");
                             return;
                         };
-                        let mut st = self.shared.lock().expect("ui state");
                         match kind {
-                            "messages" => st.contact_prefs.global.messages = rule,
-                            "calls" => st.contact_prefs.global.calls = rule,
+                            "messages" => self.set_contact_global(gryt_core::contact_prefs::Kind::Messages, rule),
+                            "calls" => self.set_contact_global(gryt_core::contact_prefs::Kind::Calls, rule),
                             other => println!("contact  unknown: {other}"),
                         }
                     }
@@ -2571,11 +2570,25 @@ impl Client {
                         None => println!("markread no sidebar item {what}"),
                     }
                 }
-                R::ListMenu(rest) => match rest.trim().strip_prefix('@').and_then(|xy| xy.split_once(',')) {
-                    Some((x, y)) => self.open_list_menu(gpui::point(px(x.parse().unwrap_or(120.0)), px(y.parse().unwrap_or(400.0)))),
-                    None if rest.trim() == "off" => self.close_list_menu(),
-                    None => self.open_list_menu(gpui::point(px(120.0), px(400.0))),
-                },
+                R::ListMenu(rest) => {
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    if words.first() == Some(&"off") {
+                        self.close_list_menu();
+                    } else {
+                        let at = words
+                            .iter()
+                            .find_map(|w| w.strip_prefix('@')?.split_once(','))
+                            .and_then(|(x, y)| Some(gpui::point(px(x.parse().ok()?), px(y.parse().ok()?))))
+                            .unwrap_or(gpui::point(px(120.0), px(400.0)));
+                        self.open_list_menu(at);
+                        sidebar_menu::open_slot(match words.last() {
+                            Some(&"notify") => sidebar_menu::NOTIFY,
+                            Some(&"messages") => sidebar_menu::MESSAGES,
+                            Some(&"calls") => sidebar_menu::CALLS,
+                            _ => 0,
+                        });
+                    }
+                }
                 R::Suppress(on) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
                     self.set_suppress_everyone(&host, on);
@@ -3095,7 +3108,12 @@ impl Client {
         if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
             return ix;
         }
-        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), ..Default::default() }));
+        // The global contact answer is one for every server, so a new one starts with it.
+        let contact_prefs = gryt_core::contact_prefs::Stored {
+            global: self.shared.lock().expect("ui state").contact_prefs.global,
+            servers: Default::default(),
+        };
+        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, ..Default::default() }));
         let (tx, rx) = unbounded_channel();
         spawn_session(
             host.clone(),
@@ -3110,6 +3128,7 @@ impl Client {
             tx.clone(),
         );
         self.servers.push(Server { host, shared, commands: tx });
+        push_contact_prefs(self.servers.last().expect("just pushed"));
         self.servers.len() - 1
     }
 
@@ -5908,6 +5927,29 @@ impl Client {
         self.shared.lock().expect("ui state").rail_menu = Some(rail_menu::Open { host: server.host.clone(), name, at });
     }
 
+    /// `setGlobalContactRule`, on every server's copy, then each server hears its own answer.
+    pub fn set_contact_global(&self, kind: gryt_core::contact_prefs::Kind, rule: gryt_core::contact_prefs::Rule) {
+        use gryt_core::contact_prefs::Kind;
+        for server in &self.servers {
+            {
+                let mut st = server.shared.lock().expect("ui state");
+                match kind {
+                    Kind::Messages => st.contact_prefs.global.messages = rule,
+                    Kind::Calls => st.contact_prefs.global.calls = rule,
+                }
+            }
+            push_contact_prefs(server);
+        }
+    }
+
+    /// `setServerContactRule`: `None` is Default.
+    pub fn set_contact_override(&self, host: &str, kind: gryt_core::contact_prefs::Kind, rule: Option<gryt_core::contact_prefs::Rule>) {
+        if let Some(server) = self.servers.iter().find(|s| s.host == host) {
+            gryt_core::contact_prefs::set_server_rule(&mut server.shared.lock().expect("ui state").contact_prefs, host, kind, rule);
+            push_contact_prefs(server);
+        }
+    }
+
     pub fn close_list_menu(&self) {
         sidebar_menu::close_sub();
         self.shared.lock().expect("ui state").list_menu = None;
@@ -8462,6 +8504,12 @@ fn sidebar(
         )
 }
 
+/// `useContactPrefsSync`: the answer resolved for this server. The session holds it for each join.
+fn push_contact_prefs(server: &Server) {
+    let prefs = gryt_core::contact_prefs::resolve(&server.shared.lock().expect("ui state").contact_prefs, &server.host);
+    let _ = server.commands.send(Command::SetContactPrefs(prefs));
+}
+
 /// `hiddenLine` in `ChannelList`: styled like the Hidden row over conversations, and
 /// pressing it shows them all again.
 fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gpui::AnyElement {
@@ -9711,7 +9759,15 @@ impl Render for Client {
             .children(sidebar_menu::menu(&view, cx))
             .children(server_menu::menu(&view, cx))
             .children(account_menu::menu(&view, cx))
-            .children(rail_menu::menu(&view, cx))
+            .children({
+                let contact = view
+                    .rail_menu
+                    .as_ref()
+                    .and_then(|o| self.servers.iter().find(|s| s.host == o.host))
+                    .map(|s| s.shared.lock().expect("ui state").contact_prefs.clone())
+                    .unwrap_or_default();
+                rail_menu::menu(&view, &contact, cx)
+            })
             .children(list_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
@@ -11110,6 +11166,7 @@ fn main() {
             tx.clone(),
         );
         servers.push(Server { host: host.clone(), shared, commands: tx });
+        push_contact_prefs(servers.last().expect("just pushed"));
     }
 
     // One socket, on the server the panes are showing. Switching servers

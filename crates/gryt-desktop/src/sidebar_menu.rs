@@ -26,14 +26,22 @@ use gryt_core::notification_prefs as np;
 use crate::{emoji, icons, theme as t, Client, Shared};
 
 /// Whether the Notifications submenu is out. Base UI opens it on hover.
-static SUB: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Which submenu is out, by slot: 0 none, then `NOTIFY`, `MESSAGES`, `CALLS`. Base UI opens one on hover.
+static SUB: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub const NOTIFY: u8 = 1;
+pub const MESSAGES: u8 = 2;
+pub const CALLS: u8 = 3;
 
 pub fn open_sub() {
-    SUB.store(true, std::sync::atomic::Ordering::Relaxed);
+    SUB.store(NOTIFY, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn open_slot(slot: u8) {
+    SUB.store(slot, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn close_sub() {
-    SUB.store(false, std::sync::atomic::Ordering::Relaxed);
+    SUB.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Which row was right-clicked, and what it is.
@@ -100,7 +108,7 @@ pub fn item_in(
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-            if *hovered && SUB.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if *hovered && SUB.swap(0, std::sync::atomic::Ordering::Relaxed) != 0 {
                 cx.notify();
             }
         }))
@@ -132,6 +140,11 @@ pub fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl 
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .child(crate::ui::lift(label))
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
+        .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+            if *hovered && SUB.swap(0, std::sync::atomic::Ordering::Relaxed) != 0 {
+                cx.notify();
+            }
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -179,7 +192,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         _ => None,
     };
     if let Some(level_scope) = level_scope {
-        items.push(level_menu(view, view.host.clone(), level_scope, None, Client::close_row_menu, cx));
+        items.push(level_menu(view, view.host.clone(), level_scope, None, cx));
     }
 
     // Under how loud it is in the real menu, because they are the same kind
@@ -293,9 +306,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 /// `NotificationLevelMenu`: "Notifications" with a caret, and beside it the
 /// four choices with the current one ticked.
-/// `icon` is the server menu's bell; `close` is whichever menu this sits in.
-pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
-    use std::sync::atomic::Ordering;
+/// `icon` is the server menu's bell. A choice leaves the menu open, as Base UI's radio items do.
+pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, cx: &mut Context<Client>) -> AnyElement {
     let p = crate::notify_prefs::prefs().clone();
     let own = p.own_level(&host, &scope);
     // What "Default" comes out as: a channel its folder or server, quietened
@@ -305,9 +317,77 @@ pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'
         _ => p.own_level(&host, &np::Scope::Server).unwrap_or_default(),
     };
     let overruled = np::global_overrules(p.global, own.unwrap_or(inherited));
-    let open = SUB.load(Ordering::Relaxed);
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if SUB.load(std::sync::atomic::Ordering::Relaxed) == NOTIFY {
+        for (n, (label, level)) in np::menu_choices(inherited).into_iter().enumerate() {
+            let (host, scope) = (host.clone(), scope.clone());
+            rows.push(radio_row(("notify-choice", n), label, own == level, move |_| {
+                crate::notify_prefs::prefs().set_level(&host, &scope, level);
+            }, cx));
+        }
+        if overruled {
+            rows.push(rule());
+            rows.push(group_label(np::menu_overruled(p.global)));
+        }
+    }
+    submenu("row-menu-notify", NOTIFY, icon, "Notifications", rows, cx)
+}
+
+/// `ContactPrivacyMenu`: who may message and call you, as this server's own answer or
+/// Default. `stored` is that server's, which for the rail may not be the one on screen.
+pub fn contact_menus(stored: &gryt_core::contact_prefs::Stored, host: &str, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::contact_prefs::{self as cp, Kind};
+    let open = SUB.load(std::sync::atomic::Ordering::Relaxed);
+    [(Kind::Messages, MESSAGES, "contact-messages"), (Kind::Calls, CALLS, "contact-calls")]
+        .into_iter()
+        .map(|(kind, slot, id)| {
+            let own = stored.servers.get(host).and_then(|o| if kind == Kind::Messages { o.messages } else { o.calls });
+            let mut rows = Vec::new();
+            if open == slot {
+                for (n, (label, rule)) in cp::menu_choices(stored, kind).into_iter().enumerate() {
+                    let h = host.to_string();
+                    rows.push(radio_row((id, n), label, own == rule, move |this| this.set_contact_override(&h, kind, rule), cx));
+                }
+            }
+            submenu(id, slot, None, cp::title(kind), rows, cx)
+        })
+        .collect()
+}
+
+/// A `RadioItem`: the label, and the 14px check at the end on the one picked.
+pub fn radio_row(id: impl Into<gpui::ElementId>, label: String, checked: bool, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .child(crate::ui::lift(label))
+        .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                on(this);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// A `SubmenuTrigger` and, while `slot` is out, its popup 2px right and level with it.
+/// `rows` is what the popup holds, built only while it's open.
+pub fn submenu(id: &'static str, slot: u8, icon: Option<&'static str>, label: &'static str, rows: Vec<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
+    use std::sync::atomic::Ordering;
+    let open = SUB.load(Ordering::Relaxed) == slot;
     let trigger = div()
-        .id("row-menu-notify")
+        .id(id)
         .flex()
         .items_center()
         .justify_between()
@@ -326,43 +406,17 @@ pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'
                 .items_center()
                 .gap_2()
                 .children(icon.map(|i| icons::icon(i, 16.0, t::TEXT)))
-                .child(crate::ui::lift("Notifications")),
+                .child(crate::ui::lift(label)),
         )
         .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
-        .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
-            if *hovered && !SUB.swap(true, Ordering::Relaxed) {
+        .on_hover(cx.listener(move |_, hovered: &bool, _, cx| {
+            if *hovered && SUB.swap(slot, Ordering::Relaxed) != slot {
                 cx.notify();
             }
         }));
     let mut wrap = div().relative().child(trigger);
     if open {
-        let rows = np::menu_choices(inherited).into_iter().enumerate().map(|(n, (label, level))| {
-            let (host, scope) = (host.clone(), scope.clone());
-            div()
-                .id(("notify-choice", n))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .rounded(px(t::RADIUS_MD))
-                .text_size(px(t::TEXT_SM))
-                .line_height(px(20.0))
-                .cursor_pointer()
-                .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                .child(crate::ui::lift(label))
-                .children((own == level).then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        crate::notify_prefs::prefs().set_level(&host, &scope, level);
-                        close(this);
-                        cx.notify();
-                    }),
-                )
-        });
-        let mut popup = div()
+        let popup = div()
             .absolute()
             .left_full()
             .top_0()
@@ -377,9 +431,6 @@ pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'
             .border_color(rgb(t::BORDER))
             .text_color(rgb(t::TEXT))
             .children(rows);
-        if overruled {
-            popup = popup.child(rule()).child(group_label(np::menu_overruled(p.global)));
-        }
         // Deferred, or the parent menu's border paints over it: GPUI draws a border after its children.
         wrap = wrap.child(gpui::deferred(popup));
     }
