@@ -3233,7 +3233,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 ))
                 .child(action(
                     "pins-panel",
-                    icons::PUSH_PIN_FILL,
+                    icons::PINNED_MESSAGES,
                     if view.panel == Panel::Pins { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     |this, _, _| this.open_panel(Panel::Pins),
                     cx,
