@@ -2599,6 +2599,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       input and a 15-second tick. It matches Gryt's own `watchAway` in
       `tests/away_fixtures.json`. The desktop doesn't watch focus or input
       yet, so it never sends `push:presence`.
+- [x] `lib/identityClaimOutcome.ts`, as `claim_outcome.rs`. It's what the
+      server did with a yes to moving this device's guest onto your
+      account: the toast for each `identityClaim` answer, and whether the
+      guest is gone. Only a join within 20 seconds of the click gets the
+      toast, since every rejoin reports the stored yes again. Gryt keeps
+      that in a module-level map, and here it's a `ClaimWaits` the caller
+      owns. The port has no claim flow yet, so nothing calls it.
+- [x] `utils/memberKeyWording.ts`, as `key_wording.rs`: "Same key since
+      yesterday", "for 12 days", or the date once it's past a month, and
+      the three sentences for a key change. The date is the local one, so
+      the caller passes its UTC offset. Both match Gryt's own code in
+      `tests/claim_outcome_fixtures.json`, including dates either side of
+      Oslo's summer time. Nothing calls it yet.
 - [x] `bannerCrop.ts`, as `banner_crop.rs`. It's the profile banner's crop:
       zoom over cover between 1 and 4, no edge of the picture pulled inside
       the frame, zooming about the cursor, and the source rectangle a 960 by
