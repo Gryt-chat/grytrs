@@ -275,6 +275,43 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .child(label.into())
 }
 
+/// `::-webkit-scrollbar`: 6px at the box's right edge, outside its padding, a thumb
+/// of `rgba(255, 255, 255, 0.1)` at 3px radius on a clear track.
+pub const SCROLLBAR: f32 = 6.0;
+
+/// Whether the content overflows, read from the last frame: the browser only
+/// draws a bar, and takes its 6px, when there's something to scroll.
+pub fn overflows(handle: &gpui::ScrollHandle) -> bool {
+    handle.max_offset().y > px(0.5)
+}
+
+/// The thumb, placed absolutely in a `relative` parent the scroller fills.
+pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
+    if !overflows(handle) {
+        return None;
+    }
+    let view = f32::from(handle.bounds().size.height);
+    let max = f32::from(handle.max_offset().y);
+    let content = view + max;
+    if view <= 0.0 || content <= 0.0 {
+        return None;
+    }
+    let thumb = (view * view / content).max(SCROLLBAR * 2.0);
+    let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, max);
+    let top = scrolled / max * (view - thumb);
+    Some(
+        div()
+            .absolute()
+            .top(px(top))
+            .right_0()
+            .w(px(SCROLLBAR))
+            .h(px(thumb))
+            .rounded(px(SCROLLBAR / 2.0))
+            .bg(rgba(0xffffff1a))
+            .into_any_element(),
+    )
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::RADIUS_SURFACE))
