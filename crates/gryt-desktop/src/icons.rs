@@ -28,6 +28,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrows-left-right-fill.svg", include_bytes!("../assets/icons/arrows-left-right-fill.svg")),
     ("icons/arrows-out-simple-bold.svg", include_bytes!("../assets/icons/arrows-out-simple-bold.svg")),
     ("icons/at-bold.svg", include_bytes!("../assets/icons/at-bold.svg")),
+    ("icons/bell-fill.svg", include_bytes!("../assets/icons/bell-fill.svg")),
     ("icons/bell-simple-fill.svg", include_bytes!("../assets/icons/bell-simple-fill.svg")),
     ("icons/boot-fill.svg", include_bytes!("../assets/icons/boot-fill.svg")),
     ("icons/broadcast-fill.svg", include_bytes!("../assets/icons/broadcast-fill.svg")),
@@ -49,6 +50,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/gauge-fill.svg", include_bytes!("../assets/icons/gauge-fill.svg")),
     ("icons/pinned-messages.svg", include_bytes!("../assets/icons/pinned-messages.svg")),
     ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
+    ("icons/checks-bold.svg", include_bytes!("../assets/icons/checks-bold.svg")),
     ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/check-regular.svg", include_bytes!("../assets/icons/check-regular.svg")),
     ("icons/circle-notch-bold.svg", include_bytes!("../assets/icons/circle-notch-bold.svg")),
@@ -188,6 +190,7 @@ pub const ARROWS_IN_SIMPLE_BOLD: &str = "icons/arrows-in-simple-bold.svg";
 pub const ARROWS_LEFT_RIGHT_FILL: &str = "icons/arrows-left-right-fill.svg";
 pub const ARROWS_OUT_SIMPLE_BOLD: &str = "icons/arrows-out-simple-bold.svg";
 pub const AT_BOLD: &str = "icons/at-bold.svg";
+pub const BELL_FILL: &str = "icons/bell-fill.svg";
 pub const BELL_SIMPLE_FILL: &str = "icons/bell-simple-fill.svg";
 pub const BOOT_FILL: &str = "icons/boot-fill.svg";
 pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
@@ -210,6 +213,7 @@ pub const GAUGE_FILL: &str = "icons/gauge-fill.svg";
 /// The header's pinned-messages button: a pin over lines, two paths in one 16px glyph.
 pub const PINNED_MESSAGES: &str = "icons/pinned-messages.svg";
 pub const CHECK_BOLD: &str = "icons/check-bold.svg";
+pub const CHECKS_BOLD: &str = "icons/checks-bold.svg";
 pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CHECK_REGULAR: &str = "icons/check-regular.svg";
 pub const CIRCLE_NOTCH_BOLD: &str = "icons/circle-notch-bold.svg";

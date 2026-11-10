@@ -35,6 +35,7 @@ pub enum Request {
     Emote(String),
     Fold(String),
     RowMenu(String),
+    ServerMenu(String),
     MarkRead(String),
     Fake(String),
     Alone(String),
@@ -510,6 +511,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "fold" => send(Request::Fold(rest.trim().into())),
         // rowmenu <sidebar item id>: the right-click menu on that row
         "rowmenu" => send(Request::RowMenu(rest.trim().into())),
+        // servermenu [notify] | servermenu off: the menu under the server name
+        "servermenu" => send(Request::ServerMenu(rest.trim().into())),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
         // fake <n> [muted]: dev voice participants, as ?fake=n does there

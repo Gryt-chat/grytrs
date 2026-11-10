@@ -57,6 +57,21 @@ fn item(
     on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    item_in(id, None, label, colour, enabled, Client::close_row_menu, on, cx)
+}
+
+/// A `Menu.Item`, in whichever menu `close` shuts, with a 16px icon when given.
+#[allow(clippy::too_many_arguments)]
+pub fn item_in(
+    id: &'static str,
+    icon: Option<&'static str>,
+    label: String,
+    colour: u32,
+    enabled: bool,
+    close: fn(&Client),
+    on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
     let row = div()
         .flex()
         .items_center()
@@ -67,6 +82,7 @@ fn item(
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
         .text_color(rgb(colour))
+        .children(icon.map(|i| icons::icon(i, 16.0, colour)))
         .child(crate::ui::lift(label));
     if !enabled {
         // `data-disabled:cursor-not-allowed data-disabled:opacity-50`. Drawn
@@ -86,14 +102,14 @@ fn item(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
                 on(this, window, cx);
-                this.close_row_menu();
+                close(this);
                 cx.notify();
             }),
         )
         .into_any_element()
 }
 
-fn rule() -> AnyElement {
+pub fn rule() -> AnyElement {
     div().my_1().h(px(1.0)).bg(rgb(t::BORDER)).into_any_element()
 }
 
@@ -130,7 +146,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         _ => None,
     };
     if let Some(level_scope) = level_scope {
-        items.push(level_menu(view, level_scope, cx));
+        items.push(level_menu(view, level_scope, None, Client::close_row_menu, cx));
     }
 
     // Under how loud it is in the real menu, because they are the same kind
@@ -244,7 +260,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
 /// `NotificationLevelMenu`: "Notifications" with a caret, and beside it the
 /// four choices with the current one ticked.
-fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyElement {
+/// `icon` is the server menu's bell; `close` is whichever menu this sits in.
+pub fn level_menu(view: &Shared, scope: np::Scope, icon: Option<&'static str>, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let p = crate::notify_prefs::prefs().clone();
     let host = view.host.clone();
@@ -271,7 +288,14 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::SURFACE_RAISED)))
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-        .child(crate::ui::lift("Notifications"))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(icon.map(|i| icons::icon(i, 16.0, t::TEXT)))
+                .child(crate::ui::lift("Notifications")),
+        )
         .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
         .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
             if *hovered && !SUB.swap(true, Ordering::Relaxed) {
@@ -301,7 +325,7 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         crate::notify_prefs::prefs().set_level(&host, &scope, level);
-                        this.close_row_menu();
+                        close(this);
                         cx.notify();
                     }),
                 )

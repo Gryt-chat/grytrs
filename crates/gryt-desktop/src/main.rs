@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod tile_picker;
+mod server_menu;
 mod smiley_prefs;
 mod developer;
 mod profile;
@@ -447,6 +448,8 @@ pub struct Shared {
     /// field rather than `menu`'s, because the two draw different items and a
     /// right-click in the sidebar must not reopen a message's menu.
     pub row_menu: Option<sidebar_menu::Open>,
+    /// `ServerHeader`'s menu, under the server name.
+    pub server_menu: bool,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
     /// `userVolumes`: how loud each person is, 0 to 200, by member id.
@@ -2559,6 +2562,16 @@ impl Client {
                         None => println!("markread no sidebar item {what}"),
                     }
                 }
+                R::ServerMenu(rest) => match rest.trim() {
+                    "off" => self.close_server_menu(),
+                    which => {
+                        self.close_row_menu();
+                        if which == "notify" {
+                            sidebar_menu::open_sub();
+                        }
+                        self.shared.lock().expect("ui state").server_menu = true;
+                    }
+                },
                 R::RowMenu(id) => {
                     // `rowmenu <id> notify` opens the Notifications submenu
                     // too, which a pointer does by hovering. `@x,y` stands in for the pointer.
@@ -3281,6 +3294,7 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.menu = None;
         st.user_menu = None;
+        st.server_menu = false;
         st.row_menu = Some(open);
     }
 
@@ -5827,6 +5841,19 @@ impl Client {
         }
     }
 
+    pub fn close_server_menu(&self) {
+        sidebar_menu::close_sub();
+        self.shared.lock().expect("ui state").server_menu = false;
+    }
+
+    /// `copyHost` in `ServerHeader`.
+    pub fn copy_server_address(&self, cx: &mut Context<Self>) {
+        let host = self.shared.lock().expect("ui state").host.clone();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(host));
+        let mut st = self.shared.lock().expect("ui state");
+        toasts::push(&mut st, toasts::line("server-address", "Server address copied", toasts::Tone::Good, now_ms()));
+    }
+
     pub fn close_row_menu(&self) {
         sidebar_menu::close_sub();
         let mut st = self.shared.lock().expect("ui state");
@@ -8208,12 +8235,34 @@ fn sidebar(
                 .flex_col()
                 .child(
                     // The header button's `py-1` around a 24px line: 32px, measured on Gryt.
+                    // `-mx-2 px-2` on `w-full`: the hover reaches 8px left, and stops 8px short on the right.
                     div()
+                        .id(server_menu::TRIGGER)
+                        .relative()
                         .flex()
                         .w_full()
+                        .ml(px(-8.0))
+                        .px_2()
                         .items_center()
                         .gap_2()
                         .py(px(4.0))
+                        .rounded(px(8.0))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
+                        .child(probe::probe(server_menu::TRIGGER))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                let open = !this.shared.lock().expect("ui state").server_menu;
+                                this.close_row_menu();
+                                if open {
+                                    this.shared.lock().expect("ui state").server_menu = true;
+                                } else {
+                                    this.close_server_menu();
+                                }
+                                cx.notify();
+                            }),
+                        )
                         .child(
                             div()
                                 .flex()
@@ -9471,6 +9520,7 @@ impl Render for Client {
             .children(call_capsule::card(&view, cx))
             .children(device_switch::dialog(&view, cx))
             .children(sidebar_menu::menu(&view, cx))
+            .children(server_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))
