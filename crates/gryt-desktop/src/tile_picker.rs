@@ -159,10 +159,10 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `VoiceSettings`, the tile layout. eSports mode, the AFK timeout and the
-/// connect sounds need the engine knobs, idle tracking and sound playback the
-/// port doesn't have yet.
-pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+/// `VoiceSettings`: eSports mode and the tile layout. The AFK timeout and the
+/// connect sounds need idle tracking and sound playback the port doesn't have yet.
+pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
+    let esports = c.esports_mode;
     // Fill the view places two people itself, so this is only for the grids.
     let two = (view.tile_layout != TileLayout::Bento).then(|| {
         group(
@@ -176,7 +176,21 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(div().child("Voice"))
+        .child(crate::user_settings::plain_heading("Voice"))
+        // The same switch the Audio page's eSports preset sets.
+        .child(crate::user_settings::toggle_with(
+            "esports-mode",
+            "eSports mode",
+            "Lowest possible latency. Disables all audio processing, enables push-to-talk, caps bitrate at 128kbps (studio quality), and optimizes Opus packetization (10ms frames).",
+            esports,
+            esports.then_some("Active \u{2014} RNNoise off, noise gate bypassed, PTT enabled, 128kbps cap, ptime=10ms"),
+            |c, on| {
+                c.esports_mode = on;
+                c.apply_audio();
+            },
+            cx,
+        ))
+        .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(group(
             "Tile layout",
             "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",

@@ -2728,6 +2728,12 @@ Still open from that pass:
   Gryt's do. A `flex` wrapper around each made them hug their buttons. The
   rows were already within 1px. The page went from 5.68% different to
   5.12%.
+- [x] Voice & video › Voice opens with Gryt's eSports mode switch and its
+  status line. It's the same state the Audio page's eSports preset sets, so
+  turning it on there or here does the same thing. The block lands within
+  1px of Gryt's. The AFK timeout and the connect and disconnect sounds
+  between it and Tile layout aren't here yet. The port has no idle
+  tracking and no sound playback.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
