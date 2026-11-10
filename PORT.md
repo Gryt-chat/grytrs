@@ -2808,6 +2808,18 @@ Still open from that pass:
   sidebar spacer used to shrink to nothing once the list overflowed, so the
   rows under it sat 48px high. It's `flex_none` now. `gq hidemuted on|off`
   and `gq sidebar scroll <px>` drive it.
+- [x] A right-click on the channel list itself, between or under the rows,
+  opens Gryt's menu for the whole server. It has This server, the
+  Notifications submenu, Hide muted channels and Suppress @everyone and
+  @here. With `manage_channels` it adds Add channel and Add folder, then
+  Add separator and Add spacer. A separator or spacer goes after the last
+  item as stored. Core's `palette_position` does that, ported from Gryt's
+  `getInsertPosition`. A spacer starts at 16px. It opens 2px off the
+  pointer and lands within 1px of Gryt's. It's 1px wider. The Who can send
+  me messages and Who can call me submenus aren't here yet. A right-click
+  on a row stops there now, so the row's own menu still opens. That part is
+  checked in code only, since the port takes no real pointer from a script.
+  `gq listmenu [@x,y]` opens it.
 - [ ] With GPUI in the build, serde_json has `preserve_order` on. The theme
   editor's JSON and code then come out in the order the Rust builds them.
   Core on its own sorts them, and that's what matches Gryt. Core's theme
