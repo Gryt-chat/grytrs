@@ -1,8 +1,7 @@
 //! The right-click menu on a server in the rail, from `sidebar.tsx`. Base UI's
 //! context menu opens 2px off the pointer and stays 8px inside the window.
 //!
-//! Missing, because the port can't back them yet: the contact privacy
-//! submenus, "I've used this
+//! Missing, because the port can't back them yet: "I've used this
 //! server before" and Merge. Settings, invites and Doctor act on the server on
 //! screen, so for another server they switch to it first.
 
@@ -19,7 +18,8 @@ pub struct Open {
     pub at: Point<Pixels>,
 }
 
-pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+/// `contact` is that server's own contact answers, read off its state by the caller.
+pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, cx: &mut Context<Client>) -> Option<AnyElement> {
     let open = view.rail_menu.clone()?;
     let close: fn(&Client) = Client::close_rail_menu;
     let here = open.host == view.host;
@@ -37,7 +37,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     items.push(rule());
 
-    items.push(level_menu(view, host.clone(), np::Scope::Server, None, close, cx));
+    items.push(level_menu(view, host.clone(), np::Scope::Server, None, cx));
     let h = host.clone();
     items.push(check_item("rail-menu-hide-muted", "Hide muted channels", crate::notify_prefs::hide_muted(&host), move |_, on| crate::notify_prefs::set_hide_muted(&h, on), cx));
     let h = host.clone();
@@ -49,6 +49,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         0
     };
     items.push(item_in("rail-menu-read", None, "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
+    items.push(rule());
+    items.extend(crate::sidebar_menu::contact_menus(contact, &host, cx));
     items.push(rule());
 
     let h = host.clone();

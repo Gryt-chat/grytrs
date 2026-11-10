@@ -391,11 +391,8 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        let mut st = this.shared.lock().expect("ui state");
-                        match kind {
-                            "messages" => st.contact_prefs.global.messages = rule,
-                            _ => st.contact_prefs.global.calls = rule,
-                        }
+                        let kind = if kind == "messages" { gryt_core::contact_prefs::Kind::Messages } else { gryt_core::contact_prefs::Kind::Calls };
+                        this.set_contact_global(kind, rule);
                         cx.notify();
                     }),
                 )

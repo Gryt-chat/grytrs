@@ -116,6 +116,8 @@ pub mod events {
     pub const DM_GROUP_ADD: &str = "dm:group:add";
     pub const DM_GROUP_LEAVE: &str = "dm:group:leave";
     pub const FRIEND_LIST: &str = "friend:list";
+    /// `useContactPrefsSync`: who may message and ring you, resolved for this server.
+    pub const CONTACT_PREFS_SET: &str = "contact:prefs:set";
     pub const FRIEND_REQUEST: &str = "friend:request";
     pub const FRIEND_ACCEPT: &str = "friend:accept";
     pub const FRIEND_DECLINE: &str = "friend:decline";
