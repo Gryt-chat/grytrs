@@ -220,7 +220,7 @@ pub fn new_folder(
                 .mt_1()
                 .child(
                     ui::button("folder-cancel", Tone::Neutral, Size::Small)
-                        .child("Cancel")
+                        .child(crate::ui::lift("Cancel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -232,7 +232,7 @@ pub fn new_folder(
                 .child(
                     ui::button("folder-go", Tone::Primary, Size::Small)
                         .when(!ready, |d| d.opacity(0.4))
-                        .child("Create folder")
+                        .child(crate::ui::lift("Create folder"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {

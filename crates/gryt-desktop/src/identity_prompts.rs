@@ -219,7 +219,7 @@ fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div
                     ui::button("words-copy", ui::Tone::Neutral, ui::Size::Small)
                         .gap(px(6.0))
                         .child(icons::icon(icons::COPY_SIMPLE_REGULAR, 16.0, t::TEXT))
-                        .child("Copy")
+                        .child(crate::ui::lift("Copy"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {

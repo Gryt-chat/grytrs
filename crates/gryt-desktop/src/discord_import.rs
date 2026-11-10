@@ -164,7 +164,7 @@ fn button(
 ) -> AnyElement {
     ui::button(id, tone, ui::Size::Small)
         .when(!enabled, |d| d.opacity(0.4))
-        .child(label.into())
+        .child(crate::ui::lift(label.into()))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {

@@ -191,7 +191,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
                         .gap_2()
                         .child(
                             ui::button(("embed-load", n as u64), Tone::Neutral, Size::Small)
-                                .child("Load")
+                                .child(crate::ui::lift("Load"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
@@ -259,7 +259,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .gap_3()
                 .child(
                     ui::button("embed-keep", Tone::Neutral, Size::Small)
-                        .child("Cancel")
+                        .child(crate::ui::lift("Cancel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -270,7 +270,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 )
                 .child(
                     ui::button("embed-remove", Tone::Danger, Size::Small)
-                        .child("Remove")
+                        .child(crate::ui::lift("Remove"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {

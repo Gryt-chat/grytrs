@@ -95,7 +95,7 @@ fn list(
                 .flex_none()
                 .gap_1()
                 .child(icons::icon(icons::PLUS_BOLD, 12.0, t::TEXT))
-                .child("New role")
+                .child(crate::ui::lift("New role"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {

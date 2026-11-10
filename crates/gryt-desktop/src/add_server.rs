@@ -511,7 +511,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     body = body.child(
         div().flex().flex_wrap().justify_end().child(
             ui::button("add-server-join", tone, ui::Size::Medium)
-                .child(label)
+                .child(crate::ui::lift(label))
                 .when(disabled, |b| b.opacity(0.5))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     press_join(this, cx);

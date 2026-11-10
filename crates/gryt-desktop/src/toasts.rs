@@ -162,7 +162,7 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
                     ui::Size::XSmall,
                 )
                 .flex_none()
-                .child(label)
+                .child(crate::ui::lift(label))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -293,7 +293,7 @@ fn one(toast: &Toast, cx: &mut Context<Client>) -> AnyElement {
                     ui::Size::XSmall,
                 )
                 .flex_none()
-                .child(label)
+                .child(crate::ui::lift(label))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {

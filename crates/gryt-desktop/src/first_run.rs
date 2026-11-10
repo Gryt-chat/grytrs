@@ -141,7 +141,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             ui::button("welcome-tour", ui::Tone::Primary, ui::Size::Medium)
                 .gap_2()
                 .child(icons::icon(icons::SIGNPOST_REGULAR, 18.0, t::ON_ACCENT))
-                .child(fr::SHOW_ME)
+                .child(crate::ui::lift(fr::SHOW_ME))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                     close(this);
                     let size = window.viewport_size();

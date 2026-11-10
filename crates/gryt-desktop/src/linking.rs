@@ -318,7 +318,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 )
             });
             let approve = ui::button("approve-yes", ui::Tone::Primary, ui::Size::Small)
-                .child(p::approve_button(seconds))
+                .child(crate::ui::lift(p::approve_button(seconds)))
                 .when(seconds == 0, |b| b.opacity(0.5))
                 .on_mouse_down(
                     MouseButton::Left,

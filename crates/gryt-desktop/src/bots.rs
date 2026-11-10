@@ -174,7 +174,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                         .child(
                             ui::button("bot-token-ok", ui::Tone::Ghost, ui::Size::XSmall)
                                 .flex_none()
-                                .child(b::TOKEN_DISMISS)
+                                .child(crate::ui::lift(b::TOKEN_DISMISS))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
@@ -431,7 +431,7 @@ fn register(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let mut button = ui::button("bot-create", ui::Tone::Primary, ui::Size::Small)
         .flex_none()
-        .child(b::CREATE);
+        .child(crate::ui::lift(b::CREATE));
     if ready {
         button = button.on_mouse_down(
             MouseButton::Left,

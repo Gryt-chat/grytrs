@@ -208,7 +208,7 @@ pub fn pane(
         head = head.child(
             ui::button("emoji-delete-all", Tone::Neutral, Size::XSmall)
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::TEXT))
-                .child("Delete all")
+                .child(crate::ui::lift("Delete all"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -303,7 +303,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_3()
                 .child(
                     ui::button("emoji-confirm-no", Tone::Neutral, Size::Small)
-                        .child("Cancel")
+                        .child(crate::ui::lift("Cancel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -314,7 +314,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 )
                 .child(
                     ui::button("emoji-confirm-yes", Tone::Danger, Size::Small)
-                        .child(label)
+                        .child(crate::ui::lift(label))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {

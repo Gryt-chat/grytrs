@@ -144,6 +144,10 @@ pub const fn space(steps: f32) -> f32 {
     steps * 4.0
 }
 
+/// Half Atkinson's typo line gap (150/1000). DirectWrite puts the gap above the baseline
+/// and Chrome leaves it out, so GPUI's text sits this much lower. `ui::lift` takes it back.
+pub const TEXT_LIFT_EM: f32 = 0.075;
+
 /// `text-xs` upwards, which is what the components are written in.
 pub const TEXT_XS: f32 = 12.0;
 pub const TEXT_SM: f32 = 14.0;

@@ -65,7 +65,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(div().text_size(px(16.0)).text_color(rgb(t::MUTED)).child(error))
                     .child(
                         ui::button("reports-retry", ui::Tone::Neutral, ui::Size::Small)
-                            .child(rp::TRY_AGAIN)
+                            .child(crate::ui::lift(rp::TRY_AGAIN))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {

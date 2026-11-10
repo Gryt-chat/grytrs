@@ -105,7 +105,7 @@ pub fn dialog(
                             .mt_4()
                             .child(
                                 ui::button("report-user-no", ui::Tone::Neutral, ui::Size::Small)
-                                    .child("Cancel")
+                                    .child(crate::ui::lift("Cancel"))
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(|this, _, window, cx| {
@@ -117,7 +117,7 @@ pub fn dialog(
                             .child(
                                 ui::button("report-user-yes", ui::Tone::Primary, ui::Size::Small)
                                     .when(!can_submit, |d| d.opacity(0.4))
-                                    .child(ru::CONFIRM)
+                                    .child(crate::ui::lift(ru::CONFIRM))
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _, window, cx| {

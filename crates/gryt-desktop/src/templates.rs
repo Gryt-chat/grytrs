@@ -153,7 +153,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
     let empty = name.is_empty();
 
     let mut save = ui::button("tpl-save", ui::Tone::Primary, ui::Size::Small)
-        .child(tp::button_label(saving, is_new));
+        .child(crate::ui::lift(tp::button_label(saving, is_new)));
     save = if saving {
         save.opacity(0.5)
     } else {
@@ -221,7 +221,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
                 .child(save)
                 .child(
                     ui::button("tpl-cancel", ui::Tone::Primary, ui::Size::Small)
-                        .child(tp::CANCEL)
+                        .child(crate::ui::lift(tp::CANCEL))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {

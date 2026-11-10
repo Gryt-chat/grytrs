@@ -84,7 +84,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     ui::button("roles-refresh", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
-                        .child(sr::REFRESH)
+                        .child(crate::ui::lift(sr::REFRESH))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
