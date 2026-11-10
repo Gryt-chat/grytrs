@@ -2774,6 +2774,20 @@ Still open from that pass:
   isn't there. Gryt shows the account items once Keycloak answers. The port
   has no Keycloak session, so it looks like Gryt before that answer.
   `gq accountmenu [off]` opens it.
+- [x] A right-click on a server in the rail opens Gryt's menu for it. It
+  has the server's name, Invite to server, Copy invite link on an open
+  server, the server's Notifications submenu and Mark as read. Then Server
+  settings, Doctor, Remove from sidebar and Leave server, with Copy server
+  address last. It opens 2px off the pointer, as Gryt's does, and the rows
+  it shares with Gryt's land within 1px. Settings, invites and Doctor work
+  on the server on screen, so for another server they switch to it first.
+  Gryt opens that server's settings without switching. Mark as read only
+  works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
+- [ ] The rail menu is still missing Hide muted channels, Suppress
+  @everyone and @here, the Who can send me messages and Who can call me
+  submenus, "I've used this server before" and Merge. Without them it's
+  176px wide where Gryt's is 239px. Hide muted channels needs
+  `hiddenMutedRows` in Core first.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
