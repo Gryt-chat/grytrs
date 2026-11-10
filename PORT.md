@@ -2579,7 +2579,11 @@ which made everything look 8px out.
 
 Still open from that pass:
 
-- [ ] The voice channel row has none of Gryt's badges after its name.
+- [x] The voice channel row draws Gryt's badges after its name: a gamepad
+  for eSports mode, a keyboard for push to talk, a "RAW" tag with noise
+  suppression off, and a gauge for a bitrate cap. The SVGs came off Gryt's
+  own DOM. The name truncates, and every row keeps Gryt's empty unread slot,
+  which takes a gap. The row's ink now covers x 100 to 235, as Gryt's does.
 - [x] A message with a thread says how many replies it has. `useThreads`'
   summaries are in Core as `thread_summaries.rs`, filled from each
   `chat:history` page and merged from `thread:created`, `thread:updated` and
@@ -2598,7 +2602,10 @@ Still open from that pass:
 - [ ] A self-mention pill has square corners. GPUI draws a text highlight's
   background as a plain rectangle, where Gryt's has an 8px radius.
 - [ ] Rows in the message list sit about 10px lower than Gryt's above the
-  last one.
+  last one. Text with no line height of its own takes GPUI's 1.618, where
+  Gryt sets 1.5 at the root and 16px or 20px on its small text. Setting 1.5
+  at the port's root made the rows shorter than Gryt's, so each element
+  needs its own line height.
 - [ ] The hover toolbar shows wherever the real pointer is over the port's
   window, so a capture can carry it.
 

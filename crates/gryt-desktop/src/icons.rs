@@ -42,6 +42,9 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/chat-teardrop-dots-fill.svg", include_bytes!("../assets/icons/chat-teardrop-dots-fill.svg")),
     ("icons/chat-teardrop-text-fill.svg", include_bytes!("../assets/icons/chat-teardrop-text-fill.svg")),
     ("icons/chats-teardrop-fill.svg", include_bytes!("../assets/icons/chats-teardrop-fill.svg")),
+    ("icons/game-controller-fill.svg", include_bytes!("../assets/icons/game-controller-fill.svg")),
+    ("icons/keyboard-fill.svg", include_bytes!("../assets/icons/keyboard-fill.svg")),
+    ("icons/gauge-fill.svg", include_bytes!("../assets/icons/gauge-fill.svg")),
     ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
     ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/check-regular.svg", include_bytes!("../assets/icons/check-regular.svg")),
@@ -195,6 +198,9 @@ pub const CHART_BAR_FILL: &str = "icons/chart-bar-fill.svg";
 pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";
 pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
+pub const GAME_CONTROLLER_FILL: &str = "icons/game-controller-fill.svg";
+pub const KEYBOARD_FILL: &str = "icons/keyboard-fill.svg";
+pub const GAUGE_FILL: &str = "icons/gauge-fill.svg";
 pub const CHECK_BOLD: &str = "icons/check-bold.svg";
 pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CHECK_REGULAR: &str = "icons/check-regular.svg";
