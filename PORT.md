@@ -742,9 +742,18 @@ here, ahead of everything else, against the TSX.
       server's on screen, its first text channel opens, as `useServerState`
       does. A hang-up from one server doesn't end a call on another. That's
       Core's `server_disconnect_is_ours`, which was ported a while back and
-      never called. `server:kicked` and `server:session:replaced` raise the
-      same hang-up in Gryt, and the port doesn't handle either yet. Built
-      and tested, not run yet.
+      never called. `server:kicked` and `server:session:replaced` end the
+      call the same way now. A kick drops every token and shows Gryt's
+      toast, "<server>: <reason>" or "You were removed from <server>." Then
+      the server leaves the rail, as `removeServers` has it. Its session
+      stops, and its rows leave the Messages column and the friends list.
+      Its signed-out mark is cleared too. A call on a removed server ends.
+      That's Core's `should_end_on_server_gone`, which nothing called
+      either. With no server left the window shows an empty state, since
+      Gryt's screen for that isn't ported. A replaced session drops both
+      tokens and shows the server's message, or "You signed in from another
+      device or tab.", for eight seconds. Gryt's toast has an arrows icon,
+      and the port's toasts can't carry one. Built and tested, not run yet.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.

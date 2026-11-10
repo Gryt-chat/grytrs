@@ -404,6 +404,15 @@ async fn main() {
             println!("token    invalid, joining again in 2s");
             true
         }
+        Event::Kicked { reason, ban } => {
+            println!("server   {}: {}", if ban { "banned" } else { "kicked" }, reason.as_deref().unwrap_or("-"));
+            true
+        }
+        Event::SessionReplaced(toast) => {
+            println!("session  replaced: {toast}");
+            true
+        }
+        Event::Closed => false,
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");
             true
