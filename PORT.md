@@ -96,7 +96,17 @@ here, ahead of everything else, against the TSX.
       A contact refusal shows the server's words. Anything else shows the
       server's message or "Something went wrong. Try again in a moment."
       Gryt's retry queue has nothing to do here, since the port doesn't send
-      optimistically. The rate limit's hold on history fetches isn't ported.
+      optimistically. Gryt's message cache is in now, and the rate limit's
+      hold on fetches with it. Each server keeps a copy of every channel it
+      has shown or heard from. Core's `message_cache.rs` decides whether to
+      fetch, as Gryt's `shouldFetchHistory` does. A channel opened again
+      within two minutes shows its copy and isn't fetched. A rate limit
+      holds the fetch until it runs out. New messages, history pages, edits,
+      reactions, polls, pins, attachments, deletes, merges and purges reach
+      the closed channels' copies too, as `chatEventHandlers` and `useChat`
+      do. 464 rows from Gryt's own function match. Run on server A: four
+      opens between two channels inside two minutes showed 12 and 26
+      messages, and the server saw no fetch.
       The composer locks now, as `ChatView`'s `editorDisabled` has it, in
       Core's `chat_view.rs`. Offline, muted, or without permission to read
       or post, it goes to half opacity, takes no typing or clicks and shows
