@@ -298,13 +298,25 @@ pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into
 /// `ToggleSetting`: the group, then "Enable {title}" on the left and the
 /// switch on the right.
 pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'static str, on: bool, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
+    toggle_with(id, title, description, on, None, flip, cx)
+}
+
+/// `ToggleSetting` with its `statusText`, the line under "Enable …".
+pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'static str, on: bool, status: Option<&'static str>, flip: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     group(title, description).child(
         div()
             .flex()
             .items_center()
             .justify_between()
-            .h(px(24.0))
-            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
+            .min_h(px(24.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
+                    .children(status.map(|s| div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(s)))),
+            )
             .child(ui::switch(id, on).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {

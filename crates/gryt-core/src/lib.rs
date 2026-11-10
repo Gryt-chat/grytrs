@@ -135,6 +135,7 @@ pub mod voice_call;
 pub mod voice_grip;
 pub mod voice_lifecycle;
 pub mod voice_order;
+pub mod voice_effects;
 pub mod voice_preset;
 pub mod webhooks;
 pub mod whats_new;
