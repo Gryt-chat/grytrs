@@ -45,6 +45,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/game-controller-fill.svg", include_bytes!("../assets/icons/game-controller-fill.svg")),
     ("icons/keyboard-fill.svg", include_bytes!("../assets/icons/keyboard-fill.svg")),
     ("icons/gauge-fill.svg", include_bytes!("../assets/icons/gauge-fill.svg")),
+    ("icons/pinned-messages.svg", include_bytes!("../assets/icons/pinned-messages.svg")),
     ("icons/check-bold.svg", include_bytes!("../assets/icons/check-bold.svg")),
     ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/check-regular.svg", include_bytes!("../assets/icons/check-regular.svg")),
@@ -201,6 +202,8 @@ pub const CHATS_TEARDROP_FILL: &str = "icons/chats-teardrop-fill.svg";
 pub const GAME_CONTROLLER_FILL: &str = "icons/game-controller-fill.svg";
 pub const KEYBOARD_FILL: &str = "icons/keyboard-fill.svg";
 pub const GAUGE_FILL: &str = "icons/gauge-fill.svg";
+/// The header's pinned-messages button: a pin over lines, two paths in one 16px glyph.
+pub const PINNED_MESSAGES: &str = "icons/pinned-messages.svg";
 pub const CHECK_BOLD: &str = "icons/check-bold.svg";
 pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CHECK_REGULAR: &str = "icons/check-regular.svg";
