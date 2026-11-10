@@ -2478,6 +2478,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server: `general` carries 14 answers, and the snapshot's `mayHere`
       reads them. The client's other permission checks stay server-wide,
       since none of them is one of the fourteen.
+- [x] the voice tile's colour, `tileColor.ts` and the colour half of
+      `speakingIndicator.ts`, as `tile_tint.rs`. A tile takes the designed
+      owl's colour first, then the avatar's, then the owl the id would get,
+      then a hue hashed from the id. The avatar's colour is banded, and its
+      lightness is capped so white text keeps 4.5:1. It matches Gryt's own
+      functions for 305 members in `tests/tile_tint_fixtures.jsonl`, hues
+      and the gradient's CSS included. `TILE_HUES` is in it too, which the
+      voice view's comments said was missing.
+- [ ] The desktop's voice tiles, badges and speaking halo don't use
+      `tile_tint` yet. They still take one of six theme colours. Switching
+      them needs a look side by side with Gryt.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
