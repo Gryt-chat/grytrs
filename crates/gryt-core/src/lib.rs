@@ -59,6 +59,7 @@ pub mod identity_prompts;
 pub mod add_server;
 pub mod addons;
 pub mod invite_dialog;
+pub mod thread_summaries;
 pub mod md_blocks;
 pub mod md_image;
 pub mod message_cache;

@@ -866,6 +866,8 @@ pub struct Shared {
     /// `messageCache` for every channel but the open one, whose list is `messages`.
     pub cache: std::collections::HashMap<String, Vec<Message>>,
     pub cache_meta: std::collections::HashMap<String, gryt_core::message_cache::Meta>,
+    /// `useThreads`' summaries for this server, by root message.
+    pub thread_summaries: gryt_core::thread_summaries::Summaries,
     /// Every message deleted this run, so a late page can't bring one back.
     pub deleted_ids: std::collections::HashSet<String>,
     /// A fetch with `before` prepends instead of replacing, and a short answer
@@ -974,14 +976,16 @@ impl Shared {
 
     /// One name, two names, then a count. Past three the names stop being
     /// information and start being noise.
+    /// `buildLabel`: a name somebody else here also uses gets its `#2`.
     pub fn typing_line(&self) -> Option<String> {
+        let name = |(id, nickname): &(String, String)| match self.members.iter().find(|m| &m.id == id).and_then(|m| m.tag.as_deref()) {
+            Some(tag) => format!("{nickname} {tag}"),
+            None => nickname.clone(),
+        };
         match self.typing.len() {
             0 => None,
-            1 => Some(format!("{} is typing...", self.typing[0].1)),
-            2 => Some(format!(
-                "{} and {} are typing...",
-                self.typing[0].1, self.typing[1].1
-            )),
+            1 => Some(format!("{} is typing...", name(&self.typing[0]))),
+            2 => Some(format!("{} and {} are typing...", name(&self.typing[0]), name(&self.typing[1]))),
             _ => Some("Several people are typing...".to_string()),
         }
     }
@@ -9954,6 +9958,17 @@ fn spawn_session(
                         Event::ForumError(said) => {
                             st.forum.creating = false;
                             st.forum.error = Some(said);
+                        }
+                        Event::ThreadSummary { kind, payload } => {
+                            let open = st.open.clone().unwrap_or_default();
+                            let s = &mut st.thread_summaries;
+                            match kind {
+                                "history" => s.on_channel_history(&payload),
+                                "created" => s.on_created(&payload, &open),
+                                "updated" => s.on_updated(&payload, &open),
+                                _ => s.on_deleted(&payload, &open),
+                            }
+                            st.revision += 1;
                         }
                         Event::ThreadChanged(t) => {
                             if let Some(open) = st.thread.as_mut() {

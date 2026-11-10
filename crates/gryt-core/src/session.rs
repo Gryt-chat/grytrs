@@ -265,6 +265,9 @@ pub enum Event {
     ForumError(String),
     /// A thread was started, or its count or status moved.
     ThreadChanged(protocol::Thread),
+    /// The same thread as the server wrote it, for `useThreads`' summaries, which merge it.
+    /// `kind` is `history` (the `threads` on a `chat:history` page), `created`, `updated` or `deleted`.
+    ThreadSummary { kind: &'static str, payload: Value },
     /// Its replies, and the root on the first page.
     ThreadHistory(protocol::ThreadHistory),
     /// `thread:error`, which is sometimes a bare string.
@@ -1524,7 +1527,11 @@ impl Session {
                 )))],
             },
             events::CHAT_HISTORY => {
-                vec![Action::Event(Event::History(protocol::messages_from(&first)))]
+                let mut out = vec![Action::Event(Event::History(protocol::messages_from(&first)))];
+                if first.get("threads").and_then(Value::as_array).is_some_and(|t| !t.is_empty()) {
+                    out.push(Action::Event(Event::ThreadSummary { kind: "history", payload: first["threads"].clone() }));
+                }
+                out
             }
             events::CHAT_TYPING | events::CHAT_STOP_TYPING => {
                 let typing = name == events::CHAT_TYPING;
@@ -1576,12 +1583,18 @@ impl Session {
                 vec![Action::Event(Event::ForumError(said))]
             }
             events::THREAD_CREATED | events::THREAD_UPDATED => {
+                let kind = if name == events::THREAD_CREATED { "created" } else { "updated" };
+                let summary = Action::Event(Event::ThreadSummary { kind, payload: first.clone() });
                 match serde_json::from_value::<protocol::Thread>(first) {
-                    Ok(t) => vec![Action::Event(Event::ThreadChanged(t))],
-                    Err(e) => vec![Action::Event(Event::Undecodable(format!(
-                        "{name} unreadable: {e}"
-                    )))],
+                    Ok(t) => vec![Action::Event(Event::ThreadChanged(t)), summary],
+                    Err(e) => vec![
+                        Action::Event(Event::Undecodable(format!("{name} unreadable: {e}"))),
+                        summary,
+                    ],
                 }
+            }
+            events::THREAD_DELETED => {
+                vec![Action::Event(Event::ThreadSummary { kind: "deleted", payload: first })]
             }
             events::THREAD_HISTORY => {
                 match serde_json::from_value::<protocol::ThreadHistory>(first) {

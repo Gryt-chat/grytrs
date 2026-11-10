@@ -58,6 +58,15 @@ impl Size {
             Size::Large => t::TEXT_BASE,
         }
     }
+
+    /// The line height Tailwind pairs with that size: 16, 20, 20 and 24.
+    pub fn line(self) -> f32 {
+        match self {
+            Size::XSmall => 16.0,
+            Size::Small | Size::Medium => 20.0,
+            Size::Large => 24.0,
+        }
+    }
 }
 
 /// The fill and text of a tone at rest.
@@ -100,6 +109,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
         .px(px(size.px()))
         .rounded(px(t::RADIUS_CONTROL))
         .text_size(px(size.text()))
+        .line_height(px(size.line()))
         .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(text))
         .cursor_pointer();
