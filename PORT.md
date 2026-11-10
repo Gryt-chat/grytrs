@@ -736,9 +736,15 @@ here, ahead of everything else, against the TSX.
       more, and they end the call the same way now: `voice:error` for a
       `duplicate_connection` with the server's message, an empty
       `voice:stream:set`, and `voice:channel:joined` false. Session tests
-      cover each. Not done: Gryt then opens the server's first text
-      channel, and the port stays where it was. Built and tested, not run
-      yet.
+      cover each. `voice:room:leave` goes the same way now. None of them
+      stopped the engine, so it kept running, microphone and all, after the
+      server had ended the call. Now it stops, as it does on Leave. If that
+      server's on screen, its first text channel opens, as `useServerState`
+      does. A hang-up from one server doesn't end a call on another. That's
+      Core's `server_disconnect_is_ours`, which was ported a while back and
+      never called. `server:kicked` and `server:session:replaced` raise the
+      same hang-up in Gryt, and the port doesn't handle either yet. Built
+      and tested, not run yet.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.

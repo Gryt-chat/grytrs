@@ -264,10 +264,6 @@ async fn main() {
             }
             true
         }
-        Event::VoiceLeft(why) => {
-            println!("voice    out: {why}");
-            true
-        }
         Event::DirectMessages { conversations, allow_dms } => {
             println!(
                 "dms      {} conversation(s){}",

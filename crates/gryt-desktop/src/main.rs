@@ -854,6 +854,8 @@ pub struct Shared {
     pub subject: String,
     /// The voice channel we are in, which is not the text channel on screen.
     pub in_voice: Option<String>,
+    /// `server_voice_disconnect`, for the frame tick to act on: true when this server had the call.
+    pub hung_up: Option<bool>,
     pub muted: bool,
     pub deafened: bool,
     /// Bumped only when a live message is appended, never when history
@@ -2910,6 +2912,7 @@ impl Client {
             }
         }
         self.tick_alone();
+        self.tick_hang_ups();
         self.tick_voice_life();
         {
             // `useCallBubbles`' timers, off the frame clock rather than one
@@ -3436,6 +3439,54 @@ impl Client {
         }
         if end_call {
             self.leave_voice();
+        }
+    }
+
+    /// `server_voice_disconnect` in `useVoiceLifecycle`, then `useServerState`'s
+    /// `voice_disconnect_text_switch`. Every server is read, since the call needn't be on screen.
+    fn tick_hang_ups(&mut self) {
+        use gryt_core::channel_selection::{first_text_channel, Selectable};
+        for ix in 0..self.servers.len() {
+            let Some(had_call) = self.servers[ix].shared.lock().expect("ui state").hung_up.take() else {
+                continue;
+            };
+            let host = self.servers[ix].host.clone();
+            let call_host = if had_call {
+                Some(host.clone())
+            } else {
+                self.servers
+                    .iter()
+                    .find(|s| s.shared.lock().expect("ui state").in_voice.is_some())
+                    .map(|s| s.host.clone())
+            };
+            if !gryt_core::voice_lifecycle::server_disconnect_is_ours(Some(&host), call_host.as_deref()) {
+                continue;
+            }
+            if had_call {
+                self.routed = false;
+                self.engine.send("stop");
+                let _ = self.servers[ix].commands.send(Command::VoiceJoined(false));
+            }
+            if ix != self.active {
+                continue;
+            }
+            let (next, open) = {
+                let st = self.shared.lock().expect("ui state");
+                let list: Vec<Selectable> = st.channels.iter().map(|c| Selectable { id: &c.id, kind: &c.kind }).collect();
+                (first_text_channel(&list).map(String::from), st.open.clone())
+            };
+            match next {
+                Some(id) if open.as_deref() != Some(id.as_str()) => self.open_channel(&id),
+                Some(_) => {}
+                None => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    if st.open.take().is_some() {
+                        st.messages.clear();
+                        st.typing.clear();
+                        st.revision += 1;
+                    }
+                }
+            }
         }
     }
 
@@ -10582,18 +10633,14 @@ fn spawn_session(
                                 .collect();
                             dm_feeds::store().set_host(&host, held);
                         }
-                        Event::VoiceLeft(why) => {
-                            st.voice_state =
-                                gryt_core::voice_lifecycle::Connection::Disconnected;
-                            st.in_voice = None;
-                            st.status = format!("out of voice: {why}");
-                        }
                         Event::VoiceDropped { reason, toast } => {
                             if let Some(text) = toast {
                                 toasts::push(&mut st, toasts::line("voice-dropped", text, toasts::Tone::Bad, now_ms()));
                             }
                             st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
-                            st.in_voice = None;
+                            // Kicks come with `voice:channel:joined` false behind them, often in one frame.
+                            let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
+                            st.hung_up = Some(had_call);
                             st.status = format!("out of voice: {reason}");
                         }
                         // Ahead of the three events that actually drop this

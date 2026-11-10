@@ -103,11 +103,8 @@ pub enum Event {
     Typing(protocol::Typing, bool),
     /// A seat in a voice channel, with where the SFU is and a one-time token.
     VoiceGranted(protocol::VoiceGrant),
-    /// The server put us out of the channel: another device took over, an
-    /// admin disconnected us, or the channel went away.
-    VoiceLeft(String),
-    /// The same, from `voice:kicked`, a `duplicate_connection` error, an empty
-    /// `voice:stream:set` or `voice:channel:joined` false. `reason` is Gryt's name for it.
+    /// The server put us out of the call: `voice:kicked`, a `duplicate_connection` error, an
+    /// empty `voice:stream:set`, `voice:channel:joined` false or `voice:room:leave`.
     VoiceDropped { reason: &'static str, toast: Option<String> },
     /// `dm:list`: every direct conversation on this server, and whether it
     /// takes new ones. A server from before direct messages answers neither
@@ -1934,7 +1931,7 @@ impl Session {
                 })]
             }
             events::VOICE_ROOM_LEAVE => {
-                vec![Action::Event(Event::VoiceLeft("the server ended it".into()))]
+                vec![Action::Event(Event::VoiceDropped { reason: "room_leave", toast: None })]
             }
             // `server_voice_disconnect` there, raised from four places, each with its reason.
             events::VOICE_KICKED => {
@@ -2259,6 +2256,7 @@ mod tests {
         assert_eq!(events(&s.on_frame(r#"42["voice:stream:set",""]"#)), vec![Event::VoiceDropped { reason: "stream_cleared", toast: None }]);
         assert!(s.on_frame(r#"42["voice:stream:set","s1"]"#).is_empty());
         assert_eq!(events(&s.on_frame(r#"42["voice:channel:joined",false]"#)), vec![Event::VoiceDropped { reason: "server_initiated", toast: None }]);
+        assert_eq!(events(&s.on_frame(r#"42["voice:room:leave"]"#)), vec![Event::VoiceDropped { reason: "room_leave", toast: None }]);
         assert!(s.on_frame(r#"42["voice:error",{"type":"other","message":"x"}]"#).is_empty());
         assert_eq!(
             events(&s.on_frame(r#"42["voice:error",{"type":"duplicate_connection","message":"In voice on another device."}]"#)),
