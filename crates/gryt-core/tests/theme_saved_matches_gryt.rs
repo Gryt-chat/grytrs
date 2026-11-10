@@ -9,8 +9,22 @@ use gryt_core::theme::saved::{read_themes, SavedTheme, SavedThemes};
 use gryt_core::theme::share::theme_json;
 use serde_json::Value;
 
+/// Keys sorted at every level. `Value`'s own order is sorted only while serde_json's
+/// `preserve_order` is off, and GPUI turns it on when the desktop is built alongside.
+fn sorted(v: Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut entries: Vec<(String, Value)> = m.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
 fn canonical(t: &GrytTheme) -> String {
-    serde_json::to_string_pretty(&serde_json::from_str::<Value>(&theme_json(t)).unwrap()).unwrap()
+    serde_json::to_string_pretty(&sorted(serde_json::from_str::<Value>(&theme_json(t)).unwrap())).unwrap()
 }
 
 fn same(got: &[SavedTheme], want: &Value, case: &str) {
