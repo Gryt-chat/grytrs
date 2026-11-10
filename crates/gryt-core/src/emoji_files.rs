@@ -191,6 +191,48 @@ pub fn sort_selection(files: &[(String, u64)], max_bytes: u64) -> (Vec<String>, 
     (taken, skipped)
 }
 
+/// One picture out of a zip: its own filename, the type its extension gives, and its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZipImage {
+    pub name: String,
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ZipImages {
+    pub images: Vec<ZipImage>,
+    pub skipped_non_image: usize,
+    pub skipped_too_large: usize,
+    pub skipped_empty: usize,
+}
+
+/// `extractImagesFromZip`. fflate unpacks every entry first, so one broken entry refuses
+/// the zip. macOS's `__MACOSX/` copies and folders are passed over uncounted.
+pub fn images_from_zip<S: crate::zip::Source + ?Sized>(zip: &crate::zip::Zip<S>, max_bytes: u64) -> Result<ZipImages, crate::zip::ZipError> {
+    let entries = zip.names().into_iter().map(|path| zip.read_bytes(path).map(|b| (path, b))).collect::<Result<Vec<_>, _>>()?;
+    let mut out = ZipImages::default();
+    for (path, bytes) in entries {
+        if path.starts_with("__MACOSX/") {
+            continue;
+        }
+        let name = match path.rsplit('/').next() {
+            Some(n) if !n.is_empty() => n,
+            _ => path,
+        };
+        if !is_image(name) {
+            out.skipped_non_image += 1;
+        } else if bytes.is_empty() {
+            out.skipped_empty += 1;
+        } else if bytes.len() as u64 > max_bytes {
+            out.skipped_too_large += 1;
+        } else {
+            out.images.push(ZipImage { name: name.to_string(), mime: mime_of(name), bytes });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -227,8 +227,8 @@ here, ahead of everything else, against the TSX.
       catches up when the server finishes converting — without it the list
       sat one refresh behind, because staging answers with a job rather than
       an emoji.
-      Four gaps: a zip is refused rather than unpacked (`extractImagesFromZip`
-      is fflate there, and Core's `zip.rs` only reads text entries so far);
+      Four gaps: a zip is refused rather than unpacked (Core's
+      `images_from_zip` can unpack one now, but the tab doesn't call it);
       a batch goes one at a time rather than six at once; there is no toast,
       so a refusal goes to stderr; and the processing queue card wants
       `server:emojiQueue:state`, which is a row of its own below.
@@ -2632,6 +2632,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       isn't read as a time here. It matches Gryt's own code on 120 made-up packages
       in `tests/discord_package_fixtures.json`. Nothing in the desktop
       calls it yet.
+- [x] `extractImagesFromZip` from `emojiFileUtils.ts`, as `images_from_zip`
+      in `emoji_files.rs`, on `zip.rs` in place of fflate's `unzipSync`.
+      `zip.rs` gained `read_bytes` for it. Every entry is unpacked first,
+      the way fflate does, so one broken entry refuses the whole zip.
+      `__MACOSX/` copies and folders are passed over, and the rest are kept
+      or counted as not a picture, empty or too large. It matches Gryt's own function on
+      80 zips in `tests/emoji_zip_fixtures.json`, cut and damaged ones
+      included. The emoji tab doesn't call it yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

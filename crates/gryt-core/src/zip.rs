@@ -360,17 +360,29 @@ impl<S: Source + ?Sized> Zip<S> {
         self.entries.iter().map(|(n, _)| n.as_str()).collect()
     }
 
-    pub fn read(&self, name: &str) -> Result<String, ZipError> {
+    fn stored(&self, name: &str) -> Result<(u64, Vec<u8>), ZipError> {
         let e = self.entries.iter().find(|(n, _)| n == name).ok_or_else(|| ZipError::Missing(name.to_string()))?.1;
         let head = self.file.slice(e.local_offset, e.local_offset + 30).map_err(io)?;
         if u32_at(&head, 0)? != LOCAL {
             return Err(ZipError::Damaged(name.to_string()));
         }
         let start = e.local_offset + 30 + u16_at(&head, 26)? + u16_at(&head, 28)?;
-        let data = self.file.slice(start, start + e.compressed_size).map_err(io)?;
-        match e.method {
-            0 => Ok(text(&data)),
-            8 => inflate(&data).map(|b| utf8(&b)).map_err(|_| ZipError::Inflate),
+        Ok((e.method, self.file.slice(start, start + e.compressed_size).map_err(io)?))
+    }
+
+    pub fn read(&self, name: &str) -> Result<String, ZipError> {
+        match self.stored(name)? {
+            (0, data) => Ok(text(&data)),
+            (8, data) => inflate(&data).map(|b| utf8(&b)).map_err(|_| ZipError::Inflate),
+            _ => Err(ZipError::Packing(name.to_string())),
+        }
+    }
+
+    /// The entry's bytes, for what Gryt reads with fflate rather than as text.
+    pub fn read_bytes(&self, name: &str) -> Result<Vec<u8>, ZipError> {
+        match self.stored(name)? {
+            (0, data) => Ok(data),
+            (8, data) => inflate(&data).map_err(|_| ZipError::Inflate),
             _ => Err(ZipError::Packing(name.to_string())),
         }
     }
