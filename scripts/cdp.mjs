@@ -5,6 +5,7 @@
 //   node scripts/cdp.mjs rects "[aria-label='Send message']"   # x, y, w, h of each match
 //   node scripts/cdp.mjs click "[aria-label='Add reaction']"
 //   node scripts/cdp.mjs hover "[data-message-id]"
+//   node scripts/cdp.mjs rclick 420,300
 //   node scripts/cdp.mjs key Escape
 
 const port = process.env.CDP_PORT || 9333;
@@ -63,6 +64,15 @@ switch (verb) {
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     }
+    out = { x, y };
+    break;
+  }
+  // A trusted right-click at "x,y". Gryt drops the menu's reaction row for a synthetic one.
+  case "rclick": {
+    const [x, y] = arg.split(",").map(Number);
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", clickCount: 1 });
     out = { x, y };
     break;
   }

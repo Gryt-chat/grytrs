@@ -192,6 +192,8 @@ pub enum Event {
     UserReportSubmitted(String),
     /// `report:user_already_reported`.
     UserReportAlready(String),
+    /// `report:submitted` and `report:already_reported`, for a message: true when it's new.
+    MessageReported { message_id: String, new: bool },
     Reports {
         reports: Vec<crate::reports::MessageReport>,
         user_reports: Vec<crate::reports::UserReport>,
@@ -518,6 +520,8 @@ pub enum Command {
     },
     Edit { conversation_id: String, message_id: String, text: String },
     Delete { conversation_id: String, message_id: String },
+    /// `chat:report`, which the server refuses without the access token.
+    ReportMessage { conversation_id: String, message_id: String },
     Pin { conversation_id: String, message_id: String, pinned: bool },
     FetchPins { conversation_id: String },
     /// Whole-server search. An empty query with no other narrowing comes back
@@ -1339,6 +1343,10 @@ impl Session {
                 events::CHAT_DELETE,
                 json!({ "conversationId": conversation_id, "messageId": message_id }),
             ),
+            Command::ReportMessage { conversation_id, message_id } => self.emit(
+                events::CHAT_REPORT,
+                json!({ "conversationId": conversation_id, "messageId": message_id }),
+            ),
             Command::Pin { conversation_id, message_id, pinned } => self.emit(
                 events::CHAT_PIN,
                 json!({
@@ -1799,6 +1807,10 @@ impl Session {
             },
             events::USER_BLOCKED | events::USER_UNBLOCKED => {
                 self.emit(events::USER_BLOCKS_LIST, json!({})).into_iter().collect()
+            }
+            events::REPORT_SUBMITTED | events::REPORT_ALREADY => {
+                let id = first.get("messageId").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                vec![Action::Event(Event::MessageReported { message_id: id, new: name == events::REPORT_SUBMITTED })]
             }
             events::REPORT_USER_SUBMITTED | events::REPORT_USER_ALREADY => {
                 let id = first.get("serverUserId").and_then(|v| v.as_str()).unwrap_or_default();
@@ -2455,6 +2467,20 @@ mod tests {
         assert!(matches!(s.file_access(), crate::files::Access::None));
         assert_eq!(events(&s.on_frame(r#"42["server:kicked",{"reason":"","action":"kick"}]"#)), vec![Event::Kicked { reason: None, ban: false }]);
         assert_eq!(events(&s.on_frame(r#"42["server:kicked"]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+    }
+
+    #[test]
+    fn a_message_report_goes_with_the_token_and_both_answers_come_back() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::ReportMessage { conversation_id: "c".into(), message_id: "m".into() }) else {
+            panic!("a frame")
+        };
+        assert!(frame.starts_with(r#"42["chat:report""#) && frame.contains(r#""messageId":"m""#) && frame.contains(r#""accessToken":"at""#));
+        let out = s.on_frame(r#"42["report:submitted",{"messageId":"m"}]"#);
+        assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: true }]);
+        let out = s.on_frame(r#"42["report:already_reported",{"messageId":"m"}]"#);
+        assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: false }]);
     }
 
     #[test]

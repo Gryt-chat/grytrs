@@ -646,6 +646,10 @@ async fn main() {
             println!("report   about {id} answered");
             true
         }
+        Event::MessageReported { message_id, new } => {
+            println!("report   message {message_id} {}", if new { "submitted" } else { "already reported" });
+            true
+        }
         Event::Reports { reports, user_reports } => {
             println!("reports  {} messages, {} people", reports.len(), user_reports.len());
             true
