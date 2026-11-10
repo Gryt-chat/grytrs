@@ -197,6 +197,56 @@ pub fn overruled_by(global: Level) -> &'static str {
     if global == Level::None { "Muted by your global level" } else { "Limited to mentions by your global level" }
 }
 
+/// `hiddenMutedRows`: the item ids the sidebar leaves out while muted channels are hidden, and
+/// how many channels that is. Muted means "nothing"; `keep` holds channel ids drawn regardless.
+pub fn hidden_muted_rows(
+    prefs: &Prefs,
+    host: &str,
+    items: &[crate::sidebar::Item],
+    defaults: &[(String, Option<Level>)],
+    keep: &[String],
+) -> (std::collections::BTreeSet<String>, usize) {
+    use crate::sidebar::Kind;
+    let folders: std::collections::HashSet<&str> =
+        items.iter().filter(|i| i.kind == Kind::Folder).map(|i| i.id.as_str()).collect();
+    // A later entry wins, as a `Map` built from the list does.
+    let defaults: std::collections::HashMap<&str, Option<Level>> =
+        defaults.iter().map(|(id, level)| (id.as_str(), *level)).collect();
+    let mut rows = std::collections::BTreeSet::new();
+    let mut shown_in: std::collections::HashSet<String> = Default::default();
+    let mut hidden_in: Vec<String> = Vec::new();
+    let mut count = 0;
+    for item in items.iter().filter(|i| i.kind == Kind::Channel) {
+        let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+        // A parent that isn't a real folder is the top level, as the sidebar draws it.
+        let parent = item.parent_item_id.clone().filter(|p| folders.contains(p.as_str()));
+        let placement = Placement {
+            default_level: defaults.get(channel_id.as_str()).copied().flatten(),
+            channel_id: channel_id.clone(),
+            parent: parent.clone(),
+        };
+        let hide = prefs.level(host, Some(&placement)) == Level::None && !keep.contains(&channel_id);
+        if hide {
+            rows.insert(item.id.clone());
+            count += 1;
+        }
+        if let Some(parent) = parent {
+            if hide {
+                hidden_in.push(parent);
+            } else {
+                shown_in.insert(parent);
+            }
+        }
+    }
+    // Only a folder that had channels and lost them all. An empty one isn't muted.
+    for folder in hidden_in {
+        if !shown_in.contains(&folder) {
+            rows.insert(folder);
+        }
+    }
+    (rows, count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

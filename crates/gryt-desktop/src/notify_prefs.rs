@@ -29,6 +29,40 @@ pub fn muted(st: &Shared, channel_id: &str) -> bool {
     prefs().is_muted(&st.host, Some(&placement(st, channel_id)))
 }
 
+/// `getHideMuted`, by host. In memory, like the levels.
+static HIDE_MUTED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+pub fn hide_muted(host: &str) -> bool {
+    HIDE_MUTED.lock().expect("hide muted").contains(host)
+}
+
+pub fn set_hide_muted(host: &str, on: bool) {
+    let mut held = HIDE_MUTED.lock().expect("hide muted");
+    if on {
+        held.insert(host.to_string());
+    } else {
+        held.remove(host);
+    }
+}
+
+/// `hiding` in `ChannelList`. Never hidden: the channel on screen, the call you're in,
+/// and one naming you.
+pub fn hidden_rows(st: &Shared, items: &[gryt_core::sidebar::Item]) -> Option<(std::collections::BTreeSet<String>, usize)> {
+    if !hide_muted(&st.host) {
+        return None;
+    }
+    let keep: Vec<String> = st
+        .open
+        .iter()
+        .chain(st.in_voice.iter())
+        .cloned()
+        .chain(st.mentions.iter().filter(|(_, n)| **n > 0).map(|(id, _)| id.clone()))
+        .collect();
+    let defaults: Vec<(String, Option<Level>)> =
+        st.channels.iter().map(|c| (c.id.clone(), c.level.as_deref().and_then(Level::parse))).collect();
+    Some(np::hidden_muted_rows(&prefs(), &st.host, items, &defaults, &keep))
+}
+
 /// A count with this server's muted conversations left out.
 pub fn visible_sum(st: &Shared, counts: &std::collections::HashMap<String, usize>) -> usize {
     counts.iter().filter(|(id, _)| !muted(st, id)).map(|(_, n)| *n).sum()

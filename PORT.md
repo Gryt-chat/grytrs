@@ -2783,11 +2783,26 @@ Still open from that pass:
   on the server on screen, so for another server they switch to it first.
   Gryt opens that server's settings without switching. Mark as read only
   works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
-- [ ] The rail menu is still missing Hide muted channels, Suppress
-  @everyone and @here, the Who can send me messages and Who can call me
-  submenus, "I've used this server before" and Merge. Without them it's
-  176px wide where Gryt's is 239px. Hide muted channels needs
-  `hiddenMutedRows` in Core first.
+- [ ] The rail menu is still missing Suppress @everyone and @here, the Who
+  can send me messages and Who can call me submenus, "I've used this server
+  before" and Merge. Without them it's 176px wide where Gryt's is 239px.
+- [x] Hide muted channels is on the rail's right-click menu now.
+  `hidden_muted_rows` in Core is `hiddenMutedRows`, and it matches Gryt's
+  own for 200 random sidebars in `tests/muted_rows_fixtures.jsonl`. It
+  leaves out a muted channel, unless it's the one open, the call you're in
+  or one naming you. It also leaves out a folder whose channels all went.
+  The rest of the list closes up, and Gryt's Hidden line sits under it with
+  the count. Pressing that line shows them all again. It lands within 2px
+  of Gryt's. The switch keeps the menu open, as Base UI's checkbox items do.
+  The setting is held in memory, like the port's notification levels. A
+  sidebar spacer used to shrink to nothing once the list overflowed, so the
+  rows under it sat 48px high. It's `flex_none` now. `gq hidemuted on|off`
+  and `gq sidebar scroll <px>` drive it.
+- [ ] With GPUI in the build, serde_json has `preserve_order` on. The theme
+  editor's JSON and code then come out in the order the Rust builds them.
+  Core on its own sorts them, and that's what matches Gryt. Core's theme
+  fixtures pass alone and fail when `gryt-desktop` is built alongside. So
+  the app's theme links and codes may not match Gryt's until that's handled.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
