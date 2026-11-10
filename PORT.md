@@ -154,8 +154,9 @@ here, ahead of everything else, against the TSX.
       The header is the name at 16px semibold and the caret. The port's
       status, latency and refusal text are gone from it. Only "Can't reach
       it" shows, while the server is down.
-      Not ported: the menus behind the header and your avatar, and
-      `ServerStatusRing`'s connecting ring.
+      Not ported: the menu behind your avatar, and `ServerStatusRing`'s
+      connecting ring. The header's menu has its own row under Comparing
+      with Gryt.
 
 ## Client — done
 
@@ -2753,6 +2754,18 @@ Still open from that pass:
   would. A trusted right-click from `cdp.mjs` doesn't reach Gryt's hidden
   page after a reload. A synthetic `contextmenu` does, and the channel menu
   takes either.
+- [x] The server name at the top of the channel list opens Gryt's server
+  menu now. It has Copy invite link on an open server, Copy server address,
+  the server's Notifications submenu and Mark as read. Below those come
+  Create channel, Create folder and Server settings for whoever's allowed
+  them, and last Plugins, Remove from sidebar and Leave server. It opens 8px
+  under the name, centred on it, and lands within 1px of Gryt's. The menu
+  is 1px wider, from its longest label. Manage server isn't here, since the
+  port hosts no server. Server settings has no update or report chip yet.
+  Copy invite link reads the join policy, which only reaches the port
+  through `gq overview join`, the same as the invites page.
+  `gq servermenu [notify|off]` opens it. Gryt's opens from ArrowDown on the
+  focused trigger, since Base UI's menu ignores a synthetic click.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
