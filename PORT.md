@@ -2712,6 +2712,13 @@ Still open from that pass:
   are labelled at 16px on 24px, and a chip's emoji gets its 1.4 line as a
   ratio, so a chip is 30.4px tall. Chat & notifications went from 7.84%
   different to 5.40%, with its rows within 1px of Gryt's.
+- [x] The small select every settings page shares has Gryt's 16px up-down
+  caret instead of a triangle, a 20px line and the text lift. A
+  notification row is 20px and 16px lines, so the rows under it stop
+  drifting down 4px. Five pages had a plain 16px `h2` drawn by hand, and they
+  share `plain_heading` now. Notifications went from 5.97% different to
+  5.09%, every row within 1px or 2px of Gryt's. Its Desktop notifications
+  and sounds sections still aren't here, as that row says.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
