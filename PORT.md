@@ -2552,6 +2552,38 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
 and every one of them is silent rather than an error.
 
+## Comparing with Gryt
+
+Gryt's own Electron client runs beside the port on the same dev server, as
+the same member, at the same 1600×900 client size. The two are compared
+pixel by pixel, state by state.
+
+- Run Electron from a client worktree at origin/main, in the scratchpad. Its
+  `main.ts` gets a local guard: with `GRYT_COMPARE_USER_DATA` set it uses that
+  folder and opens debugging port 9333. Without it the dev build shares the
+  installed Gryt Chat's data and single-instance lock.
+- Join the port as the same member: Gryt's own `exportLocalIdentities` gives
+  the key, and `d` goes to `--secret`.
+- `scripts/cdp.mjs` drives Electron and reads its DOM (`rects` for positions
+  and sizes). `scripts/compare.sh <name>` sizes the port, captures both and
+  writes a diff sheet. `bounds.ps1`, `pair.ps1` and `zoom.ps1` measure and
+  crop.
+
+The first pass, on General, found and fixed these. Six of the nine font
+names were wrong, so plain text, semibold, extra bold, bold italic and both
+mono faces fell back to Segoe UI Emoji. The port never sent `members:fetch`,
+so a rejoin had no member list until somebody else joined. The server header
+was 6px short, the channel list had no 6px scrollbar, and the send button
+showed with an empty box. `shot.ps1` was cropping 8px off the wrong side,
+which made everything look 8px out.
+
+Still open from that pass:
+
+- [ ] The voice channel row has none of Gryt's badges after its name.
+- [ ] A message with a thread doesn't say how many replies it has.
+- [ ] Row text sits 2px low because it has no 20px line height.
+- [ ] The composer sits 18px higher than Gryt's.
+
 ## How to work on it
 
 ```bash

@@ -359,6 +359,11 @@ pub fn load_fonts(cx: &gpui::App) {
     if let Err(e) = cx.text_system().add_fonts(faces) {
         eprintln!("fonts    Atkinson Hyperlegible would not load: {e}");
     }
+    if std::env::var_os("GRYT_FONT_NAMES").is_some() {
+        for name in cx.text_system().all_font_names().into_iter().filter(|n| n.contains("Atkinson")) {
+            println!("fonts    {name:?}");
+        }
+    }
 }
 
 /// Hands GPUI the embedded bytes. `list` answers for completeness; nothing

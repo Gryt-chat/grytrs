@@ -8115,11 +8115,13 @@ fn sidebar(
                 .flex()
                 .flex_col()
                 .child(
+                    // The header button's `py-1` around a 24px line: 32px, measured on Gryt.
                     div()
                         .flex()
                         .w_full()
                         .items_center()
                         .gap_2()
+                        .py(px(4.0))
                         .child(
                             div()
                                 .flex()
@@ -8131,6 +8133,7 @@ fn sidebar(
                                     div()
                                         .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_size(px(t::TEXT_BASE))
+                                        .line_height(px(24.0))
                                         .text_color(rgb(t::TEXT))
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -8179,12 +8182,14 @@ fn sidebar(
                 .gap_3()
                 .items_center()
                 .py(px(2.0))
-                .px(px(6.0))
+                .pl(px(6.0))
+                .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
                     sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx)
                 })),
                 )
+                .children(ui::scrollbar(&scroll))
                 .children(pill_above)
                 .children(pill_below),
         )
