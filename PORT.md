@@ -2540,6 +2540,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the cap. The clock is passed in. Gryt reads `Date.now` itself.
 - [ ] The port's bug report doesn't carry a call timeline yet. Its engine
       reports a round trip per member, but nothing samples it once a second.
+- [x] `messageSearch.ts`' snippet marks and filter token, as
+      `message_search.rs`. `snippetParts` splits a search hit on the
+      server's `\u{2}`…`\u{3}` marks. A start with no end after it now reads
+      as plain text with the marks dropped, as Gryt does. `SearchHit::runs`
+      used to highlight everything after it. `activeFilterToken` finds the
+      `from:`, `in:`, `has:`, `before:` or `after:` being typed at the end of
+      the box. Both match Gryt's own code for 400 cases in
+      `tests/message_search_fixtures.jsonl`. The date helpers read local
+      time, so they aren't here yet. The port's search box has no filter
+      chips to use the token.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
