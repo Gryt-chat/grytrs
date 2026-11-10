@@ -220,6 +220,11 @@ pub enum Event {
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; this says where.
     Clients(Vec<crate::protocol::PublicClient>),
+    /// The same `server:clients`, keyed by socket id as `held_presence` and
+    /// `call_members` want it, in the order serde_json's map keeps.
+    Roster(crate::held_presence::Roster),
+    /// `voice:call:members`: who is in this conversation's call.
+    CallMembers { conversation_id: String, server_user_ids: Vec<String> },
     /// Our own entry in `server:clients`, found by socket id. How a member
     /// muted before this session learns it.
     OwnClient(crate::protocol::PublicClient),
@@ -1981,9 +1986,23 @@ impl Session {
                     .as_deref()
                     .and_then(|sid| first.get(sid))
                     .and_then(|v| serde_json::from_value::<crate::protocol::PublicClient>(v.clone()).ok());
-                let mut out = vec![Action::Event(Event::Clients(clients))];
+                let roster: crate::held_presence::Roster =
+                    first.as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+                let mut out = vec![Action::Event(Event::Clients(clients)), Action::Event(Event::Roster(roster))];
                 out.extend(mine.map(|c| Action::Event(Event::OwnClient(c))));
                 out
+            }
+            // Dropped unless it names a conversation and lists its members, as Gryt's handler does.
+            events::VOICE_CALL_MEMBERS => {
+                let conversation = first.get("conversation_id").and_then(Value::as_str).filter(|c| !c.is_empty());
+                let ids = first.get("server_user_ids").and_then(Value::as_array);
+                match (conversation, ids) {
+                    (Some(c), Some(ids)) => vec![Action::Event(Event::CallMembers {
+                        conversation_id: c.to_string(),
+                        server_user_ids: ids.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+                    })],
+                    _ => vec![],
+                }
             }
             events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
                 Some(list) => vec![Action::Event(Event::Friends(list))],
@@ -2360,7 +2379,9 @@ mod tests {
         let mut s = session();
         s.on_frame(r#"40{"sid":"me"}"#);
         let out = s.on_frame(r#"42["server:clients",{"other":{"serverUserId":"u2"},"me":{"serverUserId":"u1","isServerMuted":true}}]"#);
-        assert!(matches!(&events(&out)[..], [Event::Clients(all), Event::OwnClient(c)] if all.len() == 2 && c.is_server_muted && !c.is_server_deafened));
+        assert!(matches!(&events(&out)[..], [Event::Clients(all), Event::Roster(r), Event::OwnClient(c)] if all.len() == 2 && r.len() == 2 && c.is_server_muted && !c.is_server_deafened));
+        let Event::Roster(r) = &events(&out)[1] else { panic!("a roster") };
+        assert!(r.iter().any(|(id, c)| id == "me" && c["serverUserId"] == "u1"));
         let out = s.on_frame(r#"42["server:muted",{"muted":true,"expiresAt":"2026-11-09T22:30:00.000Z","reason":"spam"}]"#);
         assert_eq!(events(&out), vec![Event::ServerMuted { muted: true, until: Some(1_794_263_400_000.0), reason: Some("spam".into()) }]);
         let out = s.on_frame(r#"42["server:muted",{"muted":false,"expiresAt":null}]"#);
@@ -2502,6 +2523,18 @@ mod tests {
         assert!(matches!(s.file_access(), crate::files::Access::None));
         assert_eq!(events(&s.on_frame(r#"42["server:kicked",{"reason":"","action":"kick"}]"#)), vec![Event::Kicked { reason: None, ban: false }]);
         assert_eq!(events(&s.on_frame(r#"42["server:kicked"]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+    }
+
+    #[test]
+    fn call_members_need_a_conversation_and_a_list() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":["u1","u2"]}]"#);
+        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec!["u1".into(), "u2".into()] }]);
+        // An empty list still counts: it's how a call ends.
+        let out = s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a","server_user_ids":[]}]"#);
+        assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec![] }]);
+        assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"","server_user_ids":["u1"]}]"#)).is_empty());
+        assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a"}]"#)).is_empty());
     }
 
     #[test]
