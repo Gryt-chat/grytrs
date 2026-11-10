@@ -417,6 +417,17 @@ pub struct Member {
     /// program. Absent from a server that does not say.
     #[serde(rename = "identityTier", alias = "identity_tier", default)]
     pub identity_tier: Option<String>,
+    /// An HMAC of their identity, never the identity itself, so it can be read aloud.
+    #[serde(rename = "identityFingerprint", default)]
+    pub identity_fingerprint: Option<String>,
+    #[serde(rename = "cardStyle", default)]
+    pub card_style: Option<serde_json::Value>,
+    #[serde(default)]
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub pronouns: Option<String>,
+    #[serde(rename = "statusLine", default)]
+    pub status_line: Option<String>,
 }
 
 impl Member {
