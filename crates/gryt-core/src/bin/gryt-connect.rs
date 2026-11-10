@@ -630,11 +630,11 @@ async fn main() {
             println!("read     {} unread, {} markers", counts.values().sum::<usize>(), marked.len());
             true
         }
-        Event::MentionCounts(counts) => {
+        Event::MentionCounts(counts, _) => {
             println!("mentions {}", counts.values().sum::<usize>());
             true
         }
-        Event::MentionNew(id) => {
+        Event::MentionNew(id, _) => {
             println!("mention  in {id}");
             true
         }

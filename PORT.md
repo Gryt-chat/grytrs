@@ -2783,9 +2783,19 @@ Still open from that pass:
   on the server on screen, so for another server they switch to it first.
   Gryt opens that server's settings without switching. Mark as read only
   works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
-- [ ] The rail menu is still missing Suppress @everyone and @here, the Who
-  can send me messages and Who can call me submenus, "I've used this server
-  before" and Merge. Without them it's 176px wide where Gryt's is 239px.
+- [ ] The rail menu is still missing the Who can send me messages and Who
+  can call me submenus, "I've used this server before" and Merge.
+- [x] Suppress @everyone and @here is on the rail's right-click menu now,
+  under Hide muted channels. With it on, an @everyone or @here no longer
+  counts toward a mention badge, and the pill in the message draws plain.
+  The port's session passes each mention's kind up now, so `mentions:list`
+  is counted again from the rows that are left, as Gryt does. Flipping the
+  switch asks the server for that list again. The rule is `suppressed` and
+  `mention_counts` in Core's `unread.rs`. It has unit tests rather than
+  fixtures, since Gryt keeps `suppressed` private to its module. It isn't
+  checked against a live @everyone. The port only has Druid's key, and
+  Druid's own @everyone doesn't mention Druid. The rail menu now lands
+  within 1px of Gryt's width. `gq suppress on|off` drives it.
 - [x] Hide muted channels is on the rail's right-click menu now.
   `hidden_muted_rows` in Core is `hiddenMutedRows`, and it matches Gryt's
   own for 200 random sidebars in `tests/muted_rows_fixtures.jsonl`. It
