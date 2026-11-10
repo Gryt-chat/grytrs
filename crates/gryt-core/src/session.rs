@@ -542,6 +542,10 @@ pub enum Command {
     Rejoin,
     /// "Use this server here again": the signed-out mark lifted, and a join.
     ResumeHere,
+    /// `handleDisconnectUser`: out of voice, still on the server.
+    DisconnectFromVoice { target_server_user_id: String },
+    /// `handleKickUser`: a blank reason is left out.
+    Kick { target_server_user_id: String, reason: Option<String> },
     /// The client is done with this server, so the connection ends.
     Close,
     /// `profile:update` with a new name for this server.
@@ -838,6 +842,16 @@ impl Session {
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Close => Some(Action::Event(Event::Closed)),
+            Command::DisconnectFromVoice { target_server_user_id } => {
+                self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
+            }
+            Command::Kick { target_server_user_id, reason } => {
+                let mut payload = json!({ "targetServerUserId": target_server_user_id });
+                if let Some(reason) = reason.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+                    payload["reason"] = json!(reason);
+                }
+                self.emit("server:kick", payload)
+            }
             Command::ResumeHere => {
                 self.signed_out = false;
                 Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))

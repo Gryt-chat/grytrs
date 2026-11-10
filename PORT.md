@@ -753,7 +753,16 @@ here, ahead of everything else, against the TSX.
       Gryt's screen for that isn't ported. A replaced session drops both
       tokens and shows the server's message, or "You signed in from another
       device or tab.", for eight seconds. Gryt's toast has an arrows icon,
-      and the port's toasts can't carry one. Built and tested, not run yet.
+      and the port's toasts can't carry one. Run on the dev servers. The
+      owner disconnecting the port from voice drops the call, stops the
+      engine and opens General, with Gryt's toast. Kicking it from Bokhylla
+      does the same, and Bokhylla leaves the rail. Its session stops after
+      one miss and doesn't retry. The kick's toast was lost with the server
+      at first, since the port's toasts belong to a server and Gryt's are
+      app-wide. A removed server's toasts now move to the one left on
+      screen. The device switch wasn't run. The server only sends it once
+      both clients have set a stream, and the port's clients don't yet. The
+      replaced session wasn't run either.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.

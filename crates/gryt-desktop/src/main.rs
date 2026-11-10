@@ -3477,6 +3477,7 @@ impl Client {
                 continue;
             }
             if had_call {
+                println!("engine   stop, {host} ended the call");
                 self.routed = false;
                 self.engine.send("stop");
                 let _ = self.servers[ix].commands.send(Command::VoiceJoined(false));
@@ -3520,12 +3521,15 @@ impl Client {
     fn remove_servers(&mut self, hosts: &[String]) {
         let viewing = self.servers.get(self.active).map(|s| s.host.clone());
         let mut call_gone = None;
+        // Gryt's toasts are app-wide, so the kick's own toast outlives the server.
+        let mut carried = Vec::new();
         for host in hosts {
             let Some(ix) = self.servers.iter().position(|s| &s.host == host) else { continue };
             let server = self.servers.remove(ix);
             {
                 let mut st = server.shared.lock().expect("ui state");
                 st.closing = true;
+                carried.append(&mut st.toasts);
                 if st.in_voice.is_some() {
                     call_gone = Some((st.voice_state, host.clone()));
                 }
@@ -3552,6 +3556,12 @@ impl Client {
         } else {
             let next = viewing.and_then(|v| self.servers.iter().position(|s| s.host == v)).unwrap_or(0);
             self.switch_to(next);
+        }
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            for toast in carried {
+                toasts::push(&mut st, toast);
+            }
         }
         if let Some((state, host)) = call_gone {
             let viewing = self.servers.get(self.active).map(|s| s.host.clone());
@@ -10908,9 +10918,6 @@ fn main() {
     // Always made, because the message list posts its own clicks through it.
     // The socket is what `--debug-port` adds.
     let (debug_tx, debug_rx) = unbounded_channel();
-    if let Some(port) = args.debug_port {
-        debug::serve(port, servers[0].shared.clone(), debug_tx.clone());
-    }
 
     let shared = servers[0].shared.clone();
     let tx = servers[0].commands.clone();
@@ -10918,6 +10925,9 @@ fn main() {
         shared: shared.clone(),
         commands: tx.clone(),
     }));
+    if let Some(port) = args.debug_port {
+        debug::serve(port, target.clone(), debug_tx.clone());
+    }
     if real_voice {
         spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
     }

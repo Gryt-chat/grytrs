@@ -35,6 +35,10 @@ struct Args {
     /// Fetch this file id over HTTP with a signed URL, to prove the signing
     /// and the GET against a real server.
     file: Option<String>,
+    /// `server:kick` for this server user id, with `--reason`.
+    kick: Option<String>,
+    disconnect: Option<String>,
+    reason: Option<String>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -60,6 +64,9 @@ fn parse() -> Result<Args, String> {
         delete_last: false,
         reply_last: None,
         file: None,
+        kick: None,
+        disconnect: None,
+        reason: None,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -81,6 +88,9 @@ fn parse() -> Result<Args, String> {
             "--delete-last" => out.delete_last = true,
             "--reply-last" => out.reply_last = Some(args.next().ok_or("--reply-last wants text")?),
             "--file" => out.file = Some(args.next().ok_or("--file wants a file id")?),
+            "--kick" => out.kick = Some(args.next().ok_or("--kick wants a server user id")?),
+            "--disconnect" => out.disconnect = Some(args.next().ok_or("--disconnect wants a server user id")?),
+            "--reason" => out.reason = Some(args.next().ok_or("--reason wants text")?),
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -131,9 +141,14 @@ async fn main() {
         || args.search.is_some()
         || args.pins
         || on_last
-        || args.file.is_some();
+        || args.file.is_some()
+        || args.kick.is_some()
+        || args.disconnect.is_some();
     let voice_channel = args.voice_channel.clone();
     let tx_voice = tx.clone();
+    let kick = args.kick.clone().map(|t| Command::Kick { target_server_user_id: t, reason: args.reason.clone() })
+        .or_else(|| args.disconnect.clone().map(|t| Command::DisconnectFromVoice { target_server_user_id: t }));
+    let tx_kick = tx.clone();
     let say = args.say.clone();
     let channel = args.channel.clone();
     let want_history = args.history || args.react.is_some() || on_last;
@@ -181,6 +196,10 @@ async fn main() {
                     reply_to: None,
                     attachments: Vec::new(),
                 });
+            }
+            if let Some(c) = kick.clone() {
+                println!("kicking  {c:?}");
+                let _ = tx_kick.send(c);
             }
             if let Some(ch) = &voice_channel {
                 println!("joining  voice #{ch}");
