@@ -31,9 +31,10 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(item_in("server-menu-open-link", Some((icons::LINK_SIMPLE_BOLD, 16.0, 8.0)), "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
     }
     if !host.is_empty() {
-        items.push(item_in("server-menu-address", Some((icons::COPY_SIMPLE_BOLD, 16.0, 8.0)), "Copy server address".into(), t::TEXT, true, close, |this, _, cx| this.copy_server_address(cx), cx));
+        let address = host.clone();
+        items.push(item_in("server-menu-address", Some((icons::COPY_SIMPLE_BOLD, 16.0, 8.0)), "Copy server address".into(), t::TEXT, true, close, move |this, _, cx| this.copy_server_address(&address, cx), cx));
         items.push(rule());
-        items.push(level_menu(view, np::Scope::Server, Some(icons::BELL_FILL), close, cx));
+        items.push(level_menu(view, view.host.clone(), np::Scope::Server, Some(icons::BELL_FILL), close, cx));
         let waiting = gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view));
         items.push(item_in("server-menu-read", Some((icons::CHECKS_BOLD, 16.0, 8.0)), "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
     }

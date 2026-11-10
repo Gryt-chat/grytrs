@@ -37,6 +37,7 @@ pub enum Request {
     RowMenu(String),
     ServerMenu(String),
     AccountMenu(String),
+    RailMenu(String),
     MarkRead(String),
     Fake(String),
     Alone(String),
@@ -516,6 +517,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "servermenu" => send(Request::ServerMenu(rest.trim().into())),
         // accountmenu | accountmenu off: the menu behind your avatar on the rail
         "accountmenu" => send(Request::AccountMenu(rest.trim().into())),
+        // railmenu <ix> [@x,y] | railmenu off: the right-click menu on a server in the rail
+        "railmenu" => send(Request::RailMenu(rest.trim().into())),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
         // fake <n> [muted]: dev voice participants, as ?fake=n does there
