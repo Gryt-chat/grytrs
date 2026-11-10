@@ -103,7 +103,7 @@ fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     ui::button("state-retry", ui::Tone::Primary, ui::Size::Small)
         .mt_1()
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
-        .child("Retry")
+        .child(crate::ui::lift("Retry"))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
@@ -162,7 +162,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             inner = inner.child(
                 ui::button("state-resume", ui::Tone::Primary, ui::Size::Small)
                     .mt_1()
-                    .child("Use this server here again")
+                    .child(crate::ui::lift("Use this server here again"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -324,7 +324,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             16.0,
                                             t::ON_ACCENT,
                                         ))
-                                        .child("Try now")
+                                        .child(crate::ui::lift("Try now"))
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             cx.listener(|this, _, _, cx| {
@@ -340,7 +340,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                             16.0,
                                             t::NEUTRAL_11,
                                         ))
-                                        .child("Check the connection")
+                                        .child(crate::ui::lift("Check the connection"))
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             cx.listener(|this, _, _, cx| {

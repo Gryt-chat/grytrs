@@ -132,7 +132,7 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .gap_1()
                 .child(icons::icon(icons::PLUS_REGULAR, 15.0, t::ON_ACCENT))
-                .child("New")
+                .child(crate::ui::lift("New"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {

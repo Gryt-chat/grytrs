@@ -445,7 +445,7 @@ pub fn dialog(
             .mt(px(4.0))
             .child(
                 crate::ui::button("poll-cancel", crate::ui::Tone::Neutral, crate::ui::Size::Small)
-                    .child("Cancel")
+                    .child(crate::ui::lift("Cancel"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
@@ -457,7 +457,7 @@ pub fn dialog(
             .child(
                 crate::ui::button("poll-post", crate::ui::Tone::Primary, crate::ui::Size::Small)
                     .when(!ready, |d| d.opacity(0.5))
-                    .child("Post poll")
+                    .child(crate::ui::lift("Post poll"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {

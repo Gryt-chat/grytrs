@@ -307,7 +307,7 @@ pub fn pane(
                 .child(
                     ui::button("emoji-choose", Tone::Neutral, Size::XSmall)
                         .when(busy, |d| d.opacity(0.4))
-                        .child("Choose files")
+                        .child(crate::ui::lift("Choose files"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
@@ -355,7 +355,7 @@ pub fn pane(
                     .child(
                         ui::button("emoji-clear", Tone::Neutral, Size::XSmall)
                             .when(busy, |d| d.opacity(0.4))
-                            .child("Clear all")
+                            .child(crate::ui::lift("Clear all"))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, window, cx| {

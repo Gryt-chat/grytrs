@@ -113,7 +113,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(
             ui::button("device-switch-ok", ui::Tone::Primary, ui::Size::Small)
                 .mt_2()
-                .child("Got it")
+                .child(crate::ui::lift("Got it"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {

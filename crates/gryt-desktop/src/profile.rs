@@ -220,7 +220,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             div().flex().justify_center().pt_1().child(
                 ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
                     .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
-                    .child(ps::SYNC)
+                    .child(crate::ui::lift(ps::SYNC))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         sync_all(this);
                         cx.notify();

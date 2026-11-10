@@ -86,7 +86,7 @@ fn ban_row(ban: &protocol::Ban, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     ui::button("unban", ui::Tone::Neutral, ui::Size::XSmall)
                         .flex_none()
-                        .child(md::UNBAN)
+                        .child(crate::ui::lift(md::UNBAN))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
@@ -119,7 +119,7 @@ pub fn audit(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         // No count here: Refresh sits alone at the end of its own row.
         div().flex().justify_end().gap_2().child(
             ui::button("audit-refresh", ui::Tone::Neutral, ui::Size::Small)
-                .child(md::REFRESH)
+                .child(crate::ui::lift(md::REFRESH))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -282,7 +282,7 @@ fn decide_button(
 ) -> AnyElement {
     let mut b = ui::button(id, ui::Tone::Neutral, ui::Size::XSmall)
         .flex_none()
-        .child(label);
+        .child(crate::ui::lift(label));
     if waiting {
         return b.opacity(0.5).into_any_element();
     }
@@ -315,7 +315,7 @@ fn header(count: String, which: &'static str, cx: &mut Context<Client>) -> AnyEl
         )
         .child(
             ui::button(which, ui::Tone::Neutral, ui::Size::XSmall)
-                .child(md::REFRESH)
+                .child(crate::ui::lift(md::REFRESH))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {

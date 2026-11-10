@@ -7927,7 +7927,7 @@ fn sidebar_row(
                         .whitespace_nowrap()
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::MUTED))
-                        .child(emoji::shortcodes(&label).into_owned()),
+                        .child(ui::lift(emoji::shortcodes(&label).into_owned())),
                 )
                 .child(rule())
                 .into_any_element()
@@ -7971,7 +7971,7 @@ fn sidebar_row(
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .child(emoji::shortcodes(&label).into_owned()),
+                        .child(ui::lift(emoji::shortcodes(&label).into_owned())),
                 )
                 .child(
                     div()
@@ -8067,7 +8067,7 @@ fn sidebar_row(
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
-                    .child(emoji::shortcodes(&c.name).into_owned()),
+                    .child(ui::lift(emoji::shortcodes(&c.name).into_owned())),
             )
             .children(channel_badges(&c))
             // `.gryt-channel-unread`, there on every row: empty, it still takes a gap.
@@ -8194,7 +8194,7 @@ fn sidebar(
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .whitespace_nowrap()
-                                        .child(name),
+                                        .child(ui::lift(name)),
                                 )
                                 .children(status.map(|status| {
                                     div()
@@ -8660,7 +8660,7 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                         .line_height(px(16.0))
                                         .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                                         .text_color(rgb(t::MUTED))
-                                        .child(format!("{} \u{2014} {count}", title.to_uppercase())),
+                                        .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase()))),
                                 )
                                 .child(
                                     div().flex().flex_col().gap_1().children(
@@ -8771,7 +8771,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                             div()
                                 .text_color(rgb(role_colour(view, &m.role).unwrap_or(t::TEXT)))
                                 .when(m.presence == "offline", |d| d.opacity(0.7))
-                                .child(m.name.clone()),
+                                .child(ui::lift(m.name.clone())),
                         )
                         .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, t::TEXT_SM))),
                 )

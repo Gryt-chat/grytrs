@@ -53,7 +53,7 @@ fn link_card(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     .child(
                         ui::button("invite-open-copy", ui::Tone::Primary, ui::Size::Small)
                             .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
-                            .child(inv::COPY)
+                            .child(crate::ui::lift(inv::COPY))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| this.copy_open_link(cx)),
@@ -175,7 +175,7 @@ fn form(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .gap_2()
                         .child(
                             ui::button("invite-refresh", ui::Tone::Primary, ui::Size::Small)
-                                .child(inv::REFRESH)
+                                .child(crate::ui::lift(inv::REFRESH))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
@@ -187,7 +187,7 @@ fn form(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child(
                             ui::button("invite-create", ui::Tone::Primary, ui::Size::Small)
                                 .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
-                                .child(inv::CREATE)
+                                .child(crate::ui::lift(inv::CREATE))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
@@ -221,7 +221,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             ui::Tone::Primary,
             ui::Size::Small,
         )
-        .child(inv::REVOKE);
+        .child(crate::ui::lift(inv::REVOKE));
         revoke = if invite.revoked {
             revoke.opacity(0.5)
         } else {
@@ -274,7 +274,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                                     ui::Size::Small,
                                 )
                                 .child(icons::icon(icons::COPY_FILL, 16.0, t::ON_ACCENT))
-                                .child(inv::COPY)
+                                .child(crate::ui::lift(inv::COPY))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {

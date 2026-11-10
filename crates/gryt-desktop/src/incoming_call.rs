@@ -111,7 +111,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .justify_center()
                             .gap_2()
                             .child(icons::icon(icons::PHONE_FILL, 14.0, t::ON_ACCENT))
-                            .child("Answer")
+                            .child(crate::ui::lift("Answer"))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
@@ -126,7 +126,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .justify_center()
                             .gap_2()
                             .child(icons::icon(icons::PHONE_X_FILL, 14.0, t::MUTED))
-                            .child("Decline")
+                            .child(crate::ui::lift("Decline"))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {

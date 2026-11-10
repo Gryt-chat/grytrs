@@ -218,7 +218,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 ui::button("capsule-back", ui::Tone::Primary, ui::Size::Small)
                     .flex_none()
-                    .child("Back to the call")
+                    .child(crate::ui::lift("Back to the call"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {

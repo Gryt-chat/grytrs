@@ -285,6 +285,49 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .child(label.into())
 }
 
+/// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
+/// Only the paint moves: layout, and whatever sits beside it, stay where they were.
+pub fn lift(child: impl IntoElement) -> Lift {
+    Lift { child: child.into_any_element() }
+}
+
+pub struct Lift {
+    child: gpui::AnyElement,
+}
+
+impl IntoElement for Lift {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Lift {
+    type RequestLayoutState = gpui::Pixels;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, gpui::Pixels) {
+        let size = f32::from(window.text_style().font_size.to_pixels(window.rem_size()));
+        (self.child.request_layout(window, cx), px(size * t::TEXT_LIFT_EM))
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, lift: &mut gpui::Pixels, window: &mut gpui::Window, cx: &mut gpui::App) {
+        window.with_element_offset(gpui::point(px(0.0), -*lift), |window| self.child.prepaint(window, cx));
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut gpui::Pixels, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.child.paint(window, cx);
+    }
+}
+
 /// `::-webkit-scrollbar`: 6px at the box's right edge, outside its padding, a thumb
 /// of `rgba(255, 255, 255, 0.1)` at 3px radius on a clear track.
 pub const SCROLLBAR: f32 = 6.0;

@@ -194,7 +194,7 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                 .flex_none()
                 .gap_2()
                 .child(icons::icon(icons::CHAT_TEARDROP_TEXT_FILL, 18.0, t::ON_ACCENT))
-                .child(home::NEW_MESSAGE)
+                .child(crate::ui::lift(home::NEW_MESSAGE))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -210,7 +210,7 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                 .border_1()
                 .border_color(rgb(t::BORDER))
                 .child(icons::icon(icons::MAGNIFYING_GLASS_BOLD, 18.0, t::TEXT))
-                .child(home::SEARCH_MESSAGES)
+                .child(crate::ui::lift(home::SEARCH_MESSAGES))
                 .child(
                     // `kbd`: the shortcut, in a pill.
                     div()
@@ -472,7 +472,7 @@ fn voice_tile(
                         ui::Size::Small,
                     )
                     .flex_none()
-                    .child(home::JOIN)
+                    .child(crate::ui::lift(home::JOIN))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {

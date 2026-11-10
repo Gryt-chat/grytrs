@@ -251,10 +251,10 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .font_family(t::FONT_BODY_EXTRABOLD)
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(text)
-                        .child(row.name.clone())
+                        .child(crate::ui::lift(row.name.clone()))
                         .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0))),
                 )
-                .child(div().text_size(px(12.5)).text_color(dot.map(rgb).unwrap_or(muted)).child(label)),
+                .child(div().text_size(px(12.5)).text_color(dot.map(rgb).unwrap_or(muted)).child(crate::ui::lift(label))),
         );
 
     let banner = div()
@@ -271,7 +271,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_col()
             .gap(px(6.0))
             .text_size(px(12.0))
-            .child(div().line_height(px(16.2)).text_color(muted).child("Fingerprint"))
+            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Fingerprint")))
             .child(
                 // `.gmc-code`: grouped in fours with .35em between, so it can be read aloud.
                 div()
@@ -285,9 +285,9 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .line_height(px(16.8))
                     .text_color(text)
                     // A space and a three-per-em space come to the space plus `word-spacing: .35em`.
-                    .child(crate::grouped(&value).replace(' ', " \u{2004}")),
+                    .child(crate::ui::lift(crate::grouped(&value).replace(' ', " \u{2004}"))),
             )
-            .child(div().line_height(px(16.2)).text_color(muted).child("Names are not unique. Check the fingerprint if it matters."))
+            .child(div().line_height(px(16.2)).text_color(muted).child(crate::ui::lift("Names are not unique. Check the fingerprint if it matters.")))
     });
 
     let host = view.host.clone();
@@ -347,7 +347,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .font_family(t::FONT_BODY_BOLD)
         .font_weight(FontWeight::BOLD)
         .text_color(muted)
-        .child("Who they are")
+        .child(crate::ui::lift("Who they are"))
         .child(crate::icons::icon_rgba(icons::CARET_DOWN_BOLD, 10.0, muted));
 
     let body = div()
@@ -373,7 +373,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .text_color(text)
                     .when(whole, |d| d.bg(Rgba { a: 0.1, ..text }).border_color(Rgba { a: 0.24, ..text }))
                     .when(!whole, |d| d.bg(rgb(fill)).border_color(rgb(edge)))
-                    .child(name),
+                    .child(crate::ui::lift(name)),
             )
         }))
         .children(fingerprint)

@@ -204,7 +204,7 @@ pub fn view(
         .children(may_post.then(|| {
             ui::button("forum-new", Tone::Primary, Size::Small)
                 .child(icons::icon(icons::PLUS_REGULAR, 14.0, t::ON_ACCENT))
-                .child("New topic")
+                .child(crate::ui::lift("New topic"))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
@@ -414,7 +414,7 @@ pub fn composer(
             .gap_3()
             .child(
                 ui::button("forum-cancel", Tone::Neutral, Size::Small)
-                    .child("Cancel")
+                    .child(crate::ui::lift("Cancel"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {

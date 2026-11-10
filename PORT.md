@@ -2594,11 +2594,17 @@ Still open from that pass:
   and their `#2`.
 - [x] A join line's text is `--gryt-neutral-11`, as Gryt's is. Markdown in a
   system row came out at full brightness.
-- [ ] Text sits 2px low at 14px and 3px at 18px, everywhere. GPUI takes the
-  baseline from DirectWrite's line metrics, which come to about 0.145em lower
-  than Chrome's for this font. The font's licence allows no alteration, so
-  the files can't be patched to agree. Buttons now carry Tailwind's line
-  heights, 16, 20 and 24.
+- [x] Text sat low everywhere. Atkinson asks for its typo metrics: ascender
+  796, descender 251, line gap 150. Chrome centres the first two in the line
+  box. DirectWrite also counts the gap and puts it above the baseline, so
+  GPUI's text lands 0.075em lower, about 1px at 14px. The 0.145em measured
+  before was that plus the line-height bug. The font's licence allows no
+  changes, so `ui::lift` takes it back. It reads the inherited font size and
+  moves the text up at paint time, so layout doesn't move. It's on button
+  labels (83 of them), channel and member rows, the headers, message text, the
+  date separator and the member card. On General the member list and message
+  text now sit on Gryt's exact pixel rows. Text drawn anywhere else still sits
+  low until it's wrapped too.
 - [ ] A self-mention pill has square corners. GPUI draws a text highlight's
   background as a plain rectangle, where Gryt's has an 8px radius.
 - [x] The members column lines up with Gryt's to within 1px, section labels

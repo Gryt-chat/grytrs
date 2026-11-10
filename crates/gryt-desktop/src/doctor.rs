@@ -446,7 +446,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                     .child(
                         div().flex().justify_end().child(
                             ui::button("doctor-again", ui::Tone::Neutral, ui::Size::Small)
-                                .child("Run again")
+                                .child(crate::ui::lift("Run again"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
