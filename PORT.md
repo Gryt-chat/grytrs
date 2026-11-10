@@ -2601,11 +2601,16 @@ Still open from that pass:
   heights, 16, 20 and 24.
 - [ ] A self-mention pill has square corners. GPUI draws a text highlight's
   background as a plain rectangle, where Gryt's has an 8px radius.
-- [ ] Rows in the message list sit about 10px lower than Gryt's above the
-  last one. Text with no line height of its own takes GPUI's 1.618, where
-  Gryt sets 1.5 at the root and 16px or 20px on its small text. Setting 1.5
-  at the port's root made the rows shorter than Gryt's, so each element
-  needs its own line height.
+- [x] The members column lines up with Gryt's to within 1px, section labels
+  and rows both. Gryt puts its sections in one column with no gap of its
+  own, inside the list's `gap-1`. The port put them straight in the list, so
+  that 4px landed between sections too.
+- [x] The pinned-messages button draws Gryt's icon: the speech bubble with a
+  circle cut out of its corner and a smaller pin in the gap. The first copy
+  dropped the mask and the pin's offset, so the two overlapped.
+- [ ] Rows higher up the message list are still about 2px off each, and that
+  adds up going up. The root now sets 1.5 like Gryt's, and the name line,
+  date separator and section labels carry their own 16px or 20px.
 - [ ] The hover toolbar shows wherever the real pointer is over the port's
   window, so a capture can carry it.
 

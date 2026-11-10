@@ -8886,7 +8886,8 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                 .gap_1()
                 .overflow_y_scroll()
                 .children((0..if loading { 4 } else { 0 }).map(|_| skeletons::user()))
-                .children(
+                // The sections share one gapless column, so the list's gap-1 isn't between them.
+                .child(div().flex().flex_col().children(
                     groups
                         .into_iter()
                         .filter(|(_, rows)| !rows.is_empty())
@@ -8903,6 +8904,7 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                         .pt(px(2.0))
                                         .pb(px(6.0))
                                         .text_size(px(t::TEXT_XS))
+                                        .line_height(px(16.0))
                                         .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                                         .text_color(rgb(t::MUTED))
                                         .child(format!("{} \u{2014} {count}", title.to_uppercase())),
@@ -8913,7 +8915,7 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                     ),
                                 )
                         }),
-                )
+                ))
                 .children(server_plugins::panels(view)),
         )
 
