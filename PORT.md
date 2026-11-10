@@ -2843,11 +2843,15 @@ Still open from that pass:
   server keeps its own state here. The submenu lands within 1px of Gryt's.
   `set_server_rule` and `menu_choices` are in Core's `contact_prefs.rs`.
   `gq listmenu @x,y messages|calls` opens it.
-- [ ] With GPUI in the build, serde_json has `preserve_order` on. The theme
-  editor's JSON and code then come out in the order the Rust builds them.
-  Core on its own sorts them, and that's what matches Gryt. Core's theme
-  fixtures pass alone and fail when `gryt-desktop` is built alongside. So
-  the app's theme links and codes may not match Gryt's until that's handled.
+- [x] With GPUI in the build, serde_json has `preserve_order` on, and two
+  of Core's theme tests failed when `gryt-desktop` was built alongside. The
+  app was never affected. `theme_json`, `theme_code` and the share links
+  write their keys in an order the code sets. The tests compared presets
+  and saved themes by reading the JSON back into a `Value` and printing it.
+  That sorts the keys only while `preserve_order` is off. They sort
+  explicitly now. Core passes 872 of 872 alone, and Core and the desktop
+  pass 971 of 971 together. This row said the app's theme links might not
+  match Gryt's. That was wrong.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
