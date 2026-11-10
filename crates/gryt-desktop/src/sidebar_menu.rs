@@ -60,11 +60,11 @@ fn item(
     item_in(id, None, label, colour, enabled, Client::close_row_menu, on, cx)
 }
 
-/// A `Menu.Item`, in whichever menu `close` shuts, with a 16px icon when given.
+/// A `Menu.Item`, in whichever menu `close` shuts. `icon` is its path, size and the gap before the label.
 #[allow(clippy::too_many_arguments)]
 pub fn item_in(
     id: &'static str,
-    icon: Option<&'static str>,
+    icon: Option<(&'static str, f32, f32)>,
     label: String,
     colour: u32,
     enabled: bool,
@@ -82,8 +82,14 @@ pub fn item_in(
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
         .text_color(rgb(colour))
-        .children(icon.map(|i| icons::icon(i, 16.0, colour)))
-        .child(crate::ui::lift(label));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(icon.map_or(0.0, |i| i.2)))
+                .children(icon.map(|(path, size, _)| icons::icon(path, size, colour)))
+                .child(crate::ui::lift(label)),
+        );
     if !enabled {
         // `data-disabled:cursor-not-allowed data-disabled:opacity-50`. Drawn
         // rather than left out, because the row being there and dead is what
