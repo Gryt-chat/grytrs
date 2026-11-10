@@ -51,6 +51,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/check-circle-fill.svg", include_bytes!("../assets/icons/check-circle-fill.svg")),
     ("icons/check-regular.svg", include_bytes!("../assets/icons/check-regular.svg")),
     ("icons/circle-notch-bold.svg", include_bytes!("../assets/icons/circle-notch-bold.svg")),
+    ("icons/clock-bold.svg", include_bytes!("../assets/icons/clock-bold.svg")),
     ("icons/clock-fill.svg", include_bytes!("../assets/icons/clock-fill.svg")),
     ("icons/cloud-arrow-down-fill.svg", include_bytes!("../assets/icons/cloud-arrow-down-fill.svg")),
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
@@ -210,6 +211,7 @@ pub const CHECK_BOLD: &str = "icons/check-bold.svg";
 pub const CHECK_CIRCLE_FILL: &str = "icons/check-circle-fill.svg";
 pub const CHECK_REGULAR: &str = "icons/check-regular.svg";
 pub const CIRCLE_NOTCH_BOLD: &str = "icons/circle-notch-bold.svg";
+pub const CLOCK_BOLD: &str = "icons/clock-bold.svg";
 pub const CLOCK_FILL: &str = "icons/clock-fill.svg";
 pub const CLOUD_ARROW_DOWN_FILL: &str = "icons/cloud-arrow-down-fill.svg";
 pub const CODE_BOLD: &str = "icons/code-bold.svg";
