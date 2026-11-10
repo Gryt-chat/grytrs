@@ -65,7 +65,6 @@ fn block(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let line = blk.line.clone();
     // `--chat-font-size`, which the headings and code are ems of.
     let em = crate::display::chat_font();
     let size = match blk.kind {
@@ -75,52 +74,20 @@ fn block(
         Kind::Code => em * 0.85,
         _ => em,
     };
-    let text = StyledText::new(line.text.clone())
-        .with_highlights(line.highlights.clone())
-        .with_font_family_overrides(
-            line.faces
-                .iter()
-                .map(|(r, f)| (r.clone(), gpui::SharedString::from(*f))),
-        );
-    let body: AnyElement = if line.links.is_empty() {
-        text.into_any_element()
-    } else {
-        let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
-        let actions = actions.clone();
-        let message = message.to_string();
-        InteractiveText::new(("link", (ix * 64 + b) as u64), text)
-            .on_click(
-                line.links.iter().map(|(r, _)| r.clone()).collect(),
-                move |hit, window, cx| {
-                    let Some(url) = targets.get(hit) else { return };
-                    // `BlurredWord`'s toggle and `openChannelLink`. Both need
-                    // the whole client, so they go round through the action
-                    // channel and land on the next frame.
-                    if let Some(n) = url.strip_prefix("blur:") {
-                        let _ = actions.send(crate::debug::Request::Reveal {
-                            message: message.clone(),
-                            at: n.parse().unwrap_or(0),
-                        });
-                        window.refresh();
-                        return;
-                    }
-                    if let Some(gryt_core::mentions::Target::Channel { id, host }) =
-                        gryt_core::mentions::target(url)
-                    {
-                        // Another server's channel would mean switching
-                        // server too, which this port does not do from a
-                        // link yet.
-                        if host.is_none() {
-                            let _ = actions.send(crate::debug::Request::Open(id));
-                            window.refresh();
-                        }
-                        return;
-                    }
-                    cx.open_url(url);
-                },
-            )
-            .into_any_element()
+    match blk.kind {
+        // `.markdown-message hr`: a 1px `--gryt-neutral-6` rule, a unit above and below.
+        Kind::Rule => {
+            return div().w_full().my(px(em)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
+        }
+        Kind::Table => return table(ix, b, blk, message, actions, em),
+        _ => {}
+    }
+    let heavy = match blk.kind {
+        Kind::Heading(1) | Kind::Heading(2) => Some(t::FONT_BODY_BOLD),
+        Kind::Heading(_) => Some(t::FONT_BODY_SEMIBOLD),
+        _ => None,
     };
+    let body = line_element((ix * 64 + b) as u64, &blk.line, heavy, message, actions);
     let _ = cx;
 
     let mut row = div().text_size(px(size)).text_color(rgb(t::NEUTRAL_12));
@@ -183,7 +150,111 @@ fn block(
             .mb(px(em * 0.25))
             .child(body)
             .into_any_element(),
-        Kind::Body => row.child(body).into_any_element(),
+        Kind::Body | Kind::Rule | Kind::Table => row.child(body).into_any_element(),
+    }
+}
+
+/// `MarkdownRenderer`'s `table`, `th` and `td`: collapsed 1px `--gryt-neutral-6` borders,
+/// `4px 8px` cells at 0.9em, the header on `--gryt-neutral-3` at 600. Drawn as columns, so
+/// each is as wide as its widest cell. Cells don't wrap, which keeps the rows level.
+fn table(
+    ix: usize,
+    b: usize,
+    blk: &markdown::Block,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    em: f32,
+) -> AnyElement {
+    let width = blk.cells.first().map_or(0, Vec::len);
+    let mut grid = div()
+        .flex()
+        .my(px(em * 0.5))
+        .max_w_full()
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .text_size(px(em * 0.9))
+        .text_color(rgb(t::NEUTRAL_12));
+    for c in 0..width {
+        let mut column = div().flex().flex_col().flex_none().when(c > 0, |d| d.border_l_1().border_color(rgb(t::NEUTRAL_6)));
+        for (r, cells) in blk.cells.iter().enumerate() {
+            let head = r == 0;
+            let id = (1u64 << 40) + (((ix * 64 + b) as u64) << 16) + ((r as u64) << 8) + c as u64;
+            let empty = markdown::Line { text: "\u{a0}".into(), ..Default::default() };
+            let cell = cells.get(c).filter(|l| !l.text.is_empty()).unwrap_or(&empty);
+            column = column.child(
+                div()
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .whitespace_nowrap()
+                    .when(r > 0, |d| d.border_t_1().border_color(rgb(t::NEUTRAL_6)))
+                    .when(head, |d| d.bg(rgb(t::NEUTRAL_3)))
+                    .child(line_element(id, cell, head.then_some(t::FONT_BODY_SEMIBOLD), message, actions)),
+            );
+        }
+        grid = grid.child(column);
+    }
+    grid.into_any_element()
+}
+
+/// One line of Markdown as text, with its links clickable. `heavy` is the face a
+/// heading or a header cell puts on its plain runs, and on its italic ones in bold.
+fn line_element(
+    id: u64,
+    line: &markdown::Line,
+    heavy: Option<&'static str>,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+) -> AnyElement {
+    let face = |f: &'static str| match heavy {
+        Some(h) if f == t::FONT_BODY => h,
+        Some(_) if f == t::FONT_BODY_ITALIC => t::FONT_BODY_BOLD_ITALIC,
+        _ => f,
+    };
+    let text = StyledText::new(line.text.clone())
+        .with_highlights(line.highlights.clone())
+        .with_font_family_overrides(
+            line.faces
+                .iter()
+                .map(|(r, f)| (r.clone(), gpui::SharedString::from(face(f)))),
+        );
+    if line.links.is_empty() {
+        text.into_any_element()
+    } else {
+        let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
+        let actions = actions.clone();
+        let message = message.to_string();
+        InteractiveText::new(("link", id), text)
+            .on_click(
+                line.links.iter().map(|(r, _)| r.clone()).collect(),
+                move |hit, window, cx| {
+                    let Some(url) = targets.get(hit) else { return };
+                    // `BlurredWord`'s toggle and `openChannelLink`. Both need
+                    // the whole client, so they go round through the action
+                    // channel and land on the next frame.
+                    if let Some(n) = url.strip_prefix("blur:") {
+                        let _ = actions.send(crate::debug::Request::Reveal {
+                            message: message.clone(),
+                            at: n.parse().unwrap_or(0),
+                        });
+                        window.refresh();
+                        return;
+                    }
+                    if let Some(gryt_core::mentions::Target::Channel { id, host }) =
+                        gryt_core::mentions::target(url)
+                    {
+                        // Another server's channel would mean switching
+                        // server too, which this port does not do from a
+                        // link yet.
+                        if host.is_none() {
+                            let _ = actions.send(crate::debug::Request::Open(id));
+                            window.refresh();
+                        }
+                        return;
+                    }
+                    cx.open_url(url);
+                },
+            )
+            .into_any_element()
     }
 }
 

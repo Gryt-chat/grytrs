@@ -23,6 +23,10 @@ pub enum Kind {
     Heading(u8),
     /// A fenced block. Monospace, on its own background, not re-parsed.
     Code,
+    /// `<hr />`.
+    Rule,
+    /// A GFM table, in `Block::cells`, header row first.
+    Table,
 }
 
 /// One rendered line: its text with the markers taken out, the highlights to
@@ -42,6 +46,8 @@ pub struct Line {
 pub struct Block {
     pub kind: Kind,
     pub line: Line,
+    /// A table's rows, each the header's width. Empty for anything else.
+    pub cells: Vec<Vec<Line>>,
 }
 
 /// `MentionView`'s three pills: one that named this reader, one that named
@@ -428,58 +434,33 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     // Counted across the whole message, so the second flagged word keeps its
     // number when the first one is revealed.
     let mut blurs = 0usize;
-    let mut lines = text.lines().peekable();
-    while let Some(raw) = lines.next() {
-        if let Some(_lang) = raw.trim_start().strip_prefix("```") {
-            let mut body = String::new();
-            for l in lines.by_ref() {
-                if l.trim() == "```" {
-                    break;
-                }
-                if !body.is_empty() {
-                    body.push('\n');
-                }
-                body.push_str(l);
-            }
-            out.push(Block {
-                kind: Kind::Code,
-                line: Line { text: body, ..Default::default() },
-            });
-            continue;
-        }
-        let line = raw.trim_end();
-        if line.is_empty() {
-            continue;
-        }
-        let (kind, body) = if let Some(r) = line.strip_prefix("### ") {
-            (Kind::Heading(3), r)
-        } else if let Some(r) = line.strip_prefix("## ") {
-            (Kind::Heading(2), r)
-        } else if let Some(r) = line.strip_prefix("# ") {
-            (Kind::Heading(1), r)
-        } else if let Some(r) = line.strip_prefix("> ") {
-            (Kind::Quote, r)
-        } else if let Some(r) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
-            (Kind::Bullet, r)
-        } else {
-            (Kind::Body, line)
-        };
-        let mut o = Out {
-            text: String::new(),
-            highlights: Vec::new(),
-            links: Vec::new(),
-            faces: Vec::new(),
-        };
-        inline(body, Marks::default(), &mut o, ctx, &mut blurs);
-        out.push(Block {
-            kind,
-            line: Line {
-                text: o.text,
-                highlights: o.highlights,
-                links: o.links,
-                faces: o.faces,
+    let mut styled = |body: &str, blurs: &mut usize| {
+        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new() };
+        inline(body, Marks::default(), &mut o, ctx, blurs);
+        Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces }
+    };
+    use gryt_core::md_blocks::{LineKind, Piece};
+    for piece in gryt_core::md_blocks::split(text) {
+        let block = match piece {
+            Piece::Code(body) => Block { kind: Kind::Code, line: Line { text: body, ..Default::default() }, cells: Vec::new() },
+            Piece::Rule => Block { kind: Kind::Rule, line: Line::default(), cells: Vec::new() },
+            Piece::Table(rows) => Block {
+                kind: Kind::Table,
+                line: Line::default(),
+                cells: rows.iter().map(|row| row.iter().map(|cell| styled(cell, &mut blurs)).collect()).collect(),
             },
-        });
+            Piece::Line(kind, body) => Block {
+                kind: match kind {
+                    LineKind::Body => Kind::Body,
+                    LineKind::Quote => Kind::Quote,
+                    LineKind::Bullet => Kind::Bullet,
+                    LineKind::Heading(n) => Kind::Heading(n),
+                },
+                line: styled(&body, &mut blurs),
+                cells: Vec::new(),
+            },
+        };
+        out.push(block);
     }
     out
 }
@@ -507,7 +488,11 @@ pub fn is_plain(text: &str) -> bool {
     }
     !text.lines().any(|line| {
         let line = line.trim_end();
-        line.starts_with("- ")
+        // A rule, or the `===` and `---` under a line that make it a heading.
+        let underline = !line.trim().is_empty() && line.trim().chars().all(|c| c == '=' || c == '-');
+        underline
+            || gryt_core::md_blocks::is_rule(line)
+            || line.starts_with("- ")
             || line.starts_with("> ")
             || line.starts_with("# ")
             || line.starts_with("## ")
