@@ -152,3 +152,4 @@ pub mod voice_effects;
 pub mod voice_preset;
 pub mod webhooks;
 pub mod whats_new;
+pub mod zip;
