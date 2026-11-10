@@ -2598,6 +2598,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       input and a 15-second tick. It matches Gryt's own `watchAway` in
       `tests/away_fixtures.json`. The desktop doesn't watch focus or input
       yet, so it never sends `push:presence`.
+- [x] `bannerCrop.ts`, as `banner_crop.rs`. It's the profile banner's crop:
+      zoom over cover between 1 and 4, no edge of the picture pulled inside
+      the frame, zooming about the cursor, and the source rectangle a 960 by
+      492 render draws from. `is_still_picture` says which uploads get
+      cropped: PNG, JPEG and a WebP whose VP8X flags don't say animated. It
+      matches Gryt's own code in `tests/banner_crop_fixtures.json`, a
+      zero-sized picture or frame and its NaNs included. The port has no
+      banner editor yet, so nothing calls it. Rendering and encoding the WebP
+      wait until it does.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
