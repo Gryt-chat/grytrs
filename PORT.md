@@ -2668,6 +2668,17 @@ Still open from that pass:
 - [x] `cdp.mjs shot` finishes every running animation before it captures.
   Electron's window sits behind the port, hidden, so its entrance animations
   barely move and a capture caught the format bar at 0.93 scale.
+- [x] Settings, on the Profile page, lands on Gryt's rows from the heading to
+  Sync to all servers. The server switcher is `@gryt/ui`'s `Tabs` now: a pill
+  list on surface-raised, with the chosen tab on the accent in on-accent
+  text. They're `ui::tab_list` and `ui::tab`, for the DM panel to use too.
+  The labels take Gryt's 20px and 16px lines instead of the inherited 1.5.
+  A plain field is `TextField`'s medium size, `min-h-11 px-4 py-2.5
+  text-sm`, so every plain field in the app is 44px now. The search field
+  keeps the picker's 40px. Page headings go through one `heading` helper,
+  which takes the text lift. The page went from 6.17% different to 4.90%.
+  Still different: the highlight on the chosen sub-page and the rail's
+  scrollbar.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

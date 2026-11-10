@@ -99,7 +99,7 @@ fn refill(c: &Client, tab: &str, cx: &mut Context<Client>) {
     }
 }
 
-/// `Tabs.List`, the way the DM panel draws it.
+/// `Tabs.List` with a tab per server, centred.
 fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut list: Vec<(String, String)> = vec![("all".into(), ps::ALL_SERVERS.into())];
     list.extend(c.servers.iter().map(|s| (s.host.clone(), server_name(c, &s.host))));
@@ -107,22 +107,14 @@ fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .justify_center()
         .py_1()
-        .child(div().flex().children(list.into_iter().enumerate().map(|(i, (value, label))| {
-            let on = value == active;
-            div()
-                .id(("profile-tab", i))
-                .px_3()
-                .py_1()
-                .cursor_pointer()
-                .text_size(px(t::TEXT_SM))
-                .text_color(rgb(if on { t::TEXT } else { t::MUTED }))
-                .border_b_2()
-                .border_color(if on { rgb(t::ACCENT_9) } else { gpui::rgba(0x00000000) })
-                .child(label)
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+        .child(crate::ui::tab_list().children(list.into_iter().enumerate().map(|(i, (value, label))| {
+            crate::ui::tab(("profile-tab", i), label, value == active).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
                     set_tab(this, &value);
                     cx.notify();
-                }))
+                }),
+            )
         })))
         .into_any_element()
 }
@@ -149,7 +141,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         .gap_6()
         .items_center()
         .pt_2()
-        .children(label.map(|l| div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(l)))
+        .children(label.map(|l| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(l))))
         .child(
             div()
                 .flex()
@@ -181,7 +173,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                             cx.notify();
                         })),
                 )
-                .child(div().text_size(px(t::TEXT_XS)).child(ps::avatar_hint(false, false))),
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(ps::avatar_hint(false, false)))),
         )
         .children(avatar_file.map(|_| {
             ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR).on_mouse_down(
@@ -200,8 +192,8 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                     .gap_2()
                     .w_full()
                     .max_w(px(400.0))
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ps::NICKNAME))
-                    .child(div().text_size(px(t::TEXT_XS)).child(if all { ps::MAIN_IDENTITY.to_string() } else { ps::seen_on(&server_name(c, tab)) }))
+                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(ps::NICKNAME)))
+                    .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(if all { ps::MAIN_IDENTITY.to_string() } else { ps::seen_on(&server_name(c, tab)) })))
                     .child(c.profile_name.clone()),
             ),
         )
@@ -213,7 +205,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     refill(c, &tab, cx);
     let copied = crate::now_ms() < *COPIED_UNTIL.lock().expect("copied");
     container()
-        .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ps::TITLE))
+        .child(crate::user_settings::heading(ps::TITLE))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(editor(c, &tab, cx))
         .children((tab == "all" && !c.servers.is_empty()).then(|| {
@@ -232,8 +224,8 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(ps::ACTIVITY))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ps::ACTIVITY_TEXT))
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(ui::lift(ps::ACTIVITY)))
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::ACTIVITY_TEXT)))
                 .child(c.profile_activity.clone()),
         )
         .child(

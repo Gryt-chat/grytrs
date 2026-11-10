@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     AnyElement,
-    actions, div, fill, point, prelude::*, px, relative, rgb, rgba, size, App, Bounds,
+    actions, div, fill, point, prelude::*, px, relative, rgb, size, App, Bounds,
     ClipboardItem, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
     ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
@@ -1274,6 +1274,7 @@ impl Render for Composer {
         let empty = self.content.trim().is_empty();
         if self.role == Role::Field {
             let focused = focused.clone();
+            let plain = self.icon.is_none() && !self.bare;
             // `TextField` at `h-10 pl-9 pr-3 text-[15px]` on
             // `--gryt-surface-raised` at `--gryt-radius-field`, with the
             // magnifier where the left padding leaves room for it.
@@ -1302,11 +1303,12 @@ impl Render for Composer {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(px(40.0))
+                // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`.
+                .h(px(if plain { 44.0 } else { 40.0 }))
                 .w_full()
                 .when(!self.bare, |d| {
-                    d.pl(px(10.0))
-                        .pr_3()
+                    d.pl(px(if plain { 16.0 } else { 10.0 }))
+                        .pr(px(if plain { 16.0 } else { 12.0 }))
                         .rounded(px(t::RADIUS_FIELD))
                         .bg(rgb(t::SURFACE_RAISED))
                         .border_1()
@@ -1317,7 +1319,7 @@ impl Render for Composer {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(15.0))
+                        .text_size(px(if plain { t::TEXT_SM } else { 15.0 }))
                         .child(Line { composer: cx.entity() }),
                 )
                 .into_any_element();
