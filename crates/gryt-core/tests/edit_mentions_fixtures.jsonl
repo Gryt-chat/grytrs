@@ -1,0 +1,300 @@
+{"text":"[a\nb](mention:user_d)`open [@c](mention:user_c)[not a link] x","segments":[{"text":"[a\nb](mention:user_d)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"[not a link] x"}],"back":"[a\nb](mention:user_d)`open [@c](mention:user_c)[not a link] x"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"😀 [#channel](channel:general)`[@a](mention:user_a)`","segments":[{"text":"😀 "},{"pill":{"dataset":{"channelId":"general"},"text":"#private-channel"}},{"text":"`[@a](mention:user_a)`"}],"back":"😀 [#channel](channel:general)`[@a](mention:user_a)`"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå \n[[@f](mention:user_f)``","segments":[{"text":"æøå \n"},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"``"}],"back":"æøå \n[[@f](mention:user_f)``"}
+{"text":"[](role:Bad)`open [@c](mention:user_c)[l](mention:user_e","segments":[{"text":"[](role:Bad)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"[l](mention:user_e"}],"back":"[](role:Bad)`open [@c](mention:user_c)[l](mention:user_e"}
+{"text":"~~~[@b](mention:user_b)","segments":[{"text":"~~~[@b](mention:user_b)"}],"back":"~~~[@b](mention:user_b)"}
+{"text":"[@here](mention:here)see  and ~~~[@b](mention:user_b)(paren) ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"see  and ~~~[@b](mention:user_b)(paren) "}],"back":"[@here](mention:here)see  and ~~~[@b](mention:user_b)(paren) "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"see [#channel](channel:bad host!/random)[#channel](channel:127.0.0.1:5099/c2) and [@Kari](mention:user_1507c)","segments":[{"text":"see [#channel](channel:bad host!/random)"},{"pill":{"dataset":{"channelId":"c2","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"text":" and "},{"pill":{"dataset":{"mentionId":"user_1507c","mentionName":"@Kari"},"text":"@Kari"}}],"back":"see [#channel](channel:bad host!/random)[#channel](channel:127.0.0.1:5099/c2) and [@Kari](mention:user_1507c)"}
+{"text":"[Mods](role:team-1)a]b ","segments":[{"pill":{"dataset":{"roleId":"team-1","mentionName":"Mods"},"text":"Mods"}},{"text":"a]b "}],"back":"[Mods](role:team-1)a]b "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[a\nb](mention:user_d)[#channel](channel:bad host!/c2)","segments":[{"text":"[a\nb](mention:user_d)[#channel](channel:bad host!/c2)"}],"back":"[a\nb](mention:user_d)[#channel](channel:bad host!/c2)"}
+{"text":"[@here](mention:here)æøå [x](https://example.com)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"æøå [x](https://example.com)"}],"back":"[@here](mention:here)æøå [x](https://example.com)"}
+{"text":"æøå hi ","segments":[{"text":"æøå hi "}],"back":"æøå hi "}
+{"text":" and ```\n[@a](mention:user_a)\n```[#channel](channel:bad host!/c2)","segments":[{"text":" and ```\n[@a](mention:user_a)\n```[#channel](channel:bad host!/c2)"}],"back":" and ```\n[@a](mention:user_a)\n```[#channel](channel:bad host!/c2)"}
+{"text":"[a\nb](mention:user_d)[l](mention:user_e[@here](mention:here)```\n[@a](mention:user_a)\n```","segments":[{"text":"[a\nb](mention:user_d)"},{"pill":{"dataset":{"mentionId":"user_e[@here](mention:here","mentionName":"l"},"text":"l"}},{"text":"```\n[@a](mention:user_a)\n```"}],"back":"[a\nb](mention:user_d)[l](mention:user_e[@here](mention:here)```\n[@a](mention:user_a)\n```"}
+{"text":"a]b [@here](mention:here)(paren) [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)","segments":[{"text":"a]b "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"(paren) [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"}],"back":"a]b [@here](mention:here)(paren) [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"}
+{"text":"[x](https://example.com)","segments":[{"text":"[x](https://example.com)"}],"back":"[x](https://example.com)"}
+{"text":"`[@a](mention:user_a)``open [@c](mention:user_c)","segments":[{"text":"`[@a](mention:user_a)``open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"`[@a](mention:user_a)``open [@c](mention:user_c)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå [#channel](channel:cx_9)~~~[@b](mention:user_b)a]b x","segments":[{"text":"æøå "},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"text":"~~~[@b](mention:user_b)a]b x"}],"back":"æøå [#channel](channel:cx_9)~~~[@b](mention:user_b)a]b x"}
+{"text":"😀 a]b [a\nb](mention:user_d)","segments":[{"text":"😀 a]b [a\nb](mention:user_d)"}],"back":"😀 a]b [a\nb](mention:user_d)"}
+{"text":"  ","segments":[{"text":"  "}],"back":"  "}
+{"text":"~~~[@b](mention:user_b)","segments":[{"text":"~~~[@b](mention:user_b)"}],"back":"~~~[@b](mention:user_b)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](mention:user 1)[@mods](role:team-1)[@here](mention:here)[Mods](role:Bad)","segments":[{"text":"[x](mention:user 1)"},{"pill":{"dataset":{"roleId":"team-1","mentionName":"@mods"},"text":"@mods"}},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"[Mods](role:Bad)"}],"back":"[x](mention:user 1)[@mods](role:team-1)[@here](mention:here)[Mods](role:Bad)"}
+{"text":"a]b [@here](mention:here)x","segments":[{"text":"a]b "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"x"}],"back":"a]b [@here](mention:here)x"}
+{"text":"a]b x\nhi  and ","segments":[{"text":"a]b x\nhi  and "}],"back":"a]b x\nhi  and "}
+{"text":"\n`[@a](mention:user_a)`","segments":[{"text":"\n`[@a](mention:user_a)`"}],"back":"\n`[@a](mention:user_a)`"}
+{"text":"[@here](mention:here)[](role:_x)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"[](role:_x)"}],"back":"[@here](mention:here)[](role:_x)"}
+{"text":" and [x](https://example.com)","segments":[{"text":" and [x](https://example.com)"}],"back":" and [x](https://example.com)"}
+{"text":"[@here](mention:here) and [#channel](channel:c1)see 😀 ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":" and "},{"pill":{"dataset":{"channelId":"c1"},"text":"#name-c1"}},{"text":"see 😀 "}],"back":"[@here](mention:here) and [#channel](channel:c1)see 😀 "}
+{"text":"[x](https://example.com)see ","segments":[{"text":"[x](https://example.com)see "}],"back":"[x](https://example.com)see "}
+{"text":"[l](mention:user_e and ``[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[@here](mention:here)","segments":[{"text":"[l](mention:user_e and ``[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"[l](mention:user_e and ``[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[@here](mention:here)"}
+{"text":"(paren) ","segments":[{"text":"(paren) "}],"back":"(paren) "}
+{"text":"[not a link] [#channel](channel:cx_9)[@mods](role:Bad)[#channel](channel:bad id)a]b ","segments":[{"text":"[not a link] "},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"text":"[@mods](role:Bad)[#channel](channel:bad id)a]b "}],"back":"[not a link] [#channel](channel:cx_9)[@mods](role:Bad)[#channel](channel:bad id)a]b "}
+{"text":"hi [Mods](role:mods)[not a link] ","segments":[{"text":"hi "},{"pill":{"dataset":{"roleId":"mods","mentionName":"Mods"},"text":"Mods"}},{"text":"[not a link] "}],"back":"hi [Mods](role:mods)[not a link] "}
+{"text":" and 😀 ``[x](mention:user 1)","segments":[{"text":" and 😀 ``[x](mention:user 1)"}],"back":" and 😀 ``[x](mention:user 1)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå [@everyone](mention:everyone)","segments":[{"text":"æøå "},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"æøå [@everyone](mention:everyone)"}
+{"text":"[@Druid](mention:user_b4ba6)[@everyone](mention:everyone)æøå [l](mention:user_e","segments":[{"pill":{"dataset":{"mentionId":"user_b4ba6","mentionName":"@Druid"},"text":"@Druid"}},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"æøå [l](mention:user_e"}],"back":"[@Druid](mention:user_b4ba6)[@everyone](mention:everyone)æøå [l](mention:user_e"}
+{"text":"(paren) hi [not a link] ","segments":[{"text":"(paren) hi [not a link] "}],"back":"(paren) hi [not a link] "}
+{"text":"```\n[@a](mention:user_a)\n```","segments":[{"text":"```\n[@a](mention:user_a)\n```"}],"back":"```\n[@a](mention:user_a)\n```"}
+{"text":"[not a link] [x](mention:)","segments":[{"text":"[not a link] [x](mention:)"}],"back":"[not a link] [x](mention:)"}
+{"text":"[x](https://example.com)[x](https://example.com)(paren) [@Kari](mention:user_f3682)","segments":[{"text":"[x](https://example.com)[x](https://example.com)(paren) "},{"pill":{"dataset":{"mentionId":"user_f3682","mentionName":"@Kari"},"text":"@Kari"}}],"back":"[x](https://example.com)[x](https://example.com)(paren) [@Kari](mention:user_f3682)"}
+{"text":"hi [[@f](mention:user_f)😀  and `open [@c](mention:user_c)","segments":[{"text":"hi "},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"😀  and `open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"hi [[@f](mention:user_f)😀  and `open [@c](mention:user_c)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"hi ~~~[@b](mention:user_b)[@a b](mention:user_9b10a)","segments":[{"text":"hi ~~~[@b](mention:user_b)[@a b](mention:user_9b10a)"}],"back":"hi ~~~[@b](mention:user_b)[@a b](mention:user_9b10a)"}
+{"text":"(paren) [@here](mention:here) and ","segments":[{"text":"(paren) "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":" and "}],"back":"(paren) [@here](mention:here) and "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"a]b ","segments":[{"text":"a]b "}],"back":"a]b "}
+{"text":"hi [@](mention:user_8dfa6)","segments":[{"text":"hi "},{"pill":{"dataset":{"mentionId":"user_8dfa6","mentionName":"@"},"text":"@"}}],"back":"hi [@](mention:user_8dfa6)"}
+{"text":" and x and [#channel](channel:example.com/random)","segments":[{"text":" and x and "},{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}}],"back":" and x and [#channel](channel:example.com/random)"}
+{"text":"æøå [x](mention:)[#channel](channel:example.com/random)[[@f](mention:user_f)  ","segments":[{"text":"æøå [x](mention:)"},{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"  "}],"back":"æøå [x](mention:)[#channel](channel:example.com/random)[[@f](mention:user_f)  "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[[@f](mention:user_f)a]b ","segments":[{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"a]b "}],"back":"[[@f](mention:user_f)a]b "}
+{"text":"\nsee [@everyone](mention:everyone)hi 😀 ","segments":[{"text":"\nsee "},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"hi 😀 "}],"back":"\nsee [@everyone](mention:everyone)hi 😀 "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå [x](mention:)😀 😀 ","segments":[{"text":"æøå [x](mention:)😀 😀 "}],"back":"æøå [x](mention:)😀 😀 "}
+{"text":"æøå [@everyone](mention:everyone)[not a link] [x](https://example.com)","segments":[{"text":"æøå "},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"[not a link] [x](https://example.com)"}],"back":"æøå [@everyone](mention:everyone)[not a link] [x](https://example.com)"}
+{"text":"xæøå ","segments":[{"text":"xæøå "}],"back":"xæøå "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](mention:)`[@a](mention:user_a)`[not a link]   ","segments":[{"text":"[x](mention:)`[@a](mention:user_a)`[not a link]   "}],"back":"[x](mention:)`[@a](mention:user_a)`[not a link]   "}
+{"text":"[a\nb](mention:user_d)`open [@c](mention:user_c)`open [@c](mention:user_c)[x](mention:user 1)","segments":[{"text":"[a\nb](mention:user_d)`open [@c](mention:user_c)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"[x](mention:user 1)"}],"back":"[a\nb](mention:user_d)`open [@c](mention:user_c)`open [@c](mention:user_c)[x](mention:user 1)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)","segments":[{"text":"[@mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"}],"back":"[@mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"}
+{"text":"[not a link] ","segments":[{"text":"[not a link] "}],"back":"[not a link] "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"\nsee ","segments":[{"text":"\nsee "}],"back":"\nsee "}
+{"text":"[l](mention:user_e`[@a](mention:user_a)`[@everyone](mention:everyone)hi ","segments":[{"pill":{"dataset":{"mentionId":"user_e`[@a](mention:user_a","mentionName":"l"},"text":"l"}},{"text":"`"},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"hi "}],"back":"[l](mention:user_e`[@a](mention:user_a)`[@everyone](mention:everyone)hi "}
+{"text":" and `[@a](mention:user_a)` and ","segments":[{"text":" and `[@a](mention:user_a)` and "}],"back":" and `[@a](mention:user_a)` and "}
+{"text":" and [l](mention:user_e[#channel](channel:cx_9)see see ","segments":[{"text":" and "},{"pill":{"dataset":{"mentionId":"user_e[#channel](channel:cx_9","mentionName":"l"},"text":"l"}},{"text":"see see "}],"back":" and [l](mention:user_e[#channel](channel:cx_9)see see "}
+{"text":"[x](mention:user 1)`open [@c](mention:user_c)  xhi ","segments":[{"text":"[x](mention:user 1)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"  xhi "}],"back":"[x](mention:user 1)`open [@c](mention:user_c)  xhi "}
+{"text":"[not a link] [a\nb](mention:user_d)","segments":[{"text":"[not a link] [a\nb](mention:user_d)"}],"back":"[not a link] [a\nb](mention:user_d)"}
+{"text":"(paren)   a]b ","segments":[{"text":"(paren)   a]b "}],"back":"(paren)   a]b "}
+{"text":"[a\nb](mention:user_d)[l](mention:user_e","segments":[{"text":"[a\nb](mention:user_d)[l](mention:user_e"}],"back":"[a\nb](mention:user_d)[l](mention:user_e"}
+{"text":"  [@here](mention:here)hi hi   ","segments":[{"text":"  "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"hi hi   "}],"back":"  [@here](mention:here)hi hi   "}
+{"text":"see a]b see \n","segments":[{"text":"see a]b see \n"}],"back":"see a]b see \n"}
+{"text":"  ``[#channel](channel:bad host!/random)[#channel](channel:)``","segments":[{"text":"  ``[#channel](channel:bad host!/random)[#channel](channel:)``"}],"back":"  ``[#channel](channel:bad host!/random)[#channel](channel:)``"}
+{"text":"[#channel](channel:bad host!/random)[a\nb](mention:user_d)x[x](mention:)","segments":[{"text":"[#channel](channel:bad host!/random)[a\nb](mention:user_d)x[x](mention:)"}],"back":"[#channel](channel:bad host!/random)[a\nb](mention:user_d)x[x](mention:)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå [#channel](channel:bad id)","segments":[{"text":"æøå [#channel](channel:bad id)"}],"back":"æøå [#channel](channel:bad id)"}
+{"text":"[@a b](mention:user_717ce)[@mods](role:_x)[#channel](channel:bad id)","segments":[{"pill":{"dataset":{"mentionId":"user_717ce","mentionName":"@a b"},"text":"@a b"}},{"text":"[@mods](role:_x)[#channel](channel:bad id)"}],"back":"[@a b](mention:user_717ce)[@mods](role:_x)[#channel](channel:bad id)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"`open [@c](mention:user_c)[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[#channel](channel:)[@here](mention:here)","segments":[{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[#channel](channel:)"},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"`open [@c](mention:user_c)[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[#channel](channel:)[@here](mention:here)"}
+{"text":"[@a b](mention:user_bbdf0)  hi  and hi ","segments":[{"pill":{"dataset":{"mentionId":"user_bbdf0","mentionName":"@a b"},"text":"@a b"}},{"text":"  hi  and hi "}],"back":"[@a b](mention:user_bbdf0)  hi  and hi "}
+{"text":"[x](mention:user 1)(paren) (paren) ``","segments":[{"text":"[x](mention:user 1)(paren) (paren) ``"}],"back":"[x](mention:user 1)(paren) (paren) ``"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"x😀 [a\nb](mention:user_d)","segments":[{"text":"x😀 [a\nb](mention:user_d)"}],"back":"x😀 [a\nb](mention:user_d)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](https://example.com)  ``[#channel](channel:cx_9)[@](mention:user_6edbc)","segments":[{"text":"[x](https://example.com)  ``"},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"pill":{"dataset":{"mentionId":"user_6edbc","mentionName":"@"},"text":"@"}}],"back":"[x](https://example.com)  ``[#channel](channel:cx_9)[@](mention:user_6edbc)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[not a link] [](role:_x)[#channel](channel:example.com/c2)","segments":[{"text":"[not a link] [](role:_x)"},{"pill":{"dataset":{"channelId":"c2","channelHost":"example.com"},"text":"#private-channel"}}],"back":"[not a link] [](role:_x)[#channel](channel:example.com/c2)"}
+{"text":"[x](mention:user 1)[x](mention:)[x](https://example.com)","segments":[{"text":"[x](mention:user 1)[x](mention:)[x](https://example.com)"}],"back":"[x](mention:user 1)[x](mention:)[x](https://example.com)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@here](mention:here)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"[@here](mention:here)"}
+{"text":"[@here](mention:here)[not a link] (paren) x","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"[not a link] (paren) x"}],"back":"[@here](mention:here)[not a link] (paren) x"}
+{"text":"[l](mention:user_e\n[[@f](mention:user_f)  ","segments":[{"text":"[l](mention:user_e\n"},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"  "}],"back":"[l](mention:user_e\n[[@f](mention:user_f)  "}
+{"text":"```\n[@a](mention:user_a)\n```","segments":[{"text":"```\n[@a](mention:user_a)\n```"}],"back":"```\n[@a](mention:user_a)\n```"}
+{"text":" and ","segments":[{"text":" and "}],"back":" and "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"a]b `[@a](mention:user_a)`[#channel](channel:general)[not a link] ","segments":[{"text":"a]b `[@a](mention:user_a)`"},{"pill":{"dataset":{"channelId":"general"},"text":"#private-channel"}},{"text":"[not a link] "}],"back":"a]b `[@a](mention:user_a)`[#channel](channel:general)[not a link] "}
+{"text":"😀 æøå [#channel](channel:cx_9)","segments":[{"text":"😀 æøå "},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}}],"back":"😀 æøå [#channel](channel:cx_9)"}
+{"text":"[#channel](channel:bad host!/random)hi ","segments":[{"text":"[#channel](channel:bad host!/random)hi "}],"back":"[#channel](channel:bad host!/random)hi "}
+{"text":"(paren) hi ","segments":[{"text":"(paren) hi "}],"back":"(paren) hi "}
+{"text":"`open [@c](mention:user_c)","segments":[{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"`open [@c](mention:user_c)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[l](mention:user_ea]b see see ","segments":[{"text":"[l](mention:user_ea]b see see "}],"back":"[l](mention:user_ea]b see see "}
+{"text":"[a\nb](mention:user_d)","segments":[{"text":"[a\nb](mention:user_d)"}],"back":"[a\nb](mention:user_d)"}
+{"text":"[x](mention:user 1)[@Druid](mention:user_c5f39)  ","segments":[{"text":"[x](mention:user 1)"},{"pill":{"dataset":{"mentionId":"user_c5f39","mentionName":"@Druid"},"text":"@Druid"}},{"text":"  "}],"back":"[x](mention:user 1)[@Druid](mention:user_c5f39)  "}
+{"text":"  [a\nb](mention:user_d)æøå ~~~[@b](mention:user_b)x","segments":[{"text":"  [a\nb](mention:user_d)æøå ~~~[@b](mention:user_b)x"}],"back":"  [a\nb](mention:user_d)æøå ~~~[@b](mention:user_b)x"}
+{"text":"[x](mention:)(paren) x","segments":[{"text":"[x](mention:)(paren) x"}],"back":"[x](mention:)(paren) x"}
+{"text":"hi [a\nb](mention:user_d)x","segments":[{"text":"hi [a\nb](mention:user_d)x"}],"back":"hi [a\nb](mention:user_d)x"}
+{"text":"[x](mention:)[not a link] ","segments":[{"text":"[x](mention:)[not a link] "}],"back":"[x](mention:)[not a link] "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"æøå \na]b see ","segments":[{"text":"æøå \na]b see "}],"back":"æøå \na]b see "}
+{"text":"[x](mention:user 1)(paren) [@everyone](mention:everyone)","segments":[{"text":"[x](mention:user 1)(paren) "},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"[x](mention:user 1)(paren) [@everyone](mention:everyone)"}
+{"text":"[a\nb](mention:user_d)æøå æøå ","segments":[{"text":"[a\nb](mention:user_d)æøå æøå "}],"back":"[a\nb](mention:user_d)æøå æøå "}
+{"text":"[x](mention:)","segments":[{"text":"[x](mention:)"}],"back":"[x](mention:)"}
+{"text":"`open [@c](mention:user_c) and ","segments":[{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":" and "}],"back":"`open [@c](mention:user_c) and "}
+{"text":"æøå see ","segments":[{"text":"æøå see "}],"back":"æøå see "}
+{"text":"[x](https://example.com)see  and  and ","segments":[{"text":"[x](https://example.com)see  and  and "}],"back":"[x](https://example.com)see  and  and "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[l](mention:user_e[x](https://example.com)x","segments":[{"pill":{"dataset":{"mentionId":"user_e[x](https://example.com","mentionName":"l"},"text":"l"}},{"text":"x"}],"back":"[l](mention:user_e[x](https://example.com)x"}
+{"text":"`open [@c](mention:user_c)`[@a](mention:user_a)` and ","segments":[{"text":"`open [@c](mention:user_c)`"},{"pill":{"dataset":{"mentionId":"user_a","mentionName":"@a"},"text":"@a"}},{"text":"` and "}],"back":"`open [@c](mention:user_c)`[@a](mention:user_a)` and "}
+{"text":"[#channel](channel:bad id)[@mods](role:team-1)😀 a]b ","segments":[{"text":"[#channel](channel:bad id)"},{"pill":{"dataset":{"roleId":"team-1","mentionName":"@mods"},"text":"@mods"}},{"text":"😀 a]b "}],"back":"[#channel](channel:bad id)[@mods](role:team-1)😀 a]b "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"😀 see ","segments":[{"text":"😀 see "}],"back":"😀 see "}
+{"text":" and ","segments":[{"text":" and "}],"back":" and "}
+{"text":"``~~~[@b](mention:user_b)[#channel](channel:)[x](mention:user 1)[x](mention:)","segments":[{"text":"``~~~[@b](mention:user_b)[#channel](channel:)[x](mention:user 1)[x](mention:)"}],"back":"``~~~[@b](mention:user_b)[#channel](channel:)[x](mention:user 1)[x](mention:)"}
+{"text":"[@here](mention:here)x[@everyone](mention:everyone) and ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"x"},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":" and "}],"back":"[@here](mention:here)x[@everyone](mention:everyone) and "}
+{"text":"\n","segments":[{"text":"\n"}],"back":"\n"}
+{"text":"see hi ","segments":[{"text":"see hi "}],"back":"see hi "}
+{"text":"[Mods](role:team-1) and hi [](role:mods)😀 ","segments":[{"pill":{"dataset":{"roleId":"team-1","mentionName":"Mods"},"text":"Mods"}},{"text":" and hi "},{"pill":{"dataset":{"roleId":"mods","mentionName":""},"text":""}},{"text":"😀 "}],"back":"[Mods](role:team-1) and hi [](role:mods)😀 "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"see [#channel](channel:cx_9)`[@a](mention:user_a)`😀 hi ","segments":[{"text":"see "},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"text":"`[@a](mention:user_a)`😀 hi "}],"back":"see [#channel](channel:cx_9)`[@a](mention:user_a)`😀 hi "}
+{"text":"a]b [@everyone](mention:everyone)","segments":[{"text":"a]b "},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"a]b [@everyone](mention:everyone)"}
+{"text":"[a\nb](mention:user_d)x","segments":[{"text":"[a\nb](mention:user_d)x"}],"back":"[a\nb](mention:user_d)x"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"😀 [a\nb](mention:user_d)","segments":[{"text":"😀 [a\nb](mention:user_d)"}],"back":"😀 [a\nb](mention:user_d)"}
+{"text":"[@here](mention:here)```\n[@a](mention:user_a)\n```æøå ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"```\n[@a](mention:user_a)\n```æøå "}],"back":"[@here](mention:here)```\n[@a](mention:user_a)\n```æøå "}
+{"text":"hi ``(paren) [not a link] ","segments":[{"text":"hi ``(paren) [not a link] "}],"back":"hi ``(paren) [not a link] "}
+{"text":"[l](mention:user_e","segments":[{"text":"[l](mention:user_e"}],"back":"[l](mention:user_e"}
+{"text":"``[#channel](channel:)","segments":[{"text":"``[#channel](channel:)"}],"back":"``[#channel](channel:)"}
+{"text":"[[@f](mention:user_f)[#channel](channel:bad id)`[@a](mention:user_a)`[l](mention:user_ehi ","segments":[{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"[#channel](channel:bad id)`[@a](mention:user_a)`[l](mention:user_ehi "}],"back":"[[@f](mention:user_f)[#channel](channel:bad id)`[@a](mention:user_a)`[l](mention:user_ehi "}
+{"text":"[l](mention:user_e[[@f](mention:user_f)\n","segments":[{"pill":{"dataset":{"mentionId":"user_e[[@f](mention:user_f","mentionName":"l"},"text":"l"}},{"text":"\n"}],"back":"[l](mention:user_e[[@f](mention:user_f)\n"}
+{"text":"[not a link] \n","segments":[{"text":"[not a link] \n"}],"back":"[not a link] \n"}
+{"text":"[x](https://example.com) and x[@everyone](mention:everyone)","segments":[{"text":"[x](https://example.com) and x"},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"[x](https://example.com) and x[@everyone](mention:everyone)"}
+{"text":"[Mods](role:mods)æøå [a\nb](mention:user_d)😀 ","segments":[{"pill":{"dataset":{"roleId":"mods","mentionName":"Mods"},"text":"Mods"}},{"text":"æøå [a\nb](mention:user_d)😀 "}],"back":"[Mods](role:mods)æøå [a\nb](mention:user_d)😀 "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"x[a\nb](mention:user_d)[@](mention:user_76b7b)[l](mention:user_e","segments":[{"text":"x[a\nb](mention:user_d)"},{"pill":{"dataset":{"mentionId":"user_76b7b","mentionName":"@"},"text":"@"}},{"text":"[l](mention:user_e"}],"back":"x[a\nb](mention:user_d)[@](mention:user_76b7b)[l](mention:user_e"}
+{"text":"[#channel](channel:bad id)","segments":[{"text":"[#channel](channel:bad id)"}],"back":"[#channel](channel:bad id)"}
+{"text":"x[#channel](channel:cx_9)[l](mention:user_e","segments":[{"text":"x"},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"text":"[l](mention:user_e"}],"back":"x[#channel](channel:cx_9)[l](mention:user_e"}
+{"text":"~~~[@b](mention:user_b)😀 x","segments":[{"text":"~~~[@b](mention:user_b)😀 x"}],"back":"~~~[@b](mention:user_b)😀 x"}
+{"text":"x😀 ","segments":[{"text":"x😀 "}],"back":"x😀 "}
+{"text":"`[@a](mention:user_a)`[x](https://example.com)`[@a](mention:user_a)`","segments":[{"text":"`[@a](mention:user_a)`[x](https://example.com)`[@a](mention:user_a)`"}],"back":"`[@a](mention:user_a)`[x](https://example.com)`[@a](mention:user_a)`"}
+{"text":"see [#channel](channel:bad host!/random)[@mods](role:Bad)  x","segments":[{"text":"see [#channel](channel:bad host!/random)[@mods](role:Bad)  x"}],"back":"see [#channel](channel:bad host!/random)[@mods](role:Bad)  x"}
+{"text":"``[@everyone](mention:everyone)","segments":[{"text":"``"},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"``[@everyone](mention:everyone)"}
+{"text":"see [x](mention:user 1)(paren) ","segments":[{"text":"see [x](mention:user 1)(paren) "}],"back":"see [x](mention:user 1)(paren) "}
+{"text":"[@mods](role:mods)a]b [#channel](channel:example.com/c2)[x](mention:user 1)","segments":[{"pill":{"dataset":{"roleId":"mods","mentionName":"@mods"},"text":"@mods"}},{"text":"a]b "},{"pill":{"dataset":{"channelId":"c2","channelHost":"example.com"},"text":"#private-channel"}},{"text":"[x](mention:user 1)"}],"back":"[@mods](role:mods)a]b [#channel](channel:example.com/c2)[x](mention:user 1)"}
+{"text":"  ","segments":[{"text":"  "}],"back":"  "}
+{"text":"  x","segments":[{"text":"  x"}],"back":"  x"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"```\n[@a](mention:user_a)\n``````\n[@a](mention:user_a)\n```","segments":[{"text":"```\n[@a](mention:user_a)\n``````\n[@a](mention:user_a)\n```"}],"back":"```\n[@a](mention:user_a)\n``````\n[@a](mention:user_a)\n```"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"😀 ```\n[@a](mention:user_a)\n``` and [#channel](channel:c1)","segments":[{"text":"😀 ```\n[@a](mention:user_a)\n``` and "},{"pill":{"dataset":{"channelId":"c1"},"text":"#name-c1"}}],"back":"😀 ```\n[@a](mention:user_a)\n``` and [#channel](channel:c1)"}
+{"text":" and 😀 [x](https://example.com)`[@a](mention:user_a)`","segments":[{"text":" and 😀 [x](https://example.com)`[@a](mention:user_a)`"}],"back":" and 😀 [x](https://example.com)`[@a](mention:user_a)`"}
+{"text":"a]b [@here](mention:here)","segments":[{"text":"a]b "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"a]b [@here](mention:here)"}
+{"text":"[Mods](role:_x)[#channel](channel:example.com/random)","segments":[{"text":"[Mods](role:_x)"},{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}}],"back":"[Mods](role:_x)[#channel](channel:example.com/random)"}
+{"text":" and ","segments":[{"text":" and "}],"back":" and "}
+{"text":"`open [@c](mention:user_c)","segments":[{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"`open [@c](mention:user_c)"}
+{"text":"hi [x](https://example.com)[a\nb](mention:user_d)(paren) ","segments":[{"text":"hi [x](https://example.com)[a\nb](mention:user_d)(paren) "}],"back":"hi [x](https://example.com)[a\nb](mention:user_d)(paren) "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":" and [x](mention:user 1)[not a link] `[@a](mention:user_a)`[x](mention:user 1)","segments":[{"text":" and [x](mention:user 1)[not a link] `[@a](mention:user_a)`[x](mention:user 1)"}],"back":" and [x](mention:user 1)[not a link] `[@a](mention:user_a)`[x](mention:user 1)"}
+{"text":"see x","segments":[{"text":"see x"}],"back":"see x"}
+{"text":"see [not a link] [x](https://example.com)[x](mention:)","segments":[{"text":"see [not a link] [x](https://example.com)[x](mention:)"}],"back":"see [not a link] [x](https://example.com)[x](mention:)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[a\nb](mention:user_d)[#channel](channel:127.0.0.1:5099/random)æøå a]b ","segments":[{"text":"[a\nb](mention:user_d)"},{"pill":{"dataset":{"channelId":"random","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"text":"æøå a]b "}],"back":"[a\nb](mention:user_d)[#channel](channel:127.0.0.1:5099/random)æøå a]b "}
+{"text":"  😀 ``hi ","segments":[{"text":"  😀 ``hi "}],"back":"  😀 ``hi "}
+{"text":"[x](mention:)`open [@c](mention:user_c)\n and [x](https://example.com)","segments":[{"text":"[x](mention:)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"\n and [x](https://example.com)"}],"back":"[x](mention:)`open [@c](mention:user_c)\n and [x](https://example.com)"}
+{"text":"😀 ","segments":[{"text":"😀 "}],"back":"😀 "}
+{"text":"~~~[@b](mention:user_b)~~~[@b](mention:user_b)","segments":[{"text":"~~~[@b](mention:user_b)~~~"},{"pill":{"dataset":{"mentionId":"user_b","mentionName":"@b"},"text":"@b"}}],"back":"~~~[@b](mention:user_b)~~~[@b](mention:user_b)"}
+{"text":" and [x](mention:)[@Druid](mention:user_1bc3c)","segments":[{"text":" and [x](mention:)"},{"pill":{"dataset":{"mentionId":"user_1bc3c","mentionName":"@Druid"},"text":"@Druid"}}],"back":" and [x](mention:)[@Druid](mention:user_1bc3c)"}
+{"text":"\n😀 [@Kari](mention:user_1d2e8)","segments":[{"text":"\n😀 "},{"pill":{"dataset":{"mentionId":"user_1d2e8","mentionName":"@Kari"},"text":"@Kari"}}],"back":"\n😀 [@Kari](mention:user_1d2e8)"}
+{"text":"hi [#channel](channel:bad host!/c2)[x](mention:)","segments":[{"text":"hi [#channel](channel:bad host!/c2)[x](mention:)"}],"back":"hi [#channel](channel:bad host!/c2)[x](mention:)"}
+{"text":"x","segments":[{"text":"x"}],"back":"x"}
+{"text":"`[@a](mention:user_a)`a]b \n","segments":[{"text":"`[@a](mention:user_a)`a]b \n"}],"back":"`[@a](mention:user_a)`a]b \n"}
+{"text":"[x](mention:user 1)``x","segments":[{"text":"[x](mention:user 1)``x"}],"back":"[x](mention:user 1)``x"}
+{"text":"see ","segments":[{"text":"see "}],"back":"see "}
+{"text":" and a]b [@here](mention:here)","segments":[{"text":" and a]b "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":" and a]b [@here](mention:here)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@here](mention:here)\n[#channel](channel:127.0.0.1:5099/random)[[@f](mention:user_f)[x](mention:)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"\n"},{"pill":{"dataset":{"channelId":"random","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"[x](mention:)"}],"back":"[@here](mention:here)\n[#channel](channel:127.0.0.1:5099/random)[[@f](mention:user_f)[x](mention:)"}
+{"text":"[not a link] [l](mention:user_e","segments":[{"text":"[not a link] [l](mention:user_e"}],"back":"[not a link] [l](mention:user_e"}
+{"text":"[#channel](channel:example.com/random) and 😀 😀 x","segments":[{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}},{"text":" and 😀 😀 x"}],"back":"[#channel](channel:example.com/random) and 😀 😀 x"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](mention:user 1)~~~[@b](mention:user_b)😀 [x](mention:user 1)","segments":[{"text":"[x](mention:user 1)~~~[@b](mention:user_b)😀 [x](mention:user 1)"}],"back":"[x](mention:user 1)~~~[@b](mention:user_b)😀 [x](mention:user 1)"}
+{"text":"[@here](mention:here)[@](mention:user_e5d29)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"pill":{"dataset":{"mentionId":"user_e5d29","mentionName":"@"},"text":"@"}}],"back":"[@here](mention:here)[@](mention:user_e5d29)"}
+{"text":"a]b [#channel](channel:127.0.0.1:5099/random) and a]b ","segments":[{"text":"a]b "},{"pill":{"dataset":{"channelId":"random","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"text":" and a]b "}],"back":"a]b [#channel](channel:127.0.0.1:5099/random) and a]b "}
+{"text":"[#channel](channel:c1)[@Kari](mention:user_8edc0)~~~[@b](mention:user_b)[a\nb](mention:user_d)","segments":[{"pill":{"dataset":{"channelId":"c1"},"text":"#name-c1"}},{"pill":{"dataset":{"mentionId":"user_8edc0","mentionName":"@Kari"},"text":"@Kari"}},{"text":"~~~[@b](mention:user_b)[a\nb](mention:user_d)"}],"back":"[#channel](channel:c1)[@Kari](mention:user_8edc0)~~~[@b](mention:user_b)[a\nb](mention:user_d)"}
+{"text":"`[@a](mention:user_a)`[#channel](channel:general)`open [@c](mention:user_c)","segments":[{"text":"`[@a](mention:user_a)`"},{"pill":{"dataset":{"channelId":"general"},"text":"#private-channel"}},{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"`[@a](mention:user_a)`[#channel](channel:general)`open [@c](mention:user_c)"}
+{"text":"[not a link] æøå [[@f](mention:user_f)","segments":[{"text":"[not a link] æøå "},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}}],"back":"[not a link] æøå [[@f](mention:user_f)"}
+{"text":"[[@f](mention:user_f)","segments":[{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}}],"back":"[[@f](mention:user_f)"}
+{"text":"a]b ~~~[@b](mention:user_b)😀   ","segments":[{"text":"a]b ~~~[@b](mention:user_b)😀   "}],"back":"a]b ~~~[@b](mention:user_b)😀   "}
+{"text":"`[@a](mention:user_a)`","segments":[{"text":"`[@a](mention:user_a)`"}],"back":"`[@a](mention:user_a)`"}
+{"text":"[#channel](channel:example.com/random)see ","segments":[{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}},{"text":"see "}],"back":"[#channel](channel:example.com/random)see "}
+{"text":"[@a b](mention:user_73e23)[@Druid](mention:user_e3fcc)(paren) see [not a link] ","segments":[{"pill":{"dataset":{"mentionId":"user_73e23","mentionName":"@a b"},"text":"@a b"}},{"pill":{"dataset":{"mentionId":"user_e3fcc","mentionName":"@Druid"},"text":"@Druid"}},{"text":"(paren) see [not a link] "}],"back":"[@a b](mention:user_73e23)[@Druid](mention:user_e3fcc)(paren) see [not a link] "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[l](mention:user_e[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[@everyone](mention:everyone)","segments":[{"pill":{"dataset":{"mentionId":"user_e[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","mentionName":"l"},"text":"l"}},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}}],"back":"[l](mention:user_e[](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)[@everyone](mention:everyone)"}
+{"text":"😀 [#channel](channel:c1)[#channel](channel:bad id)","segments":[{"text":"😀 "},{"pill":{"dataset":{"channelId":"c1"},"text":"#name-c1"}},{"text":"[#channel](channel:bad id)"}],"back":"😀 [#channel](channel:c1)[#channel](channel:bad id)"}
+{"text":"see ~~~[@b](mention:user_b)","segments":[{"text":"see ~~~[@b](mention:user_b)"}],"back":"see ~~~[@b](mention:user_b)"}
+{"text":" and [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)x","segments":[{"text":" and [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)x"}],"back":" and [Mods](role:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)x"}
+{"text":"[x](https://example.com) and ","segments":[{"text":"[x](https://example.com) and "}],"back":"[x](https://example.com) and "}
+{"text":"\n```\n[@a](mention:user_a)\n```see ","segments":[{"text":"\n```\n[@a](mention:user_a)\n```see "}],"back":"\n```\n[@a](mention:user_a)\n```see "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"hi ``see [[@f](mention:user_f)","segments":[{"text":"hi ``see "},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}}],"back":"hi ``see [[@f](mention:user_f)"}
+{"text":"[not a link] ","segments":[{"text":"[not a link] "}],"back":"[not a link] "}
+{"text":"æøå [#channel](channel:bad id)","segments":[{"text":"æøå [#channel](channel:bad id)"}],"back":"æøå [#channel](channel:bad id)"}
+{"text":"[x](mention:)","segments":[{"text":"[x](mention:)"}],"back":"[x](mention:)"}
+{"text":"[@here](mention:here)`[@a](mention:user_a)`~~~[@b](mention:user_b)[#channel](channel:example.com/random)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"`[@a](mention:user_a)`~~~[@b](mention:user_b)[#channel](channel:example.com/random)"}],"back":"[@here](mention:here)`[@a](mention:user_a)`~~~[@b](mention:user_b)[#channel](channel:example.com/random)"}
+{"text":"[x](https://example.com)","segments":[{"text":"[x](https://example.com)"}],"back":"[x](https://example.com)"}
+{"text":"[@everyone](mention:everyone)😀 [x](mention:)``","segments":[{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"😀 [x](mention:)``"}],"back":"[@everyone](mention:everyone)😀 [x](mention:)``"}
+{"text":"`open [@c](mention:user_c)[x](mention:)","segments":[{"text":"`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"[x](mention:)"}],"back":"`open [@c](mention:user_c)[x](mention:)"}
+{"text":"😀 see x`open [@c](mention:user_c)","segments":[{"text":"😀 see x`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"😀 see x`open [@c](mention:user_c)"}
+{"text":"[l](mention:user_e```\n[@a](mention:user_a)\n```a]b ~~~[@b](mention:user_b)","segments":[{"text":"[l](mention:user_e```\n[@a](mention:user_a)\n```a]b ~~~[@b](mention:user_b)"}],"back":"[l](mention:user_e```\n[@a](mention:user_a)\n```a]b ~~~[@b](mention:user_b)"}
+{"text":"[@here](mention:here)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"[@here](mention:here)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[a\nb](mention:user_d)x[@here](mention:here)   and ","segments":[{"text":"[a\nb](mention:user_d)x"},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"   and "}],"back":"[a\nb](mention:user_d)x[@here](mention:here)   and "}
+{"text":"[x](https://example.com)~~~[@b](mention:user_b) and ","segments":[{"text":"[x](https://example.com)~~~[@b](mention:user_b) and "}],"back":"[x](https://example.com)~~~[@b](mention:user_b) and "}
+{"text":"x[x](https://example.com)æøå ","segments":[{"text":"x[x](https://example.com)æøå "}],"back":"x[x](https://example.com)æøå "}
+{"text":"`[@a](mention:user_a)``open [@c](mention:user_c)","segments":[{"text":"`[@a](mention:user_a)``open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"`[@a](mention:user_a)``open [@c](mention:user_c)"}
+{"text":"see ","segments":[{"text":"see "}],"back":"see "}
+{"text":"(paren)    and ","segments":[{"text":"(paren)    and "}],"back":"(paren)    and "}
+{"text":"xæøå 😀 ","segments":[{"text":"xæøå 😀 "}],"back":"xæøå 😀 "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"~~~[@b](mention:user_b)","segments":[{"text":"~~~[@b](mention:user_b)"}],"back":"~~~[@b](mention:user_b)"}
+{"text":"[#channel](channel:example.com/random)","segments":[{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}}],"back":"[#channel](channel:example.com/random)"}
+{"text":"[#channel](channel:127.0.0.1:5099/random)  æøå hi (paren) ","segments":[{"pill":{"dataset":{"channelId":"random","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"text":"  æøå hi (paren) "}],"back":"[#channel](channel:127.0.0.1:5099/random)  æøå hi (paren) "}
+{"text":"[x](mention:)hi ","segments":[{"text":"[x](mention:)hi "}],"back":"[x](mention:)hi "}
+{"text":"[@here](mention:here)a]b [#channel](channel:)[not a link] ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"a]b [#channel](channel:)[not a link] "}],"back":"[@here](mention:here)a]b [#channel](channel:)[not a link] "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](mention:user 1)`[@a](mention:user_a)`[l](mention:user_e","segments":[{"text":"[x](mention:user 1)`[@a](mention:user_a)`[l](mention:user_e"}],"back":"[x](mention:user 1)`[@a](mention:user_a)`[l](mention:user_e"}
+{"text":"[l](mention:user_e```\n[@a](mention:user_a)\n``` and ","segments":[{"text":"[l](mention:user_e```\n[@a](mention:user_a)\n``` and "}],"back":"[l](mention:user_e```\n[@a](mention:user_a)\n``` and "}
+{"text":"[@a b](mention:user_d6461)hi a]b [l](mention:user_e[@](mention:user_aa999)","segments":[{"pill":{"dataset":{"mentionId":"user_d6461","mentionName":"@a b"},"text":"@a b"}},{"text":"hi a]b "},{"pill":{"dataset":{"mentionId":"user_e[@](mention:user_aa999","mentionName":"l"},"text":"l"}}],"back":"[@a b](mention:user_d6461)hi a]b [l](mention:user_e[@](mention:user_aa999)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@Kari](mention:user_d2991)[[@f](mention:user_f)x[not a link] (paren) ","segments":[{"pill":{"dataset":{"mentionId":"user_d2991","mentionName":"@Kari"},"text":"@Kari"}},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"x[not a link] (paren) "}],"back":"[@Kari](mention:user_d2991)[[@f](mention:user_f)x[not a link] (paren) "}
+{"text":"[[@f](mention:user_f)`open [@c](mention:user_c)[not a link] x``","segments":[{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"`open [@c](mention:user_c)[not a link] x``"}],"back":"[[@f](mention:user_f)`open [@c](mention:user_c)[not a link] x``"}
+{"text":"a]b ","segments":[{"text":"a]b "}],"back":"a]b "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[#channel](channel:bad host!/c2)``see ","segments":[{"text":"[#channel](channel:bad host!/c2)``see "}],"back":"[#channel](channel:bad host!/c2)``see "}
+{"text":"\n(paren) see [not a link] ","segments":[{"text":"\n(paren) see [not a link] "}],"back":"\n(paren) see [not a link] "}
+{"text":"hi ","segments":[{"text":"hi "}],"back":"hi "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[#channel](channel:bad id)hi [x](mention:)[x](mention:)","segments":[{"text":"[#channel](channel:bad id)hi [x](mention:)[x](mention:)"}],"back":"[#channel](channel:bad id)hi [x](mention:)[x](mention:)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[Mods](role:mods)\n","segments":[{"pill":{"dataset":{"roleId":"mods","mentionName":"Mods"},"text":"Mods"}},{"text":"\n"}],"back":"[Mods](role:mods)\n"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@mods](role:team-1)[x](https://example.com)x[#channel](channel:cx_9)[not a link] ","segments":[{"pill":{"dataset":{"roleId":"team-1","mentionName":"@mods"},"text":"@mods"}},{"text":"[x](https://example.com)x"},{"pill":{"dataset":{"channelId":"cx_9"},"text":"#name-cx_9"}},{"text":"[not a link] "}],"back":"[@mods](role:team-1)[x](https://example.com)x[#channel](channel:cx_9)[not a link] "}
+{"text":"[#channel](channel:example.com/random)","segments":[{"pill":{"dataset":{"channelId":"random","channelHost":"example.com"},"text":"#private-channel"}}],"back":"[#channel](channel:example.com/random)"}
+{"text":"hi 😀 ","segments":[{"text":"hi 😀 "}],"back":"hi 😀 "}
+{"text":"[[@f](mention:user_f)[Mods](role:Bad)[@here](mention:here)[@here](mention:here)[[@f](mention:user_f)","segments":[{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}},{"text":"[Mods](role:Bad)"},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}}],"back":"[[@f](mention:user_f)[Mods](role:Bad)[@here](mention:here)[@here](mention:here)[[@f](mention:user_f)"}
+{"text":"[@here](mention:here)x[@here](mention:here)`[@a](mention:user_a)`æøå ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"x"},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"`[@a](mention:user_a)`æøå "}],"back":"[@here](mention:here)x[@here](mention:here)`[@a](mention:user_a)`æøå "}
+{"text":"(paren) see ","segments":[{"text":"(paren) see "}],"back":"(paren) see "}
+{"text":"[x](https://example.com)[@everyone](mention:everyone)\n[a\nb](mention:user_d)`open [@c](mention:user_c)","segments":[{"text":"[x](https://example.com)"},{"pill":{"dataset":{"mentionId":"everyone","mentionName":"@everyone"},"text":"@everyone"}},{"text":"\n[a\nb](mention:user_d)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}}],"back":"[x](https://example.com)[@everyone](mention:everyone)\n[a\nb](mention:user_d)`open [@c](mention:user_c)"}
+{"text":"(paren)     [@here](mention:here)","segments":[{"text":"(paren)     "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}}],"back":"(paren)     [@here](mention:here)"}
+{"text":"[](role:_x)`open [@c](mention:user_c)  [#channel](channel:example.com/c2)","segments":[{"text":"[](role:_x)`open "},{"pill":{"dataset":{"mentionId":"user_c","mentionName":"@c"},"text":"@c"}},{"text":"  "},{"pill":{"dataset":{"channelId":"c2","channelHost":"example.com"},"text":"#private-channel"}}],"back":"[](role:_x)`open [@c](mention:user_c)  [#channel](channel:example.com/c2)"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"(paren) \n","segments":[{"text":"(paren) \n"}],"back":"(paren) \n"}
+{"text":"[@here](mention:here)[#channel](channel:127.0.0.1:5099/c2)😀 (paren) ","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"pill":{"dataset":{"channelId":"c2","channelHost":"127.0.0.1:5099"},"text":"#private-channel"}},{"text":"😀 (paren) "}],"back":"[@here](mention:here)[#channel](channel:127.0.0.1:5099/c2)😀 (paren) "}
+{"text":"[x](https://example.com)[l](mention:user_e","segments":[{"text":"[x](https://example.com)[l](mention:user_e"}],"back":"[x](https://example.com)[l](mention:user_e"}
+{"text":"`open [@c](mention:user_c)(paren) ``","segments":[{"text":"`open [@c](mention:user_c)(paren) ``"}],"back":"`open [@c](mention:user_c)(paren) ``"}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":" and ","segments":[{"text":" and "}],"back":" and "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[@here](mention:here)😀 [@Kari](mention:user_3bf0b)","segments":[{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"😀 "},{"pill":{"dataset":{"mentionId":"user_3bf0b","mentionName":"@Kari"},"text":"@Kari"}}],"back":"[@here](mention:here)😀 [@Kari](mention:user_3bf0b)"}
+{"text":"[Mods](role:_x)[Mods](role:Bad)","segments":[{"text":"[Mods](role:_x)[Mods](role:Bad)"}],"back":"[Mods](role:_x)[Mods](role:Bad)"}
+{"text":"  ```\n[@a](mention:user_a)\n```","segments":[{"text":"  ```\n[@a](mention:user_a)\n```"}],"back":"  ```\n[@a](mention:user_a)\n```"}
+{"text":"[l](mention:user_e[x](mention:)~~~[@b](mention:user_b)a]b ","segments":[{"pill":{"dataset":{"mentionId":"user_e[x](mention:","mentionName":"l"},"text":"l"}},{"text":"~~~[@b](mention:user_b)a]b "}],"back":"[l](mention:user_e[x](mention:)~~~[@b](mention:user_b)a]b "}
+{"text":"\n","segments":[{"text":"\n"}],"back":"\n"}
+{"text":"😀 [Mods](role:_x)x``a]b ","segments":[{"text":"😀 [Mods](role:_x)x``a]b "}],"back":"😀 [Mods](role:_x)x``a]b "}
+{"text":"[not a link] ","segments":[{"text":"[not a link] "}],"back":"[not a link] "}
+{"text":"","segments":[{"text":""}],"back":""}
+{"text":"[x](https://example.com)(paren) [x](https://example.com)[[@f](mention:user_f)","segments":[{"text":"[x](https://example.com)(paren) [x](https://example.com)"},{"pill":{"dataset":{"mentionId":"user_f","mentionName":"[@f"},"text":"[@f"}}],"back":"[x](https://example.com)(paren) [x](https://example.com)[[@f](mention:user_f)"}
+{"text":"😀 [x](mention:)hi ","segments":[{"text":"😀 [x](mention:)hi "}],"back":"😀 [x](mention:)hi "}
+{"text":"a]b a]b [@here](mention:here)[x](mention:)","segments":[{"text":"a]b a]b "},{"pill":{"dataset":{"mentionId":"here","mentionName":"@here"},"text":"@here"}},{"text":"[x](mention:)"}],"back":"a]b a]b [@here](mention:here)[x](mention:)"}
+{"text":"[Mods](role:team-1)😀   ","segments":[{"pill":{"dataset":{"roleId":"team-1","mentionName":"Mods"},"text":"Mods"}},{"text":"😀   "}],"back":"[Mods](role:team-1)😀   "}

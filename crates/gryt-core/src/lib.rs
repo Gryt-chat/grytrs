@@ -25,6 +25,7 @@ pub mod dm_info;
 pub mod dm_privacy;
 pub mod dm_rows;
 pub mod doctor;
+pub mod edit_mentions;
 pub mod embeds;
 pub mod emoji_files;
 pub mod emoji_query;
