@@ -7833,6 +7833,44 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
     .into_any_element()
 }
 
+/// `ChannelList`'s voice row indicators, in its order: eSports mode, push to
+/// talk required, noise suppression off as a "RAW" tag, and a bitrate cap.
+fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
+    let voice = c.kind == "voice";
+    if !voice || !(c.esports || c.require_ptt || c.disable_rnnoise || c.max_bitrate.is_some()) {
+        return None;
+    }
+    let glyph = |path: &'static str| div().flex().items_center().child(icons::icon(path, 14.0, t::NEUTRAL_9));
+    Some(
+        div()
+            .flex()
+            .flex_none()
+            .gap_1()
+            .items_center()
+            .ml_auto()
+            .when(c.esports, |d| d.child(glyph(icons::GAME_CONTROLLER_FILL)))
+            .when(c.require_ptt, |d| d.child(glyph(icons::KEYBOARD_FILL)))
+            .when(c.disable_rnnoise, |d| {
+                d.child(
+                    div()
+                        .text_size(px(9.0))
+                        .line_height(px(9.0))
+                        .font_family(t::FONT_BODY_BOLD)
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::NEUTRAL_9))
+                        .px(px(3.0))
+                        .py(px(1.0))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_7))
+                        .rounded(px(t::RADIUS_SM))
+                        .child("RAW"),
+                )
+            })
+            .when(c.max_bitrate.is_some(), |d| d.child(glyph(icons::GAUGE_FILL)))
+            .into_any_element(),
+    )
+}
+
 /// One drawn sidebar row. `INDENT_PX` is 14 there, which is the caret's own
 /// width, and depth is never more than 1.
 #[allow(clippy::too_many_arguments)]
@@ -8016,10 +8054,15 @@ fn sidebar_row(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .when(indicator.is_some() && !selected, |d| d.text_color(rgb(t::TEXT)))
                     .child(emoji::shortcodes(&c.name).into_owned()),
             )
-            .children(indicator.map(|(count, named)| ui::badge(count, named)))
+            .children(channel_badges(&c))
+            // `.gryt-channel-unread`, there on every row: empty, it still takes a gap.
+            .child(div().flex_none().children(indicator.map(|(count, named)| ui::badge(count, named))))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
