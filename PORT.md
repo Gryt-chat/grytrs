@@ -2128,6 +2128,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       way `ReplyPreviewText` does. Both settings live in memory.
 - [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
+      Started: `audioSettings`'s first two sections are in
+      `audio_settings.rs`. The voice preset select shows Core's `preset_of`.
+      Picking one does what `choosePreset` does: it sets auto gain and the
+      compressor through the helper's `effects`, and for low latency also
+      the gate and volume. eSports holds push to talk while it's on. The
+      input mode is the pill tabs. The rows land within 1px of Gryt's.
+      The helper now gets the full effects line once it starts, with the
+      compressor on as `AUDIO_DEFAULTS` has it. Not done: the devices, the
+      sliders and switches under them, and pushing the key itself. Noise
+      reduction is a setting only, since the native helper has no
+      noise reduction. Push to talk is only a setting so far, and the mic
+      still sends. eSports doesn't switch to 10 ms frames. Nothing here is stored
+      between runs. Clicking a preset or a tab hasn't been driven yet,
+      because the debug socket can't press them.
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
       and `serverNotificationList`, on `notificationPrefs.ts` as Core's
       `notification_prefs.rs`. The store has the global ceiling and a level
