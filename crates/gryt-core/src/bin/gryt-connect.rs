@@ -437,6 +437,10 @@ async fn main() {
             println!("session  replaced: {toast}");
             true
         }
+        Event::MediaRefused(toast) => {
+            println!("profile  {toast}");
+            true
+        }
         Event::Closed => false,
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");

@@ -13,6 +13,8 @@ pub mod events {
     pub const MEMBERS_FETCH: &str = "members:fetch";
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
     pub const PROFILE_UPDATE: &str = "profile:update";
+    pub const PROFILE_MEDIA_REFUSED: &str = "profile:media-refused";
+    pub const AVATAR_UPDATED: &str = "avatar:updated";
     pub const VOICE_ROOM_REQUEST: &str = "voice:room:request";
     pub const VOICE_CHANNEL_JOINED: &str = "voice:channel:joined";
     pub const VOICE_STATE_UPDATE: &str = "voice:state:update";

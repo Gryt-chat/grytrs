@@ -100,6 +100,8 @@ pub enum Event {
     Kicked { reason: Option<String>, ban: bool },
     /// `server:session:replaced`, with its toast. Both tokens are gone.
     SessionReplaced(String),
+    /// `profile:media-refused`: the worker turned down an upload, so the old avatar or banner stays.
+    MediaRefused(String),
     /// `Command::Close` ran: the client is done with this server.
     Closed,
     /// `chat:merge_user`.
@@ -1461,6 +1463,14 @@ impl Session {
                 let ban = first.get("action").and_then(Value::as_str) == Some("ban");
                 vec![Action::Event(Event::Kicked { reason, ban })]
             }
+            // Asking for the profile again puts the old one back where settings read it.
+            events::PROFILE_MEDIA_REFUSED => {
+                let what = if first.get("purpose").and_then(Value::as_str) == Some("banner") { "banner" } else { "avatar" };
+                vec![
+                    Action::Event(Event::MediaRefused(format!("That {what} couldn't be processed, so you still have your old one. Try a different file."))),
+                    Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
+                ]
+            }
             events::SERVER_SESSION_REPLACED => {
                 self.access_token = None;
                 self.refresh_token = None;
@@ -2430,6 +2440,16 @@ mod tests {
         assert!(matches!(s.file_access(), crate::files::Access::None));
         assert_eq!(events(&s.on_frame(r#"42["server:kicked",{"reason":"","action":"kick"}]"#)), vec![Event::Kicked { reason: None, ban: false }]);
         assert_eq!(events(&s.on_frame(r#"42["server:kicked"]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+    }
+
+    #[test]
+    fn refused_media_toasts_and_asks_for_the_profile_again() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["profile:media-refused",{"purpose":"banner","fileId":"f1"}]"#);
+        assert_eq!(events(&out), vec![Event::MediaRefused("That banner couldn't be processed, so you still have your old one. Try a different file.".into())]);
+        assert_eq!(sent(&out), vec![r#"42["avatar:updated"]"#.to_string()]);
+        let out = s.on_frame(r#"42["profile:media-refused",{}]"#);
+        assert!(matches!(&events(&out)[..], [Event::MediaRefused(t)] if t.starts_with("That avatar")));
     }
 
     #[test]
