@@ -1666,8 +1666,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with `fakedms` on Carlo's DM: each step, the expired links
       turning red, and the running, missing and done cards and the receipt.
       See `findings/discord-import.md`.
-      Blocked in part. Core's `zip.rs` can read the package now, but nothing
-      in the desktop opens one yet. The import itself sends
+      Blocked in part. Core's `zip.rs` and `discord_package.rs` can open the
+      package and read its DMs now, but nothing in the desktop opens one
+      yet. The import itself sends
       into the DM's MLS group, which is blocked with the DM section. Dates
       are UTC in en-US words, since the port has no locale or timezone yet.
       Fixed on the way: the DM panel showed whenever a DM was selected, so
@@ -2619,6 +2620,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       deflate streams and Gryt's `openZip` on 90 zips, damaged ones
       included, in `tests/zip_fixtures.json`. Nothing in the desktop opens
       a zip yet.
+- [x] `@gryt/core`'s `import/discordPackage.ts`, as `discord_package.rs`.
+      It finds the DMs in a Discord data package and reads one, with
+      mentions, emoji and channel links made readable. It reads the JSON
+      the way Discord writes it, raw newlines and trailing commas
+      included, and reads CSV messages too. A wrapping folder, old and new
+      folder names and Windows slashes all work. Field lookups follow JS
+      key order, so it keeps its own JSON value that holds that order.
+      V8 also reads `+0100` with no colon and a bare `2023-04-12Z`, so
+      those work too. A bare number, which V8 reads as a month of 2001,
+      isn't read as a time here. It matches Gryt's own code on 120 made-up packages
+      in `tests/discord_package_fixtures.json`. Nothing in the desktop
+      calls it yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
