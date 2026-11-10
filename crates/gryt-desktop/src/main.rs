@@ -17,6 +17,7 @@ mod tile_picker;
 mod server_menu;
 mod account_menu;
 mod rail_menu;
+mod list_menu;
 mod smiley_prefs;
 mod developer;
 mod profile;
@@ -456,6 +457,8 @@ pub struct Shared {
     pub account_menu: bool,
     /// The right-click menu on a server in the rail.
     pub rail_menu: Option<rail_menu::Open>,
+    /// The channel list's own right-click, at the pointer.
+    pub list_menu: Option<gpui::Point<gpui::Pixels>>,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
     /// `userVolumes`: how loud each person is, 0 to 200, by member id.
@@ -2568,6 +2571,11 @@ impl Client {
                         None => println!("markread no sidebar item {what}"),
                     }
                 }
+                R::ListMenu(rest) => match rest.trim().strip_prefix('@').and_then(|xy| xy.split_once(',')) {
+                    Some((x, y)) => self.open_list_menu(gpui::point(px(x.parse().unwrap_or(120.0)), px(y.parse().unwrap_or(400.0)))),
+                    None if rest.trim() == "off" => self.close_list_menu(),
+                    None => self.open_list_menu(gpui::point(px(120.0), px(400.0))),
+                },
                 R::Suppress(on) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
                     self.set_suppress_everyone(&host, on);
@@ -5900,6 +5908,33 @@ impl Client {
         self.shared.lock().expect("ui state").rail_menu = Some(rail_menu::Open { host: server.host.clone(), name, at });
     }
 
+    pub fn close_list_menu(&self) {
+        sidebar_menu::close_sub();
+        self.shared.lock().expect("ui state").list_menu = None;
+    }
+
+    pub fn open_list_menu(&self, at: gpui::Point<gpui::Pixels>) {
+        self.close_row_menu();
+        self.close_server_menu();
+        self.close_account_menu();
+        self.close_rail_menu();
+        self.shared.lock().expect("ui state").list_menu = Some(at);
+    }
+
+    /// `insertFromPalette` for a separator or a spacer, after the last item as stored.
+    pub fn add_from_palette(&self, kind: &str) {
+        let items = self.shared.lock().expect("ui state").sidebar.clone();
+        let position = gryt_core::sidebar::palette_position(&items, items.len());
+        let (prefix, spacer_height) = if kind == "spacer" { ("sb_sp_", Some(16)) } else { ("sb_sep_", None) };
+        let _ = self.commands.send(Command::SaveSidebarItem {
+            item_id: format!("{prefix}{}", create_channel::short_id()),
+            kind: kind.into(),
+            position,
+            label: None,
+            spacer_height,
+        });
+    }
+
     /// `setSuppressEveryone`, then `mentions:list` again so the badges take the new answer.
     pub fn set_suppress_everyone(&self, host: &str, on: bool) {
         notify_prefs::set_suppress_everyone(host, on);
@@ -8140,6 +8175,7 @@ fn sidebar_row(
                             folder: true,
                             name: menu_label.clone(),
                         });
+                        cx.stop_propagation();
                         cx.notify();
                     }),
                 )
@@ -8227,6 +8263,8 @@ fn sidebar_row(
                         folder: false,
                         name: menu_name.clone(),
                     });
+                    // Or the list's own right-click opens over it.
+                    cx.stop_propagation();
                     cx.notify();
                 }),
             )
@@ -8395,6 +8433,13 @@ fn sidebar(
             div()
                 .id("channels")
                 .track_scroll(&scroll)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
+                        this.open_list_menu(e.position);
+                        cx.notify();
+                    }),
+                )
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -9667,6 +9712,7 @@ impl Render for Client {
             .children(server_menu::menu(&view, cx))
             .children(account_menu::menu(&view, cx))
             .children(rail_menu::menu(&view, cx))
+            .children(list_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))

@@ -40,6 +40,7 @@ pub enum Request {
     RailMenu(String),
     HideMuted(bool),
     Suppress(bool),
+    ListMenu(String),
     MarkRead(String),
     Fake(String),
     Alone(String),
@@ -525,6 +526,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hidemuted" => send(Request::HideMuted(rest.trim() == "on")),
         // suppress on|off: Suppress @everyone and @here, for the server on screen
         "suppress" => send(Request::Suppress(rest.trim() == "on")),
+        // listmenu [@x,y] | listmenu off: the channel list's own right-click
+        "listmenu" => send(Request::ListMenu(rest.trim().into())),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
         // fake <n> [muted]: dev voice participants, as ?fake=n does there

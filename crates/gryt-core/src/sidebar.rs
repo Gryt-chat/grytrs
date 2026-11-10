@@ -435,9 +435,39 @@ pub fn settings_title(kind: Option<Kind>) -> &'static str {
     }
 }
 
+/// `getInsertPosition` in `useSidebarEditor`, for a separator, spacer or folder
+/// added from the palette at `index` in the list as stored, not as sorted.
+pub fn palette_position(items: &[Item], index: usize) -> i64 {
+    let prev_pos = match index.checked_sub(1).and_then(|i| items.get(i)) {
+        Some(prev) => prev.position.unwrap_or(index as i64 * 10),
+        None => index as i64 * 10,
+    };
+    let next_pos = items.get(index).and_then(|n| n.position).unwrap_or(prev_pos + 20);
+    if next_pos - prev_pos > 1 {
+        let mid = (prev_pos + next_pos).div_euclid(2);
+        if mid > prev_pos && mid < next_pos {
+            return mid;
+        }
+        return prev_pos + 1;
+    }
+    items.iter().map(|i| i.position.unwrap_or(0)).fold(0, i64::max) + 10
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_palette_item_goes_after_the_last_one_as_stored() {
+        let items = [item("a", Kind::Channel, 30, None), item("b", Kind::Channel, 10, None)];
+        // The last stored is at 10, with nothing after it, so 20.
+        assert_eq!(palette_position(&items, 2), 20);
+        assert_eq!(palette_position(&[], 0), 10);
+        // A next that sits below the previous one falls back to the highest plus 10.
+        assert_eq!(palette_position(&items, 1), 40);
+        let tight = [item("a", Kind::Channel, 5, None), item("b", Kind::Channel, 6, None)];
+        assert_eq!(palette_position(&tight, 1), 16);
+    }
 
     fn item(id: &str, kind: Kind, position: i64, parent: Option<&str>) -> Item {
         Item {
