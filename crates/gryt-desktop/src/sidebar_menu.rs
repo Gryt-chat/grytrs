@@ -65,8 +65,9 @@ fn item(
         .py_2()
         .rounded(px(t::RADIUS_MD))
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .text_color(rgb(colour))
-        .child(label);
+        .child(crate::ui::lift(label));
     if !enabled {
         // `data-disabled:cursor-not-allowed data-disabled:opacity-50`. Drawn
         // rather than left out, because the row being there and dead is what
@@ -104,12 +105,13 @@ fn group_label(name: &str) -> AnyElement {
         .pt(px(6.0))
         .pb_1()
         .text_size(px(t::TEXT_XS))
+        .line_height(px(16.0))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::MUTED))
         .overflow_hidden()
         .text_ellipsis()
         .whitespace_nowrap()
-        .child(emoji::shortcodes(name).into_owned())
+        .child(crate::ui::lift(emoji::shortcodes(name).into_owned()))
         .into_any_element()
 }
 
@@ -233,7 +235,6 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
-                    .shadow_lg()
                     .text_color(rgb(t::TEXT))
                     .children(items),
             )
@@ -266,10 +267,11 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
         .py_2()
         .rounded(px(t::RADIUS_MD))
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .cursor_pointer()
         .when(open, |d| d.bg(rgb(t::SURFACE_RAISED)))
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-        .child("Notifications")
+        .child(crate::ui::lift("Notifications"))
         .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
         .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
             if *hovered && !SUB.swap(true, Ordering::Relaxed) {
@@ -284,15 +286,17 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
                 .id(("notify-choice", n))
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap_2()
                 .px_3()
                 .py_2()
                 .rounded(px(t::RADIUS_MD))
                 .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                .child(div().w(px(14.0)).flex_none().children((own == level).then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::TEXT))))
-                .child(label)
+                .child(crate::ui::lift(label))
+                .children((own == level).then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -305,8 +309,8 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
         let mut popup = div()
             .absolute()
             .left_full()
-            .top(px(-8.0))
-            .ml_2()
+            .top_0()
+            .ml(px(2.0))
             .flex()
             .flex_col()
             .min_w(px(176.0))
@@ -315,13 +319,13 @@ fn level_menu(view: &Shared, scope: np::Scope, cx: &mut Context<Client>) -> AnyE
             .bg(rgb(t::SURFACE))
             .border_1()
             .border_color(rgb(t::BORDER))
-            .shadow_lg()
             .text_color(rgb(t::TEXT))
             .children(rows);
         if overruled {
             popup = popup.child(rule()).child(group_label(np::menu_overruled(p.global)));
         }
-        wrap = wrap.child(popup);
+        // Deferred, or the parent menu's border paints over it: GPUI draws a border after its children.
+        wrap = wrap.child(gpui::deferred(popup));
     }
     wrap.into_any_element()
 }

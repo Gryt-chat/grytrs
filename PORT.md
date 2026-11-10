@@ -2739,6 +2739,20 @@ Still open from that pass:
   as Gryt's is. It was the accent. About went from 4.97% different to
   4.35%. The two show different version numbers, since they're different
   builds.
+- [x] A channel's right-click menu takes Gryt's 20px and 16px lines and the
+  text lift, so it's 152px tall like Gryt's and every row lands within 1px.
+  Gryt's menus have no shadow, so the channel menu, its Notifications
+  submenu and the message menu don't draw one any more. The submenu opens
+  2px right of its row and level with it. Its check comes after the label,
+  in 14px accent-11, as Gryt's radio items have it. It sat 6px further
+  right and 8px higher. GPUI paints a border after the children, so the
+  parent menu's edge drew a line down the submenu. It paints deferred now.
+  The channel menu went from 3.76% different to 3.67%, and the submenu from
+  3.61% to 3.45%. The submenu comes out 1px wider, since its longest label
+  renders 1px wider. `gq rowmenu <id> @x,y` opens the menu where a pointer
+  would. A trusted right-click from `cdp.mjs` doesn't reach Gryt's hidden
+  page after a reload. A synthetic `contextmenu` does, and the channel menu
+  takes either.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

@@ -2228,7 +2228,6 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
-                    .shadow_lg()
                     .text_color(rgb(t::TEXT))
                     // `QuickReactions`: the same four as the hover bar, 36px
                     // square at `--gryt-radius-sm`, then the picker. Only with `add_reactions`.
