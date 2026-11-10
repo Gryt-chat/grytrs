@@ -2572,6 +2572,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       own code for 200 cases each in `tests/gallery_fixtures.json`.
 - [ ] The desktop's lightbox still builds its own list in `chat.rs` from
       pictures only, and nothing on the desktop shows a member's invite yet.
+- [x] `soundPresets.ts`, `soundPresetValue.ts` and `audioVolume.ts`, as
+      `sound.rs`. It has the seven message sounds and six ringtones. A
+      preset is stored as `preset:<id>` in the same setting as an uploaded
+      file. A setting plays the file, the preset, or the list's first for
+      anything else. The volume curves are there too: the cubic
+      `sliderToGain`, its inverse, and the linear output gain the port's own
+      slider already uses. All of it matches Gryt's own code in
+      `tests/sound_fixtures.json`, NaN included. The port can't play a sound
+      yet, so nothing picks one.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
