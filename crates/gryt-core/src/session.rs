@@ -95,6 +95,13 @@ pub enum Event {
     /// `token:invalid`. Both tokens are gone and a fresh join follows in two
     /// seconds, which is what Gryt's reload comes to for this server.
     TokenInvalid,
+    /// `server:kicked`. Every token is gone, and Gryt takes the server out of the sidebar.
+    /// `reason` is what the admin gave; `ban` is `action: "ban"`.
+    Kicked { reason: Option<String>, ban: bool },
+    /// `server:session:replaced`, with its toast. Both tokens are gone.
+    SessionReplaced(String),
+    /// `Command::Close` ran: the client is done with this server.
+    Closed,
     /// `chat:merge_user`.
     MergeUser { from: String, to: String },
     /// `chat:purge_user`.
@@ -535,6 +542,8 @@ pub enum Command {
     Rejoin,
     /// "Use this server here again": the signed-out mark lifted, and a join.
     ResumeHere,
+    /// The client is done with this server, so the connection ends.
+    Close,
     /// `profile:update` with a new name for this server.
     Nickname(String),
     /// An event the app hands itself, as if the server had sent it. The dev
@@ -828,6 +837,7 @@ impl Session {
             Command::Deliver(event) => Some(Action::Event(*event)),
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
+            Command::Close => Some(Action::Event(Event::Closed)),
             Command::ResumeHere => {
                 self.signed_out = false;
                 Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))
@@ -1423,6 +1433,25 @@ impl Session {
                 vec![Action::Event(Event::TokenRefreshed)]
             }
             events::TOKEN_REVOKED => self.on_token_revoked(&first, now_ms()),
+            // Both, not just the access token: a kicked client with a refresh token mints a new one.
+            events::SERVER_KICKED => {
+                self.access_token = None;
+                self.refresh_token = None;
+                self.file_access = crate::files::Access::None;
+                let reason = first.get("reason").filter(|r| crate::js::truthy(r)).map(crate::js::string);
+                let ban = first.get("action").and_then(Value::as_str) == Some("ban");
+                vec![Action::Event(Event::Kicked { reason, ban })]
+            }
+            events::SERVER_SESSION_REPLACED => {
+                self.access_token = None;
+                self.refresh_token = None;
+                let toast = first
+                    .get("message")
+                    .filter(|m| crate::js::truthy(m))
+                    .map(crate::js::string)
+                    .unwrap_or_else(|| "You signed in from another device or tab.".into());
+                vec![Action::Event(Event::SessionReplaced(toast))]
+            }
             events::TOKEN_INVALID => {
                 self.access_token = None;
                 self.refresh_token = None;
@@ -2369,6 +2398,34 @@ mod tests {
         assert!(matches!(&out[..], [Action::SendLater { delay_ms: 2000, frame }, Action::Event(Event::TokenInvalid)]
             if frame.starts_with(r#"42["server:join""#)));
         assert!(s.apply(Command::RefreshToken).is_none());
+    }
+
+    #[test]
+    fn a_kick_drops_every_token() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_frame(r#"42["server:kicked",{"reason":"spam","action":"ban"}]"#);
+        assert_eq!(events(&out), vec![Event::Kicked { reason: Some("spam".into()), ban: true }]);
+        assert!(s.access_token().is_none());
+        assert!(s.apply(Command::RefreshToken).is_none());
+        assert!(matches!(s.file_access(), crate::files::Access::None));
+        assert_eq!(events(&s.on_frame(r#"42["server:kicked",{"reason":"","action":"kick"}]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+        assert_eq!(events(&s.on_frame(r#"42["server:kicked"]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+    }
+
+    #[test]
+    fn a_replaced_session_drops_both_tokens() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let out = s.on_frame(r#"42["server:session:replaced",{"message":"Signed in on your phone."}]"#);
+        assert_eq!(events(&out), vec![Event::SessionReplaced("Signed in on your phone.".into())]);
+        assert!(s.access_token().is_none());
+        assert!(s.apply(Command::RefreshToken).is_none());
+        assert_eq!(
+            events(&s.on_frame(r#"42["server:session:replaced",{}]"#)),
+            vec![Event::SessionReplaced("You signed in from another device or tab.".into())]
+        );
+        assert!(matches!(s.apply(Command::Close), Some(Action::Event(Event::Closed))));
     }
 
     #[test]
