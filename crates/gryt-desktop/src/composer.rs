@@ -1396,6 +1396,8 @@ impl Render for Composer {
                             .justify_center()
                             .size(px(34.0))
                             .my(px(4.0))
+                            // Last in the row when there's no send button: 4px in from the border.
+                            .when(empty, |d| d.mr(px(4.0)))
                             .rounded(px(t::RADIUS_FULL))
                             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                             .child(crate::icons::icon(
@@ -1404,7 +1406,8 @@ impl Render for Composer {
                                 t::NEUTRAL_9,
                             )),
                     )
-                    .child(
+                    // `canSend`: only once there's something to send. Enter still sends.
+                    .children((!empty).then(|| {
                         div()
                             .id("composer-send")
                             .flex()
@@ -1417,7 +1420,6 @@ impl Render for Composer {
                             .ml(px(2.0))
                             .rounded(px(t::RADIUS_FULL))
                             .bg(rgb(t::ACCENT_9))
-                            .when(empty, |d| d.opacity(0.4))
                             .when(live, |d| d.cursor_pointer())
                             .child(crate::icons::icon(
                                 crate::icons::ARROW_UP_BOLD,
@@ -1429,8 +1431,8 @@ impl Render for Composer {
                                 cx.listener(|this, _, window, cx| {
                                     this.submit(&Submit, window, cx);
                                 }),
-                            ),
-                    ),
+                            )
+                    })),
             )
             .into_any_element()
     }

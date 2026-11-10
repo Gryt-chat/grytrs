@@ -1438,7 +1438,9 @@ impl Session {
                         self.access_token = Some(t.access_token);
                         self.refresh_token = t.refresh_token;
                         self.state = State::Joined;
-                        Vec::new()
+                        // Every join, as `registerServerSocketEvents` does: the server only
+                        // broadcasts the list when it changes, so a rejoin otherwise gets none.
+                        vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))]
                     }
                     Err(e) => self.fail(format!("server:joined unreadable: {e}")),
                 }
@@ -2199,7 +2201,7 @@ mod tests {
         assert!(v[1]["certificate"].is_string());
 
         let out = s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
-        assert!(out.is_empty());
+        assert_eq!(sent(&out), vec![r#"42["members:fetch"]"#.to_string()]);
         assert_eq!(s.state(), State::Joined);
         assert_eq!(s.access_token(), Some("at"));
 
