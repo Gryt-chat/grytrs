@@ -42,3 +42,22 @@ pub fn select_channel(current: &ChannelSelection, host: Option<&str>, channels: 
     };
     ChannelSelection { host: Some(host.to_string()), channel_id: next }
 }
+
+/// `handleVoiceDisconnect`: after the server ends a call, the first text
+/// channel opens, or none when the server has no text channel.
+pub fn first_text_channel<'a>(channels: &[Selectable<'a>]) -> Option<&'a str> {
+    channels.iter().find(|c| c.kind == "text").map(|c| c.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_text_channel_skips_voice_and_is_none_without_text() {
+        let list = [Selectable { id: "v", kind: "voice" }, Selectable { id: "a", kind: "text" }, Selectable { id: "b", kind: "text" }];
+        assert_eq!(first_text_channel(&list), Some("a"));
+        assert_eq!(first_text_channel(&list[..1]), None);
+        assert_eq!(first_text_channel(&[]), None);
+    }
+}
