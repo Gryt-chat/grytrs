@@ -49,6 +49,12 @@ pub fn placeholder_for(s: &Placeholder) -> String {
     }
 }
 
+/// `editorDisabled` in `ChatView`: nothing goes in while offline, shut out of a voice
+/// channel's text, unable to read or post, or held by MLS. A rate limit only waits.
+pub fn editor_disabled(s: &Placeholder, mls_held: bool) -> bool {
+    s.offline_line.is_some() || s.voice_text_hidden || !s.may_send || !s.may_read || mls_held
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
     Forum,
@@ -85,6 +91,17 @@ mod tests {
             dm: false,
             in_clear: false,
         }
+    }
+
+    #[test]
+    fn the_editor_is_shut_for_each_reason_but_a_rate_limit() {
+        assert!(!editor_disabled(&base(), false));
+        assert!(!editor_disabled(&Placeholder { wait_seconds: 5, ..base() }, false));
+        assert!(editor_disabled(&Placeholder { offline_line: Some("Reconnecting"), ..base() }, false));
+        assert!(editor_disabled(&Placeholder { voice_text_hidden: true, ..base() }, false));
+        assert!(editor_disabled(&Placeholder { may_read: false, ..base() }, false));
+        assert!(editor_disabled(&Placeholder { may_send: false, ..base() }, false));
+        assert!(editor_disabled(&base(), true));
     }
 
     #[test]

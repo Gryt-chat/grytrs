@@ -3626,7 +3626,7 @@ fn set_placeholder(
     let may_send = view.may_here("send_messages") && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
     let may_read = view.may_here("read_messages");
     let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
-    let text = gryt_core::chat_view::placeholder_for(&gryt_core::chat_view::Placeholder {
+    let state = gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
         voice_text_hidden: false,
         may_read,
@@ -3635,10 +3635,14 @@ fn set_placeholder(
         channel_name: channel_name.as_deref(),
         dm: false,
         in_clear: false,
-    });
-    if composer.read(cx).placeholder() != text.as_str() {
+    };
+    let text = gryt_core::chat_view::placeholder_for(&state);
+    let disabled = gryt_core::chat_view::editor_disabled(&state, false);
+    let current = composer.read(cx);
+    if current.placeholder() != text.as_str() || current.disabled() != disabled {
         composer.update(cx, |c, cx| {
             c.set_placeholder(text);
+            c.set_disabled(disabled);
             cx.notify();
         });
     }
