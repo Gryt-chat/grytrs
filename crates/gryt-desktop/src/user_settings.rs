@@ -284,6 +284,11 @@ pub(crate) fn heading(text: &'static str) -> gpui::Div {
     div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(text))
 }
 
+/// A plain `h2`, which some pages use instead: 16px on a 24px line.
+pub(crate) fn plain_heading(text: &'static str) -> gpui::Div {
+    div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).child(ui::lift(text))
+}
+
 /// `SettingGroup`: the title, the line under it, then the control. Gryt
 /// passes advanced ones `color="cyan"` on a plain span, which does nothing.
 pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into<gpui::SharedString>) -> gpui::Div {
@@ -331,8 +336,7 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
 fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
-        // A plain `h2`: 16px on a 24px line, where the other pages' are `text-lg`.
-        .child(div().line_height(px(24.0)).child(ui::lift(us::CHAT_TITLE)))
+        .child(plain_heading(us::CHAT_TITLE))
         .child(toggle("blur-profanity", us::BLUR_PROFANITY, us::BLUR_PROFANITY_TEXT, !view.profanity_unblurred, |c, on| {
             c.shared.lock().expect("ui state").profanity_unblurred = !on;
         }, cx))
@@ -401,7 +405,7 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let messages_off = global.messages == Rule::Nobody;
     let calls_shown = if messages_off { Rule::Nobody } else { global.calls };
     container()
-        .child(div().child(us::PRIVACY_TITLE))
+        .child(plain_heading(us::PRIVACY_TITLE))
         .child(group(us::WHO_MESSAGES, us::WHO_MESSAGES_TEXT).child(div().flex().child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx))))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(group(us::WHO_CALLS, us::WHO_CALLS_TEXT).child(div().flex().child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx))))
@@ -529,7 +533,7 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
         ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icon, 16.0, t::TEXT)).child(label)
     };
     container()
-        .child(div().child(us::ABOUT_TITLE))
+        .child(plain_heading(us::ABOUT_TITLE))
         .child(
             div()
                 .flex()

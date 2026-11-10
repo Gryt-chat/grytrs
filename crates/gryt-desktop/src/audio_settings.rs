@@ -141,8 +141,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         }))
     };
     container()
-        // A plain `h2`, 16px on a 24px line.
-        .child(div().line_height(px(24.0)).child(ui::lift("Audio")))
+        .child(crate::user_settings::plain_heading("Audio"))
         .child(group("Voice preset", labels(preset).1).child(preset_select(c, preset, cx)))
         .child(rule())
         .child(group("Input mode", INPUT_MODE_TEXT).child(div().flex().child(
