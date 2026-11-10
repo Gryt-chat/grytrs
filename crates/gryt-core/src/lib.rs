@@ -136,6 +136,7 @@ pub mod signed_out;
 pub mod smileys;
 pub mod smileys_data;
 pub mod socketio;
+pub mod sound;
 pub mod transport;
 pub mod unread;
 pub mod user_menu;
