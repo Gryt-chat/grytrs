@@ -754,6 +754,12 @@ pub struct Attachment {
     /// The worker refused it, so it is never served.
     #[serde(default)]
     pub refused: bool,
+    /// A sealed file this client can open. Until `local_url` is set it's still ciphertext.
+    #[serde(default)]
+    pub open_sealed: bool,
+    /// Where the decrypted copy is, once there is one.
+    #[serde(default)]
+    pub local_url: Option<String>,
 }
 
 impl Attachment {
