@@ -296,6 +296,31 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
     }
 }
 
+/// `useChat`'s open effect. The list on screen goes back to the cache, the next channel's
+/// comes out of it, and `shouldFetchHistory` says whether to ask the server. True to fetch.
+fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
+    if let Some(old) = st.open.take() {
+        let list = std::mem::take(&mut st.messages);
+        st.cache.insert(old, list);
+    }
+    let cached = next.as_ref().and_then(|id| st.cache.remove(id));
+    let has_cache = cached.is_some();
+    st.messages = cached.unwrap_or_default();
+    st.open = next.clone();
+    let Some(id) = next else { return false };
+    let now = now_ms() as f64;
+    let fetch = gryt_core::message_cache::should_fetch_history(&id, true, has_cache, st.cache_meta.get(&id), now);
+    if fetch {
+        st.cache_meta.entry(id).or_default().last_fetched_at_ms = Some(now);
+    }
+    fetch
+}
+
+/// Every list a message can be in: the open channel's and each cached one.
+fn message_lists(st: &mut Shared) -> impl Iterator<Item = &mut Vec<Message>> {
+    std::iter::once(&mut st.messages).chain(st.cache.values_mut())
+}
+
 /// `server_voice_disconnect` raised on this server, for `tick_hang_ups` to finish.
 fn hang_up(st: &mut Shared, reason: &str) {
     st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
@@ -838,6 +863,9 @@ pub struct Shared {
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
+    /// `messageCache` for every channel but the open one, whose list is `messages`.
+    pub cache: std::collections::HashMap<String, Vec<Message>>,
+    pub cache_meta: std::collections::HashMap<String, gryt_core::message_cache::Meta>,
     /// Every message deleted this run, so a late page can't bring one back.
     pub deleted_ids: std::collections::HashSet<String>,
     /// A fetch with `before` prepends instead of replacing, and a short answer
@@ -3495,8 +3523,8 @@ impl Client {
                 Some(_) => {}
                 None => {
                     let mut st = self.shared.lock().expect("ui state");
-                    if st.open.take().is_some() {
-                        st.messages.clear();
+                    if st.open.is_some() {
+                        switch_open(&mut st, None);
                         st.typing.clear();
                         st.revision += 1;
                     }
@@ -7579,10 +7607,9 @@ impl Client {
         if forum {
             self.load_topics(id);
         }
-        {
+        let fetch = {
             let mut st = self.shared.lock().expect("ui state");
-            st.open = Some(id.to_string());
-            st.messages.clear();
+            let fetch = switch_open(&mut st, Some(id.to_string()));
             st.typing.clear();
             st.loading_older = false;
             st.exhausted = false;
@@ -7600,17 +7627,20 @@ impl Client {
             st.editing = None;
             st.picking_for = None;
             st.revision += 1;
-        }
+            fetch
+        };
         // `serverView`'s own effect on the open channel. No message id:
         // the server reads up to its newest. Without this the badge cleared
         // here and came back on the next connection.
         let _ = self.commands.send(Command::MarkRead(
             gryt_core::mark_read::Emit::ReadSet { conversation_id: id.to_string() },
         ));
-        let _ = self.commands.send(Command::FetchHistory {
-            conversation_id: id.to_string(),
-            limit: PAGE,
-        });
+        if fetch {
+            let _ = self.commands.send(Command::FetchHistory {
+                conversation_id: id.to_string(),
+                limit: PAGE,
+            });
+        }
         let _ = self.commands.send(Command::FetchPins {
             conversation_id: id.to_string(),
         });
@@ -10033,14 +10063,15 @@ fn spawn_session(
                                 select_channel(&current, Some(&st.host), Some(&list), None).channel_id
                             };
                             if next != st.open {
-                                st.open = next.clone();
-                                st.messages.clear();
+                                let fetch = switch_open(&mut st, next.clone());
                                 st.typing.clear();
                                 st.loading_older = false;
                                 st.exhausted = false;
                                 st.revision += 1;
                                 if let Some(id) = next {
-                                    let _ = auto_tx.send(Command::FetchHistory { conversation_id: id.clone(), limit: PAGE });
+                                    if fetch {
+                                        let _ = auto_tx.send(Command::FetchHistory { conversation_id: id.clone(), limit: PAGE });
+                                    }
                                     let _ = auto_tx.send(Command::FetchPins { conversation_id: id });
                                 }
                             }
@@ -10093,12 +10124,14 @@ fn spawn_session(
                         Event::PollUpdated(u) => {
                             // The server sends the poll rather than the whole
                             // message, so this patches the row it is about.
-                            if let Some(m) = st
-                                .messages
-                                .iter_mut()
-                                .find(|m| m.message_id == u.message_id)
-                            {
-                                m.poll = Some(u.poll);
+                            let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == u.message_id) {
+                                Some(m) => {
+                                    m.poll = Some(u.poll);
+                                    true
+                                }
+                                None => false,
+                            };
+                            if hit {
                                 st.revision += 1;
                             }
                         }
@@ -10114,12 +10147,14 @@ fn spawn_session(
                         Event::Pinned(ps) => {
                             // The server sends the state rather than the whole
                             // message, so this patches the row it is about.
-                            if let Some(m) = st
-                                .messages
-                                .iter_mut()
-                                .find(|m| m.message_id == ps.message_id)
-                            {
-                                m.pinned_at = ps.pinned_at.clone().map(Into::into);
+                            let hit = match message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|m| m.message_id == ps.message_id) {
+                                Some(m) => {
+                                    m.pinned_at = ps.pinned_at.clone().map(Into::into);
+                                    true
+                                }
+                                None => false,
+                            };
+                            if hit {
                                 st.revision += 1;
                             }
                             if st.panel == Panel::Pins {
@@ -10139,10 +10174,20 @@ fn spawn_session(
                             st.exhausted = ms.len() < PAGE as usize;
                             st.loading_older = false;
                             // `handleHistoryPayload`: merged into what's shown, and a page
-                            // for a channel no longer open is dropped.
+                            // for a channel no longer open into its cached copy.
                             let open = st.open.clone();
-                            let page: Vec<Message> = ms.into_iter().filter(|m| open.as_deref() == Some(m.conversation_id.as_str())).collect();
+                            let (page, elsewhere): (Vec<Message>, Vec<Message>) =
+                                ms.into_iter().partition(|m| open.as_deref() == Some(m.conversation_id.as_str()));
                             st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
+                            let mut by_channel: std::collections::HashMap<String, Vec<Message>> = Default::default();
+                            for m in elsewhere {
+                                by_channel.entry(m.conversation_id.clone()).or_default().push(m);
+                            }
+                            for (id, page) in by_channel {
+                                let held = st.cache.remove(&id).unwrap_or_default();
+                                let merged = gryt_core::message_merge::merge_messages(&held, &page, &st.deleted_ids, &|_| false);
+                                st.cache.insert(id, merged);
+                            }
                         }
                         Event::Message(m) => {
                             st.revision += 1;
@@ -10187,7 +10232,11 @@ fn spawn_session(
                                 st.first_unread
                                     .entry(m.conversation_id.clone())
                                     .or_insert(m.message_id.clone());
-                                *st.unread.entry(m.conversation_id).or_insert(0) += 1;
+                                *st.unread.entry(m.conversation_id.clone()).or_insert(0) += 1;
+                                // `handleNewMessage` caches it whether or not the channel is open.
+                                let held = st.cache.remove(&m.conversation_id).unwrap_or_default();
+                                let merged = gryt_core::message_merge::merge_messages(&held, std::slice::from_ref(&m), &st.deleted_ids, &|_| false);
+                                st.cache.insert(m.conversation_id.clone(), merged);
                             }
                         }
                         // A refusal after the handshake is a report: a
@@ -10236,20 +10285,19 @@ fn spawn_session(
                         }
                         Event::Edited(m) => {
                             st.revision += 1;
-                            if let Some(slot) = st
-                                .messages
-                                .iter_mut()
-                                .find(|old| old.message_id == m.message_id)
-                            {
+                            if let Some(slot) = message_lists(&mut st).flat_map(|l| l.iter_mut()).find(|old| old.message_id == m.message_id) {
                                 *slot = m;
                             }
                         }
                         Event::AttachmentsSettled(a) => {
                             st.revision += 1;
-                            if st.open.as_deref() == Some(a.conversation_id.as_str()) {
-                                for m in st.messages.iter_mut().filter(|m| m.message_id == a.message_id) {
-                                    m.enriched_attachments = Some(a.enriched_attachments.clone());
-                                }
+                            let list = if st.open.as_deref() == Some(a.conversation_id.as_str()) {
+                                Some(&mut st.messages)
+                            } else {
+                                st.cache.get_mut(&a.conversation_id)
+                            };
+                            for m in list.into_iter().flat_map(|l| l.iter_mut()).filter(|m| m.message_id == a.message_id) {
+                                m.enriched_attachments = Some(a.enriched_attachments.clone());
                             }
                         }
                         Event::TokenError { message, terminal } => {
@@ -10313,7 +10361,9 @@ fn spawn_session(
                         }
                         Event::MergeUser { from, to } => {
                             st.revision += 1;
-                            gryt_core::sender_merge::merge_senders(&mut st.messages, &from, &to);
+                            for list in message_lists(&mut st) {
+                                gryt_core::sender_merge::merge_senders(list, &from, &to);
+                            }
                             if let Some(open) = st.thread.as_mut() {
                                 if let Some(root) = open.root.as_ref().and_then(|r| gryt_core::sender_merge::merge_sender(r, &from, &to)) {
                                     open.root = Some(root);
@@ -10323,12 +10373,16 @@ fn spawn_session(
                         }
                         Event::PurgeUser { gone } => {
                             st.revision += 1;
-                            gryt_core::sender_merge::purge_user(&mut st.messages, &gone);
+                            for list in message_lists(&mut st) {
+                                gryt_core::sender_merge::purge_user(list, &gone);
+                            }
                         }
                         Event::Deleted(d) => {
                             st.revision += 1;
                             st.deleted_ids.insert(d.message_id.clone());
-                            st.messages.retain(|m| m.message_id != d.message_id);
+                            for list in message_lists(&mut st) {
+                                list.retain(|m| m.message_id != d.message_id);
+                            }
                             st.pins.retain(|m| m.message_id != d.message_id);
                         }
                         Event::DirectMessages { conversations, allow_dms } => {
@@ -10414,6 +10468,10 @@ fn spawn_session(
                                 let until = until.and_then(|u| gryt_core::text_mute::parse_mute_expiry(&serde_json::Value::String(u)));
                                 st.text_mutes.set(&host, Some(gryt_core::text_mute::TextMute { until }));
                                 redraw_at(st.text_mutes.next_lift(now as f64));
+                            }
+                            // `rateLimitedUntilMs`: no history fetch for this channel until it passes.
+                            if let (Some(until), Some(open)) = (out.rate_limited_until, st.open.clone()) {
+                                st.cache_meta.entry(open).or_default().rate_limited_until_ms = Some(until);
                             }
                             if let Some(seconds) = out.countdown {
                                 let until = now + (seconds * 1000.0) as i64;
