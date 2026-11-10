@@ -2522,6 +2522,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] The desktop's `previews.rs` doesn't use `preview_retry`. It remembers
       a 4xx and asks again on the next frame after anything else, with no
       backoff and nothing for a 429.
+- [x] `streamQuality.ts`, as `stream_quality.rs`, with the three tables it
+      reads from `@gryt/voice`: the quality sizes, the 30fps bitrates and the
+      camera rates. That covers the screen and camera presets and their names
+      ("Smooth · 60", "full, 30 fps"), Native's frame rate snapped to what the
+      camera reaches, and what each shared window's sender is told. It matches
+      Gryt's own code for 300 cases in `tests/stream_quality_fixtures.jsonl`,
+      an unknown quality's NaN bitrate included. Nothing draws it yet, since
+      screen share and the camera are still blocked.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
