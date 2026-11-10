@@ -2660,7 +2660,7 @@ fn row_inner(
     let ctx = markdown::Ctx {
         me: &view.me,
         channels: &seen,
-        suppress_everyone: false,
+        suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
         server_base: &server_base,
     };

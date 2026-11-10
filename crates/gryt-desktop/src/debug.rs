@@ -39,6 +39,7 @@ pub enum Request {
     AccountMenu(String),
     RailMenu(String),
     HideMuted(bool),
+    Suppress(bool),
     MarkRead(String),
     Fake(String),
     Alone(String),
@@ -522,6 +523,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "railmenu" => send(Request::RailMenu(rest.trim().into())),
         // hidemuted on|off: Hide muted channels, for the server on screen
         "hidemuted" => send(Request::HideMuted(rest.trim() == "on")),
+        // suppress on|off: Suppress @everyone and @here, for the server on screen
+        "suppress" => send(Request::Suppress(rest.trim() == "on")),
         // markread server | markread <item id or channel id>
         "markread" => send(Request::MarkRead(rest.trim().into())),
         // fake <n> [muted]: dev voice participants, as ?fake=n does there
