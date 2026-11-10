@@ -2624,9 +2624,13 @@ Still open from that pass:
 - [x] GPUI squashes a gradient's angle to the box's shape and only spans the
   short side, so a 187deg banner came out diagonal. The card paints its
   gradients from a canvas that knows the box's size and corrects both.
+- [x] A member row under the pointer, or with its card open, is drawn on
+  their card the way `.member-row-card` has it. The card's banner colours sit
+  under a shade that's darker on the left, and a name with no role colour
+  turns white. Jonas's open card went from 4.56% different to 4.01%.
 - [ ] Still missing from the card: the banner's pattern, the ••• menu and the
-  "Who they are" drawer opening. In Gryt the row with its card open also
-  takes the card's banner as its background. The port's row doesn't yet.
+  "Who they are" drawer opening. The avatar in a row also keeps a dark ring
+  that shows on the card colours, and Gryt's has none.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

@@ -8731,6 +8731,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
     let picture = view
         .avatar_url(&m.id)
         .and_then(|url| images::cache().get(&url));
+    let group = gpui::SharedString::from(format!("member-row-{}", m.id));
     div()
         .id(gpui::SharedString::from(m.id.clone()))
         .relative()
@@ -8743,8 +8744,8 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
         .py_2()
         .rounded(px(12.0))
         .cursor_pointer()
-        .when(open, |d| d.bg(rgb(t::NEUTRAL_4)))
-        .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        .group(group.clone())
+        .children(member_card::row_layers(m, group.clone(), open))
         // `Avatar size="small"`, at 0.4 when offline. The member list has no
         // speaking halo; that's the voice channel's rows and tiles.
         .child(
@@ -8769,7 +8770,8 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
                         // when offline, so it still reads as that role.
                         .child(
                             div()
-                                .text_color(rgb(role_colour(view, &m.role).unwrap_or(t::TEXT)))
+                                .text_color(rgb(role_colour(view, &m.role).unwrap_or(if open { 0xffffff } else { t::TEXT })))
+                                .when(role_colour(view, &m.role).is_none(), |d| d.group_hover(group.clone(), |s| s.text_color(rgb(0xffffff))))
                                 .when(m.presence == "offline", |d| d.opacity(0.7))
                                 .child(ui::lift(m.name.clone())),
                         )
