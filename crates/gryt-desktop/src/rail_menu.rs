@@ -1,8 +1,8 @@
 //! The right-click menu on a server in the rail, from `sidebar.tsx`. Base UI's
 //! context menu opens 2px off the pointer and stays 8px inside the window.
 //!
-//! Missing, because the port can't back them yet: Hide muted channels,
-//! Suppress @everyone and @here, the contact privacy submenu, "I've used this
+//! Missing, because the port can't back them yet: Suppress @everyone and
+//! @here, the contact privacy submenus, "I've used this
 //! server before" and Merge. Settings, invites and Doctor act on the server on
 //! screen, so for another server they switch to it first.
 
@@ -10,13 +10,41 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Pixels, P
 use gryt_core::notification_prefs as np;
 
 use crate::sidebar_menu::{group_label, item_in, level_menu, rule};
-use crate::{theme as t, Client, Shared};
+use crate::{icons, theme as t, Client, Shared};
 
 #[derive(Clone, Debug)]
 pub struct Open {
     pub host: String,
     pub name: String,
     pub at: Point<Pixels>,
+}
+
+/// `HideMutedChannelsItem`, a `CheckboxItem`: pressing it leaves the menu open.
+fn hide_muted_item(host: String, cx: &mut Context<Client>) -> AnyElement {
+    let on = crate::notify_prefs::hide_muted(&host);
+    div()
+        .id("rail-menu-hide-muted")
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .child(crate::ui::lift("Hide muted channels"))
+        .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                crate::notify_prefs::set_hide_muted(&host, !on);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
 }
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -38,6 +66,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     items.push(rule());
 
     items.push(level_menu(view, host.clone(), np::Scope::Server, None, close, cx));
+    items.push(hide_muted_item(host.clone(), cx));
     // The port counts unread for the server on screen only.
     let waiting = if here {
         gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view))
