@@ -9,41 +9,14 @@
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Pixels, Point};
 use gryt_core::notification_prefs as np;
 
-use crate::sidebar_menu::{group_label, item_in, level_menu, rule};
-use crate::{icons, theme as t, Client, Shared};
+use crate::sidebar_menu::{check_item, group_label, item_in, level_menu, rule};
+use crate::{theme as t, Client, Shared};
 
 #[derive(Clone, Debug)]
 pub struct Open {
     pub host: String,
     pub name: String,
     pub at: Point<Pixels>,
-}
-
-/// A `CheckboxItem`: pressing it leaves the menu open.
-fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> AnyElement {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(px(t::RADIUS_MD))
-        .text_size(px(t::TEXT_SM))
-        .line_height(px(20.0))
-        .cursor_pointer()
-        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-        .child(crate::ui::lift(label))
-        .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                toggle(this, !on);
-                cx.notify();
-            }),
-        )
-        .into_any_element()
 }
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
