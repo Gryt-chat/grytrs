@@ -10626,6 +10626,8 @@ fn spawn_session(
                         Event::Clients(clients) => {
                             st.clients = clients;
                         }
+                        // For `held_presence` and `call_members`, which the voice view doesn't use yet.
+                        Event::Roster(_) | Event::CallMembers { .. } => {}
                         Event::OwnClient(me) => {
                             st.server_muted = me.is_server_muted;
                             let host = st.host.clone();
