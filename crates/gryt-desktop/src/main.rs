@@ -66,6 +66,7 @@ mod identity_prompts;
 mod pairing;
 mod linking;
 mod first_run;
+mod audio_settings;
 mod member_card;
 mod probe;
 mod tour;
@@ -1208,6 +1209,11 @@ struct Client {
     /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
     /// gain target, compressor, compressor amount, limiter.
     effects: [f64; 9],
+    /// `rnnoiseEnabled`. The native engine has no noise reduction, so this is the setting only.
+    rnnoise: bool,
+    esports_mode: bool,
+    push_to_talk: bool,
+    audio_select_open: bool,
     output_gain: f32,
     bitrate: i32,
     /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
@@ -7569,15 +7575,7 @@ impl Client {
 
     fn set_effect(&mut self, ix: usize, value: f64) {
         self.effects[ix] = value;
-        let line = format!(
-            "effects {}",
-            self.effects
-                .iter()
-                .map(|v| format!("{v}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        self.engine.send(&line);
+        self.engine.send(&effects_line(&self.effects));
     }
 
     fn set_output(&mut self, gain: f32) {
@@ -8590,6 +8588,14 @@ fn members_pane_or_panel(
         }
         None => members_pane(view, cx).into_any_element(),
     }
+}
+
+/// The helper's `gv_effect_settings`, with the compressor on as `AUDIO_DEFAULTS` has it.
+const DEFAULT_EFFECTS: [f64; 9] = [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 1.0, 50.0, 0.0];
+
+/// `effects <nine numbers>`, in `gv_effect_settings` order.
+fn effects_line(fx: &[f64; 9]) -> String {
+    format!("effects {}", fx.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(" "))
 }
 
 /// The id in groups of four, which is what `.gmc-code` does to a fingerprint
@@ -10791,6 +10797,8 @@ fn main() {
         Some(path) => match voice::Engine::spawn(path) {
             Ok(engine) => {
                 println!("voice    {path}");
+                // The helper starts on its own defaults, which leave the compressor off.
+                engine.send(&effects_line(&DEFAULT_EFFECTS));
                 (engine, true)
             }
             Err(e) => {
@@ -11072,7 +11080,11 @@ fn main() {
                     poll_options,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
-                    effects: [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 0.0, 50.0, 0.0],
+                    effects: DEFAULT_EFFECTS,
+                    rnnoise: true,
+                    esports_mode: false,
+                    push_to_talk: false,
+                    audio_select_open: false,
                     output_gain: 1.0,
                     bitrate: 48000,
                     gains: std::collections::HashMap::new(),

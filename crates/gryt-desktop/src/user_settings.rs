@@ -651,6 +651,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("appearance", Some("messages")) => return crate::message_style::page(cx),
         ("developer", _) => return crate::developer::page(cx),
         ("profile", Some("profile")) => return crate::profile::page(c, cx),
+        ("sound-video", Some("audio")) => return crate::audio_settings::page(c, cx),
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
