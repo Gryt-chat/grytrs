@@ -2509,6 +2509,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and with `preserve_order` on.
 - [ ] Nothing uses `held_presence` yet. The session drops `server:clients`'
       socket ids and keeps only the values. Holding needs the ids.
+- [x] `linkPreviewRetry.ts`, as `preview_retry.rs`: what to do after a link
+      preview fails. A 4xx is refused for good. A 429 backs off from 5s,
+      doubling, under a 60s cap, for up to eight tries, and takes
+      `Retry-After` when it asks for longer. A 5xx or a dropped request gets
+      two more tries, after 2s and 8s. Each wait gets up to a quarter on top
+      so a screenful of cards spreads out. It matches Gryt's own code for 400
+      failures in `tests/preview_retry_fixtures.jsonl`, with the clock and
+      the jitter pinned. There's one gap. V8 reads junk like `abc 12` in
+      `Retry-After` as a date in 2001 and waits 0, and the port takes it as
+      no hint.
+- [ ] The desktop's `previews.rs` doesn't use `preview_retry`. It remembers
+      a 4xx and asks again on the next frame after anything else, with no
+      backoff and nothing for a 429.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

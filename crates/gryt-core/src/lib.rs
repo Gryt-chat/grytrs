@@ -89,6 +89,7 @@ pub mod new_message;
 pub mod name_tags;
 pub mod notification_prefs;
 pub mod polls;
+pub mod preview_retry;
 pub mod protocol;
 pub mod permission_labels;
 pub mod permissions;
