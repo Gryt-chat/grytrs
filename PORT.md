@@ -1941,7 +1941,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       name only, since the port has no designed owl to send with it. The
       select for five or more servers, the tooltip on the copy button and
       What you're playing aren't here. The tab and the activity live in
-      memory.
+      memory. `profile:media-refused` is handled as
+      `registerServerSocketEvents` does. A refused avatar or banner shows
+      "That avatar couldn't be processed, so you still have your old one.
+      Try a different file." Then the port sends `avatar:updated`, and the
+      server sends the member list again. `profile:updated` needs nothing
+      here. The server sends the member list right after it, and that's
+      where the port reads your own name and avatar. `profile:error` waits
+      for the card page, the only place Gryt shows it. Built and tested, not
+      run yet, since the local servers have no image worker to refuse a
+      file.
 - [ ] `cardSettings`, `CardPresetTile`. The Core half is in.
       `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it
       reads a member's card style, checks it again, and turns it into the

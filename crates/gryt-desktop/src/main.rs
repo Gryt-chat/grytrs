@@ -10744,6 +10744,9 @@ fn spawn_session(
                             hang_up(&mut st, "session_replaced");
                         }
                         Event::Closed => return false,
+                        Event::MediaRefused(text) => {
+                            toasts::push(&mut st, toasts::line("media-refused", &text, toasts::Tone::Bad, now_ms()));
+                        }
                         // Ahead of the three events that actually drop this
                         // device, so the modal is up before the status line
                         // says the server ended it.
