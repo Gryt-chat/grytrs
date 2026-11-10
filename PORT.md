@@ -2528,7 +2528,18 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
       `titlebar` row.
-- [ ] Tables, images and `hr` are not in this port's Markdown parser.
+- [ ] Images aren't in this port's Markdown parser. Tables and rules are,
+      through Core's `md_blocks.rs`, which splits a message the way
+      `remark-gfm` and `remark-breaks` do in `MarkdownRenderer`. A table
+      needs a delimiter row as wide as its header. It can interrupt a
+      paragraph and runs until a blank line or another block. Each row is
+      padded or cut to the header's width. `---` or `===` under a paragraph
+      makes it a heading, and `***`, `- - -` and `___` are rules. 59
+      messages through Gryt's own remark plugins match. The table is drawn
+      as columns, each as wide as its widest cell, and cells don't wrap.
+      Gryt's is as wide as the message and wraps. Headings were never bold,
+      since every run named the regular face. They are now, and so is a
+      table's header row. Run on server A.
 
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
 and every one of them is silent rather than an error.
