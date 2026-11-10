@@ -2677,8 +2677,16 @@ Still open from that pass:
   text-sm`, so every plain field in the app is 44px now. The search field
   keeps the picker's 40px. Page headings go through one `heading` helper,
   which takes the text lift. The page went from 6.17% different to 4.90%.
-  Still different: the highlight on the chosen sub-page and the rail's
-  scrollbar.
+- [x] The settings rail and page draw Gryt's 6px scrollbar once they
+  overflow, and give it the room `::-webkit-scrollbar` takes. The chosen
+  sub-page's highlight was already right, and it now ends at x 554 like
+  Gryt's. Profile went down to 4.61% different.
+- [x] Every settings page shares `group` and `toggle`, and they let the
+  line height default to 1.5. Titles are 20px lines now and descriptions
+  16px, with the text lift. The Enable row is Gryt's 24px. Smiley groups
+  are labelled at 16px on 24px, and a chip's emoji gets its 1.4 line as a
+  ratio, so a chip is 30.4px tall. Chat & notifications went from 7.84%
+  different to 5.40%, with its rows within 1px of Gryt's.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

@@ -291,8 +291,8 @@ pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title.into()))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description.into()))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title.into())))
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(description.into())))
 }
 
 /// `ToggleSetting`: the group, then "Enable {title}" on the left and the
@@ -303,7 +303,8 @@ pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'stati
             .flex()
             .items_center()
             .justify_between()
-            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::enable_label(title)))
+            .h(px(24.0))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(us::enable_label(title))))
             .child(ui::switch(id, on).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -318,7 +319,8 @@ pub(crate) fn toggle(id: &'static str, title: &'static str, description: &'stati
 fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
-        .child(div().child(us::CHAT_TITLE))
+        // A plain `h2`: 16px on a 24px line, where the other pages' are `text-lg`.
+        .child(div().line_height(px(24.0)).child(ui::lift(us::CHAT_TITLE)))
         .child(toggle("blur-profanity", us::BLUR_PROFANITY, us::BLUR_PROFANITY_TEXT, !view.profanity_unblurred, |c, on| {
             c.shared.lock().expect("ui state").profanity_unblurred = !on;
         }, cx))
@@ -738,20 +740,45 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
     if !fits && !results_in_page {
         rail = rail.child(picker(active, active_page, view.user_settings_picker_open, cx));
     }
+    // `::-webkit-scrollbar` takes its 6px from the box once there's something to scroll.
+    let bar_room = |h: &gpui::ScrollHandle| if ui::overflows(h) { ui::SCROLLBAR } else { 0.0 };
+    let (rail_scroll, page_scroll) = (&c.settings_rail_scroll, &c.settings_page_scroll);
     if fits {
         rail = rail.child(
             div()
-                .id("settings-rail")
+                .relative()
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(if searching { results(&query, view.user_settings_picked, cx) } else { rail_list(active, active_page, cx) }),
+                .child(
+                    div()
+                        .id("settings-rail")
+                        .flex_1()
+                        .min_h_0()
+                        .pr(px(bar_room(rail_scroll)))
+                        .overflow_y_scroll()
+                        .track_scroll(rail_scroll)
+                        .child(if searching { results(&query, view.user_settings_picked, cx) } else { rail_list(active, active_page, cx) }),
+                )
+                .children(ui::scrollbar(rail_scroll)),
         );
     }
+    let scrolling = |id: &'static str, inner: AnyElement| {
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(div().id(id).flex_1().min_h_0().pr(px(bar_room(page_scroll))).overflow_y_scroll().track_scroll(page_scroll).child(inner))
+            .children(ui::scrollbar(page_scroll))
+    };
     let content = if results_in_page {
-        div().id("settings-results").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(results(&query, view.user_settings_picked, cx))
+        scrolling("settings-results", results(&query, view.user_settings_picked, cx))
     } else {
-        div().id("settings-page").flex_1().min_w_0().min_h_0().overflow_y_scroll().child(page(view, c, active, active_page, cx))
+        scrolling("settings-page", page(view, c, active, active_page, cx))
     };
     let body = div().flex().when(!fits, |d| d.flex_col()).flex_1().min_h_0().min_w_0().gap_4().child(rail).child(content);
     let popup = div()
