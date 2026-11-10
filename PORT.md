@@ -2197,9 +2197,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for messages pins calls to Nobody and greys the other two out at 50%,
       the way `disabledState` does. Checked Friends and Nobody, with
       `node scripts/gq.mjs contact messages <rule>` and `usersettings account/privacy`.
-      Blocked in part. The rule lives in memory for the server on screen,
-      where Gryt keeps it on the device and sends it to each server when it
-      connects.
+      The rule is still held in memory only. Gryt keeps it on the device.
+      It goes to every server now, on connect and on each change, as
+      `contact:prefs:set`.
 - [x] `supportSettings` in `user_settings.rs`. Three cards, for GitHub,
       GitHub Sponsors and Ko-fi, each with buttons that open the page in the
       browser and carry the out-arrow. The GitHub and Ko-fi marks aren't
@@ -2783,8 +2783,8 @@ Still open from that pass:
   on the server on screen, so for another server they switch to it first.
   Gryt opens that server's settings without switching. Mark as read only
   works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
-- [ ] The rail menu is still missing the Who can send me messages and Who
-  can call me submenus, "I've used this server before" and Merge.
+- [ ] The rail menu is still missing "I've used this server before" and
+  Merge.
 - [x] Suppress @everyone and @here is on the rail's right-click menu now,
   under Hide muted channels. With it on, an @everyone or @here no longer
   counts toward a mention badge, and the pill in the message draws plain.
@@ -2815,11 +2815,22 @@ Still open from that pass:
   Add separator and Add spacer. A separator or spacer goes after the last
   item as stored. Core's `palette_position` does that, ported from Gryt's
   `getInsertPosition`. A spacer starts at 16px. It opens 2px off the
-  pointer and lands within 1px of Gryt's. It's 1px wider. The Who can send
-  me messages and Who can call me submenus aren't here yet. A right-click
+  pointer and lands within 1px of Gryt's. It's 1px wider. A right-click
   on a row stops there now, so the row's own menu still opens. That part is
   checked in code only, since the port takes no real pointer from a script.
   `gq listmenu [@x,y]` opens it.
+- [x] Who can send me messages and Who can call me are on the rail's and
+  the channel list's right-click menus, as this server's own answer or
+  Default. Default names what it follows, as in "Default (friends)".
+  Picking one leaves the menu open, as Base UI's radio items do. The
+  Notifications choices do the same now. They used to close it. The port
+  now sends `contact:prefs:set` to each server, which it never did before.
+  It goes on every join and on every change, with that server's answer
+  resolved. The server log shows it arrive and come back. The global answer
+  from Settings → Privacy is written to every server's copy, since each
+  server keeps its own state here. The submenu lands within 1px of Gryt's.
+  `set_server_rule` and `menu_choices` are in Core's `contact_prefs.rs`.
+  `gq listmenu @x,y messages|calls` opens it.
 - [ ] With GPUI in the build, serde_json has `preserve_order` on. The theme
   editor's JSON and code then come out in the order the Rust builds them.
   Core on its own sorts them, and that's what matches Gryt. Core's theme

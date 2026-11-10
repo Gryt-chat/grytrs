@@ -131,10 +131,80 @@ pub fn resolve(stored: &Stored, host: &str) -> Prefs {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Messages,
+    Calls,
+}
+
+/// `setServerContactRule`. `None` is Default, and an entry left with neither half goes.
+pub fn set_server_rule(stored: &mut Stored, host: &str, kind: Kind, rule: Option<Rule>) {
+    let mut entry = stored.servers.get(host).copied().unwrap_or_default();
+    match kind {
+        Kind::Messages => entry.messages = rule,
+        Kind::Calls => entry.calls = rule,
+    }
+    if entry.is_empty() {
+        stored.servers.remove(host);
+    } else {
+        stored.servers.insert(host.to_string(), entry);
+    }
+}
+
+/// `TITLES` in `ContactPrivacyMenu`.
+pub fn title(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Messages => "Who can send me messages",
+        Kind::Calls => "Who can call me",
+    }
+}
+
+/// `WORDS` in `ContactPrivacyMenu`.
+pub fn words(kind: Kind, rule: Rule) -> &'static str {
+    match (kind, rule) {
+        (Kind::Messages, Rule::Everyone) => "Anyone on the server",
+        (Kind::Calls, Rule::Everyone) => "Anyone who can message me",
+        (_, Rule::Friends) => "Friends",
+        (_, Rule::Nobody) => "Nobody",
+    }
+}
+
+/// The submenu's four rows: the three rules, then Default naming what it follows.
+pub fn menu_choices(stored: &Stored, kind: Kind) -> Vec<(String, Option<Rule>)> {
+    let inherited = match kind {
+        Kind::Messages => stored.global.messages,
+        Kind::Calls => stored.global.calls,
+    };
+    let mut out: Vec<(String, Option<Rule>)> =
+        [Rule::Everyone, Rule::Friends, Rule::Nobody].into_iter().map(|r| (words(kind, r).to_string(), Some(r))).collect();
+    out.push((format!("Default ({})", words(kind, inherited).to_lowercase()), None));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_server_rule_set_and_cleared_leaves_no_entry() {
+        let mut stored = Stored::default();
+        set_server_rule(&mut stored, "h", Kind::Calls, Some(Rule::Nobody));
+        assert_eq!(stored.servers["h"], Override { messages: None, calls: Some(Rule::Nobody) });
+        set_server_rule(&mut stored, "h", Kind::Messages, Some(Rule::Everyone));
+        set_server_rule(&mut stored, "h", Kind::Calls, None);
+        assert_eq!(stored.servers["h"], Override { messages: Some(Rule::Everyone), calls: None });
+        set_server_rule(&mut stored, "h", Kind::Messages, None);
+        assert!(stored.servers.is_empty());
+    }
+
+    #[test]
+    fn the_menu_names_what_default_follows() {
+        let stored = Stored::default();
+        let calls: Vec<String> = menu_choices(&stored, Kind::Calls).into_iter().map(|(w, _)| w).collect();
+        assert_eq!(calls, ["Anyone who can message me", "Friends", "Nobody", "Default (friends)"]);
+        assert_eq!(menu_choices(&stored, Kind::Messages)[0].0, "Anyone on the server");
+    }
 
     #[test]
     fn the_stricter_rule_wins_either_way_round() {

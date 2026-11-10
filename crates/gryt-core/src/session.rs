@@ -375,6 +375,8 @@ pub enum Command {
         /// A forum's tag palette, empty for every other kind.
         tags: Vec<crate::forum_tags::Tag>,
     },
+    /// `contact:prefs:set`, now and on every join after, as `useContactPrefsSync` does.
+    SetContactPrefs(crate::contact_prefs::Prefs),
     /// Its second half: the row that points at the channel. Both carry
     /// `parentItemId`, so one made in a folder is never drawn outside it
     /// first.
@@ -602,6 +604,8 @@ pub struct Session {
     host: String,
     /// Socket.IO's id for this connection, which keys `server:clients`.
     sid: Option<String>,
+    /// The last `SetContactPrefs`, sent again on each join.
+    contact_prefs: Option<crate::contact_prefs::Prefs>,
 }
 
 impl Session {
@@ -611,6 +615,7 @@ impl Session {
             nickname: nickname.into(),
             host: host.into(),
             sid: None,
+            contact_prefs: None,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -689,6 +694,11 @@ impl Session {
 
     /// An authed emit. Every one of these carries the access token, as the
     /// bot SDK does.
+    fn contact_prefs_action(&self) -> Option<Action> {
+        let p = self.contact_prefs?;
+        self.emit(events::CONTACT_PREFS_SET, json!({ "messages": p.messages.as_str(), "calls": p.calls.as_str() }))
+    }
+
     pub fn emit(&self, name: &str, mut payload: Value) -> Option<Action> {
         let token = self.access_token.as_ref()?;
         if let Value::Object(map) = &mut payload {
@@ -1118,6 +1128,10 @@ impl Session {
             ),
             Command::ListRead => self.emit(events::READ_LIST, json!({})),
             Command::ListMentions => self.emit(events::MENTIONS_LIST, json!({})),
+            Command::SetContactPrefs(prefs) => {
+                self.contact_prefs = Some(prefs);
+                self.contact_prefs_action()
+            }
             Command::ListFriends => {
                 self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1451,7 +1465,9 @@ impl Session {
                         self.state = State::Joined;
                         // Every join, as `registerServerSocketEvents` does: the server only
                         // broadcasts the list when it changes, so a rejoin otherwise gets none.
-                        vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))]
+                        let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
+                        out.extend(self.contact_prefs_action());
+                        out
                     }
                     Err(e) => self.fail(format!("server:joined unreadable: {e}")),
                 }
@@ -2486,6 +2502,22 @@ mod tests {
         assert!(matches!(s.file_access(), crate::files::Access::None));
         assert_eq!(events(&s.on_frame(r#"42["server:kicked",{"reason":"","action":"kick"}]"#)), vec![Event::Kicked { reason: None, ban: false }]);
         assert_eq!(events(&s.on_frame(r#"42["server:kicked"]"#)), vec![Event::Kicked { reason: None, ban: false }]);
+    }
+
+    #[test]
+    fn contact_prefs_go_now_and_on_every_join() {
+        use crate::contact_prefs::{Prefs, Rule};
+        let mut s = session();
+        let prefs = Prefs { messages: Rule::Everyone, calls: Rule::Nobody };
+        // Before a token there's nothing to send it with, so it waits for the join.
+        assert!(s.apply(Command::SetContactPrefs(prefs)).is_none());
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let sent: Vec<&String> = out.iter().filter_map(|a| if let Action::Send(f) = a { Some(f) } else { None }).collect();
+        assert!(sent.iter().any(|f| f.starts_with(r#"42["contact:prefs:set""#) && f.contains(r#""messages":"everyone""#) && f.contains(r#""calls":"nobody""#)));
+        let Some(Action::Send(frame)) = s.apply(Command::SetContactPrefs(Prefs { messages: Rule::Friends, calls: Rule::Friends })) else {
+            panic!("a frame")
+        };
+        assert!(frame.contains(r#""messages":"friends""#) && frame.contains(r#""accessToken":"at""#));
     }
 
     #[test]

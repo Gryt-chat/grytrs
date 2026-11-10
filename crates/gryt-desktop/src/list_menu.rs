@@ -1,6 +1,5 @@
 //! `ChannelList`'s own right-click, on the list rather than on a row: how loud
 //! the server is for everyone, and for `manage_channels` the palette too.
-//! The contact privacy submenus aren't here yet, so neither is the rule above them.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Pixels, Point};
 use gryt_core::notification_prefs as np;
@@ -15,11 +14,13 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let may_manage = view.permissions.iter().any(|p| p == "manage_channels");
 
     let mut items: Vec<AnyElement> = vec![group_label("This server")];
-    items.push(level_menu(view, host.clone(), np::Scope::Server, None, close, cx));
+    items.push(level_menu(view, host.clone(), np::Scope::Server, None, cx));
     let h = host.clone();
     items.push(check_item("list-menu-hide-muted", "Hide muted channels", crate::notify_prefs::hide_muted(&host), move |_, on| crate::notify_prefs::set_hide_muted(&h, on), cx));
     let h = host.clone();
     items.push(check_item("list-menu-suppress", "Suppress @everyone and @here", crate::notify_prefs::suppress_everyone(&host), move |this, on| this.set_suppress_everyone(&h, on), cx));
+    items.push(rule());
+    items.extend(crate::sidebar_menu::contact_menus(&view.contact_prefs, &host, cx));
     if may_manage {
         items.push(rule());
         items.push(item_in("list-menu-channel", None, "Add channel".into(), t::TEXT, true, close, |this, window, cx| this.open_create_channel(gryt_core::channel_kind::Kind::Chat, None, window, cx), cx));
