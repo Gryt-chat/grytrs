@@ -131,7 +131,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .flex_col()
         .gap_8()
         .pb_4()
-        .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child("Display"))
+        .child(crate::user_settings::heading("Display"))
         .child(
             setting("Chat font size", format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, |_, v| set_chat_font(v), cx)).child(
                 div()

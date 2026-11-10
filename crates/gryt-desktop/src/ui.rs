@@ -285,6 +285,33 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .child(label.into())
 }
 
+/// `Tabs.List`: a pill on `--gryt-surface-raised`, 4px of padding, the tabs 4px apart.
+pub fn tab_list() -> Div {
+    div().flex().items_center().gap_1().p_1().rounded(px(t::RADIUS_FULL)).bg(rgb(t::SURFACE_RAISED))
+}
+
+/// `Tabs.Tab`: 32px, `6px 16px`, 14px medium. The chosen one sits on the accent indicator in `--gryt-on-accent`.
+pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_h(px(32.0))
+        .px_4()
+        .py(px(6.0))
+        .rounded(px(t::RADIUS_FULL))
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(if on { t::ON_ACCENT } else { t::MUTED }))
+        .when(on, |d| d.bg(rgb(t::ACCENT_9)))
+        .when(!on, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
+        .child(lift(label.into()))
+}
+
 /// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
 /// Only the paint moves: layout, and whatever sits beside it, stay where they were.
 pub fn lift(child: impl IntoElement) -> Lift {

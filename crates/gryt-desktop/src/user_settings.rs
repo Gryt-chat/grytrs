@@ -281,7 +281,7 @@ pub(crate) fn container() -> gpui::Div {
 
 /// A page's own heading, `h2 text-lg`.
 pub(crate) fn heading(text: &'static str) -> gpui::Div {
-    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(text)
+    div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(ui::lift(text))
 }
 
 /// `SettingGroup`: the title, the line under it, then the control. Gryt
@@ -680,7 +680,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         }
         ("servers", Some("my-servers")) => {
             return container()
-                .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child(us::MY_SERVERS_TITLE))
+                .child(heading(us::MY_SERVERS_TITLE))
                 .child(div().text_size(px(t::TEXT_SM)).child(us::NO_BUNDLED_SERVER))
                 .into_any_element()
         }
