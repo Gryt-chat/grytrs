@@ -24,6 +24,7 @@ pub mod contact_filter;
 pub mod contact_prefs;
 pub mod desktop_away;
 pub mod discord_import;
+pub mod discord_package;
 pub mod dm;
 pub mod dm_info;
 pub mod dm_privacy;
