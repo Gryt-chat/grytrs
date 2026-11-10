@@ -66,6 +66,7 @@ mod identity_prompts;
 mod pairing;
 mod linking;
 mod first_run;
+mod member_card;
 mod probe;
 mod tour;
 mod terms;
@@ -1087,6 +1088,9 @@ pub struct Row {
     pub tier: String,
     /// When they joined, for "Joined ..." under a name.
     pub joined_ms: Option<i64>,
+    pub fingerprint: Option<String>,
+    /// Their card, or the one generated from their name when they have none.
+    pub profile: gryt_core::card_style::CardProfile,
 }
 
 /// One connected server. Each has its own session, its own state, and its own
@@ -3292,6 +3296,8 @@ impl Client {
             game: None,
             tier: String::new(),
             joined_ms: None,
+            fingerprint: None,
+            profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
         };
         for ix in 0..o.count {
             // Muted, deafened (the last one) and "They talk" off stay silent.
@@ -5722,6 +5728,8 @@ impl Client {
                 // The fakes say nothing, which draws no chip.
                 tier: String::new(),
                 joined_ms: None,
+                fingerprint: None,
+                profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
             });
         }
         let conversations = dms::conversations(now_ms());
@@ -8571,227 +8579,6 @@ fn members_pane_or_panel(
     }
 }
 
-fn member_card(view: &Shared, cx: &mut Context<Client>) -> Option<gpui::AnyElement> {
-    let id = view.card.clone()?;
-    let row = view.members.iter().find(|m| m.id == id)?.clone();
-    let mine = row.id == view.me;
-    let picture = view
-        .avatar_url(&row.id)
-        .and_then(|url| images::cache().get(&url));
-    let avatar_file = row.avatar.clone();
-    let name_for_mention = row.name.clone();
-    let id_for_copy = row.id.clone();
-    let id_for_gain = row.id.clone();
-    let id_for_friend = row.id.clone();
-    let host_for_friend = view.host.clone();
-
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .overflow_hidden()
-            .rounded(px(t::RADIUS_SURFACE))
-            .bg(rgb(t::SURFACE))
-            .border_1()
-            .border_color(rgb(t::BORDER))
-            .text_size(px(t::TEXT_SM))
-            .child(
-                // `.gmc-band`: 14px 16px, a column at gap 10, with a rule
-                // under it.
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_4()
-                    .py(px(14.0))
-                    .border_b_1()
-                    .border_color(rgb(t::BORDER))
-                    .child(
-                        // `.gmc-av`: the ring is 3px of padding, and the
-                        // picture inside carries a 2px surface-coloured border.
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(px(52.0))
-                            .rounded(px(t::RADIUS_FULL))
-                            .bg(rgb(t::tile_colour(&row.id)))
-                            .p(px(3.0))
-                            .when(avatar_file.is_some(), |d| d.cursor_pointer())
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    // `onAvatarClick` in `MemberIdentityCard`:
-                                    // the card closes under it, which is the
-                                    // reason the lightbox is app-wide.
-                                    if let Some(file) = avatar_file.clone() {
-                                        this.open_lightbox(vec![file], 0);
-                                        cx.notify();
-                                    }
-                                }),
-                            )
-                            .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
-                                Some(image) => gpui::img(image)
-                                    .size_full()
-                                    .rounded(px(t::RADIUS_FULL))
-                                    .border_2()
-                                    .border_color(rgb(t::SURFACE))
-                                    .into_any_element(),
-                                None => div()
-                                    .flex()
-                                    .size_full()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(t::RADIUS_FULL))
-                                    .bg(rgb(t::SURFACE_RAISED))
-                                    .border_2()
-                                    .border_color(rgb(t::SURFACE))
-                                    .text_size(px(18.0))
-                                    .text_color(rgb(t::TEXT))
-                                    .child(crate::ui::owl_fill(&row.name))
-                                    .into_any_element(),
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                // `.gmc-nm`: 16px at weight 800.
-                                div()
-                                    .flex()
-                                    .items_baseline()
-                                    .gap(px(3.0))
-                                    .text_size(px(16.0))
-                                    .font_family(t::FONT_BODY_EXTRABOLD).font_weight(gpui::FontWeight::EXTRA_BOLD)
-                                    .text_color(rgb(t::TEXT))
-                                    .child(row.name.clone())
-                                    .children(row.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0))),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(rgb(t::presence_colour(&row.presence)))
-                                    .child(format!(
-                                        "{}{}",
-                                        t::presence_label(&row.presence),
-                                        if row.role.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!(" \u{b7} {}", row.role)
-                                        }
-                                    )),
-                            ),
-                    )
-                    .child(
-                        card_action("close-card", icons::X_BOLD, false, |this, _, _| {
-                            this.shared.lock().expect("ui state").card = None;
-                        }, cx),
-                    ),
-            )
-            // `GameBand`: only somebody online with a card gets one, which is
-            // `playing = !!game && status !== "offline"`.
-            .children(
-                (row.presence != "offline")
-                    .then(|| row.game.as_ref().map(game_band))
-                    .flatten(),
-            )
-            .child(
-                // `.gmc-body`: 12px 16px 16px, a column at gap 12.
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .pt_3()
-                    .px_4()
-                    .pb_4()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(rgb(t::MUTED))
-                                    .child("Fingerprint"),
-                            )
-                            .child(
-                                // `.gmc-code`: radius-sm on surface-raised
-                                // behind a border, 6px 8px, grouped in fours
-                                // so it can be read aloud.
-                                div()
-                                    .rounded(px(t::RADIUS_SM))
-                                    .bg(rgb(t::SURFACE_RAISED))
-                                    .border_1()
-                                    .border_color(rgb(t::BORDER))
-                                    .px_2()
-                                    .py(px(6.0))
-                                    .font_family(t::FONT_MONO)
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(t::TEXT))
-                                    .child(grouped(&row.id)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(rgb(t::MUTED))
-                                    .child(
-                                        "Names are not unique. Check the fingerprint if it \
-                                         matters.",
-                                    ),
-                            ),
-                    )
-                    .child(
-                        // `MemberIdentityCard` draws the friend step as icon
-                        // buttons above the row of actions.
-                        div()
-                            .flex()
-                            .items_center()
-                            .children((!mine).then(|| {
-                                friend_button::row(view, &host_for_friend, &id_for_friend, false, cx)
-                            }).flatten()),
-                    )
-                    .child(
-                        // `.gmc-acts`: a row at gap 4, with a spacer before
-                        // anything destructive.
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .children((!mine).then(|| {
-                                card_action("card-mention", icons::AT_BOLD, false, move |this, window, cx| {
-                                    this.mention(&name_for_mention, window, cx);
-                                }, cx)
-                            }))
-                            .child(card_action(
-                                "card-copy-id",
-                                icons::COPY_SIMPLE_BOLD,
-                                false,
-                                move |this, _, cx| {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                        id_for_copy.clone(),
-                                    ));
-                                    this.shared.lock().expect("ui state").status =
-                                        "fingerprint copied".into();
-                                },
-                                cx,
-                            ))
-                            .children((!mine).then(|| {
-                                card_action("card-gain", icons::SPEAKER_HIGH_FILL, false, move |this, _, _| {
-                                    this.bump_gain(&id_for_gain);
-                                }, cx)
-                            })),
-                    ),
-            )
-            .into_any_element(),
-    )
-}
-
 /// The id in groups of four, which is what `.gmc-code` does to a fingerprint
 /// so two people can read it to each other.
 fn grouped(value: &str) -> String {
@@ -8803,40 +8590,6 @@ fn grouped(value: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// `.gmc-ib.quiet`: 34px square at `--gryt-radius-sm`, transparent and muted
-/// until hovered, when it takes `--gryt-surface-hover`.
-fn card_action(
-    id: &'static str,
-    glyph: &'static str,
-    danger: bool,
-    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
-    cx: &mut Context<Client>,
-) -> gpui::AnyElement {
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(34.0))
-        .rounded(px(t::RADIUS_SM))
-        .cursor_pointer()
-        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
-        .child(icons::icon(
-            glyph,
-            17.0,
-            if danger { t::DANGER_9 } else { t::MUTED },
-        ))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-                cx.notify();
-            }),
-        )
-        .into_any_element()
 }
 
 /// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
@@ -8980,6 +8733,8 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
         .and_then(|url| images::cache().get(&url));
     div()
         .id(gpui::SharedString::from(m.id.clone()))
+        .relative()
+        .child(probe::probe(format!("member-row:{}", m.id)))
         .flex()
         .items_center()
         .gap_2()
@@ -9644,13 +9399,17 @@ impl Render for Client {
             // from: at 320 it would wrap a name one character per line. After
             // the panes, because a later child paints over an earlier one and
             // a card drawn before the chat is a card the chat covers.
-            .children(member_card(&view, cx).map(|card| {
-                div()
-                    .absolute()
-                    .top(px(72.0))
-                    .right(px(SIDEBAR_WIDTH + 24.0))
-                    .w(px(320.0))
-                    .child(card)
+            .children(member_card::card(&view, cx).map(|card| {
+                // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
+                match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
+                    Some(row) => gpui::anchored()
+                        .position(gpui::point(row.origin.x - px(8.0), row.origin.y))
+                        .anchor(gpui::Anchor::TopRight)
+                        .snap_to_window_with_margin(px(8.0))
+                        .child(card)
+                        .into_any_element(),
+                    None => div().absolute().top(px(72.0)).right(px(SIDEBAR_WIDTH + 24.0)).child(card).into_any_element(),
+                }
             }))
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
@@ -10160,6 +9919,11 @@ fn spawn_session(
                                 .into_iter()
                                 .map(|m| Row {
                                     joined_ms: m.joined_ms(),
+                                    profile: gryt_core::card_generated::card_profile_for(
+                                        &serde_json::json!({ "cardStyle": m.card_style, "bio": m.bio, "pronouns": m.pronouns, "statusLine": m.status_line }),
+                                        &m.nickname,
+                                    ),
+                                    fingerprint: m.identity_fingerprint.clone(),
                                     tag: tags.get(&m.server_user_id).cloned(),
                                     id: m.server_user_id,
                                     name: m.nickname,

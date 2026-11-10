@@ -91,6 +91,56 @@ pub fn row(
     Some(out.into_any_element())
 }
 
+/// `MemberIdentityCard`'s friend steps: icon buttons, the first one plain, the rest quiet.
+#[allow(clippy::too_many_arguments)]
+pub fn card_buttons(
+    view: &Shared,
+    host: &str,
+    server_user_id: &str,
+    ink: gpui::Rgba,
+    muted: gpui::Rgba,
+    raised: gpui::Rgba,
+    border: gpui::Rgba,
+    hover: gpui::Rgba,
+    cx: &mut Context<Client>,
+) -> Vec<AnyElement> {
+    if host.is_empty() || server_user_id.is_empty() || server_user_id == view.me {
+        return Vec::new();
+    }
+    let name = view.members.iter().find(|m| m.id == server_user_id).map(|m| m.name.clone()).unwrap_or_else(|| fb::NOBODY.to_string());
+    fb::steps(state_of(host, server_user_id), &name)
+        .into_iter()
+        .enumerate()
+        .map(|(i, step)| {
+            let plain = i == 0;
+            let args = (host.to_string(), server_user_id.to_string(), step.clone());
+            div()
+                .id(gpui::SharedString::from(format!("card-friend-{}", step.action)))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(34.0))
+                .rounded(px(t::RADIUS_SM))
+                .border_1()
+                .cursor_pointer()
+                .when(plain, |d| d.bg(raised).border_color(border))
+                .when(!plain, |d| d.border_color(gpui::transparent_black()))
+                .hover(move |d| d.bg(hover))
+                .child(icons::icon_rgba(glyph(step.icon), 17.0, if plain { ink } else { muted }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        let (host, id, step) = args.clone();
+                        this.friend_step(&host, &id, &step);
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        })
+        .collect()
+}
+
 fn button(
     host: &str,
     server_user_id: &str,

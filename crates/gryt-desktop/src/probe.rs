@@ -22,6 +22,11 @@ pub fn probe(name: impl Into<String>) -> AnyElement {
     .into_any_element()
 }
 
+/// Where `name` was last drawn, for placing a popover against it.
+pub fn bounds(name: &str) -> Option<Bounds<Pixels>> {
+    DRAWN.lock().expect("probes").as_ref()?.get(name).map(|(b, _)| *b)
+}
+
 /// Everything drawn in the latest frame whose name starts with `prefix`, as
 /// window pixels: x, y, width, height. GPUI only redraws on change, so the
 /// latest frame is the newest probe, not now.

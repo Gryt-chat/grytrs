@@ -2608,6 +2608,19 @@ Still open from that pass:
 - [x] The pinned-messages button draws Gryt's icon: the speech bubble with a
   circle cut out of its corner and a smaller pin in the gap. The first copy
   dropped the mask and the pin's offset, so the two overlapped.
+- [x] The member card is Gryt's own now: the banner in their card's colours,
+  a 64px picture over it, the tier chip, the fingerprint and icon buttons.
+  Someone with no card gets the one `generatedCard.ts` rolls from their name.
+  That's `card_generated.rs` in Core, checked against 198 names run through
+  Gryt's own code. It opens 8px left of the row, level with the row's top,
+  and stays on screen. On Jonas's card the chip, the fingerprint box, the
+  buttons and the bottom edge land on the same pixel rows as Gryt's.
+- [x] GPUI squashes a gradient's angle to the box's shape and only spans the
+  short side, so a 187deg banner came out diagonal. The card paints its
+  gradients from a canvas that knows the box's size and corrects both.
+- [ ] Still missing from the card: the banner's pattern, the ••• menu and the
+  "Who they are" drawer opening. In Gryt the row with its card open also
+  takes the card's banner as its background. The port's row doesn't yet.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
