@@ -559,7 +559,12 @@ pub fn decode_worn(value: Option<&str>) -> Option<Options> {
 
 /// `owlAvatarColour`: the field's colour, which voice tiles are tinted from.
 pub fn colour(seed: &str) -> String {
-    let r = resolve(seed);
+    colour_with(seed, &Options::default())
+}
+
+/// The same, in a designed look, whose palette and scheme win over the seed's.
+pub fn colour_with(seed: &str, o: &Options) -> String {
+    let r = resolve_with(seed, o);
     palette(r.palette_name, r.scheme).get("background").to_string()
 }
 
