@@ -3067,7 +3067,15 @@ impl Client {
             }
         }
         let mut levels: Vec<f32> = Vec::new();
-        while let Ok(voice::Line::Report(r)) = self.engine.rx.try_recv() {
+        while let Ok(line) = self.engine.rx.try_recv() {
+            let r = match line {
+                voice::Line::Report(r) => r,
+                // `started 0` is the engine turning the start line down, and nothing else says so.
+                voice::Line::Started(ok) => {
+                    println!("engine   started {}", u8::from(ok));
+                    continue;
+                }
+            };
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
             if r.route >= 0 && self.real_voice && !self.routed {
