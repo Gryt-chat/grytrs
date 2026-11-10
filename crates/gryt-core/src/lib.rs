@@ -48,6 +48,7 @@ pub mod first_run;
 pub mod forum;
 pub mod group_dialog;
 pub mod group_face;
+pub mod held_presence;
 pub mod friend_button;
 pub mod friend_list;
 pub mod forum_tags;

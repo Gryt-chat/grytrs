@@ -2499,6 +2499,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] The port's composer has no mention pills, so editing a message shows
       its mentions as raw `[label](mention:…)` text. `edit_mentions` is what
       it would draw them from.
+- [x] `heldVoicePresence.ts`, as `held_presence.rs`. A member whose socket
+      changed, after a server restart or a reconnect, keeps the voice state
+      they had until the new socket says where they are or their media
+      stops. A second socket for the same person loses to the one in voice.
+      It also finds your own entry by your serverUserId once your socket's
+      gone from the roster. It matches Gryt's own code for 300 rosters in
+      `tests/held_presence_fixtures.jsonl`, key order included, both alone
+      and with `preserve_order` on.
+- [ ] Nothing uses `held_presence` yet. The session drops `server:clients`'
+      socket ids and keeps only the values. Holding needs the ids.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
