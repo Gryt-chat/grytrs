@@ -2590,6 +2590,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `tests/reactions_fixtures.json`, broken storage and the older list
       included. The reaction bar still shows the four defaults, because
       nothing in the desktop records a use yet.
+- [x] `utils/desktopAway.ts`, as `desktop_away.rs`. You're away after a
+      minute out of focus or five minutes with no input, and coming back to
+      the window counts as input. Gryt sends whether you're away to each
+      server as `push:presence { background }`, so a message you're reading
+      here doesn't buzz your phone too. The caller feeds in focus changes,
+      input and a 15-second tick. It matches Gryt's own `watchAway` in
+      `tests/away_fixtures.json`. The desktop doesn't watch focus or input
+      yet, so it never sends `push:presence`.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
