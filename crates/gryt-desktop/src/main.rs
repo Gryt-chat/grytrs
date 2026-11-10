@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod rail_menu;
 mod smiley_prefs;
 mod developer;
 mod profile;
@@ -453,6 +454,8 @@ pub struct Shared {
     pub server_menu: bool,
     /// The settings-and-account menu behind your avatar.
     pub account_menu: bool,
+    /// The right-click menu on a server in the rail.
+    pub rail_menu: Option<rail_menu::Open>,
     /// `UserContextMenu`, from a member row.
     pub user_menu: Option<user_menu::Open>,
     /// `userVolumes`: how loud each person is, 0 to 200, by member id.
@@ -2563,6 +2566,21 @@ impl Client {
                             self.close_row_menu();
                         }
                         None => println!("markread no sidebar item {what}"),
+                    }
+                }
+                R::RailMenu(rest) => {
+                    let mut words = rest.split_whitespace();
+                    match words.next() {
+                        Some("off") => self.close_rail_menu(),
+                        Some(ix) => {
+                            let at = words
+                                .next()
+                                .and_then(|xy| xy.strip_prefix('@')?.split_once(','))
+                                .and_then(|(x, y)| Some(gpui::point(px(x.parse().ok()?), px(y.parse().ok()?))))
+                                .unwrap_or(gpui::point(px(36.0), px(120.0)));
+                            self.open_rail_menu(ix.parse().unwrap_or(0), at);
+                        }
+                        None => println!("railmenu  <ix> [@x,y] | off"),
                     }
                 }
                 R::AccountMenu(rest) => {
@@ -5850,6 +5868,26 @@ impl Client {
         }
     }
 
+    /// On every server: an item can switch servers before the menu shuts.
+    pub fn close_rail_menu(&self) {
+        sidebar_menu::close_sub();
+        for s in &self.servers {
+            s.shared.lock().expect("ui state").rail_menu = None;
+        }
+    }
+
+    pub fn open_rail_menu(&self, ix: usize, at: gpui::Point<gpui::Pixels>) {
+        let Some(server) = self.servers.get(ix) else { return };
+        let name = {
+            let st = server.shared.lock().expect("ui state");
+            if st.server.is_empty() { server.host.clone() } else { st.server.clone() }
+        };
+        self.close_row_menu();
+        self.close_server_menu();
+        self.close_account_menu();
+        self.shared.lock().expect("ui state").rail_menu = Some(rail_menu::Open { host: server.host.clone(), name, at });
+    }
+
     pub fn close_account_menu(&self) {
         self.shared.lock().expect("ui state").account_menu = false;
     }
@@ -5860,9 +5898,8 @@ impl Client {
     }
 
     /// `copyHost` in `ServerHeader`.
-    pub fn copy_server_address(&self, cx: &mut Context<Self>) {
-        let host = self.shared.lock().expect("ui state").host.clone();
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(host));
+    pub fn copy_server_address(&self, host: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(host.to_string()));
         let mut st = self.shared.lock().expect("ui state");
         toasts::push(&mut st, toasts::line("server-address", "Server address copied", toasts::Tone::Good, now_ms()));
     }
@@ -7469,7 +7506,7 @@ impl Client {
 
     /// "Check the connection": opens the doctor and runs it at once, which
     /// is what the real dialog's own effect does.
-    fn run_doctor(&self) {
+    pub fn run_doctor(&self) {
         let (host, connected, sfu_hosts) = {
             let mut st = self.shared.lock().expect("ui state");
             st.doctor_open = true;
@@ -9082,6 +9119,13 @@ fn server_rail(
                                         cx.notify();
                                     }),
                                 )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                        this.open_rail_menu(ix, e.position);
+                                        cx.notify();
+                                    }),
+                                )
                         })),
                 )
                 .child(
@@ -9557,6 +9601,7 @@ impl Render for Client {
             .children(sidebar_menu::menu(&view, cx))
             .children(server_menu::menu(&view, cx))
             .children(account_menu::menu(&view, cx))
+            .children(rail_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
             .children(chat::context_menu(&view, cx))
             .children(doctor::dialog(&view, &self.doctor, cx))

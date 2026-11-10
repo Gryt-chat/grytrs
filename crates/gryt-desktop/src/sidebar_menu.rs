@@ -121,7 +121,7 @@ pub fn rule() -> AnyElement {
 
 /// The label names a group. Without one Base UI throws, and a right-click on
 /// a channel took the app down.
-fn group_label(name: &str) -> AnyElement {
+pub fn group_label(name: &str) -> AnyElement {
     div()
         .px_3()
         .pt(px(6.0))
@@ -152,7 +152,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         _ => None,
     };
     if let Some(level_scope) = level_scope {
-        items.push(level_menu(view, level_scope, None, Client::close_row_menu, cx));
+        items.push(level_menu(view, view.host.clone(), level_scope, None, Client::close_row_menu, cx));
     }
 
     // Under how loud it is in the real menu, because they are the same kind
@@ -267,10 +267,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 /// `NotificationLevelMenu`: "Notifications" with a caret, and beside it the
 /// four choices with the current one ticked.
 /// `icon` is the server menu's bell; `close` is whichever menu this sits in.
-pub fn level_menu(view: &Shared, scope: np::Scope, icon: Option<&'static str>, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
+pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'static str>, close: fn(&Client), cx: &mut Context<Client>) -> AnyElement {
     use std::sync::atomic::Ordering;
     let p = crate::notify_prefs::prefs().clone();
-    let host = view.host.clone();
     let own = p.own_level(&host, &scope);
     // What "Default" comes out as: a channel its folder or server, quietened
     // by its default; a folder the server; the server everything.
