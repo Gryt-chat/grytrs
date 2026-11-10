@@ -2561,7 +2561,14 @@ impl Client {
                 }
                 R::RowMenu(id) => {
                     // `rowmenu <id> notify` opens the Notifications submenu
-                    // too, which a pointer does by hovering.
+                    // too, which a pointer does by hovering. `@x,y` stands in for the pointer.
+                    let (id, at) = match id.rsplit_once(" @").and_then(|(bare, xy)| {
+                        let (x, y) = xy.split_once(',')?;
+                        Some((bare.to_string(), gpui::point(px(x.parse().ok()?), px(y.parse().ok()?))))
+                    }) {
+                        Some(found) => found,
+                        None => (id, gpui::point(px(120.0), px(220.0))),
+                    };
                     let id = match id.strip_suffix(" notify") {
                         Some(bare) => {
                             sidebar_menu::open_sub();
@@ -2593,10 +2600,7 @@ impl Client {
                                     (None, None) => r.item.id.clone(),
                                 };
                                 sidebar_menu::Open {
-                                    // Off the pointer in the real menu; a
-                                    // script has no pointer, so it opens
-                                    // where the column is.
-                                    at: gpui::point(px(120.0), px(220.0)),
+                                    at,
                                     item_id: r.item.id.clone(),
                                     channel_id,
                                     folder: r.item.kind
