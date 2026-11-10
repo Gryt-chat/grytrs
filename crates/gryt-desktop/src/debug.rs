@@ -628,7 +628,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "discovery" => send(Request::Discovery),
         // discoveryjoin <name>: the Join on that discovery card
         "discoveryjoin" => send(Request::DiscoveryJoin(rest.trim().into())),
-        // usersettings [tab] [open] | usersettings off: the user settings dialog, on a tab like "account/security"; open drops the narrow picker
+        // usersettings [tab] [open] | usersettings off | usersettings scroll <px>: the user settings dialog, on a tab like "account/security"; open drops the narrow picker
         "usersettings" => send(Request::UserSettings(rest.trim().into())),
         // hotkey listen <mute|deafen|disconnect> | hotkey set <action> <combo> | hotkey clear <action>
         "hotkey" => send(Request::Hotkey(rest.trim().into())),

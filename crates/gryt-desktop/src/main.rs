@@ -1209,6 +1209,7 @@ struct Client {
     /// volume, gate threshold, gate release, gate smoothing, auto gain, auto
     /// gain target, compressor, compressor amount, limiter.
     effects: [f64; 9],
+    audio: gryt_core::voice_effects::Audio,
     /// `rnnoiseEnabled`. The native engine has no noise reduction, so this is the setting only.
     rnnoise: bool,
     esports_mode: bool,
@@ -1602,6 +1603,10 @@ impl Client {
                     Err(e) => println!("press    {e:?}"),
                 },
                 R::UserSettings(rest) => {
+                    if let Some(y) = rest.trim().strip_prefix("scroll ").and_then(|y| y.trim().parse::<f32>().ok()) {
+                        self.settings_page_scroll.set_offset(gpui::point(gpui::px(0.0), gpui::px(-y)));
+                        return;
+                    }
                     let mut st = self.shared.lock().expect("ui state");
                     let (tab, open) = match rest.trim().strip_suffix(" open") {
                         Some(tab) => (tab.trim(), true),
@@ -7573,8 +7578,24 @@ impl Client {
         }
     }
 
+    /// One setting by its slot in `gv_effect_settings`. The slots `transportEffects` works out itself are ignored.
     fn set_effect(&mut self, ix: usize, value: f64) {
-        self.effects[ix] = value;
+        match ix {
+            0 => self.audio.volume = value,
+            1 => self.audio.noise_gate = value,
+            2 => self.audio.noise_gate_release_ms = value,
+            4 => self.audio.auto_gain = value != 0.0,
+            5 => self.audio.auto_gain_target_db = value,
+            6 => self.audio.compressor = value != 0.0,
+            7 => self.audio.compressor_amount = value,
+            _ => return,
+        }
+        self.apply_audio();
+    }
+
+    /// `transportEffects` over the settings, sent to the helper as its effects line.
+    fn apply_audio(&mut self) {
+        self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
         self.engine.send(&effects_line(&self.effects));
     }
 
@@ -8590,8 +8611,10 @@ fn members_pane_or_panel(
     }
 }
 
-/// The helper's `gv_effect_settings`, with the compressor on as `AUDIO_DEFAULTS` has it.
-const DEFAULT_EFFECTS: [f64; 9] = [100.0, 0.0, 200.0, 0.8, 0.0, -20.0, 1.0, 50.0, 0.0];
+/// What `AUDIO_DEFAULTS` comes to on the helper.
+fn default_effects() -> [f64; 9] {
+    gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&gryt_core::voice_effects::DEFAULTS, false))
+}
 
 /// `effects <nine numbers>`, in `gv_effect_settings` order.
 fn effects_line(fx: &[f64; 9]) -> String {
@@ -10798,7 +10821,7 @@ fn main() {
             Ok(engine) => {
                 println!("voice    {path}");
                 // The helper starts on its own defaults, which leave the compressor off.
-                engine.send(&effects_line(&DEFAULT_EFFECTS));
+                engine.send(&effects_line(&default_effects()));
                 (engine, true)
             }
             Err(e) => {
@@ -11080,7 +11103,8 @@ fn main() {
                     poll_options,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
-                    effects: DEFAULT_EFFECTS,
+                    effects: default_effects(),
+                    audio: gryt_core::voice_effects::DEFAULTS,
                     rnnoise: true,
                     esports_mode: false,
                     push_to_talk: false,

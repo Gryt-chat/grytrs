@@ -2135,8 +2135,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the gate and volume. eSports holds push to talk while it's on. The
       input mode is the pill tabs. The rows land within 1px of Gryt's.
       The helper now gets the full effects line once it starts, with the
-      compressor on as `AUDIO_DEFAULTS` has it. Not done: the devices, the
-      sliders and switches under them, and pushing the key itself. Noise
+      compressor on as `AUDIO_DEFAULTS` has it.
+      Then Input, Voice Processing and Output. Microphone volume, the noise
+      gate and its release, the three switches with their status lines, the
+      auto gain target, the compression amount and output volume. The gate
+      block is at body size like Gryt's. The settings are Core's
+      `voice_effects::Audio`, and `transport_effects` turns them into the
+      helper's line as `@gryt/voice` does. eSports and a path with no stage
+      on are lean, with no limiter, and eSports gate smoothing is 0.3. 128
+      rows from Gryt's own `transportEffects` and `effectValues` match.
+      Not done: the devices, the levels meter, the Raw and Processed line
+      and its GATED or OPEN, Test microphone, the silent-microphone warning,
+      and pushing the key itself. The helper reports the mic in dBFS, and
+      Gryt's percentages come from its own analyser. Noise
       reduction is a setting only, since the native helper has no
       noise reduction. Push to talk is only a setting so far, and the mic
       still sends. eSports doesn't switch to 10 ms frames. Nothing here is stored
