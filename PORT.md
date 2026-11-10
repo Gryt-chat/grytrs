@@ -2719,6 +2719,11 @@ Still open from that pass:
   share `plain_heading` now. Notifications went from 5.97% different to
   5.09%, every row within 1px or 2px of Gryt's. Its Desktop notifications
   and sounds sections still aren't here, as that row says.
+- [x] The message style cards take Gryt's 20px and 16px lines, so they're
+  182px tall like Gryt's and Your messages no longer sits 6px low.
+  Appearance › Messages went from 6.38% different to 4.56%, every row
+  within 1px. Gryt's cards are `flex: 1 1 180px`, so Compact comes out 10px
+  wider than the other two, where the port's three are equal.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
