@@ -1,0 +1,405 @@
+//! `MemberIdentityCard` on `@gryt/ui`'s `MemberCardView` and `memberCard.css`:
+//! the banner in their card's colours, the picture over it, the chips, the
+//! fingerprint, the row of actions and the "Who they are" drawer.
+
+use gpui::{
+    div, linear_color_stop, linear_gradient, prelude::*, px, rgb, AnyElement, Background, Context,
+    FontWeight, MouseButton, Rgba,
+};
+use gryt_core::card_style::Fill;
+use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
+
+use crate::{icons, theme as t, Client, Shared};
+
+const FALLBACK_OWL: &str = "#7c5cff";
+
+fn hex(s: &str) -> Option<Rgba> {
+    let h = s.trim().strip_prefix('#')?;
+    (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok().map(rgb)).flatten()
+}
+
+/// Commas outside parentheses.
+fn split_top(s: &str) -> Vec<&str> {
+    let (mut depth, mut start, mut out) = (0i32, 0usize, Vec::new());
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(s[start..].trim());
+    out
+}
+
+/// The colours `cardVars` writes: hex, `oklch(L% C H)`, and `color-mix` of
+/// those. A mix of two colours is done in sRGB, which is close for a tint.
+pub fn css_colour(s: &str) -> Option<Rgba> {
+    let s = s.trim();
+    if let Some(inner) = s.strip_prefix("oklch(").and_then(|r| r.strip_suffix(')')) {
+        let v: Vec<f64> = inner.split_whitespace().map(|p| p.trim_end_matches('%').parse().ok()).collect::<Option<_>>()?;
+        let l = if inner.split_whitespace().next()?.ends_with('%') { v[0] / 100.0 } else { v[0] };
+        return hex(&gryt_core::card_colour::hex_of(&gryt_core::card_colour::ok_to_rgb(l, *v.get(1)?, *v.get(2)?)));
+    }
+    if let Some(inner) = s.strip_prefix("color-mix(").and_then(|r| r.strip_suffix(')')) {
+        let parts = split_top(inner);
+        let (a, b) = (parts.get(1)?, parts.get(2)?);
+        let (a_col, share) = match a.rsplit_once(' ') {
+            Some((col, pct)) if pct.ends_with('%') => (col, pct.trim_end_matches('%').parse::<f32>().ok()? / 100.0),
+            _ => (*a, 0.5),
+        };
+        let top = css_colour(a_col)?;
+        if *b == "transparent" {
+            return Some(Rgba { a: top.a * share, ..top });
+        }
+        let under = css_colour(b)?;
+        let lerp = |x: f32, y: f32| x * share + y * (1.0 - share);
+        return Some(Rgba { r: lerp(top.r, under.r), g: lerp(top.g, under.g), b: lerp(top.b, under.b), a: lerp(top.a, under.a) });
+    }
+    hex(s)
+}
+
+enum Paint {
+    Solid(Rgba),
+    Linear { angle: f32, from: Rgba, to: Rgba },
+}
+
+/// `linear-gradient([Ndeg,] a, b)`, or a plain colour.
+fn css_paint(s: &str) -> Option<Paint> {
+    let Some(inner) = s.trim().strip_prefix("linear-gradient(").and_then(|r| r.strip_suffix(')')) else {
+        return css_colour(s).map(Paint::Solid);
+    };
+    let parts = split_top(inner);
+    let (angle, stops) = match parts[0].strip_suffix("deg").and_then(|d| d.parse::<f32>().ok()) {
+        Some(deg) => (deg, &parts[1..]),
+        None => (180.0, &parts[..]),
+    };
+    Some(Paint::Linear { angle, from: css_colour(stops.first()?)?, to: css_colour(stops.last()?)? })
+}
+
+/// A CSS gradient as GPUI's shader needs it for a `w` by `h` box. The shader
+/// squashes the direction to the box's shape and spans the short side, where
+/// CSS keeps the angle and spans `|w sin| + |h cos|`.
+fn css_gradient(angle: f32, from: Rgba, to: Rgba, w: f32, h: f32) -> Background {
+    let a = angle.to_radians();
+    let (dx, dy) = (a.sin(), -a.cos());
+    let (gx, gy) = if w > h { (dx, dy * w / h) } else { (dx * h / w, dy) };
+    let input = gy.atan2(gx).to_degrees() + 90.0;
+    let span = if dx.abs() > dy.abs() { w } else { h };
+    let length = (w * dx).abs() + (h * dy).abs();
+    let (p0, p1) = ((span - length) / (2.0 * span), (span + length) / (2.0 * span));
+    linear_gradient(input.rem_euclid(360.0), linear_color_stop(from, p0), linear_color_stop(to, p1))
+}
+
+/// A box's `background` from a card variable, painted under its children.
+fn fill_layer(css: &str, radii: gpui::Corners<gpui::Pixels>) -> Option<AnyElement> {
+    let paint = css_paint(css)?;
+    Some(
+        gpui::canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let bg: Background = match paint {
+                    Paint::Solid(c) => c.into(),
+                    Paint::Linear { angle, from, to } => css_gradient(angle, from, to, f32::from(bounds.size.width), f32::from(bounds.size.height)),
+                };
+                window.paint_quad(gpui::quad(bounds, radii, bg, gpui::Edges::default(), gpui::transparent_black(), gpui::BorderStyle::default()));
+            },
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element(),
+    )
+}
+
+/// `STATUS` in `MemberCardView`: offline has no colour, and no dot.
+fn presence(status: &str) -> (&'static str, Option<u32>) {
+    match status {
+        "in_voice" => ("In Voice", Some(t::ACCENT)),
+        "afk" => ("AFK", Some(t::WARNING)),
+        "offline" => ("Offline", None),
+        _ => ("Online", Some(t::SUCCESS)),
+    }
+}
+
+/// `TIER_LABEL`: amber marks "no account" and nothing else.
+fn tier_chip(tier: &str) -> Option<(&'static str, bool)> {
+    match tier {
+        "account" => Some(("Gryt account", false)),
+        "local" => Some(("No account", true)),
+        "bot" => Some(("Bot", false)),
+        _ => None,
+    }
+}
+
+/// `.gmc-ib`: 34px at radius-sm. Plain has the raised fill and a border;
+/// quiet and danger are bare and muted until hovered.
+fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool, ink: Rgba, muted: Rgba, raised: Rgba, border: Rgba, hover: Rgba) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(34.0))
+        .rounded(px(t::RADIUS_SM))
+        .border_1()
+        .cursor_pointer()
+        .when(plain, |d| d.bg(raised).border_color(border))
+        .when(!plain, |d| d.border_color(gpui::transparent_black()))
+        .hover(move |d| d.bg(hover))
+        .child(crate::icons::icon_rgba(glyph, 17.0, if plain { ink } else { muted }))
+}
+
+pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.card.clone()?;
+    let row = view.members.iter().find(|m| m.id == id)?.clone();
+    let mine = row.id == view.me;
+    let style = &row.profile.card_style;
+    let owl = gryt_core::owl::avatar_seed(&row.name).map(|s| gryt_core::owl::colour(&s)).unwrap_or_else(|| FALLBACK_OWL.into());
+    let vars = card_vars(style, &owl, &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile: None, mark: None });
+    let var = |k: &str| vars.vars.get(k).map(String::as_str);
+    let whole = vars.attrs.contains_key("data-fc");
+    let colour_of = |k: &str, or: u32| var(k).and_then(css_colour).unwrap_or_else(|| rgb(or));
+
+    // On a card coloured whole, the app's tokens are the card's own.
+    let (text, muted) = if whole { (colour_of("--gryt-text", t::TEXT), colour_of("--gryt-muted", t::MUTED)) } else { (rgb(t::TEXT), rgb(t::MUTED)) };
+    let (raised, border, hover) = if whole {
+        (colour_of("--gryt-surface-raised", t::SURFACE_RAISED), colour_of("--gryt-border", t::BORDER), colour_of("--gryt-surface-hover", t::SURFACE_HOVER))
+    } else {
+        (rgb(t::SURFACE_RAISED), rgb(t::BORDER), rgb(t::SURFACE_HOVER))
+    };
+    let surface = if whole { colour_of("--fc-mid", t::SURFACE) } else { rgb(t::SURFACE) };
+    let r = px(t::RADIUS_SURFACE - 1.0);
+    let card_fill = if whole { var("--fc-bg").and_then(|c| fill_layer(c, gpui::Corners::all(r))) } else { None };
+    let banner_fill = if whole { None } else { fill_layer(var("--base").unwrap_or(&owl), gpui::Corners { top_left: r, top_right: r, ..Default::default() }) };
+    let short = style.banner_short || style.pattern == "none" || style.fill == Fill::Owl && style.pattern.is_empty();
+    let fade_none = vars.attrs.get("data-fade").map(String::as_str) == Some("none");
+    let over_fade = !whole && !fade_none;
+
+    let (label, dot) = presence(&row.presence);
+    let picture = view.avatar_url(&row.id).and_then(|url| crate::images::cache().get(&url));
+    let avatar_file = row.avatar.clone();
+    let chip = tier_chip(&row.tier);
+    let local = row.tier == "local";
+
+    let avatar = div()
+        .relative()
+        .flex_none()
+        .child(
+            div()
+                .id("card-avatar")
+                .size(px(64.0))
+                .p(px(3.0))
+                .rounded(px(t::RADIUS_FULL))
+                .when(avatar_file.is_some(), |d| d.cursor_pointer())
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    if let Some(file) = avatar_file.clone() {
+                        this.open_lightbox(vec![file], 0);
+                        cx.notify();
+                    }
+                }))
+                .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
+                    Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).border_2().border_color(surface).into_any_element(),
+                    None => div()
+                        .flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(t::RADIUS_FULL))
+                        .bg(raised)
+                        .border_2()
+                        .border_color(surface)
+                        .text_size(px(18.0))
+                        .child(crate::ui::owl_fill(&row.name))
+                        .into_any_element(),
+                }),
+        )
+        .children(dot.map(|c| {
+            div().absolute().right(px(2.0)).bottom(px(2.0)).size(px(16.0)).rounded(px(t::RADIUS_FULL)).bg(rgb(c)).border(px(3.0)).border_color(surface)
+        }));
+
+    let over = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .flex()
+        .items_end()
+        .gap_3()
+        .pt(px(if short { 12.0 } else { 36.0 }))
+        .px(px(14.0))
+        .pb(px(12.0))
+        .when(over_fade, |d| d.bg(linear_gradient(180.0, linear_color_stop(Rgba { a: 0.0, ..surface }, 0.0), linear_color_stop(surface, 1.0))))
+        .child(avatar)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w(px(0.0))
+                .line_height(gpui::relative(1.4))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_size(px(21.0))
+                        .line_height(px(23.1))
+                        .font_family(t::FONT_BODY_EXTRABOLD)
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .text_color(text)
+                        .child(row.name.clone())
+                        .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0))),
+                )
+                .child(div().text_size(px(12.5)).text_color(dot.map(rgb).unwrap_or(muted)).child(label)),
+        );
+
+    let banner = div()
+        .relative()
+        .h(px(if short { 96.0 } else { 164.0 }))
+        .rounded_t(px(t::RADIUS_SURFACE - 1.0))
+        .overflow_hidden()
+        .children(banner_fill)
+        .child(over);
+
+    let fingerprint = row.fingerprint.clone().filter(|_| local).map(|value| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .text_size(px(12.0))
+            .child(div().line_height(px(16.2)).text_color(muted).child("Fingerprint"))
+            .child(
+                // `.gmc-code`: grouped in fours with .35em between, so it can be read aloud.
+                div()
+                    .rounded(px(t::RADIUS_SM))
+                    .border_1()
+                    .border_color(border)
+                    .bg(raised)
+                    .px_2()
+                    .py(px(6.0))
+                    .font_family(t::FONT_MONO)
+                    .line_height(px(16.8))
+                    .text_color(text)
+                    // A space and a three-per-em space come to the space plus `word-spacing: .35em`.
+                    .child(crate::grouped(&value).replace(' ', " \u{2004}")),
+            )
+            .child(div().line_height(px(16.2)).text_color(muted).child("Names are not unique. Check the fingerprint if it matters."))
+    });
+
+    let host = view.host.clone();
+    let can_message = !mine && view.can("send_direct_messages");
+    let can_report = !mine && view.can("report_messages");
+    let (dm_host, dm_id) = (host.clone(), row.id.clone());
+    let mention_name = row.name.clone();
+    let report_target = gryt_core::report_user::Target { server_user_id: row.id.clone(), nickname: row.name.clone() };
+    let friend_buttons = if mine { Vec::new() } else { crate::friend_button::card_buttons(view, &host, &row.id, text, muted, raised, border, hover, cx) };
+
+    let acts = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .when(can_message, |d| {
+            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.message_person(&dm_host, &dm_id);
+                    this.shared.lock().expect("ui state").card = None;
+                    cx.notify();
+                }),
+            ))
+        })
+        .children(friend_buttons)
+        .when(!mine, |d| {
+            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.mention(&mention_name, window, cx);
+                    this.shared.lock().expect("ui state").card = None;
+                    cx.notify();
+                }),
+            ))
+        })
+        .child(div().flex_1())
+        .when(can_report, |d| {
+            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.open_report_user(report_target.clone(), window, cx);
+                    cx.notify();
+                }),
+            ))
+        })
+        .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover));
+
+    let who = div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .pt(px(10.0))
+        .border_t_1()
+        .border_color(border)
+        .text_size(px(12.0))
+        .line_height(px(16.8))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(FontWeight::BOLD)
+        .text_color(muted)
+        .child("Who they are")
+        .child(crate::icons::icon_rgba(icons::CARET_DOWN_BOLD, 10.0, muted));
+
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .pt_3()
+        .px_4()
+        .pb_4()
+        .children(chip.map(|(name, amber)| {
+            // `.gmc-chip.amber`: warning at 18% on the surface, its border at 45%.
+            let (fill, edge) = if amber { (t::mix(t::WARNING, t::SURFACE, 0.18), t::mix(t::WARNING, t::SURFACE, 0.45)) } else { (t::mix(t::ACCENT, t::SURFACE, 0.2), t::mix(t::ACCENT, t::SURFACE, 0.4)) };
+            div().flex().child(
+                div()
+                    .px(px(9.0))
+                    .py(px(3.0))
+                    .rounded(px(t::RADIUS_FULL))
+                    .border_1()
+                    .text_size(px(12.0))
+                    .line_height(px(16.8))
+                    .font_family(t::FONT_BODY_BOLD)
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(text)
+                    .when(whole, |d| d.bg(Rgba { a: 0.1, ..text }).border_color(Rgba { a: 0.24, ..text }))
+                    .when(!whole, |d| d.bg(rgb(fill)).border_color(rgb(edge)))
+                    .child(name),
+            )
+        }))
+        .children(fingerprint)
+        .child(acts)
+        .child(who);
+
+    Some(
+        div()
+            .id("member-card")
+            .flex()
+            .flex_col()
+            .w(px(320.0))
+            .overflow_hidden()
+            .relative()
+            .rounded(px(t::RADIUS_SURFACE))
+            .when(!whole, |d| d.bg(rgb(t::SURFACE)))
+            .children(card_fill)
+            .border_1()
+            .border_color(if whole { gpui::transparent_black().into() } else { border })
+            .text_size(px(14.0))
+            .line_height(gpui::relative(1.4))
+            .text_color(text)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(banner)
+            .children((row.presence != "offline").then(|| row.game.as_ref().map(crate::game_band)).flatten())
+            .child(body)
+            .into_any_element(),
+    )
+}

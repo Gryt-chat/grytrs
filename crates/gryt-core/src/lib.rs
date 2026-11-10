@@ -33,6 +33,7 @@ pub mod developer_settings;
 pub mod banner_colours;
 pub mod card_builtins;
 pub mod card_colour;
+pub mod card_generated;
 pub mod card_marks;
 pub mod card_pattern;
 pub mod card_patterns_data;
