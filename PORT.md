@@ -2724,6 +2724,10 @@ Still open from that pass:
   Appearance › Messages went from 6.38% different to 4.56%, every row
   within 1px. Gryt's cards are `flex: 1 1 180px`, so Compact comes out 10px
   wider than the other two, where the port's three are equal.
+- [x] Privacy's two toggle groups run the full width of the page, as
+  Gryt's do. A `flex` wrapper around each made them hug their buttons. The
+  rows were already within 1px. The page went from 5.68% different to
+  5.12%.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

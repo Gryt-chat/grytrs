@@ -406,9 +406,9 @@ fn privacy(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let calls_shown = if messages_off { Rule::Nobody } else { global.calls };
     container()
         .child(plain_heading(us::PRIVACY_TITLE))
-        .child(group(us::WHO_MESSAGES, us::WHO_MESSAGES_TEXT).child(div().flex().child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx))))
+        .child(group(us::WHO_MESSAGES, us::WHO_MESSAGES_TEXT).child(row("messages", us::MESSAGE_CHOICES, global.messages, false, cx)))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-        .child(group(us::WHO_CALLS, us::WHO_CALLS_TEXT).child(div().flex().child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx))))
+        .child(group(us::WHO_CALLS, us::WHO_CALLS_TEXT).child(row("calls", us::CALL_CHOICES, calls_shown, messages_off, cx)))
         .into_any_element()
 }
 
