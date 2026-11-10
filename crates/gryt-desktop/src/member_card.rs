@@ -65,7 +65,7 @@ pub fn css_colour(s: &str) -> Option<Rgba> {
 
 enum Paint {
     Solid(Rgba),
-    Linear { angle: f32, from: Rgba, to: Rgba },
+    Linear { angle: f32, from: Rgba, to: Rgba, stops: (f32, f32) },
 }
 
 /// `linear-gradient([Ndeg,] a, b)`, or a plain colour.
@@ -78,41 +78,73 @@ fn css_paint(s: &str) -> Option<Paint> {
         Some(deg) => (deg, &parts[1..]),
         None => (180.0, &parts[..]),
     };
-    Some(Paint::Linear { angle, from: css_colour(stops.first()?)?, to: css_colour(stops.last()?)? })
+    Some(Paint::Linear { angle, from: css_colour(stops.first()?)?, to: css_colour(stops.last()?)?, stops: (0.0, 1.0) })
 }
 
 /// A CSS gradient as GPUI's shader needs it for a `w` by `h` box. The shader
 /// squashes the direction to the box's shape and spans the short side, where
 /// CSS keeps the angle and spans `|w sin| + |h cos|`.
-fn css_gradient(angle: f32, from: Rgba, to: Rgba, w: f32, h: f32) -> Background {
+fn css_gradient(angle: f32, from: Rgba, to: Rgba, stops: (f32, f32), w: f32, h: f32) -> Background {
     let a = angle.to_radians();
     let (dx, dy) = (a.sin(), -a.cos());
     let (gx, gy) = if w > h { (dx, dy * w / h) } else { (dx * h / w, dy) };
     let input = gy.atan2(gx).to_degrees() + 90.0;
     let span = if dx.abs() > dy.abs() { w } else { h };
     let length = (w * dx).abs() + (h * dy).abs();
-    let (p0, p1) = ((span - length) / (2.0 * span), (span + length) / (2.0 * span));
+    let at = |s: f32| (s * length - length / 2.0 + span / 2.0) / span;
+    let (p0, p1) = (at(stops.0), at(stops.1));
     linear_gradient(input.rem_euclid(360.0), linear_color_stop(from, p0), linear_color_stop(to, p1))
 }
 
 /// A box's `background` from a card variable, painted under its children.
 fn fill_layer(css: &str, radii: gpui::Corners<gpui::Pixels>) -> Option<AnyElement> {
-    let paint = css_paint(css)?;
-    Some(
-        gpui::canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let bg: Background = match paint {
-                    Paint::Solid(c) => c.into(),
-                    Paint::Linear { angle, from, to } => css_gradient(angle, from, to, f32::from(bounds.size.width), f32::from(bounds.size.height)),
-                };
-                window.paint_quad(gpui::quad(bounds, radii, bg, gpui::Edges::default(), gpui::transparent_black(), gpui::BorderStyle::default()));
-            },
-        )
-        .absolute()
-        .inset_0()
-        .into_any_element(),
+    css_paint(css).map(|paint| paint_layer(paint, radii))
+}
+
+fn paint_layer(paint: Paint, radii: gpui::Corners<gpui::Pixels>) -> AnyElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let bg: Background = match paint {
+                Paint::Solid(c) => c.into(),
+                Paint::Linear { angle, from, to, stops } => css_gradient(angle, from, to, stops, f32::from(bounds.size.width), f32::from(bounds.size.height)),
+            };
+            window.paint_quad(gpui::quad(bounds, radii, bg, gpui::Edges::default(), gpui::transparent_black(), gpui::BorderStyle::default()));
+        },
     )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+fn owl_of(row: &crate::Row) -> String {
+    gryt_core::owl::avatar_seed(&row.name).map(|s| gryt_core::owl::colour(&s)).unwrap_or_else(|| FALLBACK_OWL.into())
+}
+
+fn vars_of(row: &crate::Row) -> gryt_core::card_vars::CardVars {
+    card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile: None, mark: None })
+}
+
+/// `.member-row-card`'s two layers (GRYT-1726): the card's banner colours, and a
+/// shade darker where the name is. Hidden until the row is pointed at or its card is open.
+pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool) -> Vec<AnyElement> {
+    let vars = vars_of(row);
+    let key = if vars.attrs.contains_key("data-fc") { "--fc-bg" } else { "--base" };
+    let owl = owl_of(row);
+    let fill = vars.vars.get(key).map(String::as_str).unwrap_or(&owl).to_string();
+    let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
+    let radii = gpui::Corners::all(px(12.0));
+    [
+        fill_layer(&fill, radii),
+        Some(paint_layer(Paint::Linear { angle: 90.0, from: shade(0.62), to: shade(0.12), stops: (0.0, 0.75) }, radii)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|layer| {
+        let group = group.clone();
+        div().absolute().inset_0().when(!open, |d| d.invisible().group_hover(group, |s| s.visible())).child(layer).into_any_element()
+    })
+    .collect()
 }
 
 /// `STATUS` in `MemberCardView`: offline has no colour, and no dot.
@@ -159,8 +191,8 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let row = view.members.iter().find(|m| m.id == id)?.clone();
     let mine = row.id == view.me;
     let style = &row.profile.card_style;
-    let owl = gryt_core::owl::avatar_seed(&row.name).map(|s| gryt_core::owl::colour(&s)).unwrap_or_else(|| FALLBACK_OWL.into());
-    let vars = card_vars(style, &owl, &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile: None, mark: None });
+    let owl = owl_of(&row);
+    let vars = vars_of(&row);
     let var = |k: &str| vars.vars.get(k).map(String::as_str);
     let whole = vars.attrs.contains_key("data-fc");
     let colour_of = |k: &str, or: u32| var(k).and_then(css_colour).unwrap_or_else(|| rgb(or));
