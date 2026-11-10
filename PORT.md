@@ -2550,6 +2550,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `tests/message_search_fixtures.jsonl`. The date helpers read local
       time, so they aren't here yet. The port's search box has no filter
       chips to use the token.
+- [x] `lib/callMembers.ts`, as `call_members.rs`. The server leaves a DM
+      call's id off the clients in it. `voice:call:members` only goes to the
+      call's room, so hearing it proves who's in the call. This writes each
+      call's id back onto the members the server still has in a channel, and
+      forgets a call once its list comes back empty. It matches Gryt's own
+      code for 300 runs in `tests/call_members_fixtures.jsonl`. The session
+      doesn't read `voice:call:members` yet, and it drops the socket ids the
+      roster needs.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
