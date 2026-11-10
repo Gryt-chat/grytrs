@@ -748,7 +748,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
 
 /// Listens on loopback. Never on another interface: this drives the window and
 /// reads the session's state, so it is for this machine only.
-pub fn serve(port: u16, shared: Arc<Mutex<Shared>>, tx: UnboundedSender<Request>) {
+/// Reads whichever server the window is showing, so `state` follows `server next`.
+pub fn serve(port: u16, target: Arc<Mutex<crate::ActiveTarget>>, tx: UnboundedSender<Request>) {
     std::thread::spawn(move || {
         let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
         let listener = match TcpListener::bind(addr) {
@@ -760,13 +761,14 @@ pub fn serve(port: u16, shared: Arc<Mutex<Shared>>, tx: UnboundedSender<Request>
         };
         println!("debug    listening on {addr}");
         for stream in listener.incoming().flatten() {
-            let shared = shared.clone();
+            let target = target.clone();
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let Ok(mut out) = stream.try_clone() else {
                     return;
                 };
                 for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    let shared = target.lock().expect("active target").shared.clone();
                     let answer = handle(&line, &shared, &tx);
                     if writeln!(out, "{answer}").is_err() {
                         return;
