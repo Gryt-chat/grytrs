@@ -2634,6 +2634,17 @@ Still open from that pass:
 - [ ] Still missing from the card: the banner's pattern, the ••• menu and the
   "Who they are" drawer opening. Sivert #1 is an owl in the port and a violet
   circle in Gryt because its picture is AVIF: `findings/avif-avatars.md`.
+- [x] The message menu has Gryt's items and rules now. Quick reactions need
+  `add_reactions`. Open thread or Start thread comes after Reply, and Report
+  needs `report_messages`, sent as `chat:report` with a toast for either
+  answer. Pin needs `manage_messages` in a channel, edit needs
+  `edit_own_messages`, and deleting your own needs `delete_own_messages`. The
+  emoji are plain text at 14px, the picker button carries Base UI's submenu
+  caret, and items are 36px tall. Every label lands within 1px of Gryt's.
+  Report hasn't been tried against a server yet.
+- [x] `cdp.mjs rclick x,y` right-clicks for real. Gryt leaves the reaction
+  row out of a menu opened by a synthetic event, since that's how the hover
+  bar's ••• opens it, so a dispatched `contextmenu` shows the wrong menu.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

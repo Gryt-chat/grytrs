@@ -1996,9 +1996,10 @@ fn menu_item(
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .text_color(rgb(colour))
         .child(icons::icon(glyph, MENU_ITEM_ICON, colour))
-        .child(label)
+        .child(crate::ui::lift(label))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
@@ -2027,6 +2028,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         .cloned()?;
     let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
     let may_moderate = view.may_here("manage_messages");
+    let can_react = view.may_here("add_reactions");
     let pinned = m.is_pinned();
     let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
 
@@ -2089,7 +2091,26 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         move |this, _, _| this.reply_to(&reply_id),
         cx,
     ));
-    if mine || may_moderate {
+    // `onOpenThread` once it has one, else `onStartThread` where you may post.
+    let replies = view.thread_summaries.reply_count(&id);
+    if replies.is_some() || view.may_here("send_messages") {
+        let label = match replies {
+            Some(0) => "Open thread".to_string(),
+            Some(n) => format!("Open thread ({n})"),
+            None => "Start thread".to_string(),
+        };
+        let root = id.clone();
+        items.push(menu_item(
+            "menu-thread",
+            icons::CHATS_TEARDROP_FILL,
+            label.into(),
+            t::TEXT,
+            move |this, _, _| this.open_thread(&root, None),
+            cx,
+        ));
+    }
+    // `mayPin`: a server channel pins with `manage_messages`, the same as deleting anyone's.
+    if may_moderate {
         items.push(menu_item(
             "menu-pin",
             if pinned { icons::PUSH_PIN_SLASH_FILL } else { icons::PUSH_PIN_FILL },
@@ -2099,7 +2120,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if mine {
+    if mine && !m.body().is_empty() && view.may_here("edit_own_messages") {
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
@@ -2109,7 +2130,18 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if mine || may_moderate {
+    if view.may_here("report_messages") {
+        let report_id = id.clone();
+        items.push(menu_item(
+            "menu-report",
+            icons::FLAG_FILL,
+            "Report".into(),
+            t::TEXT,
+            move |this, _, _| this.report_message(&report_id),
+            cx,
+        ));
+    }
+    if may_moderate || (mine && view.may_here("delete_own_messages")) {
         items.push(menu_item(
             "menu-delete",
             icons::TRASH_SIMPLE_FILL,
@@ -2156,8 +2188,8 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .shadow_lg()
                     .text_color(rgb(t::TEXT))
                     // `QuickReactions`: the same four as the hover bar, 36px
-                    // square at `--gryt-radius-sm`, then the picker.
-                    .child(
+                    // square at `--gryt-radius-sm`, then the picker. Only with `add_reactions`.
+                    .when(can_react, |d| d.child(
                         div()
                             .flex()
                             .justify_center()
@@ -2177,7 +2209,8 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .rounded(px(t::RADIUS_SM))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                                    .text_size(px(22.0))
+                                    // `EmojiText`'s 22px is for the emoji it draws as pictures; a plain one is the menu's 14px.
+                                    .text_size(px(t::TEXT_SM))
                                     .child(src.clone())
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -2199,11 +2232,10 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .rounded(px(t::RADIUS_SM))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-                                    .child(icons::icon(
-                                        icons::SMILEY_WINK_FILL,
-                                        20.0,
-                                        t::NEUTRAL_10,
-                                    ))
+                                    // A submenu trigger: Base UI adds the caret, and the 20px smiley shrinks to 16 beside it.
+                                    .gap_2()
+                                    .child(icons::icon(icons::SMILEY_WINK_FILL, 16.0, t::NEUTRAL_10))
+                                    .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _, window, cx| {
@@ -2215,7 +2247,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                             ),
                     )
                     // `QuickReactions` ends with a separator of its own.
-                    .child(menu_rule())
+                    .child(menu_rule()))
                     .children(items),
             )
             .into_any_element(),

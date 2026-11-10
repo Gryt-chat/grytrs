@@ -195,7 +195,10 @@ fn snapshot(st: &Shared) -> Value {
             "send": st.may_here("send_messages"),
             "read": st.may_here("read_messages"),
             "manage": st.may_here("manage_messages"),
-            "channelAnswers": st.channels.iter().find(|c| Some(c.id.as_str()) == st.open.as_deref()).and_then(|c| c.answers.my_permissions.as_ref()).map(|v| v.len()),
+            "react": st.may_here("add_reactions"),
+            "report": st.may_here("report_messages"),
+            "held": st.permissions,
+            "channelAnswers": st.channels.iter().find(|c| Some(c.id.as_str()) == st.open.as_deref()).and_then(|c| c.answers.my_permissions.clone()),
         }),
         "invites": st.invites.iter().map(|i| json!({
             "code": i.code, "revoked": i.revoked, "note": i.note,

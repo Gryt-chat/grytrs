@@ -196,6 +196,9 @@ pub mod events {
     pub const CHAT_REACT: &str = "chat:react";
     pub const CHAT_EDIT: &str = "chat:edit";
     pub const CHAT_DELETE: &str = "chat:delete";
+    pub const CHAT_REPORT: &str = "chat:report";
+    pub const REPORT_SUBMITTED: &str = "report:submitted";
+    pub const REPORT_ALREADY: &str = "report:already_reported";
     pub const CHAT_PIN: &str = "chat:pin";
     pub const CHAT_PINS: &str = "chat:pins";
     pub const CHAT_SEARCH: &str = "chat:search";

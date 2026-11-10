@@ -7502,6 +7502,13 @@ impl Client {
         });
     }
 
+    fn report_message(&self, message_id: &str) {
+        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self.commands.send(Command::ReportMessage { conversation_id, message_id: message_id.to_string() });
+    }
+
     fn pin(&self, message_id: &str, pinned: bool) {
         let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
             return;
@@ -10407,6 +10414,16 @@ fn spawn_session(
                                 let line = toasts::line("report-user", gryt_core::report_user::ALREADY, toasts::Tone::Plain, now_ms());
                                 toasts::push(&mut st, line);
                             }
+                        }
+                        // `onReportSubmitted` and `onAlreadyReported` in `useChat`.
+                        Event::MessageReported { new, .. } => {
+                            let (text, tone) = if new {
+                                ("Report submitted", toasts::Tone::Good)
+                            } else {
+                                ("You\u{2019}ve already reported this message", toasts::Tone::Plain)
+                            };
+                            let line = toasts::line("report-message", text, tone, now_ms());
+                            toasts::push(&mut st, line);
                         }
                         Event::UserReportResolved { reported, action } => {
                             st.user_reports.retain(|r| r.reported_server_user_id != reported);
