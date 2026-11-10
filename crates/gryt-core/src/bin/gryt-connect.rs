@@ -320,6 +320,11 @@ async fn main() {
             println!("clients  {} connected, {in_voice} in voice", clients.len());
             true
         }
+        Event::Roster(_) => true,
+        Event::CallMembers { conversation_id, server_user_ids } => {
+            println!("call     {conversation_id}: {}", server_user_ids.join(", "));
+            true
+        }
         Event::Friends(list) => {
             println!(
                 "friends  {} friends, {} in, {} out",

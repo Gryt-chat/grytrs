@@ -34,6 +34,8 @@ pub mod events {
     pub const DM_LEFT: &str = "dm:left";
     pub const DM_ERROR: &str = "dm:error";
     pub const SERVER_CLIENTS: &str = "server:clients";
+    /// Who is in a conversation call. It only goes to the call's room.
+    pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
     pub const SERVER_ROLES_LIST: &str = "server:roles:list";
     pub const SERVER_ROLES: &str = "server:roles";
     pub const SERVER_ROLES_ADD: &str = "server:roles:add";

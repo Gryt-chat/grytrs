@@ -2507,8 +2507,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       gone from the roster. It matches Gryt's own code for 300 rosters in
       `tests/held_presence_fixtures.jsonl`, key order included, both alone
       and with `preserve_order` on.
-- [ ] Nothing uses `held_presence` yet. The session drops `server:clients`'
-      socket ids and keeps only the values. Holding needs the ids.
+- [ ] Nothing uses `held_presence` or `call_members` yet. The session now
+      sends `server:clients` as a `Roster` with its socket ids, and
+      `voice:call:members` as `CallMembers`, but the voice view still draws
+      from the old list. Switching it needs a look side by side with Gryt.
+      The roster's order is serde_json's map order. That's the server's
+      order while `preserve_order` is on, and GPUI turns it on in the app. A
+      Core-only build sorts the ids.
 - [x] `linkPreviewRetry.ts`, as `preview_retry.rs`: what to do after a link
       preview fails. A 4xx is refused for good. A 429 backs off from 5s,
       doubling, under a 60s cap, for up to eight tries, and takes
@@ -2555,9 +2560,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       call's room, so hearing it proves who's in the call. This writes each
       call's id back onto the members the server still has in a channel, and
       forgets a call once its list comes back empty. It matches Gryt's own
-      code for 300 runs in `tests/call_members_fixtures.jsonl`. The session
-      doesn't read `voice:call:members` yet, and it drops the socket ids the
-      roster needs.
+      code for 300 runs in `tests/call_members_fixtures.jsonl`.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
