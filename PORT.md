@@ -2528,8 +2528,8 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       drives the voice engine.
 - [x] No custom titlebar, so the window wears the OS one. Fixed by the
       `titlebar` row.
-- [ ] Images aren't in this port's Markdown parser. Tables and rules are,
-      through Core's `md_blocks.rs`, which splits a message the way
+- [x] Tables, rules and images in a message's Markdown. Tables and rules
+      go through Core's `md_blocks.rs`, which splits a message the way
       `remark-gfm` and `remark-breaks` do in `MarkdownRenderer`. A table
       needs a delimiter row as wide as its header. It can interrupt a
       paragraph and runs until a blank line or another block. Each row is
@@ -2539,7 +2539,15 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       as columns, each as wide as its widest cell, and cells don't wrap.
       Gryt's is as wide as the message and wraps. Headings were never bold,
       since every run named the regular face. They are now, and so is a
-      table's header row. Run on server A.
+      table's header row. Run on server A. `![alt](src)` follows
+      `MarkdownRenderer`'s `img`, in Core as `md_image.rs`. A picture on the
+      message's own server draws under its line, at most 420px wide and
+      300px tall, and opens in the browser on a click. One anywhere else is
+      a link with its alt text, so reading the message doesn't show your
+      address to that host. 501 rows from Gryt's own `imageIsLocal` and
+      `isGrytEmojiUrl` match, run under node so `new URL` reads each
+      address. A custom emoji's image reads as its `:name:`, since the port
+      draws no picture inside a line yet. Run on server A.
 
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
 and every one of them is silent rather than an error.
