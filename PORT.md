@@ -97,8 +97,13 @@ here, ahead of everything else, against the TSX.
       server's message or "Something went wrong. Try again in a moment."
       Gryt's retry queue has nothing to do here, since the port doesn't send
       optimistically. The rate limit's hold on history fetches isn't ported.
-      Not done: the composer still takes typing while muted, the same as it
-      does without permission to post. Built and tested, not run yet.
+      The composer locks now, as `ChatView`'s `editorDisabled` has it, in
+      Core's `chat_view.rs`. Offline, muted, or without permission to read
+      or post, it goes to half opacity, takes no typing or clicks and shows
+      no caret. A rate limit only changes the placeholder. Run on the dev
+      servers. The owner's mute locked it, it stayed locked across a
+      restart, and the unmute opened it again. The port has no thread
+      composer yet, so Gryt's thread half isn't here.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets

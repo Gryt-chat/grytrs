@@ -542,6 +542,8 @@ pub enum Command {
     Rejoin,
     /// "Use this server here again": the signed-out mark lifted, and a join.
     ResumeHere,
+    /// `handleServerMuteUser`: a server mute, which covers text as well as voice.
+    ServerMute { target_server_user_id: String, muted: bool },
     /// `handleDisconnectUser`: out of voice, still on the server.
     DisconnectFromVoice { target_server_user_id: String },
     /// `handleKickUser`: a blank reason is left out.
@@ -842,6 +844,9 @@ impl Session {
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Close => Some(Action::Event(Event::Closed)),
+            Command::ServerMute { target_server_user_id, muted } => {
+                self.emit("server:mute", json!({ "targetServerUserId": target_server_user_id, "muted": muted }))
+            }
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
             }
