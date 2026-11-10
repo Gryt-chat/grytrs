@@ -2489,6 +2489,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] The desktop's voice tiles, badges and speaking halo don't use
       `tile_tint` yet. They still take one of six theme colours. Switching
       them needs a look side by side with Gryt.
+- [x] `chatEditorMentions.ts` and `findMentionLinks`, as `edit_mentions.rs`:
+      a message being edited, split into plain runs and mention pills, and
+      the text the pills send back. It matches Gryt's own code for 300
+      random messages in `tests/edit_mentions_fixtures.jsonl`, with every
+      mention kind, broken links, code spans and fences. It skips links
+      inside code and won't take a `]` into a label, as Gryt's does.
+      `mentions.rs`' own link finder does neither.
+- [ ] The port's composer has no mention pills, so editing a message shows
+      its mentions as raw `[label](mention:…)` text. `edit_mentions` is what
+      it would draw them from.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
