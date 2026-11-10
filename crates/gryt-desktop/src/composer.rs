@@ -127,6 +127,8 @@ pub struct Composer {
     /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
     /// pasting past it is cut off.
     pub max_utf16: Option<usize>,
+    /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
+    disabled: bool,
 }
 
 /// A key a field's owner handles, given what is in the field.
@@ -177,6 +179,14 @@ impl Composer {
 
     pub fn placeholder(&self) -> &str {
         &self.placeholder
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool) {
+        self.disabled = disabled;
+    }
+
+    pub fn disabled(&self) -> bool {
+        self.disabled
     }
 
     pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>) {
@@ -258,6 +268,7 @@ impl Composer {
             dismissed: None,
             keys: None,
             max_utf16: None,
+            disabled: false,
         }
     }
 
@@ -529,6 +540,9 @@ impl Composer {
     /// while the search panel is up, an edit while a message is being
     /// rewritten, a reply while one is quoted, and otherwise a new message.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         // A plain field submits nothing: whoever owns it reads the text,
         // unless it has asked for Enter.
         if self.role == Role::Field {
@@ -709,6 +723,9 @@ impl Composer {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.selected_range = self.previous_boundary(self.cursor())..self.cursor();
         }
@@ -716,6 +733,9 @@ impl Composer {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if self.selected_range.is_empty() {
             self.selected_range = self.cursor()..self.next_boundary(self.cursor());
         }
@@ -770,6 +790,9 @@ impl Composer {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if !self.selected_range.is_empty() {
             let text = self.content[self.selected_range.clone()].to_string();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -778,6 +801,9 @@ impl Composer {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
             // A pasted newline would submit on the next keystroke rather than
             // doing nothing, so flatten it.
@@ -926,6 +952,9 @@ impl EntityInputHandler for Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
@@ -976,6 +1005,9 @@ impl EntityInputHandler for Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
@@ -1211,7 +1243,7 @@ impl Element for Line {
         )
         .expect("painting a shaped line");
 
-        if focus.is_focused(window) {
+        if focus.is_focused(window) && !self.composer.read(cx).disabled {
             if let Some(cursor) = prepaint.cursor.take() {
                 window.paint_quad(cursor);
             }
@@ -1283,11 +1315,13 @@ impl Render for Composer {
                 )
                 .into_any_element();
         }
+        let live = !self.disabled;
         div()
             .flex()
             .items_end()
             .gap(px(10.0))
             .w_full()
+            .when(!live, |d| d.opacity(0.5))
             .child(
                 div()
                     .id("composer-plus")
@@ -1300,8 +1334,7 @@ impl Render for Composer {
                     .border_1()
                     .border_color(rgb(t::NEUTRAL_6))
                     .bg(rgb(t::NEUTRAL_3))
-                    .cursor_pointer()
-                    .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                    .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                     .child(crate::icons::icon(
                         crate::icons::PLUS_REGULAR,
                         18.0,
@@ -1330,10 +1363,13 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::copy))
                     .on_action(cx.listener(Self::cut))
                     .on_action(cx.listener(Self::paste))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
-                    )
+                    .when(live, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
+                        )
+                    })
+                    .when(!live, |d| d.cursor(CursorStyle::Arrow))
                     .flex()
                     .flex_1()
                     .min_w(px(0.0))
@@ -1361,8 +1397,7 @@ impl Render for Composer {
                             .size(px(34.0))
                             .my(px(4.0))
                             .rounded(px(t::RADIUS_FULL))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                            .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                             .child(crate::icons::icon(
                                 crate::icons::SMILEY_WINK_FILL,
                                 18.0,
@@ -1383,7 +1418,7 @@ impl Render for Composer {
                             .rounded(px(t::RADIUS_FULL))
                             .bg(rgb(t::ACCENT_9))
                             .when(empty, |d| d.opacity(0.4))
-                            .cursor_pointer()
+                            .when(live, |d| d.cursor_pointer())
                             .child(crate::icons::icon(
                                 crate::icons::ARROW_UP_BOLD,
                                 16.0,

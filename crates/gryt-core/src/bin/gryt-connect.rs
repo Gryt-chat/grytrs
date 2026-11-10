@@ -38,6 +38,7 @@ struct Args {
     /// `server:kick` for this server user id, with `--reason`.
     kick: Option<String>,
     disconnect: Option<String>,
+    mute: Option<(String, bool)>,
     reason: Option<String>,
 }
 
@@ -66,6 +67,7 @@ fn parse() -> Result<Args, String> {
         file: None,
         kick: None,
         disconnect: None,
+        mute: None,
         reason: None,
     };
     while let Some(a) = args.next() {
@@ -90,6 +92,8 @@ fn parse() -> Result<Args, String> {
             "--file" => out.file = Some(args.next().ok_or("--file wants a file id")?),
             "--kick" => out.kick = Some(args.next().ok_or("--kick wants a server user id")?),
             "--disconnect" => out.disconnect = Some(args.next().ok_or("--disconnect wants a server user id")?),
+            "--mute" => out.mute = Some((args.next().ok_or("--mute wants a server user id")?, true)),
+            "--unmute" => out.mute = Some((args.next().ok_or("--unmute wants a server user id")?, false)),
             "--reason" => out.reason = Some(args.next().ok_or("--reason wants text")?),
             other => return Err(format!("unknown argument {other}")),
         }
@@ -143,11 +147,13 @@ async fn main() {
         || on_last
         || args.file.is_some()
         || args.kick.is_some()
-        || args.disconnect.is_some();
+        || args.disconnect.is_some()
+        || args.mute.is_some();
     let voice_channel = args.voice_channel.clone();
     let tx_voice = tx.clone();
     let kick = args.kick.clone().map(|t| Command::Kick { target_server_user_id: t, reason: args.reason.clone() })
-        .or_else(|| args.disconnect.clone().map(|t| Command::DisconnectFromVoice { target_server_user_id: t }));
+        .or_else(|| args.disconnect.clone().map(|t| Command::DisconnectFromVoice { target_server_user_id: t }))
+        .or_else(|| args.mute.clone().map(|(t, muted)| Command::ServerMute { target_server_user_id: t, muted }));
     let tx_kick = tx.clone();
     let say = args.say.clone();
     let channel = args.channel.clone();
