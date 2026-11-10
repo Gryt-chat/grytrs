@@ -2505,8 +2505,20 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
 
 ## Known gaps that are not UI
 
-- [ ] Voice connects and the engine takes its session, but no route has
-      answered, so levels stay flat. `target/gui.log` has the line.
+- [x] Voice packets cross the SFU both ways. A route only answers once
+      someone else is in the call, because the SFU forwards a member's
+      packets and probes to the others and never back to them. So the old
+      check, alone in the room, could never route. With Echo as a second
+      member, through a second `gryt-voice` and a UDP relay, about 4,000
+      packets went each way in 10 seconds and both engines took route 0.
+      The port's window then read "voice engine live" and Connected. The
+      engine's `started 0|1` answer is logged now. One earlier run had an
+      engine with no UDP socket at all, which that line would have
+      explained. It didn't happen again.
+- [ ] Nobody has heard sound through the port yet. Levels stayed at
+      -120 dBFS here, because Windows' default recording device is Steam
+      Streaming Microphone, which is silent. Every headset was unplugged.
+      It needs a call with a real microphone and someone on the other end.
 - [ ] Avatars are initials on any real server: `findings/avif-avatars.md`.
 - [ ] Access tokens are refreshed now. The port read `token:refreshed` but
       never sent `token:refresh`, so an expired token was never replaced.
