@@ -1109,15 +1109,19 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
             .child(div().flex().flex_col().min_w(px(0.0)).children(text))
             .into_any_element();
     }
+    // `mt-1` as padding: a list item's root margin is lost to the next row.
+    let probe_id: String = m.message_id.chars().take(6).collect();
     div()
         .id(ix)
+        .relative()
+        .child(crate::probe::probe(format!("sys-row:{probe_id}")))
         .flex()
         .items_baseline()
         .gap_3()
         .w_full()
         .px(px(6.0))
-        .py(px(3.0))
-        .mt_1()
+        .pt(px(3.0 + 4.0))
+        .pb(px(3.0))
         .child(
             div()
                 .flex()
@@ -1174,6 +1178,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
 fn poll_card(
     ix: usize,
     m: &Message,
+    first: bool,
     view: &Shared,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -1201,7 +1206,7 @@ fn poll_card(
         .w(px(460.0))
         .max_w_full()
         .gap(px(10.0))
-        .mt(px(4.0))
+        .mt(px(if first { 0.0 } else { 4.0 }))
         .p(px(14.0))
         .rounded(px(16.0))
         .border_1()
@@ -2632,6 +2637,8 @@ fn row_inner(
     } else {
         lines.into_iter().take(COLLAPSED_MAX_LINES).collect()
     };
+    // `.message-body > :first-child { margin-top: 0 }`: a poll with nothing above it.
+    let poll_first = body.is_empty() && m.files().is_empty();
 
     let id_reply = m.message_id.clone();
     let id_edit = m.message_id.clone();
@@ -2859,7 +2866,7 @@ fn row_inner(
                 .children(attachment_elements(ix, &m, view, cx))
         }))
         // `PollCard`, which sits where the text would be.
-        .children(poll_card(ix, &m, view, cx))
+        .children(poll_card(ix, &m, poll_first, view, cx))
         // `MessageCards`: what a webhook posted, before the link cards.
         .children(webhook_cards(ix, &m, actions, view, cx))
         // `LinkEmbed` mounts one per link, under the text and the
@@ -3885,7 +3892,8 @@ pub fn pane(
                 .flex()
                 .flex_col()
                 .gap_1()
-                .pt_2()
+                // `.chat-scroll-container` ends 12px above the composer.
+                .pt_3()
                 .children(composing_banner(view, cx))
                 .children(mute_line(view))
                 // `TypingIndicator`: above the composer, and no height at all while nobody types.
@@ -3909,6 +3917,7 @@ pub fn pane(
                     div()
                         .relative()
                         .w_full()
+                        .child(crate::probe::probe("composer"))
                         .child(composer.clone())
                         .children(emoji_suggestions(composer, cx))
                         // One list at a time: a `#` or an `@` at the caret
