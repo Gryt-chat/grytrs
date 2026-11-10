@@ -25,37 +25,37 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     let mut items: Vec<AnyElement> = Vec::new();
     if can_manage {
-        items.push(item_in("server-menu-invites", Some(icons::USER_PLUS_FILL), "Invite people".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings("invites"), cx));
+        items.push(item_in("server-menu-invites", Some((icons::USER_PLUS_FILL, 16.0, 8.0)), "Invite people".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings("invites"), cx));
     }
     if view.overview.join == gryt_core::server_overview::JoinPolicy::Open {
-        items.push(item_in("server-menu-open-link", Some(icons::LINK_SIMPLE_BOLD), "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
+        items.push(item_in("server-menu-open-link", Some((icons::LINK_SIMPLE_BOLD, 16.0, 8.0)), "Copy invite link".into(), t::TEXT, true, close, |this, _, cx| this.copy_open_link(cx), cx));
     }
     if !host.is_empty() {
-        items.push(item_in("server-menu-address", Some(icons::COPY_SIMPLE_BOLD), "Copy server address".into(), t::TEXT, true, close, |this, _, cx| this.copy_server_address(cx), cx));
+        items.push(item_in("server-menu-address", Some((icons::COPY_SIMPLE_BOLD, 16.0, 8.0)), "Copy server address".into(), t::TEXT, true, close, |this, _, cx| this.copy_server_address(cx), cx));
         items.push(rule());
         items.push(level_menu(view, np::Scope::Server, Some(icons::BELL_FILL), close, cx));
         let waiting = gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view));
-        items.push(item_in("server-menu-read", Some(icons::CHECKS_BOLD), "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
+        items.push(item_in("server-menu-read", Some((icons::CHECKS_BOLD, 16.0, 8.0)), "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
     }
 
     if may_channels || can_manage {
         items.push(rule());
     }
     if may_channels {
-        items.push(item_in("server-menu-channel", Some(icons::HASH_BOLD), "Create channel".into(), t::TEXT, true, close, |this, window, cx| this.open_create_channel(gryt_core::channel_kind::Kind::Chat, None, window, cx), cx));
-        items.push(item_in("server-menu-folder", Some(icons::FOLDER_FILL), "Create folder".into(), t::TEXT, true, close, |this, window, cx| this.open_new_folder(window, cx), cx));
+        items.push(item_in("server-menu-channel", Some((icons::HASH_BOLD, 16.0, 8.0)), "Create channel".into(), t::TEXT, true, close, |this, window, cx| this.open_create_channel(gryt_core::channel_kind::Kind::Chat, None, window, cx), cx));
+        items.push(item_in("server-menu-folder", Some((icons::FOLDER_FILL, 16.0, 8.0)), "Create folder".into(), t::TEXT, true, close, |this, window, cx| this.open_new_folder(window, cx), cx));
     }
     if can_manage {
-        items.push(item_in("server-menu-settings", Some(icons::GEAR_SIX_FILL), "Server settings".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
+        items.push(item_in("server-menu-settings", Some((icons::GEAR_SIX_FILL, 16.0, 8.0)), "Server settings".into(), t::TEXT, true, close, |this, _, _| this.open_server_settings(""), cx));
     }
 
     items.push(rule());
     if !host.is_empty() {
-        items.push(item_in("server-menu-plugins", Some(icons::PUZZLE_PIECE_FILL), "Plugins".into(), t::TEXT, true, close, |this, _, _| this.shared.lock().expect("ui state").plugins_open = true, cx));
+        items.push(item_in("server-menu-plugins", Some((icons::PUZZLE_PIECE_FILL, 16.0, 8.0)), "Plugins".into(), t::TEXT, true, close, |this, _, _| this.shared.lock().expect("ui state").plugins_open = true, cx));
     }
     let (remove_host, leave_host) = (host.clone(), host);
-    items.push(item_in("server-menu-remove", Some(icons::MINUS_CIRCLE_FILL), "Remove from sidebar".into(), t::TEXT, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((remove_host.clone(), false)), cx));
-    items.push(item_in("server-menu-leave", Some(icons::DOOR_OPEN_BOLD), "Leave server".into(), t::DANGER, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((leave_host.clone(), true)), cx));
+    items.push(item_in("server-menu-remove", Some((icons::MINUS_CIRCLE_FILL, 16.0, 8.0)), "Remove from sidebar".into(), t::TEXT, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((remove_host.clone(), false)), cx));
+    items.push(item_in("server-menu-leave", Some((icons::DOOR_OPEN_BOLD, 16.0, 8.0)), "Leave server".into(), t::DANGER, true, close, move |this, _, _| this.shared.lock().expect("ui state").leave_server = Some((leave_host.clone(), true)), cx));
 
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_server_menu();
