@@ -2530,6 +2530,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's own code for 300 cases in `tests/stream_quality_fixtures.jsonl`,
       an unknown quality's NaN bitrate included. Nothing draws it yet, since
       screen share and the camera are still blocked.
+- [x] `lib/reports/callTimeline.ts`, as `call_timeline.rs`: a line a second
+      about the call, which a bug report adds to its logs. Each line has the
+      socket ping, the round trip, jitter, the jitter buffer, packets lost
+      since the last line, the bitrate, the estimated round trip and whether
+      the window was visible and focused. It keeps the first line and the
+      newest 299. It matches Gryt's own module for 60 runs of starts, samples
+      and ends in `tests/call_timeline_fixtures.jsonl`, three of them past
+      the cap. The clock is passed in. Gryt reads `Date.now` itself.
+- [ ] The port's bug report doesn't carry a call timeline yet. Its engine
+      reports a round trip per member, but nothing samples it once a second.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
