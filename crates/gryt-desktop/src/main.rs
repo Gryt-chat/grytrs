@@ -1144,6 +1144,8 @@ struct Client {
     channels: gpui::ScrollHandle,
     thread_scroll: gpui::ScrollHandle,
     emoji_scroll: gpui::ScrollHandle,
+    settings_rail_scroll: gpui::ScrollHandle,
+    settings_page_scroll: gpui::ScrollHandle,
     /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
     /// What `messages` has been told about, so the splice each frame is the
@@ -11030,6 +11032,8 @@ fn main() {
                     channels: gpui::ScrollHandle::new(),
                     thread_scroll: gpui::ScrollHandle::new(),
                     emoji_scroll: gpui::ScrollHandle::new(),
+                    settings_rail_scroll: gpui::ScrollHandle::new(),
+                    settings_page_scroll: gpui::ScrollHandle::new(),
                     settings_scroll: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
