@@ -27,6 +27,32 @@ pub fn set_mentions(map: &mut Counts, counts: &Counts) {
     map.extend(counts.iter().filter(|(_, n)| **n > 0).map(|(k, n)| (k.clone(), *n)));
 }
 
+/// One of `mentions:list`'s rows: where it landed, and `everyone`, `here`, a role or a user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MentionRow {
+    pub conversation_id: String,
+    pub kind: Option<String>,
+}
+
+/// `suppressed` in `registerServerSocketEvents`: an @everyone or @here, while the
+/// server's "Suppress @everyone and @here" is on.
+pub fn suppressed(kind: Option<&str>, on: bool) -> bool {
+    on && matches!(kind, Some("everyone" | "here"))
+}
+
+/// `mentions:list`'s counts. With Suppress on they're counted again from the rows
+/// that are left, since the server's own counts include the mass mentions.
+pub fn mention_counts(counts: &Counts, rows: &[MentionRow], suppress: bool) -> Counts {
+    if !suppress {
+        return counts.clone();
+    }
+    let mut out = Counts::new();
+    for row in rows.iter().filter(|r| !suppressed(r.kind.as_deref(), true)) {
+        *out.entry(row.conversation_id.clone()).or_default() += 1;
+    }
+    out
+}
+
 /// `addMention`, from `mention:new`.
 pub fn add_mention(map: &mut Counts, conversation_id: &str) {
     *map.entry(conversation_id.to_string()).or_insert(0) += 1;
@@ -96,5 +122,27 @@ mod tests {
         assert_eq!(indicator(4, 0), Some((4, false)));
         assert_eq!(indicator(0, 0), None);
         assert_eq!(indicator_title(3, 3), "3 unread, 3 naming you");
+    }
+
+    fn row(id: &str, kind: Option<&str>) -> MentionRow {
+        MentionRow { conversation_id: id.into(), kind: kind.map(str::to_string) }
+    }
+
+    #[test]
+    fn suppress_drops_everyone_and_here_only() {
+        assert!(suppressed(Some("everyone"), true));
+        assert!(suppressed(Some("here"), true));
+        assert!(!suppressed(Some("role"), true));
+        assert!(!suppressed(Some("user"), true));
+        assert!(!suppressed(None, true));
+        assert!(!suppressed(Some("everyone"), false));
+    }
+
+    #[test]
+    fn suppress_recounts_from_the_rows_left() {
+        let server = counts(&[("a", 3), ("b", 1)]);
+        let rows = [row("a", Some("everyone")), row("a", Some("user")), row("a", Some("here")), row("b", Some("here"))];
+        assert_eq!(mention_counts(&server, &rows, false), server);
+        assert_eq!(mention_counts(&server, &rows, true), counts(&[("a", 1)]));
     }
 }

@@ -1,8 +1,8 @@
 //! The right-click menu on a server in the rail, from `sidebar.tsx`. Base UI's
 //! context menu opens 2px off the pointer and stays 8px inside the window.
 //!
-//! Missing, because the port can't back them yet: Suppress @everyone and
-//! @here, the contact privacy submenus, "I've used this
+//! Missing, because the port can't back them yet: the contact privacy
+//! submenus, "I've used this
 //! server before" and Merge. Settings, invites and Doctor act on the server on
 //! screen, so for another server they switch to it first.
 
@@ -19,11 +19,10 @@ pub struct Open {
     pub at: Point<Pixels>,
 }
 
-/// `HideMutedChannelsItem`, a `CheckboxItem`: pressing it leaves the menu open.
-fn hide_muted_item(host: String, cx: &mut Context<Client>) -> AnyElement {
-    let on = crate::notify_prefs::hide_muted(&host);
+/// A `CheckboxItem`: pressing it leaves the menu open.
+fn check_item(id: &'static str, label: &'static str, on: bool, toggle: impl Fn(&mut Client, bool) + 'static, cx: &mut Context<Client>) -> AnyElement {
     div()
-        .id("rail-menu-hide-muted")
+        .id(id)
         .flex()
         .items_center()
         .justify_between()
@@ -35,12 +34,12 @@ fn hide_muted_item(host: String, cx: &mut Context<Client>) -> AnyElement {
         .line_height(px(20.0))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
-        .child(crate::ui::lift("Hide muted channels"))
+        .child(crate::ui::lift(label))
         .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::ACCENT_11)))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |_, _, _, cx| {
-                crate::notify_prefs::set_hide_muted(&host, !on);
+            cx.listener(move |this, _, _, cx| {
+                toggle(this, !on);
                 cx.notify();
             }),
         )
@@ -66,7 +65,10 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     items.push(rule());
 
     items.push(level_menu(view, host.clone(), np::Scope::Server, None, close, cx));
-    items.push(hide_muted_item(host.clone(), cx));
+    let h = host.clone();
+    items.push(check_item("rail-menu-hide-muted", "Hide muted channels", crate::notify_prefs::hide_muted(&host), move |_, on| crate::notify_prefs::set_hide_muted(&h, on), cx));
+    let h = host.clone();
+    items.push(check_item("rail-menu-suppress", "Suppress @everyone and @here", crate::notify_prefs::suppress_everyone(&host), move |this, on| this.set_suppress_everyone(&h, on), cx));
     // The port counts unread for the server on screen only.
     let waiting = if here {
         gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view))

@@ -2568,6 +2568,10 @@ impl Client {
                         None => println!("markread no sidebar item {what}"),
                     }
                 }
+                R::Suppress(on) => {
+                    let host = self.shared.lock().expect("ui state").host.clone();
+                    self.set_suppress_everyone(&host, on);
+                }
                 R::HideMuted(on) => {
                     let host = self.shared.lock().expect("ui state").host.clone();
                     notify_prefs::set_hide_muted(&host, on);
@@ -5894,6 +5898,14 @@ impl Client {
         self.close_server_menu();
         self.close_account_menu();
         self.shared.lock().expect("ui state").rail_menu = Some(rail_menu::Open { host: server.host.clone(), name, at });
+    }
+
+    /// `setSuppressEveryone`, then `mentions:list` again so the badges take the new answer.
+    pub fn set_suppress_everyone(&self, host: &str, on: bool) {
+        notify_prefs::set_suppress_everyone(host, on);
+        if let Some(server) = self.servers.iter().find(|s| s.host == host) {
+            let _ = server.commands.send(Command::ListMentions);
+        }
     }
 
     pub fn close_account_menu(&self) {
@@ -10615,13 +10627,16 @@ fn spawn_session(
                                 st.unread.remove(&open);
                             }
                         }
-                        Event::MentionCounts(counts) => {
+                        Event::MentionCounts(counts, rows) => {
+                            let counts = gryt_core::unread::mention_counts(&counts, &rows, notify_prefs::suppress_everyone(&st.host));
                             gryt_core::unread::set_mentions(&mut st.mentions, &counts);
                             seen_open(&mut st, &auto_tx);
                         }
-                        Event::MentionNew(id) => {
-                            gryt_core::unread::add_mention(&mut st.mentions, &id);
-                            seen_open(&mut st, &auto_tx);
+                        Event::MentionNew(id, kind) => {
+                            if !gryt_core::unread::suppressed(kind.as_deref(), notify_prefs::suppress_everyone(&st.host)) {
+                                gryt_core::unread::add_mention(&mut st.mentions, &id);
+                                seen_open(&mut st, &auto_tx);
+                            }
                         }
                         Event::ServerNotice(payload) => {
                             let host = st.host.clone();

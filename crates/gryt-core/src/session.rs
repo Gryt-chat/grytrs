@@ -182,10 +182,10 @@ pub enum Event {
     VersionStatus(crate::protocol::VersionStatus),
     /// `read:list`: unread counts, and which conversations have a marker.
     ReadList { counts: crate::unread::Counts, marked: Vec<String> },
-    /// `mentions:list`'s counts, by conversation.
-    MentionCounts(crate::unread::Counts),
-    /// `mention:new`, with the conversation it landed in.
-    MentionNew(String),
+    /// `mentions:list`: its counts by conversation, and the rows they came from.
+    MentionCounts(crate::unread::Counts, Vec<crate::unread::MentionRow>),
+    /// `mention:new`, with the conversation it landed in and its kind.
+    MentionNew(String, Option<String>),
     /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
     /// `report:user_submitted`, about this person.
@@ -1790,9 +1790,28 @@ impl Session {
                     .unwrap_or_default();
                 vec![Action::Event(Event::ReadList { counts, marked })]
             }
-            events::MENTIONS_LIST => vec![Action::Event(Event::MentionCounts(counts_of(first.get("counts"))))],
+            events::MENTIONS_LIST => {
+                let rows = first
+                    .get("mentions")
+                    .and_then(Value::as_array)
+                    .map(|ms| {
+                        ms.iter()
+                            .filter_map(|m| {
+                                Some(crate::unread::MentionRow {
+                                    conversation_id: m.get("conversation_id")?.as_str()?.to_string(),
+                                    kind: m.get("kind").and_then(Value::as_str).map(str::to_string),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                vec![Action::Event(Event::MentionCounts(counts_of(first.get("counts")), rows))]
+            }
             events::MENTION_NEW => match first.get("conversationId").and_then(Value::as_str) {
-                Some(id) => vec![Action::Event(Event::MentionNew(id.to_string()))],
+                Some(id) => vec![Action::Event(Event::MentionNew(
+                    id.to_string(),
+                    first.get("kind").and_then(Value::as_str).map(str::to_string),
+                ))],
                 None => vec![],
             },
             events::SERVER_VERSION_STATUS => match serde_json::from_value(first.clone()) {

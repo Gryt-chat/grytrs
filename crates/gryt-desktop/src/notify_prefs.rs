@@ -45,6 +45,22 @@ pub fn set_hide_muted(host: &str, on: bool) {
     }
 }
 
+/// `getSuppressEveryone`, by host. In memory, like the levels.
+static SUPPRESS_EVERYONE: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+pub fn suppress_everyone(host: &str) -> bool {
+    SUPPRESS_EVERYONE.lock().expect("suppress everyone").contains(host)
+}
+
+pub fn set_suppress_everyone(host: &str, on: bool) {
+    let mut held = SUPPRESS_EVERYONE.lock().expect("suppress everyone");
+    if on {
+        held.insert(host.to_string());
+    } else {
+        held.remove(host);
+    }
+}
+
 /// `hiding` in `ChannelList`. Never hidden: the channel on screen, the call you're in,
 /// and one naming you.
 pub fn hidden_rows(st: &Shared, items: &[gryt_core::sidebar::Item]) -> Option<(std::collections::BTreeSet<String>, usize)> {
