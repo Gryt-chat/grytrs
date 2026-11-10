@@ -80,6 +80,19 @@ fn block(
             return div().w_full().my(px(em)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
         }
         Kind::Table => return table(ix, b, blk, message, actions, em),
+        // `.markdown-image-wrap` at most 420px, the picture at most 300px tall at
+        // `--gryt-radius-md`, opening in the browser on a click.
+        Kind::Image => {
+            let src = blk.line.text.clone();
+            let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
+            return div()
+                .my(px(em * 0.5))
+                .max_w(px(420.0))
+                .cursor_pointer()
+                .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::RADIUS_MD)))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&src))
+                .into_any_element();
+        }
         _ => {}
     }
     let heavy = match blk.kind {
@@ -150,7 +163,7 @@ fn block(
             .mb(px(em * 0.25))
             .child(body)
             .into_any_element(),
-        Kind::Body | Kind::Rule | Kind::Table => row.child(body).into_any_element(),
+        Kind::Body | Kind::Rule | Kind::Table | Kind::Image => row.child(body).into_any_element(),
     }
 }
 
@@ -2521,11 +2534,13 @@ fn row_inner(
         .iter()
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect();
+    let server_base = view.http_base();
     let ctx = markdown::Ctx {
         me: &view.me,
         channels: &seen,
         suppress_everyone: false,
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
+        server_base: &server_base,
     };
     // `drawsMessageText`: a fallback line is the summary the server wrote for
     // a client that cannot draw the cards, so a client that can draws the
