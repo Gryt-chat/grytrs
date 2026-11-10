@@ -113,6 +113,7 @@ pub mod scope;
 pub mod security_notices;
 pub mod sender_merge;
 pub mod speaking;
+pub mod stream_quality;
 pub mod templates;
 pub mod sidebar;
 pub mod server_notice;
