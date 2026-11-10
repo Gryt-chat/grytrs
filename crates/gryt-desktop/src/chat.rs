@@ -3784,10 +3784,11 @@ fn format_bar(
     Some(
         // `.chat-editor-format-anchor`: a zero-sized box at the top left, so
         // the bar above it sits in one place rather than following the caret.
+        // It's inside `.chat-editor-wrapper`, which starts after the attach button, past its 1px border.
         div()
             .absolute()
-            .top_0()
-            .left_0()
+            .top(px(1.0))
+            .left(px(crate::composer::PLUS_SIZE + crate::composer::PLUS_GAP + 1.0))
             .w(px(0.0))
             .h(px(0.0))
             .child(bar)
