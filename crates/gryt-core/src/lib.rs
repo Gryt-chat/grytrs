@@ -21,6 +21,7 @@ pub mod confirm_phrase;
 pub mod connection;
 pub mod contact_filter;
 pub mod contact_prefs;
+pub mod desktop_away;
 pub mod discord_import;
 pub mod dm;
 pub mod dm_info;
