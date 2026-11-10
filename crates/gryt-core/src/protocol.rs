@@ -1370,24 +1370,7 @@ impl SearchHit {
     /// The snippet split into runs, each flagged as a match or not. The marks
     /// are control characters, so no message text can forge one.
     pub fn runs(&self) -> Vec<(String, bool)> {
-        let mut out = Vec::new();
-        let mut cur = String::new();
-        let mut hit = false;
-        for c in self.snippet.chars() {
-            match c {
-                '\u{2}' | '\u{3}' => {
-                    if !cur.is_empty() {
-                        out.push((std::mem::take(&mut cur), hit));
-                    }
-                    hit = c == '\u{2}';
-                }
-                _ => cur.push(c),
-            }
-        }
-        if !cur.is_empty() {
-            out.push((cur, hit));
-        }
-        out
+        crate::message_search::snippet_parts(&self.snippet)
     }
 }
 
