@@ -142,6 +142,7 @@ pub enum Request {
 const HELP: &str = "\
 state                     the whole shared state as JSON
 messages [n]              the last n messages (default 20)
+bounds [prefix]           where probed elements were drawn, as [name, x, y, w, h]
 open <channel id>         open a channel
 send <text>               send to the open channel
 attach <id,id> <text>     send with those uploaded files\nreveal <id> <n>           uncover the nth flagged word in a message
@@ -416,6 +417,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "" => String::new(),
         "help" => HELP.replace('\n', "\\n"),
         "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
+        "bounds" => crate::probe::dump(rest.trim()).to_string(),
         "messages" => {
             let n = rest.parse().unwrap_or(20);
             messages(&shared.lock().expect("ui state"), n).to_string()

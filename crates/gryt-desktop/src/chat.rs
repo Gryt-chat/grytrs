@@ -104,7 +104,11 @@ fn block(
     let body = line_element((ix * 64 + b) as u64, &blk.line, heavy, message, actions);
     let _ = cx;
 
-    let mut row = div().text_size(px(size)).text_color(rgb(colour));
+    let mut row = div()
+        .text_size(px(size))
+        .text_color(rgb(colour))
+        // `.md-p` and the list items: `line-height: 1.5`.
+        .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)));
     row = match blk.kind {
         Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD),
         Kind::Heading(_) => row.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD),
@@ -713,6 +717,8 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
             .cursor_pointer()
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
             .text_size(px(12.5))
+            .line_height(gpui::relative(1.5))
+            .self_start()
             .font_family(t::FONT_BODY_BOLD)
             .font_weight(gpui::FontWeight::BOLD)
             .text_color(rgb(t::NEUTRAL_11))
@@ -2411,6 +2417,7 @@ pub fn name_tag(tag: &str, em: f32) -> AnyElement {
         .flex_none()
         .font_family(t::FONT_MONO)
         .text_size(px(em * 0.85))
+        .line_height(gpui::relative(1.5))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::NEUTRAL_10))
         .child(tag.to_string())
@@ -2498,11 +2505,14 @@ fn date_separator(label: &str) -> AnyElement {
         .items_center()
         .gap_3()
         .py_2()
+        .relative()
+        .child(crate::probe::probe(format!("date-sep:{label}")))
         .child(rule())
         .child(
             div()
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
+                .line_height(px(16.0))
                 .font_family(t::FONT_BODY_MEDIUM)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::MUTED))
@@ -2598,6 +2608,7 @@ fn row_inner(
             .map(|line| {
                 div()
                     .text_size(px(crate::display::chat_font()))
+                    .line_height(gpui::relative(1.5))
                     .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
                     .child(line.to_string())
                     .into_any_element()
@@ -2759,6 +2770,7 @@ fn row_inner(
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
+                        .line_height(px(20.0))
                         .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                         // Role colour first, then the accent for your own and
                         // `neutral-12` for everyone else.
@@ -2779,12 +2791,14 @@ fn row_inner(
                 .child(
                     div()
                         .text_size(px(12.0))
+                        .line_height(px(18.0))
                         .text_color(rgb(t::NEUTRAL_11))
                         .child(clock(&m)),
                 )
                 .children(edited.then(|| {
                     div()
                         .text_size(px(10.0))
+                        .line_height(gpui::relative(1.5))
                         .text_color(rgb(t::NEUTRAL_8))
                         .child("(edited)")
                 }))
@@ -2795,8 +2809,10 @@ fn row_inner(
     // at most 85% of the row or 680px, in accent-4 for yours and neutral-4
     // for everyone else's, a step up while it's hovered.
     let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
+    let probe_id: String = m.message_id.chars().take(6).collect();
     let inner = div()
         .relative()
+        .child(crate::probe::probe(format!("msg-box:{probe_id}")))
         .flex()
         .flex_col()
         .when(align_right && !bubbles, |d| d.text_right().items_end())
@@ -2864,7 +2880,9 @@ fn row_inner(
         .children(
             (view.picking_for.as_deref() == Some(m.message_id.as_str()))
                 .then(|| picker(&m.message_id, view, search, cx)),
-        );
+        )
+        // Inside the message's own box, as `MessageRow` has it.
+        .children(thread_button(&m, view, cx));
     // The outer half stretches across the row and lines the box up on its
     // side, so the bubble's 85% is of the row rather than of the bubble.
     let content = div()
@@ -2884,8 +2902,7 @@ fn row_inner(
                 .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
                 .when(!bubbles, |d| d.max_w_full())
                 .child(inner),
-        )
-        .children(thread_button(&m, view, cx));
+        );
 
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let has_text = !m.body().trim().is_empty();
@@ -2957,11 +2974,15 @@ fn row_inner(
     div()
         .id(ix)
         .group(group)
+        .relative()
+        .child(crate::probe::probe(format!("msg-row:{probe_id}")))
         .flex()
         .flex_col()
         .w_full()
         .pr(px(14.0))
-        .mt(px(match (compact, first_in_group, bubbles) {
+        // Padding, not margin: `list` measures an item without its root's margin,
+        // so a margin here pushed the row 12px into the one after it.
+        .pt(px(match (compact, first_in_group, bubbles) {
             (true, ..) => 0.0,
             (false, true, true) => 14.0,
             (false, true, false) => 12.0,

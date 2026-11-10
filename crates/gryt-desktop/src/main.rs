@@ -66,6 +66,7 @@ mod identity_prompts;
 mod pairing;
 mod linking;
 mod first_run;
+mod probe;
 mod tour;
 mod terms;
 mod whats_new;
@@ -9589,6 +9590,8 @@ impl Render for Client {
             .overflow_hidden()
             .bg(rgb(t::BG))
             .font(t::font())
+            // Tailwind's base `line-height: 1.5`, where GPUI's default is 1.618.
+            .line_height(gpui::relative(1.5))
             .text_color(rgb(t::TEXT))
             .children(service_banner::strip(&view, cx))
             .child(rail)
