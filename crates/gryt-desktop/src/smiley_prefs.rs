@@ -47,7 +47,8 @@ fn chip(code: &'static str, active: bool, cx: &mut Context<Client>) -> Option<An
             .cursor_pointer()
             .text_size(px(13.0))
             .line_height(px(13.0 * 1.4))
-            .child(div().text_size(px(16.0)).child(glyph))
+            // `line-height: 1.4` is a ratio, so the 16px emoji gets 22.4px and the chip is 30.4 tall.
+            .child(div().text_size(px(16.0)).line_height(gpui::relative(1.4)).child(glyph))
             .child(div().font_family(t::FONT_MONO).text_color(rgb(t::NEUTRAL_11)).child(sm::primary(code)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -76,7 +77,8 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
             .flex()
             .items_center()
             .justify_between()
-            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(gryt_core::user_settings::enable_label(sm::TITLE)))
+            .h(px(24.0))
+            .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).text_color(rgb(t::MUTED)).child(ui::lift(gryt_core::user_settings::enable_label(sm::TITLE))))
             .child(ui::switch("smiley-conversion", on).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |_, _, _, cx| {
@@ -112,7 +114,7 @@ pub fn section(group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(*label))
+                    .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(*label)))
                     .child(div().flex().flex_wrap().gap_2().children(chips)),
             );
         }
