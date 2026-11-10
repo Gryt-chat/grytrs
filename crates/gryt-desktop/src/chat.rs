@@ -62,6 +62,7 @@ fn block(
     b: usize,
     blk: &markdown::Block,
     message: &str,
+    colour: u32,
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
@@ -103,7 +104,7 @@ fn block(
     let body = line_element((ix * 64 + b) as u64, &blk.line, heavy, message, actions);
     let _ = cx;
 
-    let mut row = div().text_size(px(size)).text_color(rgb(t::NEUTRAL_12));
+    let mut row = div().text_size(px(size)).text_color(rgb(colour));
     row = match blk.kind {
         Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD),
         Kind::Heading(_) => row.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD),
@@ -693,6 +694,41 @@ fn action(
 /// and gives the row `marginBottom: 30` to make room. Here they are in the
 /// flow, because `gpui::list` measures a row's real height and a chip hanging
 /// outside it would overlap the next one.
+/// `MessageRow`'s thread line: nothing until somebody replies, then "N replies".
+/// Gryt tints it with the accent when the thread has news; the port has no
+/// per-thread unread count yet, so it's always `--gryt-neutral-11`.
+fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
+    let id = m.message_id.clone();
+    Some(
+        div()
+            .id(gpui::SharedString::from(format!("thread-{}", m.message_id)))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .mt(px(4.0))
+            .px(px(7.0))
+            .py(px(3.0))
+            .rounded(px(t::RADIUS_SM))
+            .cursor_pointer()
+            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+            .text_size(px(12.5))
+            .font_family(t::FONT_BODY_BOLD)
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, t::NEUTRAL_11))
+            .child(gryt_core::thread_summaries::replies_label(count))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.open_thread(&id, None);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
 fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
     let id = m.message_id.clone();
     div()
@@ -1541,7 +1577,7 @@ fn webhook_card(
                     markdown::parse(&description)
                         .iter()
                         .enumerate()
-                        .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, actions, cx))
+                        .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, t::NEUTRAL_12, actions, cx))
                         .collect::<Vec<_>>(),
                 ),
         );
@@ -2571,7 +2607,7 @@ fn row_inner(
         markdown::parse_with(&marked, &ctx)
             .iter()
             .enumerate()
-            .map(|(b, blk)| block(ix, b, blk, &m.message_id, actions, cx))
+            .map(|(b, blk)| block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, cx))
             .collect()
     };
     // A system line has its own row: no avatar, no name, no toolbar. Its
@@ -2848,7 +2884,8 @@ fn row_inner(
                 .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
                 .when(!bubbles, |d| d.max_w_full())
                 .child(inner),
-        );
+        )
+        .children(thread_button(&m, view, cx));
 
     let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
     let has_text = !m.body().trim().is_empty();
@@ -3830,6 +3867,23 @@ pub fn pane(
                 .pt_2()
                 .children(composing_banner(view, cx))
                 .children(mute_line(view))
+                // `TypingIndicator`: above the composer, and no height at all while nobody types.
+                // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
+                .children(view.typing_line().map(|label| {
+                    let first = view.typing.first().map(|(id, name)| {
+                        let worn = view.members.iter().find(|m| &m.id == id).and_then(|m| m.worn.clone());
+                        crate::ui::avatar_for(name, worn.as_deref(), None, 16.0).flex_none()
+                    });
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .pt(px(2.0))
+                        .px(px(12.0))
+                        .pb(px(4.0))
+                        .children(first)
+                        .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label))
+                }))
                 .child(
                     div()
                         .relative()
@@ -3843,15 +3897,6 @@ pub fn pane(
                         // `ComposerFormatBar` anchors to the box's top left,
                         // so it goes in the same relative wrapper.
                         .children(format_bar(composer, cx)),
-                )
-                // Keeps its line always, so the composer does not jump when
-                // somebody starts typing.
-                .child(
-                    div()
-                        .h(px(13.0))
-                        .text_size(px(10.0))
-                        .text_color(rgb(t::MUTED))
-                        .child(view.typing_line().unwrap_or_default()),
                 ),
         )
         .into_any_element()

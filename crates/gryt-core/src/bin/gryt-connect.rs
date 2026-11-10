@@ -441,6 +441,10 @@ async fn main() {
             println!("profile  {toast}");
             true
         }
+        Event::ThreadSummary { kind, .. } => {
+            println!("thread   summary {kind}");
+            true
+        }
         Event::Closed => false,
         Event::MergeUser { from, to } => {
             println!("merged   {from} into {to}");

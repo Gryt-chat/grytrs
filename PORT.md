@@ -2580,9 +2580,27 @@ which made everything look 8px out.
 Still open from that pass:
 
 - [ ] The voice channel row has none of Gryt's badges after its name.
-- [ ] A message with a thread doesn't say how many replies it has.
-- [ ] Row text sits 2px low because it has no 20px line height.
-- [ ] The composer sits 18px higher than Gryt's.
+- [x] A message with a thread says how many replies it has. `useThreads`'
+  summaries are in Core as `thread_summaries.rs`, filled from each
+  `chat:history` page and merged from `thread:created`, `thread:updated` and
+  `thread:deleted` the way Gryt spreads them.
+- [x] The composer sits within 2px of Gryt's. The typing line was a 13px
+  strip under it all the time. It's above the composer now, only while
+  someone types, as `TypingIndicator` has it, with the first typer's avatar
+  and their `#2`.
+- [x] A join line's text is `--gryt-neutral-11`, as Gryt's is. Markdown in a
+  system row came out at full brightness.
+- [ ] Text sits 2px low at 14px and 3px at 18px, everywhere. GPUI takes the
+  baseline from DirectWrite's line metrics, which come to about 0.145em lower
+  than Chrome's for this font. The font's licence allows no alteration, so
+  the files can't be patched to agree. Buttons now carry Tailwind's line
+  heights, 16, 20 and 24.
+- [ ] A self-mention pill has square corners. GPUI draws a text highlight's
+  background as a plain rectangle, where Gryt's has an 8px radius.
+- [ ] Rows in the message list sit about 10px lower than Gryt's above the
+  last one.
+- [ ] The hover toolbar shows wherever the real pointer is over the port's
+  window, so a capture can carry it.
 
 ## How to work on it
 
