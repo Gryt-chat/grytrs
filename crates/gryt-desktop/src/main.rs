@@ -296,6 +296,15 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
     }
 }
 
+/// `server_voice_disconnect` raised on this server, for `tick_hang_ups` to finish.
+fn hang_up(st: &mut Shared, reason: &str) {
+    st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
+    // Kicks come with `voice:channel:joined` false behind them, often in one frame.
+    let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
+    st.hung_up = Some(had_call);
+    st.status = format!("out of voice: {reason}");
+}
+
 /// A REST answer is the thing itself, so the list is patched in place
 /// rather than asked for again. A failed call toasts and changes nothing.
 fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::Value>) {
@@ -856,6 +865,10 @@ pub struct Shared {
     pub in_voice: Option<String>,
     /// `server_voice_disconnect`, for the frame tick to act on: true when this server had the call.
     pub hung_up: Option<bool>,
+    /// `server_force_remove`: a kick or ban takes the server out of the rail on the next frame.
+    pub force_remove: bool,
+    /// Removed from the rail, so the session stops instead of reconnecting.
+    pub closing: bool,
     pub muted: bool,
     pub deafened: bool,
     /// Bumped only when a live message is appended, never when history
@@ -2913,6 +2926,7 @@ impl Client {
         }
         self.tick_alone();
         self.tick_hang_ups();
+        self.tick_removals();
         self.tick_voice_life();
         {
             // `useCallBubbles`' timers, off the frame clock rather than one
@@ -3486,6 +3500,64 @@ impl Client {
                         st.revision += 1;
                     }
                 }
+            }
+        }
+    }
+
+    fn tick_removals(&mut self) {
+        let gone: Vec<String> = self
+            .servers
+            .iter()
+            .filter(|s| std::mem::take(&mut s.shared.lock().expect("ui state").force_remove))
+            .map(|s| s.host.clone())
+            .collect();
+        if !gone.is_empty() {
+            self.remove_servers(&gone);
+        }
+    }
+
+    /// `removeServers` in `useServerManagement`, where `server_force_remove` lands.
+    fn remove_servers(&mut self, hosts: &[String]) {
+        let viewing = self.servers.get(self.active).map(|s| s.host.clone());
+        let mut call_gone = None;
+        for host in hosts {
+            let Some(ix) = self.servers.iter().position(|s| &s.host == host) else { continue };
+            let server = self.servers.remove(ix);
+            {
+                let mut st = server.shared.lock().expect("ui state");
+                st.closing = true;
+                if st.in_voice.is_some() {
+                    call_gone = Some((st.voice_state, host.clone()));
+                }
+                // Wakes a session that gave up, so it sees `closing` and ends.
+                if let Some(nudge) = st.retry_now.clone() {
+                    nudge.notify_one();
+                }
+            }
+            let _ = server.commands.send(Command::Close);
+            dm_feeds::store().forget_host(host);
+            friends::store().forget_host(host);
+            signed_out_store(|stored| gryt_core::signed_out::clear_signed_out(stored, host));
+        }
+        if self.servers.is_empty() {
+            // Gryt's screen for no server at all isn't ported; an empty state stands in.
+            let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), ..Default::default() }));
+            let (tx, _) = unbounded_channel();
+            self.active = 0;
+            self.shared = shared.clone();
+            self.commands = tx.clone();
+            let mut target = self.target.lock().expect("active target");
+            target.shared = shared;
+            target.commands = tx;
+        } else {
+            let next = viewing.and_then(|v| self.servers.iter().position(|s| s.host == v)).unwrap_or(0);
+            self.switch_to(next);
+        }
+        if let Some((state, host)) = call_gone {
+            let viewing = self.servers.get(self.active).map(|s| s.host.clone());
+            if gryt_core::voice_lifecycle::should_end_on_server_gone(state, Some(&host), viewing.as_deref(), false) {
+                self.routed = false;
+                self.engine.send("stop");
             }
         }
     }
@@ -9717,6 +9789,9 @@ fn spawn_session(
             let mut backoff = 1u64;
             let mut misses = 0u32;
             loop {
+            if shared.lock().expect("ui state").closing {
+                return;
+            }
             let came_up = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
             let mut session = Session::new(identity, &nickname, &host);
@@ -10637,12 +10712,28 @@ fn spawn_session(
                             if let Some(text) = toast {
                                 toasts::push(&mut st, toasts::line("voice-dropped", text, toasts::Tone::Bad, now_ms()));
                             }
-                            st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
-                            // Kicks come with `voice:channel:joined` false behind them, often in one frame.
-                            let had_call = st.in_voice.take().is_some() || st.hung_up == Some(true);
-                            st.hung_up = Some(had_call);
-                            st.status = format!("out of voice: {reason}");
+                            hang_up(&mut st, reason);
                         }
+                        Event::Kicked { reason, ban } => {
+                            st.token = String::new();
+                            st.file_access = s.file_access().clone();
+                            let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+                            let text = match reason {
+                                Some(reason) => format!("{name}: {reason}"),
+                                None => format!("You were removed from {name}."),
+                            };
+                            toasts::push(&mut st, toasts::line("server-kicked", &text, toasts::Tone::Bad, now_ms()));
+                            hang_up(&mut st, if ban { "banned_from_server" } else { "kicked_from_server" });
+                            st.force_remove = true;
+                        }
+                        Event::SessionReplaced(text) => {
+                            st.token = String::new();
+                            let mut toast = toasts::line("session-replaced", &text, toasts::Tone::Plain, now_ms());
+                            toast.until = now_ms() + 8_000;
+                            toasts::push(&mut st, toast);
+                            hang_up(&mut st, "session_replaced");
+                        }
+                        Event::Closed => return false,
                         // Ahead of the three events that actually drop this
                         // device, so the modal is up before the status line
                         // says the server ended it.
