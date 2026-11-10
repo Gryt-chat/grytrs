@@ -53,6 +53,20 @@ fn checks(draft: &GrytTheme, a: Appearance, want: &Value, label: &str) {
     assert_eq!(count_failures(&list) as u64, want["failures"].as_u64().unwrap());
 }
 
+/// Keys sorted at every level. `Value`'s own order is sorted only while serde_json's
+/// `preserve_order` is off, and GPUI turns it on when the desktop is built alongside.
+fn sorted(v: Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut entries: Vec<(String, Value)> = m.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
 #[test]
 fn editor_matches_gryt() {
     let mut counts = [0; 3];
@@ -74,7 +88,7 @@ fn editor_matches_gryt() {
                 let json = if f["seed"].is_u64() {
                     theme_json(&draft)
                 } else {
-                    serde_json::to_string_pretty(&serde_json::from_str::<Value>(&theme_json(&draft)).unwrap()).unwrap()
+                    serde_json::to_string_pretty(&sorted(serde_json::from_str::<Value>(&theme_json(&draft)).unwrap())).unwrap()
                 };
                 assert_eq!(sha(&json), f["jsonSha"].as_str().unwrap(), "json {label}");
                 assert_eq!(sha(&theme_code(&draft)), f["codeSha"].as_str().unwrap(), "code {label}");
