@@ -53,6 +53,7 @@ pub mod group_face;
 pub mod held_presence;
 pub mod friend_button;
 pub mod friend_list;
+pub mod gallery;
 pub mod forum_tags;
 pub mod game_detect;
 pub mod hidden;
