@@ -2581,6 +2581,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       slider already uses. All of it matches Gryt's own code in
       `tests/sound_fixtures.json`, NaN included. The port can't play a sound
       yet, so nothing picks one.
+- [x] `utils/recentReactions.ts`, as `recent_reactions.rs`. It reads and
+      writes the stored string and leaves where it's kept to the caller.
+      Recent sorts by last use and frequent by count, and the later use wins
+      a tie. Both are padded with the six defaults. A record bumps every copy
+      of that reaction, since the older string list can hold one twice. It
+      keeps the 30 most used. All of it matches Gryt's own code in
+      `tests/reactions_fixtures.json`, broken storage and the older list
+      included. The reaction bar still shows the four defaults, because
+      nothing in the desktop records a use yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
