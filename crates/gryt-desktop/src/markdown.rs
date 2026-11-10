@@ -25,6 +25,8 @@ pub enum Kind {
     Code,
     /// `<hr />`.
     Rule,
+    /// `![alt](src)` on the message's own server. `line.text` is the address.
+    Image,
     /// A GFM table, in `Block::cells`, header row first.
     Table,
 }
@@ -90,11 +92,13 @@ pub struct Ctx<'a> {
     /// Which blurred words have been clicked open, by their order in the
     /// message.
     pub revealed: &'a [usize],
+    /// `getServerHttpBase` for the server the message came from, which images are checked against.
+    pub server_base: &'a str,
 }
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[] }
+        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "" }
     }
 }
 
@@ -258,6 +262,8 @@ struct Out {
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<(Range<usize>, String)>,
     faces: Vec<(Range<usize>, &'static str)>,
+    /// Pictures on the message's own server, drawn under the line.
+    images: Vec<String>,
 }
 
 impl Out {
@@ -373,6 +379,29 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
         if matched {
             continue;
         }
+        // ![alt](src), as `MarkdownRenderer`'s `img` decides it.
+        if let Some(after) = rest.strip_prefix("![") {
+            if let Some((alt, tail)) = after.split_once("](") {
+                if let Some(end) = tail.find(')') {
+                    flush!();
+                    let src = tail[..end].trim();
+                    use gryt_core::md_image::{is_emoji_alt, is_local};
+                    let local = !src.is_empty() && is_local(src, ctx.server_base);
+                    if is_emoji_alt(alt) {
+                        // The port draws no picture inside a line, so an emoji reads as its name,
+                        // which is what Gryt shows for one that may not load.
+                        out.push(alt, marks, None);
+                    } else if src.is_empty() {
+                    } else if !local {
+                        out.push(if alt.is_empty() { src } else { alt }, Marks { link: true, ..marks }, Some(src));
+                    } else {
+                        out.images.push(src.to_string());
+                    }
+                    rest = &tail[end + 1..];
+                    continue;
+                }
+            }
+        }
         // [label](target)
         if let Some(after) = rest.strip_prefix('[') {
             if let Some(close) = after.find("](") {
@@ -435,32 +464,39 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     // number when the first one is revealed.
     let mut blurs = 0usize;
     let mut styled = |body: &str, blurs: &mut usize| {
-        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new() };
+        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
-        Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces }
+        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces }, o.images)
     };
+    let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new() };
     use gryt_core::md_blocks::{LineKind, Piece};
     for piece in gryt_core::md_blocks::split(text) {
-        let block = match piece {
-            Piece::Code(body) => Block { kind: Kind::Code, line: Line { text: body, ..Default::default() }, cells: Vec::new() },
-            Piece::Rule => Block { kind: Kind::Rule, line: Line::default(), cells: Vec::new() },
-            Piece::Table(rows) => Block {
+        match piece {
+            Piece::Code(body) => out.push(Block { kind: Kind::Code, line: Line { text: body, ..Default::default() }, cells: Vec::new() }),
+            Piece::Rule => out.push(Block { kind: Kind::Rule, line: Line::default(), cells: Vec::new() }),
+            Piece::Table(rows) => out.push(Block {
                 kind: Kind::Table,
                 line: Line::default(),
-                cells: rows.iter().map(|row| row.iter().map(|cell| styled(cell, &mut blurs)).collect()).collect(),
-            },
-            Piece::Line(kind, body) => Block {
-                kind: match kind {
-                    LineKind::Body => Kind::Body,
-                    LineKind::Quote => Kind::Quote,
-                    LineKind::Bullet => Kind::Bullet,
-                    LineKind::Heading(n) => Kind::Heading(n),
-                },
-                line: styled(&body, &mut blurs),
-                cells: Vec::new(),
-            },
-        };
-        out.push(block);
+                cells: rows.iter().map(|row| row.iter().map(|cell| styled(cell, &mut blurs).0).collect()).collect(),
+            }),
+            Piece::Line(kind, body) => {
+                let (line, images) = styled(&body, &mut blurs);
+                // A line that was only a picture leaves nothing to draw above it.
+                if !(images.len() > 0 && line.text.trim().is_empty()) {
+                    out.push(Block {
+                        kind: match kind {
+                            LineKind::Body => Kind::Body,
+                            LineKind::Quote => Kind::Quote,
+                            LineKind::Bullet => Kind::Bullet,
+                            LineKind::Heading(n) => Kind::Heading(n),
+                        },
+                        line,
+                        cells: Vec::new(),
+                    });
+                }
+                out.extend(images.into_iter().map(image));
+            }
+        }
     }
     out
 }
