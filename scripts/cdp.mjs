@@ -87,6 +87,8 @@ switch (verb) {
     break;
   // The page at device pixels. PrintWindow gets nothing from Electron's GPU surface.
   case "shot": {
+    // Electron's window is hidden behind the port, so its animations barely move: end them first.
+    await evaluate(`document.getAnimations().forEach((a) => { try { a.finish(); } catch {} }); new Promise((ok) => setTimeout(ok, 50))`);
     const r = await send("Page.captureScreenshot", { format: "png" });
     const { writeFileSync } = await import("node:fs");
     writeFileSync(arg, Buffer.from(r.result.data, "base64"));

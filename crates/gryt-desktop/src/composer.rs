@@ -90,6 +90,10 @@ pub enum Role {
     Field,
 }
 
+/// The round attach button left of the box, and the gap after it.
+pub const PLUS_SIZE: f32 = 44.0;
+pub const PLUS_GAP: f32 = 10.0;
+
 pub struct Composer {
     role: Role,
     pub focus_handle: FocusHandle,
@@ -1204,7 +1208,8 @@ impl Element for Line {
                         point(bounds.left() + line.x_for_index(selected.start), bounds.top()),
                         point(bounds.left() + line.x_for_index(selected.end), bounds.bottom()),
                     ),
-                    rgba(0x968ff840),
+                    // Gryt styles no `::selection`, so this is Chromium's own highlight, measured on Windows.
+                    rgb(0x05379b),
                 )),
                 None,
             )
@@ -1233,8 +1238,10 @@ impl Element for Line {
             window.paint_quad(selection);
         }
         let line = prepaint.line.take().expect("prepaint shaped a line");
+        // `ui::lift`'s correction, done here because this element paints its own line.
+        let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
         line.paint(
-            bounds.origin,
+            point(bounds.origin.x, bounds.origin.y - lift),
             window.line_height(),
             gpui::TextAlign::Left,
             None,
@@ -1319,7 +1326,7 @@ impl Render for Composer {
         div()
             .flex()
             .items_end()
-            .gap(px(10.0))
+            .gap(px(PLUS_GAP))
             .w_full()
             .when(!live, |d| d.opacity(0.5))
             .child(
@@ -1329,7 +1336,7 @@ impl Render for Composer {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(px(44.0))
+                    .size(px(PLUS_SIZE))
                     .rounded(px(t::RADIUS_FULL))
                     .border_1()
                     .border_color(rgb(t::NEUTRAL_6))
