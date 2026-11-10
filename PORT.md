@@ -2734,6 +2734,11 @@ Still open from that pass:
   1px of Gryt's. The AFK timeout and the connect and disconnect sounds
   between it and Tile layout aren't here yet. The port has no idle
   tracking and no sound playback.
+- [x] About's text takes the lift and lands within 1px of Gryt's. A link
+  in running text on the settings pages is `--gryt-accent-11`, `#c3c1ff`,
+  as Gryt's is. It was the accent. About went from 4.97% different to
+  4.35%. The two show different version numbers, since they're different
+  builds.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.

@@ -514,12 +514,12 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
     page.into_any_element()
 }
 
-/// A link in running text: accent, underlined at rest.
+/// A link in running text: `--gryt-accent-11`, underlined at rest.
 fn text_link(id: &'static str, label: &'static str, url: &'static str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .cursor_pointer()
-        .text_color(rgb(t::ACCENT))
+        .text_color(rgb(t::ACCENT_11))
         .underline()
         .child(label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
@@ -539,22 +539,22 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(20.0)).line_height(px(28.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child("Gryt"))
-                .child(div().font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(concat!("v", env!("CARGO_PKG_VERSION")))),
+                .child(div().text_size(px(20.0)).line_height(px(28.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(ui::lift("Gryt")))
+                .child(div().font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ui::lift(concat!("v", env!("CARGO_PKG_VERSION"))))),
         )
         .child(
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(muted().child(us::COPYRIGHT))
-                .child(muted().child(us::LICENSED_UNDER).child(text_link("about-license", us::LICENSE, us::LICENSE_URL, cx)))
-                .child(
+                .child(ui::lift(muted().child(us::COPYRIGHT)))
+                .child(ui::lift(muted().child(us::LICENSED_UNDER).child(text_link("about-license", us::LICENSE, us::LICENSE_URL, cx))))
+                .child(ui::lift(
                     muted()
                         .child(text_link("about-terms", us::TERMS_OF_USE, us::TERMS_OF_USE_URL, cx))
                         .child("\u{a0}\u{b7}\u{a0}")
                         .child(text_link("about-privacy", us::PRIVACY_POLICY, us::PRIVACY_POLICY_URL, cx)),
-                ),
+                )),
         )
         .child(
             div()
