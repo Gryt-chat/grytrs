@@ -2657,6 +2657,17 @@ Still open from that pass:
   `leading-none` gives them. The picker went from 6.34% different to 4.63%.
   The rail's jump and highlight haven't been driven yet, since the debug
   socket can't click or scroll the picker.
+- [x] The format bar sits where Gryt's does. Its anchor is inside
+  `.chat-editor-wrapper`, which starts after the 44px attach button and its
+  10px gap, 1px in past the border. The port anchored it to the whole
+  composer, 55px to the left and 1px high. The composer's own line now takes
+  the text lift. A selection is Chromium's default highlight, `#05379b` as
+  measured here, since Gryt styles no `::selection`. That colour comes from
+  the system, so it may differ on another machine. With "this" selected, the
+  state went from 5.95% different to 3.44%.
+- [x] `cdp.mjs shot` finishes every running animation before it captures.
+  Electron's window sits behind the port, hidden, so its entrance animations
+  barely move and a capture caught the format bar at 0.93 scale.
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
