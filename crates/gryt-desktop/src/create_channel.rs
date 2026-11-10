@@ -168,8 +168,9 @@ pub fn menu(
             .hover(|d| d.border_color(rgb(t::ACCENT_LIGHT)))
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::TEXT))
-            .child(chosen)
-            .child(icons::icon(icons::CARET_DOWN_FILL, 12.0, t::MUTED))
+            .line_height(px(20.0))
+            .child(ui::lift(chosen))
+            .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
