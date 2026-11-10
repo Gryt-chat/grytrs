@@ -376,7 +376,7 @@ pub fn pane(
                         .child(
                             ui::button("emote-all", Tone::Ghost, Size::XSmall)
                                 .when(busy, |d| d.opacity(0.4))
-                                .child("Select all")
+                                .child(crate::ui::lift("Select all"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, window, cx| {
@@ -390,7 +390,7 @@ pub fn pane(
                         .child(
                             ui::button("emote-none", Tone::Ghost, Size::XSmall)
                                 .when(busy, |d| d.opacity(0.4))
-                                .child("Deselect all")
+                                .child(crate::ui::lift("Deselect all"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, window, cx| {
@@ -445,7 +445,7 @@ pub fn pane(
                         ui::button("emote-clear", Tone::Neutral, Size::XSmall)
                             .when(busy, |d| d.opacity(0.4))
                             .child(icons::icon(icons::X_BOLD, 14.0, t::TEXT))
-                            .child("Clear")
+                            .child(crate::ui::lift("Clear"))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, window, cx| {

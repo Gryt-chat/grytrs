@@ -87,7 +87,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     ui::button("dm-filtered-clear", ui::Tone::Ghost, ui::Size::Small)
                         .flex_none()
                         .self_start()
-                        .child("Clear")
+                        .child(crate::ui::lift("Clear"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {

@@ -165,7 +165,7 @@ fn button(
             .flex_none()
             .gap(px(6.0))
             .child(icons::icon(glyph(step.icon), 14.0, ink))
-            .child(step.label)
+            .child(crate::ui::lift(step.label))
     };
     base.on_mouse_down(
         MouseButton::Left,
@@ -348,7 +348,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("friend-req-accept", ui::Tone::Primary, ui::Size::Medium)
                         .flex_1()
-                        .child(fb::ACCEPT)
+                        .child(crate::ui::lift(fb::ACCEPT))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {
@@ -361,7 +361,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                 .child(
                     ui::button("friend-req-decline", ui::Tone::Neutral, ui::Size::Medium)
                         .flex_1()
-                        .child(fb::DECLINE)
+                        .child(crate::ui::lift(fb::DECLINE))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {

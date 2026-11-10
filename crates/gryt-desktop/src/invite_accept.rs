@@ -209,7 +209,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         Action::SignIn => buttons.child(
             ui::button("invite-sign-in", ui::Tone::Primary, ui::Size::Small)
                 .child(icons::icon(icons::SIGN_IN_FILL, 16.0, t::ON_ACCENT))
-                .child(id::SIGN_IN)
+                .child(crate::ui::lift(id::SIGN_IN))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     this.say_not_ported("Signing in to a Gryt account");
                     cx.notify();
@@ -217,7 +217,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         ),
         Action::Join { label, disabled } => buttons.child(
             ui::button("invite-join", ui::Tone::Primary, ui::Size::Small)
-                .child(label)
+                .child(crate::ui::lift(label))
                 .when(disabled || invite.joining, |b| b.opacity(0.5))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     press_join(this, cx);
@@ -258,7 +258,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 ))
                 .child(
                     ui::button("leave-confirm", if leaving { ui::Tone::Danger } else { ui::Tone::Primary }, ui::Size::Medium)
-                        .child(id::leave_confirm(leaving))
+                        .child(crate::ui::lift(id::leave_confirm(leaving)))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, _, cx| {

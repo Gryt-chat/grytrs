@@ -427,7 +427,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
                         ui::Size::XSmall,
                     )
                     .flex_none()
-                    .child(yes)
+                    .child(crate::ui::lift(yes))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -448,7 +448,7 @@ fn request(r: &Row, line: &str, asking: bool, cx: &mut Context<Client>) -> AnyEl
                         ui::Size::XSmall,
                     )
                     .flex_none()
-                    .child(no)
+                    .child(crate::ui::lift(no))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {

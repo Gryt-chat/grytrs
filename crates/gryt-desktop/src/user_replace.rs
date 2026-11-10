@@ -31,7 +31,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let ready = ur::can_submit(submitting, &view.replace_target, &view.replace_new);
 
     let mut button = ui::button("replace-go", ui::Tone::Primary, ui::Size::Small)
-        .child(ur::button_label(submitting));
+        .child(crate::ui::lift(ur::button_label(submitting)));
     button = if ready {
         button.on_mouse_down(
             MouseButton::Left,
@@ -254,7 +254,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let submitting = ur::still_submitting(view.replace_since, crate::now_ms());
 
     let mut yes = ui::button("replace-confirm-yes", ui::Tone::Danger, ui::Size::Small)
-        .child(ur::CONFIRM_LABEL);
+        .child(crate::ui::lift(ur::CONFIRM_LABEL));
     yes = if submitting {
         yes.opacity(0.5)
     } else {
@@ -302,7 +302,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .gap_3()
                 .child(
                     ui::button("replace-confirm-no", ui::Tone::Neutral, ui::Size::Small)
-                        .child("Cancel")
+                        .child(crate::ui::lift("Cancel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {

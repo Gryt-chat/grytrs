@@ -236,12 +236,12 @@ fn line_element(
                 .map(|(r, f)| (r.clone(), gpui::SharedString::from(face(f)))),
         );
     if line.links.is_empty() {
-        text.into_any_element()
+        crate::ui::lift(text).into_any_element()
     } else {
         let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
         let actions = actions.clone();
         let message = message.to_string();
-        InteractiveText::new(("link", id), text)
+        crate::ui::lift(InteractiveText::new(("link", id), text)
             .on_click(
                 line.links.iter().map(|(r, _)| r.clone()).collect(),
                 move |hit, window, cx| {
@@ -271,7 +271,7 @@ fn line_element(
                     }
                     cx.open_url(url);
                 },
-            )
+            ))
             .into_any_element()
     }
 }
@@ -2521,7 +2521,7 @@ fn date_separator(label: &str) -> AnyElement {
                 .font_family(t::FONT_BODY_MEDIUM)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::MUTED))
-                .child(label.to_string()),
+                .child(crate::ui::lift(label.to_string())),
         )
         .child(rule())
         .into_any_element()
@@ -2615,7 +2615,7 @@ fn row_inner(
                     .text_size(px(crate::display::chat_font()))
                     .line_height(gpui::relative(1.5))
                     .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
-                    .child(line.to_string())
+                    .child(crate::ui::lift(line.to_string()))
                     .into_any_element()
             })
             .collect()
@@ -2786,11 +2786,11 @@ fn row_inner(
                         } else {
                             t::NEUTRAL_12
                         })))
-                        .child(if system {
+                        .child(crate::ui::lift(if system {
                             "system".to_string()
                         } else {
                             m.who().to_string()
-                        }),
+                        })),
                 )
                 .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
                 .children(m.sender_is_bot.then(bot_tag))
@@ -2800,14 +2800,14 @@ fn row_inner(
                         .text_size(px(12.0))
                         .line_height(px(18.0))
                         .text_color(rgb(t::NEUTRAL_11))
-                        .child(clock(&m)),
+                        .child(crate::ui::lift(clock(&m))),
                 )
                 .children(edited.then(|| {
                     div()
                         .text_size(px(10.0))
                         .line_height(gpui::relative(1.5))
                         .text_color(rgb(t::NEUTRAL_8))
-                        .child("(edited)")
+                        .child(crate::ui::lift("(edited)"))
                 }))
         });
     // `MessageContent`: the hover box wraps the content only, not the avatar
@@ -3212,7 +3212,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_size(px(t::TEXT_LG))
                 .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
-                .child(title),
+                .child(crate::ui::lift(title)),
         )
         // `ChannelDescription`, which takes the room the title used to.
         .children(crate::create_channel::beside_the_name(&description))

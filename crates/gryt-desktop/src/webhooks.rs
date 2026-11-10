@@ -24,7 +24,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let mut create = ui::button("webhook-create", ui::Tone::Primary, ui::Size::Small)
         .child(icons::icon(icons::PLUS_REGULAR, 16.0, t::ON_ACCENT))
-        .child(wh::CREATE);
+        .child(crate::ui::lift(wh::CREATE));
     if can_create {
         create = create.on_mouse_down(
             MouseButton::Left,

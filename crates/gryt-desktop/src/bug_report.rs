@@ -235,7 +235,7 @@ fn body(
                         .gap_3()
                         .child(
                             ui::button("bug-report-cancel", ui::Tone::Neutral, ui::Size::Small)
-                                .child("Cancel")
+                                .child(crate::ui::lift("Cancel"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, window, cx| {
@@ -272,7 +272,7 @@ fn sent(popup: gpui::Div, kind: br::Kind, cx: &mut Context<Client>) -> gpui::Div
         .child(
             div().mt_6().flex().justify_end().child(
                 ui::button("bug-report-done", ui::Tone::Primary, ui::Size::Small)
-                    .child("Done")
+                    .child(crate::ui::lift("Done"))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {

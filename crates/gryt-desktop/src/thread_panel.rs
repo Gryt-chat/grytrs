@@ -131,7 +131,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
             .flex_none()
             .whitespace_nowrap()
             .child(icons::icon(icons::CHECK_BOLD, 14.0, t::ON_ACCENT))
-            .child("Mark solved")
+            .child(crate::ui::lift("Mark solved"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -143,7 +143,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
         ui::button("thread-reopen", Tone::Neutral, Size::XSmall)
             .flex_none()
             .whitespace_nowrap()
-            .child("Reopen")
+            .child(crate::ui::lift("Reopen"))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
@@ -345,7 +345,7 @@ pub fn panel(
                         .child(said)
                         .child(
                             ui::button("thread-retry", Tone::Neutral, Size::XSmall)
-                                .child("Try again")
+                                .child(crate::ui::lift("Try again"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {

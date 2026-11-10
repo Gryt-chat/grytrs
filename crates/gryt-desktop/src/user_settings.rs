@@ -400,7 +400,7 @@ fn link_button(id: &'static str, tone: ui::Tone, icon: Option<&'static str>, lab
     let ink = if tone == ui::Tone::Primary { t::ON_ACCENT } else { t::TEXT };
     ui::button(id, tone, ui::Size::Small)
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))
-        .child(label)
+        .child(crate::ui::lift(label))
         .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 14.0, ink))
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(url)))
 }

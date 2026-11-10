@@ -553,7 +553,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .child(
                     ui::button("dm-info-edit-group", ui::Tone::Neutral, ui::Size::Small)
                         .flex_none()
-                        .child(info::EDIT_GROUP_LABEL)
+                        .child(crate::ui::lift(info::EDIT_GROUP_LABEL))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener({

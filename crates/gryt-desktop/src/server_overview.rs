@@ -337,7 +337,7 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                                 .flex_none()
                                 .gap_1()
                                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::DANGER))
-                                .child("Clear")
+                                .child(crate::ui::lift("Clear"))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {

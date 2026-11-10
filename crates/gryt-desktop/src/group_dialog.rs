@@ -130,7 +130,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 ui::button("group-leave", ui::Tone::Danger, ui::Size::Medium)
                     .flex_none()
-                    .child(gd::LEAVE)
+                    .child(crate::ui::lift(gd::LEAVE))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -142,7 +142,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 ui::button("group-done", ui::Tone::Primary, ui::Size::Medium)
                     .flex_none()
-                    .child(gd::DONE)
+                    .child(crate::ui::lift(gd::DONE))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, cx| {
@@ -212,7 +212,7 @@ fn face_fields(
                         .child(
                             ui::button("group-pic", ui::Tone::Ghost, ui::Size::Small)
                                 .flex_none()
-                                .child(gd::CHOOSE_PICTURE)
+                                .child(crate::ui::lift(gd::CHOOSE_PICTURE))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
@@ -226,7 +226,7 @@ fn face_fields(
                         .children(has_icon.then(|| {
                             ui::button("group-egg", ui::Tone::Ghost, ui::Size::Small)
                                 .flex_none()
-                                .child(gd::USE_THE_EGG)
+                                .child(crate::ui::lift(gd::USE_THE_EGG))
                         })),
                 )
                 .child(

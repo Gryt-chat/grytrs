@@ -436,7 +436,7 @@ pub fn dialog(
                 .mt_1()
                 .child(
                     ui::button("create-cancel", Tone::Neutral, Size::Small)
-                        .child("Cancel")
+                        .child(crate::ui::lift("Cancel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
@@ -448,7 +448,7 @@ pub fn dialog(
                 .child(
                     ui::button("create-go", Tone::Primary, Size::Small)
                         .when(!can_create, |d| d.opacity(0.4))
-                        .child("Create channel")
+                        .child(crate::ui::lift("Create channel"))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
