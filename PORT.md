@@ -2549,8 +2549,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       newest 299. It matches Gryt's own module for 60 runs of starts, samples
       and ends in `tests/call_timeline_fixtures.jsonl`, three of them past
       the cap. The clock is passed in. Gryt reads `Date.now` itself.
-- [ ] The port's bug report doesn't carry a call timeline yet. Its engine
-      reports a round trip per member, but nothing samples it once a second.
+- [x] The port's bug report carries the call timeline now, through
+      `call_stats.rs`, which is `CallStatsRecorder`. Joining a call starts
+      it and leaving ends it. Every second between gets a line with the
+      voice server's socket ping and the engine's round trip, averaged over
+      the members. The port now pings the voice server every second during
+      a call to get that.
+      The engine reports no jitter, buffer, loss or bitrate, so those read
+      `?`. GPUI can't tell a hidden window from one behind others, so
+      `visible` is always set, and only `focused` is real. Ticking "include
+      logs" captures the lines. The port keeps no console tail, so they're
+      all it holds. Checked in a call on the dev server: six lines a second
+      apart, then "call ended after 6s", all in the report's logs.
 - [x] `messageSearch.ts`' snippet marks and filter token, as
       `message_search.rs`. `snippetParts` splits a search hit on the
       server's `\u{2}`…`\u{3}` marks. A start with no end after it now reads
