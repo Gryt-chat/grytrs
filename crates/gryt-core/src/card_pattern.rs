@@ -82,6 +82,47 @@ pub fn svg_url(svg: &str) -> String {
     out
 }
 
+/// The SVG back out of `svg_url`'s `url(...)`.
+pub fn svg_from_url(url: &str) -> Option<String> {
+    let encoded = url.strip_prefix("url(\"data:image/svg+xml,")?.strip_suffix("\")")?;
+    let bytes = encoded.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The banner's pattern as one picture `w` by `h` CSS pixels, drawn at `scale` device pixels
+/// each. A pattern's SVG has no size, so a CSS background stretches it over the whole box, and
+/// it's nested at 100% here to do the same. `fade` is a card coloured whole's `data-fade`,
+/// whose `--fade` mask goes in as an SVG mask.
+pub fn banner_svg(svg: &str, w: f64, h: f64, scale: f64, fade: Option<&str>) -> String {
+    let stops: &[(&str, &str)] = match fade {
+        None | Some("none") => &[],
+        Some("full") => &[("0", "0.9"), ("0.55", "0.45"), ("1", "0")],
+        Some(_) => &[("0.45", "1"), ("1", "0")],
+    };
+    let open = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' viewBox='0 0 {} {}'>", n(w * scale), n(h * scale), n(w), n(h));
+    if stops.is_empty() {
+        return format!("{open}{svg}</svg>");
+    }
+    let stops: String = stops.iter().map(|(at, a)| format!("<stop offset='{at}' stop-color='white' stop-opacity='{a}'/>")).collect();
+    format!(
+        "{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient>\
+         <mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs>\
+         <g mask='url(#gryt-fade-mask)'>{svg}</g></svg>"
+    )
+}
+
 fn fade_defs(fade: &str) -> String {
     if fade == "none" {
         return String::new();
@@ -288,5 +329,24 @@ pub fn pattern_layers(id: &str, d: &Draw, owl: &str, accent: &str, surface: &str
         "gryt-faces" | "my-owl" | "icon" | "emoji" => Layers { base: None, image: d.mark.map(|m| svg_url(&strew(m, d))) },
         "none" => Layers::default(),
         tile_id => Layers { base: None, image: d.tile.filter(|t| t.id == tile_id).map(|t| svg_url(&tile_svg(t, d))) },
+    }
+}
+
+#[cfg(test)]
+mod sized_tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_comes_back_out_of_its_url_and_takes_a_size() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg'><rect width='100%' fill='#ff00aa' opacity='0.5'/></svg>";
+        assert_eq!(svg_from_url(&svg_url(svg)).as_deref(), Some(svg));
+        assert_eq!(svg_from_url("linear-gradient(red, blue)"), None);
+        let plain = banner_svg(svg, 318.0, 164.0, 2.0, None);
+        assert!(plain.starts_with("<svg xmlns='http://www.w3.org/2000/svg' width='636' height='328' viewBox='0 0 318 164'><svg xmlns"));
+        assert_eq!(plain, banner_svg(svg, 318.0, 164.0, 2.0, Some("none")));
+        let bottom = banner_svg(svg, 318.0, 164.0, 2.0, Some("bottom"));
+        assert!(bottom.contains("<stop offset='0.45' stop-color='white' stop-opacity='1'/><stop offset='1' stop-color='white' stop-opacity='0'/>"));
+        assert!(bottom.contains(&format!("<g mask='url(#gryt-fade-mask)'>{svg}</g>")));
+        assert!(banner_svg(svg, 318.0, 164.0, 1.0, Some("full")).contains("offset='0.55' stop-color='white' stop-opacity='0.45'"));
     }
 }
