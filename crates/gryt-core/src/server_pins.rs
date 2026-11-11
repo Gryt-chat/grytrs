@@ -253,6 +253,12 @@ impl Pins {
         }
     }
 
+    /// `duplicatesOf`: the other rail entries whose pins name the same server, in rail order.
+    pub fn duplicates_of(&self, ordered_hosts: &[String], host: &str) -> Vec<String> {
+        let Some(id) = self.origin_key_id(host) else { return Vec::new() };
+        ordered_hosts.iter().filter(|h| h.as_str() != host && self.origin_key_id(h).as_deref() == Some(id.as_str())).cloned().collect()
+    }
+
     /// The page's order: the server seen most recently first.
     pub fn pins_by_last_seen(&self) -> Vec<&ServerPin> {
         let mut v: Vec<&ServerPin> = self.pins.values().collect();
@@ -630,6 +636,21 @@ mod tests {
 
     fn blocked(host: &str, expected: &str) -> BlockedServer {
         BlockedServer { host: host.into(), key_id: Some("new".into()), expected_key_id: expected.into(), blocked_at: 5, reason: BlockReason::KeyMismatch }
+    }
+
+    #[test]
+    fn duplicates_are_the_other_hosts_on_the_same_origin_key() {
+        let mut p = Pins::default();
+        p.save_pin("k1", json!({}), "a", None, 1);
+        p.save_pin("k1", json!({}), "c", None, 2);
+        p.save_pin("k2", json!({}), "b", None, 3);
+        // A rotated key keeps its origin, so the old address and the new one still group.
+        p.replace_pin("k1", "k3", json!({}), "d", 4);
+        p.host_index.insert("a".into(), "k3".into());
+        let order: Vec<String> = ["d", "b", "a", "c", "e"].map(String::from).to_vec();
+        assert_eq!(p.duplicates_of(&order, "a"), ["d", "c"]);
+        assert!(p.duplicates_of(&order, "b").is_empty());
+        assert!(p.duplicates_of(&order, "e").is_empty());
     }
 
     #[test]
