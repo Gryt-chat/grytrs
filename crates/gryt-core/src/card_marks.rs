@@ -1,7 +1,8 @@
 //! `@gryt/ui`'s `memberCard/marks.ts` and `grytMark.ts`: the marks a scatter
 //! pattern strews. An image emoji needs a fetch, so it isn't here.
 
-use crate::card_pattern::Mark;
+use crate::card_pattern::{Mark, Tile};
+use crate::card_style::CardStyle;
 use crate::owl;
 use std::sync::OnceLock;
 
@@ -9,6 +10,26 @@ use std::sync::OnceLock;
 pub const DEFAULT_EMOJI: &str = "unicode:✨";
 
 const CIRCLE: &str = "<circle cx='512' cy='512' r='512'/>";
+
+/// `usePatternAssets`: the tile or mark a card's pattern draws with. An icon needs Gryt's
+/// icon set and a server emoji its picture, so those two draw the default emoji or nothing.
+pub fn pattern_assets(style: &CardStyle, nickname: &str, worn: Option<&str>) -> (Option<&'static Tile>, Option<Mark>) {
+    let id = crate::card_style::pattern_id(&serde_json::json!(style.pattern));
+    if let Some(tile) = crate::card_pattern::tile(&id) {
+        return (Some(tile), None);
+    }
+    let fallback = || unicode_emoji_mark(&DEFAULT_EMOJI["unicode:".len()..]);
+    let mark = match id.as_str() {
+        "gryt-faces" => Some(Mark { mono: false, ..gryt_mark().clone() }),
+        "my-owl" => owl_mark(nickname, worn),
+        "emoji" => Some(match style.p_emoji.as_deref().unwrap_or(DEFAULT_EMOJI).strip_prefix("unicode:") {
+            Some(text) => unicode_emoji_mark(text),
+            None => fallback(),
+        }),
+        _ => None,
+    };
+    (None, mark)
+}
 
 /// The owl head off gryt.chat's logo, for `gryt-faces`. From Gryt's `GRYT_MARK`.
 pub fn gryt_mark() -> &'static Mark {
@@ -48,5 +69,31 @@ pub fn unicode_emoji_mark(emoji: &str) -> Mark {
         clip: None,
         mono: false,
         tint: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(pattern: &str, emoji: Option<&str>) -> CardStyle {
+        CardStyle { pattern: pattern.into(), p_emoji: emoji.map(Into::into), ..CardStyle::default() }
+    }
+
+    #[test]
+    fn each_pattern_draws_with_what_use_pattern_assets_loads() {
+        let (tile, mark) = pattern_assets(&with("waves-1", None), "Echo", None);
+        assert_eq!(tile.map(|t| t.id.as_str()), Some("waves-1"));
+        assert!(mark.is_none());
+        assert!(!pattern_assets(&with("gryt-faces", None), "Echo", None).1.unwrap().mono);
+        assert!(pattern_assets(&with("my-owl", None), "Echo", None).1.unwrap().body.contains("<"));
+        let picked = pattern_assets(&with("emoji", Some("unicode:🦉")), "Echo", None).1.unwrap();
+        assert_eq!(picked.body, unicode_emoji_mark("🦉").body);
+        let server = pattern_assets(&with("emoji", Some("srv:party")), "Echo", None).1.unwrap();
+        assert_eq!(server.body, unicode_emoji_mark("✨").body, "a server emoji falls back to the default");
+        for none in ["dots", "icon", "none", "gradient", "nonsense"] {
+            let (tile, mark) = pattern_assets(&with(none, None), "Echo", None);
+            assert!(tile.is_none() && mark.is_none(), "{none}");
+        }
     }
 }

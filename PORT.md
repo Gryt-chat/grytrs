@@ -2033,8 +2033,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       member's own owl head and a unicode emoji, the three things a scatter
       pattern strews. They match Gryt's for those 70 codes and 5 emoji. An
       image emoji needs a fetch, so it's left out, as it is in `marks.ts`.
-      Not done: the page, the editor, presets, the banner, and drawing a
-      styled card. The member card doesn't read the style yet.
+      Not done: the page, the editor and presets. The member card draws the
+      style's colours and its pattern.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
@@ -3136,10 +3136,23 @@ Still open from that pass:
 - [x] `Avatar`'s `ring-1` is a box-shadow outside the circle. The port drew a
   1px border inside it, which took a pixel off the picture all round and showed
   as a dark ring on a coloured row. It's an outside ring now, on every avatar.
-- [ ] Still missing from the card: the banner's pattern, the ••• menu and the
-  "Who they are" drawer opening. Sivert #1's picture is AVIF, which the port
-  decodes now, so the card should show the violet circle Gryt does. It hasn't
-  been looked at on the card itself.
+- [ ] Still missing from the card: the ••• menu and the "Who they are" drawer
+  opening. Sivert #1's picture is AVIF, which the port decodes now, so the
+  card should show the violet circle Gryt does. It hasn't been looked at on
+  the card itself. The banner's pattern draws now, apart from three cases
+  listed in the row below.
+- [x] The banner draws the card's pattern. Core's `pattern_assets` is
+  `usePatternAssets`: a tile from the 306, the Gryt faces, the member's own
+  owl, or a unicode emoji. The pattern's SVG has no size of its own, so the
+  port wraps it in one the banner's size, 318 by 164 or 96. It's drawn at the
+  window's scale, since GPUI draws an SVG at one pixel per unit. On a card
+  coloured whole it fades out like Gryt's `--fade` mask, done here as an SVG
+  mask. `gryt-connect --card <json>` sets a card style, as `profile:update`
+  with `cardStyle`. Checked on Echo's card with `waves-1` and `my-owl`. Not
+  compared side by side with Gryt yet. Not done: a pattern that covers the
+  whole card, since its height follows what's on the card. The icon pattern
+  needs Gryt's icon set. A server emoji draws the default ✨, where Gryt
+  fetches the picture.
 - [x] The message menu has Gryt's items and rules now. Quick reactions need
   `add_reactions`. Open thread or Start thread comes after Reply, and Report
   needs `report_messages`, sent as `chat:report` with a toast for either
