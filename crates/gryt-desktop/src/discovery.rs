@@ -24,11 +24,45 @@ struct Browse {
     errors: std::collections::HashMap<String, String>,
 }
 
+/// `lanServerMemory.ts`: the device's seen and dismissed lists, under Gryt's own
+/// keys, so a server already looked at isn't new again after a restart.
+fn memory_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    Some(std::path::PathBuf::from(base).join("gryt-rs").join("lan-servers.json"))
+}
+
+fn read_memory() -> serde_json::Map<String, serde_json::Value> {
+    memory_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+/// `read`: a list of strings, anything else in it dropped.
+fn remembered(key: &str) -> HashSet<String> {
+    read_memory().get(key).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// A full or blocked disk loses the memory, not the pane.
+fn remember_seen(seen: &HashSet<String>) {
+    let mut all = read_memory();
+    let mut keys: Vec<&String> = seen.iter().collect();
+    keys.sort();
+    all.insert("lanServersSeen".into(), serde_json::json!(keys));
+    if let (Some(p), Ok(text)) = (memory_path(), serde_json::to_string(&all)) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, text);
+    }
+}
+
 fn browse() -> &'static Mutex<Browse> {
     static B: OnceLock<Mutex<Browse>> = OnceLock::new();
     B.get_or_init(|| Mutex::new(Browse {
             found: Found::default(),
-            seen: HashSet::new(),
+            seen: remembered("lanServersSeen"),
             new_this_visit: HashSet::new(),
             rescan: false,
             joining: None,
@@ -221,10 +255,16 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
         // Arriving is the look the rail's count is measured against, and a
         // server that turns up while it's open counts as seen too.
         let mut b = browse().lock().expect("browse");
+        let mut grew = false;
         for s in &left {
             if b.seen.insert(ld::key(s)) {
                 b.new_this_visit.insert(ld::key(s));
+                grew = true;
             }
+        }
+        // `rememberLanServersSeen` accumulates: one that drops off the network and comes back isn't new.
+        if grew {
+            remember_seen(&b.seen);
         }
     }
     let fresh = browse().lock().expect("browse").new_this_visit.clone();

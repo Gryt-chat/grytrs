@@ -1892,6 +1892,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
       so a short last row stretches where Gryt's grid keeps the column
       width.
+- [x] `lanServerMemory.ts`: the servers on this network you've already
+      looked at, kept per device in `%APPDATA%/gryt-rs/lan-servers.json`
+      under Gryt's own `lanServersSeen` key. A server seen once isn't New
+      again after a restart, and one that drops off the network and comes
+      back isn't either. Before this, the seen set lived in memory, so
+      every launch counted every server as new. The port has no dismiss
+      button yet, so `lanServersDismissed` is kept as it is and not used.
+      Gryt's move from the old per-user keys has nothing to move here.
+      Checked: opening Discovery saved both dev servers' LAN addresses, and
+      after a relaunch neither card was New.
 
 ## Client — settings (52 components)
 
@@ -2280,6 +2290,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `folderMoveAction` now, for dragging a channel into a folder. 135 rows
       from Gryt's own files match, `normalizeHost` among them. Gryt keeps a
       host dragged twice in the rail order twice, and so does the port.
+      `last_view.rs` is wired in now, as `useRememberView`, through the
+      desktop's `last_view.rs`. At launch the port reads
+      `%APPDATA%/gryt-rs/last-view.json` once and opens that server, its
+      Messages space and the conversation, or Discovery. A server since
+      removed falls through to the top of the rail. After that it writes
+      the view whenever it changes, checked twice a second. An open DM
+      with no messages is saved as none, as Gryt does. Checked: switching
+      to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
+      it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
+      than the top of the rail.
 - [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
       Blocked. The pages front two things the port doesn't have. One is
       Discord's local IPC connection, which Gryt takes over to hear what
@@ -2763,7 +2783,7 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       Streaming Microphone, which is silent. Every headset was unplugged.
       It needs a call with a real microphone and someone on the other end.
 - [ ] Avatars are initials on any real server: `findings/avif-avatars.md`.
-- [ ] Access tokens are refreshed now. The port read `token:refreshed` but
+- [x] Access tokens are refreshed now. The port read `token:refreshed` but
       never sent `token:refresh`, so an expired token was never replaced.
       Each connection has a timer on Gryt's `tokenRefreshSchedule.ts`, in
       Core as `token_refresh.rs`. It fires six minutes before the token's
@@ -2772,7 +2792,12 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       token when there's none. 69 rows from Gryt's own files match, with the
       real `jwt-decode` under `getTokenExpiryTime`. With no token at all
       Gryt sends `server:join` there, and the port leaves that to its own
-      join. Built and tested, not run yet. `token:error` is handled too, as
+      join. Run on the dev servers, whose tokens last 15 minutes. Server B
+      refreshed 7.5 minutes after launch and server A a little later, the
+      per-host offset apart, and each did again on the new token. After the
+      first tokens' expiry a message went out and came back, and neither
+      server dropped. The port logs each refresh as `token    refreshed on
+      <host>` now. `token:error` is handled too, as
       `useSocketEvents` does. The access token goes, and a refresh follows
       when there's a refresh token. For `refresh_token_invalid`,
       `refresh_token_expired`, `membership_required` and `banned` the
