@@ -757,6 +757,13 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "overlay" => {
+            let on = on_off(Some(rest), true);
+            crate::debug_overlay::SHOW_MIC.store(on, std::sync::atomic::Ordering::Relaxed);
+            crate::debug_overlay::SHOW_ADVANCED.store(on, std::sync::atomic::Ordering::Relaxed);
+            crate::wake();
+            json!({"ok": true, "mic": on}).to_string()
+        }
         "fullscreen" => send(Request::Fullscreen(on_off(Some(rest), true))),
         "avatar" => send(Request::Avatar(rest.trim().into())),
         "composer" => send(Request::Composer(rest.trim().into())),

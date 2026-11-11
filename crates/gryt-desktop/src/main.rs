@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod debug_overlay;
 mod avatar_change;
 mod pins_store;
 mod rail_menu;
@@ -10180,6 +10181,7 @@ impl Render for Client {
             .children(linking::approve(&view, &self.approve_code.clone(), cx))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
+            .children(debug_overlay::mic(&view, self))
             .children(toasts::stack(&view, cx))
             // One rung over the toasts, which share this corner: one covered
             // Decline in testing (GRYT-1759).

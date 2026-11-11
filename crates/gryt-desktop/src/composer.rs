@@ -1362,12 +1362,15 @@ impl Element for Line {
             ElementInputHandler::new(bounds, self.composer.clone()),
             cx,
         );
-        if let Some(selection) = prepaint.selection.take() {
-            window.paint_quad(selection);
-        }
         let line = prepaint.line.take().expect("prepaint shaped a line");
         // `ui::lift`'s correction, done here because this element paints its own line.
         let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
+        // A run's background, the pills' tint, is painted apart from its glyphs and under the selection.
+        line.paint_background(point(bounds.origin.x, bounds.origin.y - lift), window.line_height(), gpui::TextAlign::Left, None, window, cx)
+            .expect("painting a shaped line's background");
+        if let Some(selection) = prepaint.selection.take() {
+            window.paint_quad(selection);
+        }
         line.paint(
             point(bounds.origin.x, bounds.origin.y - lift),
             window.line_height(),
