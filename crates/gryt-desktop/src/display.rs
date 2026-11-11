@@ -23,10 +23,18 @@ pub fn emoji_size() -> f32 {
 
 pub fn set_chat_font(px: u32) {
     CHAT_FONT.store(px.clamp(10, 24), Ordering::Relaxed);
+    crate::local_store::save(|t| t.set_chat_font_size(f64::from(px)));
 }
 
 pub fn set_emoji_size(px: u32) {
     EMOJI_SIZE.store(px.clamp(12, 96), Ordering::Relaxed);
+    crate::local_store::save(|t| t.set_emoji_size(f64::from(px)));
+}
+
+/// What was stored, before the first frame. `ThemeSettings` already clamped and rounded them.
+pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
+    CHAT_FONT.store(t.chat_font_size.clamp(10.0, 24.0) as u32, Ordering::Relaxed);
+    EMOJI_SIZE.store(t.emoji_size.clamp(12.0, 96.0) as u32, Ordering::Relaxed);
 }
 
 /// Each track's bounds from the last paint, so a press can be turned into a value.

@@ -2057,7 +2057,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       rems. The slider stops following a drag once the pointer leaves it.
       `is_emoji_only` asks the port's emoji catalogue. Gryt tests
       `\p{Extended_Pictographic}` instead. A glyph the catalogue lacks
-      doesn't count here. Both sizes live in memory. No emoji-only message was on the
+      doesn't count here. Both sizes are stored between runs, in
+      `local-storage.json` under Gryt's `theme.*` keys. No emoji-only message was on the
       dev server to look at.
 - [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`. These pages need `@gryt/theme`,
@@ -2105,7 +2106,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and an emoji size of 500 stays 500 until somebody moves the slider.
       Not done: the pages, and the window itself. Its colours are still the
       constants in `theme.rs`, so picking a theme has nothing to change yet.
-      And the port still stores none of these settings between runs.
+      The two sizes, the message style and its side are stored between
+      runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
@@ -2121,8 +2123,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       everyone else's neutral-4, a step lighter on hover. Your own bubbles
       on the right have no avatar. Checked all three styles on both sides
       on server A.
-      Not done: both choices live in memory. Mini mode's compact row isn't
-      here, since the port has no mini mode.
+      Both choices are stored between runs the same way.
+      Not done: mini mode's compact row isn't here, since the port has no
+      mini mode.
       In a right-aligned message, a poll's question and footer go right with
       it. Its options stay left, since `.poll-option` sets `text-align:
       left`. A link card and an attachment go right, because nothing in
@@ -2942,6 +2945,12 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       one off on server A left it on for server B. They're app-wide now, as
       Gryt has them. Per-person volumes are still per server and not
       stored. Built and tested, not run yet, since that needs a relaunch.
+- [x] The message style, its side and the two Display sizes are stored
+      between runs now. Gryt keeps them in `localStorage`, which belongs to
+      the device. So the port has a second file for them,
+      `local-storage.json`, next to `user-store.json`. They're written
+      through `ThemeSettings`' setters, so the keys and clamps are Gryt's.
+      Built and tested, not run yet, since that needs a relaunch.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.
