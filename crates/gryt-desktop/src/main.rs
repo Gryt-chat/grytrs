@@ -97,6 +97,7 @@ mod away;
 mod call_stats;
 mod last_channels;
 mod last_view;
+mod rail_order;
 mod reactions;
 mod reports;
 mod role_grid;
@@ -1355,6 +1356,7 @@ impl Client {
                         });
                     }
                 }
+                R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Lightbox(id) => {
                     if id.is_empty() {
                         self.close_lightbox();
@@ -3230,6 +3232,37 @@ impl Client {
 
     /// `setShowDiscovery(!showDiscovery)`. Opening starts the browse if it
     /// isn't running, and asks the network again.
+    /// `reorderServers`: `from` takes `to`'s place, as `arrayMove` does, and the
+    /// server on screen stays on screen. The new order is saved.
+    pub fn reorder_servers(&mut self, from: &str, to: &str) {
+        let (Some(a), Some(b)) = (self.servers.iter().position(|s| s.host == from), self.servers.iter().position(|s| s.host == to)) else {
+            return;
+        };
+        if a == b {
+            return;
+        }
+        let showing = self.servers[self.active].host.clone();
+        let moved = self.servers.remove(a);
+        self.servers.insert(b, moved);
+        self.active = self.servers.iter().position(|s| s.host == showing).unwrap_or(0);
+        rail_order::write(&self.servers.iter().map(|s| s.host.clone()).collect::<Vec<_>>());
+    }
+
+    /// `orderServerHosts` at launch: the saved order first, anything new after it in join order.
+    fn apply_server_order(&mut self) {
+        let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+        let order = gryt_core::server_order::order_server_hosts(&hosts, &rail_order::read());
+        let mut left = std::mem::take(&mut self.servers);
+        for host in order {
+            if let Some(i) = left.iter().position(|s| s.host == host) {
+                self.servers.push(left.remove(i));
+            }
+        }
+        self.servers.extend(left);
+        // The top of the rail opens, unless the last view says otherwise.
+        self.switch_to(0);
+    }
+
     /// `useServerSettings`' first focus and `useRememberView`'s restore, once at launch.
     /// A server since removed falls through to the top of the rail.
     fn restore_last_view(&mut self) {
@@ -8615,6 +8648,7 @@ fn start_away(cx: &mut Context<Client>) {
 fn start_last_view(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
         let _ = this.update(cx, |client, cx| {
+            client.apply_server_order();
             client.restore_last_view();
             cx.notify();
         });
@@ -9263,6 +9297,7 @@ fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElem
 /// What the rail needs from one server, read once a frame so no lock is held
 /// while the tree is built.
 pub struct RailItem {
+    pub host: String,
     pub name: String,
     pub unread: usize,
     pub mentions: usize,
@@ -9431,6 +9466,19 @@ fn server_rail(
                                         cx.notify();
                                     }),
                                 )
+                                // `Reorder.Group` on the rail: drag a server onto another to put it there.
+                                .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
+                                    let image = crate::owls::for_server(&item.name);
+                                    move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone() })
+                                })
+                                .drag_over::<rail_order::RailDrag>(|style, _, _, _| style.opacity(0.6))
+                                .on_drop(cx.listener({
+                                    let to = item.host.clone();
+                                    move |this, drag: &rail_order::RailDrag, _, cx| {
+                                        this.reorder_servers(&drag.host, &to);
+                                        cx.notify();
+                                    }
+                                }))
                         })),
                 )
                 .child(
@@ -9646,6 +9694,7 @@ impl Render for Client {
             .map(|s| {
                 let st = s.shared.lock().expect("ui state");
                 RailItem {
+                    host: s.host.clone(),
                     name: if st.server.is_empty() { s.host.clone() } else { st.server.clone() },
                     // Muted conversations stay out of the rail (GRYT-1465).
                     unread: notify_prefs::visible_sum(&st, &st.unread),

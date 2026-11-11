@@ -2286,7 +2286,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Not done: the pages. The update check compares versions with the
       `semver` package, so it waits on a decision about porting that.
       Running a plugin needs a JavaScript engine the port doesn't have.
-- [ ] Settings helpers with no page of their own, in Core and not wired in
+- [x] Settings helpers with no page of their own, in Core and not wired in
       yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
       `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
       add up to. `last_view.rs` is `lastView.ts`, the page to open at
@@ -2296,8 +2296,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       host dragged twice in the rail order twice, and so does the port.
       Where each stands now: `voice_preset.rs` feeds the audio page's
       preset. `hosted_servers.rs` is for an embedded server, which the port
-      doesn't run. `server_order.rs` waits on dragging in the rail, which
-      the port doesn't have yet, so that's what keeps this row open.
+      doesn't run. `server_order.rs` is in, with dragging in the rail as
+      Gryt's `Reorder.Group` has it. Drop a server on another and it takes
+      that place, and the server on screen stays on screen. The order is
+      saved in `%APPDATA%/gryt-rs/server-order.json` and put back at launch,
+      with any server not in it after. Checked with the debug socket's
+      `railorder`, which calls the same drop: Bokhylla moved above server A,
+      the saved order said so, and a relaunch opened Bokhylla at the top.
+      A real mouse drag hasn't been tried, since the port isn't driven by
+      the mouse here.
       `last_view.rs` is wired in now, as `useRememberView`, through the
       desktop's `last_view.rs`. At launch the port reads
       `%APPDATA%/gryt-rs/last-view.json` once and opens that server, its
