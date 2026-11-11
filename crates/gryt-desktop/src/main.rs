@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod user_store_file;
 mod debug_overlay;
 mod avatar_change;
 mod pins_store;
@@ -8019,6 +8020,7 @@ impl Client {
     fn apply_audio(&mut self) {
         self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
         self.engine.send(&effects_line(&self.effects));
+        user_store_file::save_audio(&self.audio);
     }
 
     fn set_output(&mut self, gain: f32) {
@@ -11850,8 +11852,8 @@ fn main() {
                     poll_options,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
-                    effects: default_effects(),
-                    audio: gryt_core::voice_effects::DEFAULTS,
+                    effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), false)),
+                    audio: user_store_file::audio(),
                     rnnoise: true,
                     esports_mode: false,
                     push_to_talk: false,
