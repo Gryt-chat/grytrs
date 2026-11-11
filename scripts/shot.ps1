@@ -23,6 +23,7 @@ using System;
 using System.Runtime.InteropServices;
 public class Win {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
@@ -31,6 +32,10 @@ public class Win {
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
 }
 "@
+
+# Without this, on a scaled monitor the rects come back shrunk while PrintWindow
+# draws at full size, and the crop keeps only the top-left of the window.
+[void][Win]::SetProcessDPIAware()
 
 $proc = Get-Process -Name $Process -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -ne 0 } |

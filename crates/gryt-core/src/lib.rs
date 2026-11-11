@@ -23,6 +23,7 @@ pub mod confirm_phrase;
 pub mod connection;
 pub mod contact_filter;
 pub mod contact_prefs;
+pub mod debug_overlay;
 pub mod desktop_away;
 pub mod discord_import;
 pub mod discord_package;

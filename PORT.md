@@ -2444,8 +2444,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       list for friend requests lives in memory. Gryt saves it with the
       friend book. A toast belongs to its server here, so a background
       server's toast shows when you open that server.
-- [ ] `debugOverlay`, `networkDebugOverlay`, `microphoneDebugOverlay`,
-      `videoDebugOverlay`, `callStatsRecorder`
+- [x] `debugOverlay` and `microphoneDebugOverlay`, in `debug_overlay.rs`,
+      and the Advanced page that turns it on. The page has Show advanced
+      settings, and under Diagnostics, Show microphone debug overlay. The
+      overlay is Gryt's 320px panel, 20px in from the right, with the green
+      title, the sections and the level bar. It reads the voice engine:
+      your own level, the noise gate and volume, mute and deafen, the
+      call's state, the server ping and the engine's round trip. Gryt's
+      WebRTC numbers have no counterpart, so they're left out. Gryt's panel
+      is `neutral-a3` behind a 12px blur, and GPUI has no backdrop blur, so
+      this one is that tint laid over the background, opaque. It doesn't
+      drag. `networkDebugOverlay` isn't mounted anywhere in Gryt and its
+      numbers are made up, so there's nothing to port. `callStatsRecorder`
+      is `call_stats.rs`. Checked in a screenshot with the debug socket's
+      new `overlay`.
+- [ ] `videoDebugOverlay`, which waits on video. The Advanced page's
+      latency panel, Experimental voice connection, its bitrate slider and
+      Show peer latency aren't here either.
 - [x] `ServerStatusRing`, with the geometry in Core's `server_ring.rs`
       and the drawing in `server_ring` in `main.rs`. It's a 22% dash that
       sweeps round the icon's rounded square every 1.6s, 3px outside it.
@@ -2612,9 +2627,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `hi [@Echo](mention:…)`, and `#Ran` sent `[#channel](channel:random)`.
       Backspace at the pill's end took `@Echo` whole. A stored message with
       two mentions loaded as two pills, and its wire text matched the
-      message byte for byte. Not seen on screen: the window has been opening
-      at a different scale today, and `shot.ps1` captures only its top-left
-      corner.
+      message byte for byte. The composer wasn't painting run backgrounds
+      at all, so the pills had no tint until it called `paint_background`.
+      On screen the tint is 43,44,67, which is accent-a3 over the field's
+      26,29,36.
 - [x] `heldVoicePresence.ts`, as `held_presence.rs`. A member whose socket
       changed, after a server restart or a reconnect, keeps the voice state
       they had until the new socket says where they are or their media
