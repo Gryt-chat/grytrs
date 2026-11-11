@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod avatar_change;
 mod pins_store;
 mod rail_menu;
 mod list_menu;
@@ -582,6 +583,8 @@ pub struct Shared {
     pub permissions_known: bool,
     /// `permission_catalogue`: empty from a server older than it.
     pub catalogue: Vec<String>,
+    /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
+    pub avatar_max_bytes: Option<f64>,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -1366,6 +1369,13 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Avatar(arg) => {
+                    let tab = profile::current_tab();
+                    match arg.as_str() {
+                        "remove" => avatar_change::remove(self, &tab),
+                        path => avatar_change::upload(self, &tab, path.into()),
+                    }
+                }
                 R::Composer(key) => {
                     if let Some(id) = key.strip_prefix("edit ") {
                         self.start_edit(id, window, cx);
@@ -10399,6 +10409,7 @@ fn spawn_session(
                                 st.permissions =
                                     info.permissions.clone().unwrap_or_default();
                                 st.catalogue = info.permission_catalogue.clone();
+                                st.avatar_max_bytes = info.avatar_max_bytes;
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);

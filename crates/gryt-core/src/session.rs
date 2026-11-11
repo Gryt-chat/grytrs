@@ -588,6 +588,11 @@ pub enum Command {
     Close,
     /// `profile:update` with a new name for this server.
     Nickname(String),
+    /// `profile:update` with `avatarWorn`: None clears a designed owl, so a new picture or a
+    /// removal isn't drawn over by the owl left behind.
+    AvatarWorn(Option<String>),
+    /// `avatar:updated`, after a new avatar or a removal.
+    AvatarUpdated,
     /// An event the app hands itself, as if the server had sent it. The dev
     /// fakes use it so the real handler runs; nothing goes out.
     Deliver(Box<Event>),
@@ -955,6 +960,8 @@ impl Session {
             }
             Command::Deliver(event) => Some(Action::Event(*event)),
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
+            Command::AvatarWorn(worn) => self.emit(events::PROFILE_UPDATE, json!({ "avatarWorn": worn })),
+            Command::AvatarUpdated => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[]))),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Close => Some(Action::Event(Event::Closed)),
             Command::ServerMute { target_server_user_id, muted } => {
