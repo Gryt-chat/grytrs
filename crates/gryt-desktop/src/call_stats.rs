@@ -26,6 +26,11 @@ pub fn note_rtt(rtt: &HashMap<u32, f32>) {
 }
 
 /// Once a second. Joining starts the timeline, leaving ends it, and every second between is a line.
+/// The engine's last mean round trip, for the microphone overlay.
+pub fn rtt() -> Option<f64> {
+    with(|s| s.rtt_ms)
+}
+
 pub fn tick(in_call: bool, socket_rtt_ms: Option<i64>, focused: bool) {
     let now = crate::now_ms() as f64;
     with(|s| {
