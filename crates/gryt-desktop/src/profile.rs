@@ -17,6 +17,10 @@ static ACTIVITY: Mutex<String> = Mutex::new(String::new());
 static SYNCED: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 static COPIED_UNTIL: Mutex<i64> = Mutex::new(0);
 
+pub fn current_tab() -> String {
+    tab()
+}
+
 fn tab() -> String {
     let t = TAB.lock().expect("tab").clone();
     if t.is_empty() { "all".into() } else { t }
@@ -169,17 +173,20 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                                 .child(icons::icon(icons::CAMERA_FILL, 14.0, t::ON_ACCENT)),
                         )
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            this.say_not_ported("Changing your avatar");
+                            crate::avatar_change::choose(this, current_tab(), cx);
                             cx.notify();
                         })),
                 )
-                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(ps::avatar_hint(false, false)))),
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(ps::avatar_hint(
+                    crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed),
+                    crate::avatar_change::REMOVING.load(std::sync::atomic::Ordering::Relaxed),
+                )))),
         )
         .children(avatar_file.map(|_| {
             ui::button("profile-remove-avatar", ui::Tone::Primary, ui::Size::Small).child(ps::REMOVE_AVATAR).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.say_not_ported("Removing your avatar");
+                    crate::avatar_change::remove(this, &current_tab());
                     cx.notify();
                 }),
             )

@@ -260,6 +260,9 @@ pub struct ServerInfo {
     /// not "nothing".
     #[serde(default)]
     pub permission_catalogue: Vec<String>,
+    /// The biggest avatar file this server takes, in bytes.
+    #[serde(default)]
+    pub avatar_max_bytes: Option<f64>,
     #[serde(default)]
     pub role: String,
     /// Every role held. An older server sends only `role`.
