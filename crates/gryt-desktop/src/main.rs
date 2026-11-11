@@ -561,6 +561,9 @@ pub struct Shared {
     /// `server:clients`: which voice channel each connection is in. The
     /// member list says somebody is in voice; only this says where.
     pub clients: Vec<gryt_core::protocol::PublicClient>,
+    /// `server:clients` with voice presence held over a socket change, as the voice view draws it.
+    pub roster: gryt_core::held_presence::Roster,
+    pub held_voice: gryt_core::held_presence::HeldPresence,
     /// A friend step waiting on its confirm dialog. Only outgoing's cancel
     /// has one today.
     pub friend_pending: Option<(String, String, gryt_core::friend_button::Step)>,
@@ -10937,8 +10940,17 @@ fn spawn_session(
                         Event::Clients(clients) => {
                             st.clients = clients;
                         }
-                        // For `held_presence` and `call_members`, which the voice view doesn't use yet.
-                        Event::Roster(_) | Event::CallMembers { .. } => {}
+                        // `useHeldVoicePresence`. The port can't see anyone else's stream, so only your own
+                        // presence is held; somebody else's drops the moment their new socket leaves it out.
+                        Event::Roster(roster) => {
+                            let (me, in_voice) = (st.me.clone(), st.in_voice.is_some());
+                            let live = |c: &serde_json::Value| in_voice && c.get("serverUserId").and_then(serde_json::Value::as_str) == Some(me.as_str());
+                            let (shown, held) = gryt_core::held_presence::hold_voice_presence(&roster, &st.held_voice, &live);
+                            st.roster = shown;
+                            st.held_voice = held;
+                        }
+                        // For `call_members`, which only a DM call uses, and the port has none.
+                        Event::CallMembers { .. } => {}
                         Event::OwnClient(me) => {
                             st.server_muted = me.is_server_muted;
                             let host = st.host.clone();

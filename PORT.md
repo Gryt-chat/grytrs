@@ -2581,10 +2581,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       gone from the roster. It matches Gryt's own code for 300 rosters in
       `tests/held_presence_fixtures.jsonl`, key order included, both alone
       and with `preserve_order` on.
-- [ ] Nothing uses `held_presence` or `call_members` yet. The session now
-      sends `server:clients` as a `Roster` with its socket ids, and
-      `voice:call:members` as `CallMembers`, but the voice view still draws
-      from the old list. Switching it needs a look side by side with Gryt.
+- [x] The voice view draws from the roster now, as `VoiceView`'s
+      `visibleClients` does. A channel shows whoever `server:clients` puts
+      in it, one tile a person, plus your own while you're joining. Each
+      roster goes through `hold_voice_presence` first, as
+      `useHeldVoicePresence` does. The port can't see anyone else's stream,
+      so only your own presence is held. Before, it drew everyone whose
+      member presence said `in_voice`, which put every voice user on the
+      server in every voice channel. It also missed Echo, whose member
+      presence stays `online` while it's in voice. Checked on server A with
+      Echo. Its tile showed about 9 seconds after `gryt-connect` started,
+      which is how long it takes to join, and it stayed with me in the call
+      and after I left. A unit test covers two channels. `call_members` is
+      still unused, since only a DM call reads it and the port has none.
       The roster's order is serde_json's map order. That's the server's
       order while `preserve_order` is on, and GPUI turns it on in the app. A
       Core-only build sorts the ids.

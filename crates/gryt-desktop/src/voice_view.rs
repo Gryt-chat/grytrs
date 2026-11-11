@@ -31,6 +31,26 @@ use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton
 
 use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
 
+/// `visibleClients`: whoever the roster puts in this channel, one tile a person, and your own
+/// while you're joining it. Gryt keys tiles by socket, so two of your devices would be two.
+pub fn in_channel(roster: &gryt_core::held_presence::Roster, channel: &str, joining: Option<&str>, me: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for (_, client) in roster {
+        if client.get("voiceChannelId").and_then(serde_json::Value::as_str) != Some(channel) {
+            continue;
+        }
+        if let Some(user) = client.get("serverUserId").and_then(serde_json::Value::as_str).filter(|u| !u.is_empty())
+            && !ids.iter().any(|i| i == user)
+        {
+            ids.push(user.to_string());
+        }
+    }
+    if joining == Some(channel) && !me.is_empty() && !ids.iter().any(|i| i == me) {
+        ids.push(me.to_string());
+    }
+    ids
+}
+
 /// A row the panel draws a tile for.
 struct Tile {
     id: String,
@@ -62,12 +82,7 @@ pub fn panel(
     // `orderedItems` then `prioritisedPeople`: what a drag put where,
     // filtered to who is here, then video first. Both stable, so a drag
     // holds within a rank and not across one.
-    let present: Vec<String> = view
-        .members
-        .iter()
-        .filter(|m| m.presence == "in_voice")
-        .map(|m| m.id.clone())
-        .collect();
+    let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
     let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
     // Nobody has a camera or a share in this client yet, so every tile ranks
     // the same and the sort is a no-op. It is here rather than left out
@@ -903,4 +918,24 @@ pub fn halo(hue: f64, level: f32, avatar: f32) -> AnyElement {
         .bg(gpui::hsla((hue / 360.0) as f32, 0.6, 0.62, 1.0))
         .opacity(speaking::halo_opacity(level))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_channel;
+    use serde_json::json;
+
+    #[test]
+    fn a_channel_shows_only_who_the_roster_puts_in_it() {
+        let roster = vec![
+            ("s1".to_string(), json!({ "serverUserId": "a", "voiceChannelId": "voice", "hasJoinedChannel": true })),
+            ("s2".to_string(), json!({ "serverUserId": "b", "voiceChannelId": "other", "hasJoinedChannel": true })),
+            ("s3".to_string(), json!({ "serverUserId": "a", "voiceChannelId": "voice" })),
+            ("s4".to_string(), json!({ "serverUserId": "c" })),
+        ];
+        assert_eq!(in_channel(&roster, "voice", None, "me"), ["a"]);
+        assert_eq!(in_channel(&roster, "other", None, "me"), ["b"]);
+        assert_eq!(in_channel(&roster, "voice", Some("voice"), "me"), ["a", "me"]);
+        assert_eq!(in_channel(&roster, "other", Some("voice"), "me"), ["b"]);
+    }
 }
