@@ -885,6 +885,8 @@ pub struct Shared {
     pub card: Option<String>,
     /// Its "Who they are" drawer, which shuts with the card.
     pub card_who: bool,
+    /// Its ••• menu.
+    pub card_menu: bool,
     /// The first message that arrived in a channel while it was closed, per
     /// channel. Read off when the channel is opened, to place the divider.
     pub first_unread: std::collections::HashMap<String, String>,
@@ -1365,6 +1367,11 @@ impl Client {
                         let mut st = self.shared.lock().expect("ui state");
                         st.card_who = !st.card_who;
                     }
+                    "more" => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        st.card_menu = !st.card_menu;
+                    }
+                    "id" | "block" | "style" => member_card::pick(self, &id, cx),
                     _ => self.toggle_card(&id),
                 },
                 R::Attach { ids, text } => {
@@ -3427,6 +3434,7 @@ impl Client {
             _ => Some(member_id.to_string()),
         };
         st.card_who = false;
+        st.card_menu = false;
     }
 
     /// Puts `@name ` in the composer. That is also what goes on the wire: the

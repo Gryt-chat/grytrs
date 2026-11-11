@@ -3136,10 +3136,16 @@ Still open from that pass:
 - [x] `Avatar`'s `ring-1` is a box-shadow outside the circle. The port drew a
   1px border inside it, which took a pixel off the picture all round and showed
   as a dark ring on a coloured row. It's an outside ring now, on every avatar.
-- [ ] Still missing from the card: the ••• menu. Sivert #1's picture is AVIF,
-  which the port decodes now, so the card should show the violet circle Gryt
-  does. It hasn't been looked at on the card itself. The banner's pattern
-  draws now, apart from three cases listed in the row below.
+- [x] The card's ••• menu has Gryt's three items: Copy ID, Block or Unblock
+  (not on your own card), and Copy card style under a rule. The two copies
+  show Gryt's toasts. The menu hangs 4px under the button, 190px wide, in the
+  card's colours. The card stops clipping while it's open, as
+  `.gmc.menu-open` does. A click outside shuts it.
+  `node scripts/gq.mjs card more|id|block|style` drives it. Checked on Echo's
+  card: the ID and the style's share code reached the clipboard, and Block
+  went to the server and turned the item into Unblock, then back. Sivert #1's
+  card shows the violet circle from the AVIF picture. Not done: Escape and
+  the arrow keys in the menu.
 - [x] "Who they are" opens now and shuts with the card, as Gryt's `<details>`
   does. It lists the account, the join date and how often they've changed
   their name and when, never the old name. Core's `describe_renames` matches
