@@ -1594,6 +1594,12 @@ impl Client {
                         developer::set_field(self, field, value.trim());
                     }
                 }
+                R::Effect(rest) => {
+                    let mut it = rest.split_whitespace();
+                    if let (Some(Ok(ix)), Some(Ok(v))) = (it.next().map(str::parse::<usize>), it.next().map(str::parse::<f64>)) {
+                        self.set_effect(ix, v);
+                    }
+                }
                 R::MessageStyle(rest) => {
                     for word in rest.split_whitespace() {
                         if let Some(s) = gryt_core::message_style::parse_style(word) {
@@ -9172,11 +9178,6 @@ fn members_pane_or_panel(
     }
 }
 
-/// What `AUDIO_DEFAULTS` comes to on the helper.
-fn default_effects() -> [f64; 9] {
-    gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&gryt_core::voice_effects::DEFAULTS, false))
-}
-
 /// `effects <nine numbers>`, in `gv_effect_settings` order.
 fn effects_line(fx: &[f64; 9]) -> String {
     format!("effects {}", fx.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(" "))
@@ -11559,7 +11560,9 @@ fn main() {
             Ok(engine) => {
                 println!("voice    {path}");
                 // The helper starts on its own defaults, which leave the compressor off.
-                engine.send(&effects_line(&default_effects()));
+                let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), false)));
+                println!("voice    {stored}");
+                engine.send(&stored);
                 (engine, true)
             }
             Err(e) => {
