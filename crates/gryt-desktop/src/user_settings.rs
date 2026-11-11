@@ -7,6 +7,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, Entity, MouseButton};
 use gryt_core::user_settings::{self as us, Destination};
 
+const NEUTRAL_A2: u32 = 0xbed4ff0d;
 const NEUTRAL_A3: u32 = 0xcdcfff12;
 const ACCENT_A3: u32 = 0x968aff24;
 const RAIL: f32 = 220.0;
@@ -606,53 +607,211 @@ fn your_devices(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `ServerIdentitySettings`. The port doesn't pin server keys yet, so the
-/// list is always the empty one.
-fn server_identities() -> AnyElement {
-    container()
-        .child(heading(us::IDENTITIES_TITLE))
+/// Which of the page's two confirmations is open.
+#[derive(Clone, PartialEq)]
+pub enum IdentityConfirm {
+    Unblock(gryt_core::server_pins::BlockedServer),
+    Forget { key_id: String, host: String },
+}
+
+/// `formatDate`: `toLocaleDateString` with a short month, on the local day.
+fn date(ms: i64) -> String {
+    crate::local(ms).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+}
+
+fn muted_xs(text: impl Into<gpui::SharedString>) -> gpui::Div {
+    div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(text.into()))
+}
+
+fn chip(text: impl Into<gpui::SharedString>, danger: bool) -> gpui::Div {
+    let base = div().px_3().py_1().rounded_full().border_1().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM);
+    if danger {
+        base.border_color(rgb(t::DANGER_6)).bg(rgb(t::DANGER_3)).text_color(rgb(t::DANGER_11)).child(text.into())
+    } else {
+        base.border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE_RAISED)).child(text.into())
+    }
+}
+
+fn label_row(label: &'static str, count: usize, danger: bool) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(label))
+        .child(chip(count.to_string(), danger))
+}
+
+/// `Fingerprint`: grouped by eight, and a click copies the whole id.
+fn fingerprint(id: String, key_id: &str, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    let value = key_id.to_string();
+    div()
+        .id(gpui::SharedString::from(id))
+        .cursor_pointer()
+        .font_family(t::FONT_MONO)
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::MUTED))
+        .child(us::fingerprint(key_id))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(value.clone()));
+                let mut st = this.shared.lock().expect("ui state");
+                crate::toasts::push(&mut st, crate::toasts::line("fingerprint-copied", us::FINGERPRINT_COPIED, crate::toasts::Tone::Good, crate::now_ms()));
+                cx.notify();
+            }),
+        )
+}
+
+fn blocked_row(i: usize, entry: &gryt_core::server_pins::BlockedServer, first_seen: Option<i64>, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::server_pins::BlockReason;
+    let e = entry.clone();
+    let mut fingerprints = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().flex().flex_col().gap_1().child(muted_xs(us::expected(first_seen.map(date).as_deref()))).child(fingerprint(format!("blocked-expected-{i}"), &entry.expected_key_id, cx)));
+    fingerprints = match &entry.key_id {
+        Some(k) => fingerprints.child(div().flex().flex_col().gap_1().child(muted_xs(us::GOT_INSTEAD)).child(fingerprint(format!("blocked-got-{i}"), k, cx))),
+        None => fingerprints.child(muted_xs(us::NO_IDENTITY_OFFERED)),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_3()
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgba((t::DANGER_9 << 8) | 0x0d))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icons::icon(icons::WARNING_FILL, 18.0, t::DANGER_11))
+                .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(entry.host.clone()))
+                .child(chip(us::blocked_on(&date(entry.blocked_at)), true)),
+        )
+        .child(muted_xs(if entry.reason == BlockReason::KeyMismatch { us::KEY_MISMATCH_TEXT } else { us::PROOF_WITHDRAWN_TEXT }))
+        .child(fingerprints)
+        .child(crate::pairing::alert(crate::pairing::Severity::Info, if entry.key_id.is_some() { us::REBUILT_ALERT } else { us::DOWNGRADED_ALERT }))
+        .child(div().flex().child(ui::button(gpui::SharedString::from(format!("unblock-{i}")), ui::Tone::Danger, ui::Size::XSmall).child(us::UNBLOCK).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.shared.lock().expect("ui state").identity_confirm = Some(IdentityConfirm::Unblock(e.clone()));
+                cx.notify();
+            }),
+        )))
+        .into_any_element()
+}
+
+fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context<Client>) -> AnyElement {
+    let (key_id, host) = (pin.key_id.clone(), pin.last_host.clone());
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .p_3()
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgba(NEUTRAL_A2))
+        .child(div().flex().flex_none().items_center().justify_center().size(px(36.0)).rounded(px(t::RADIUS_SM)).bg(rgba(t::ACCENT_A3)).child(icons::icon(icons::SHIELD_CHECK_FILL, 18.0, t::ACCENT_11)))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(us::IDENTITIES_TEXT))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(us::KNOWN_SERVERS))
-                        .child(
-                            div()
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .border_1()
-                                .border_color(rgb(t::BORDER))
-                                .bg(rgb(t::SURFACE_RAISED))
-                                .text_size(px(t::TEXT_XS))
-                                .font_family(t::FONT_BODY_MEDIUM)
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .child("0"),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_2()
-                        .py_8()
-                        .rounded(px(t::RADIUS_SM))
-                        .border_1()
-                        .border_dashed()
-                        .border_color(rgba(NEUTRAL_A6))
-                        .child(icons::icon(icons::HARD_DRIVES_FILL, 32.0, NEUTRAL_A8_SOLID))
-                        .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::NO_IDENTITIES)),
+                .gap_1()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(pin.last_host.clone()))
+                .child(muted_xs(us::trusted_since(&date(pin.first_seen_at))))
+                .child(fingerprint(format!("known-{i}"), &pin.key_id, cx)),
+        )
+        .child(
+            ui::icon_button(gpui::SharedString::from(format!("forget-{i}")), ui::Tone::Danger, ui::Size::XSmall)
+                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::DANGER_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.shared.lock().expect("ui state").identity_confirm = Some(IdentityConfirm::Forget { key_id: key_id.clone(), host: host.clone() });
+                        cx.notify();
+                    }),
                 ),
         )
         .into_any_element()
+}
+
+/// `ServerIdentitySettings`, from the pins every connection shares.
+fn server_identities(cx: &mut Context<Client>) -> AnyElement {
+    let pins = crate::pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let known = pins.pins_by_last_seen();
+    let blocked = pins.blocked_by_date();
+    let mut body = div().flex().flex_col().gap_3().child(muted_xs(us::IDENTITIES_TEXT));
+    if !blocked.is_empty() {
+        let mut list = div().flex().flex_col().gap_2().child(label_row(us::BLOCKED, blocked.len(), true));
+        for (i, entry) in blocked.iter().enumerate() {
+            let first_seen = pins.pin(&entry.expected_key_id).map(|p| p.first_seen_at);
+            list = list.child(blocked_row(i, entry, first_seen, cx));
+        }
+        body = body.child(list);
+    }
+    body = body.child(label_row(us::KNOWN_SERVERS, known.len(), false));
+    if known.is_empty() {
+        body = body.child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_2()
+                .py_8()
+                .rounded(px(t::RADIUS_SM))
+                .border_1()
+                .border_dashed()
+                .border_color(rgba(NEUTRAL_A6))
+                .child(icons::icon(icons::HARD_DRIVES_FILL, 32.0, NEUTRAL_A8_SOLID))
+                .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(us::NO_IDENTITIES)),
+        );
+    }
+    for (i, pin) in known.iter().enumerate() {
+        body = body.child(known_row(i, pin, cx));
+    }
+    container().child(heading(us::IDENTITIES_TITLE)).child(body).into_any_element()
+}
+
+/// The yes to an open Unblock or Forget, then its toast.
+pub fn resolve_identity_confirm(st: &mut Shared) {
+    let Some(which) = st.identity_confirm.take() else { return };
+    let pins = crate::pins_store::shared();
+    let mut pins = pins.lock().unwrap_or_else(|e| e.into_inner());
+    let toast = match &which {
+        IdentityConfirm::Unblock(e) => {
+            pins.unblock_and_retire(e);
+            us::unblocked(&e.host)
+        }
+        IdentityConfirm::Forget { key_id, .. } => {
+            pins.forget_pin(key_id);
+            us::SERVER_FORGOTTEN.to_string()
+        }
+    };
+    crate::pins_store::save(&pins);
+    crate::toasts::push(st, crate::toasts::line("server-identity-change", toast, crate::toasts::Tone::Good, crate::now_ms()));
+}
+
+/// The page's confirmations, over the settings dialog.
+pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let which = view.identity_confirm.clone()?;
+    let (title, text, label) = match &which {
+        IdentityConfirm::Unblock(e) => (us::unblock_title(&e.host), us::UNBLOCK_TEXT, us::UNBLOCK),
+        IdentityConfirm::Forget { host, .. } => (us::forget_title(host), us::FORGET_SERVER_TEXT, us::FORGET),
+    };
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        resolve_identity_confirm(&mut this.shared.lock().expect("ui state"));
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").identity_confirm = None;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("identity-confirm", title, label, Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(text).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
 }
 
 /// The page pane. A page that isn't ported names itself and says so rather
@@ -672,7 +831,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("about", Some("about")) => return about(cx),
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
-        ("servers", Some("identities")) => return server_identities(),
+        ("servers", Some("identities")) => return server_identities(cx),
         ("servers", Some("adding-servers")) => {
             let on = !crate::add_server::OFFICIAL_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
             return container()

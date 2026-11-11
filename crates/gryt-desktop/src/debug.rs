@@ -139,6 +139,8 @@ pub enum Request {
     RailOrder(String, String),
     /// The Retry on the server's failure card.
     Retry,
+    /// The Server identities page: `unblock N`, `forget N`, `yes` or `no`.
+    Identities(String),
     Older,
     JoinVoice(String),
     LeaveVoice,
@@ -737,6 +739,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "identities" => send(Request::Identities(rest.trim().into())),
         "railorder" => match rest.split_once(' ') {
             Some((from, to)) => send(Request::RailOrder(from.trim().into(), to.trim().into())),
             None => json!({"ok": false, "error": "railorder <host> <onto host>"}).to_string(),

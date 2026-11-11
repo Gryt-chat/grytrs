@@ -623,6 +623,8 @@ pub struct Shared {
     pub reports_loading: bool,
     pub reports_error: Option<String>,
     pub report_confirm: Option<(String, gryt_core::reports::MessageAction)>,
+    /// The Server identities page's Unblock or Forget, waiting on a yes.
+    pub identity_confirm: Option<user_settings::IdentityConfirm>,
     /// `useBlocks`: who this account has blocked on this server.
     pub blocked: Vec<gryt_core::report_user::BlockedPerson>,
     /// `ReportUserDialog`, open, and the reports still waiting on an answer.
@@ -1359,6 +1361,21 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Identities(arg) => {
+                    use user_settings::IdentityConfirm;
+                    let pins = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let mut st = self.shared.lock().expect("ui state");
+                    let at = |i: &str| i.parse::<usize>().ok();
+                    match arg.split_whitespace().collect::<Vec<_>>()[..] {
+                        ["unblock", i] => st.identity_confirm = at(i).and_then(|i| pins.blocked_by_date().get(i).map(|e| IdentityConfirm::Unblock((*e).clone()))),
+                        ["forget", i] => {
+                            st.identity_confirm = at(i).and_then(|i| pins.pins_by_last_seen().get(i).map(|p| IdentityConfirm::Forget { key_id: p.key_id.clone(), host: p.last_host.clone() }))
+                        }
+                        ["yes"] => user_settings::resolve_identity_confirm(&mut st),
+                        ["no"] => st.identity_confirm = None,
+                        _ => println!("identities usage: unblock N | forget N | yes | no"),
+                    }
+                }
                 R::Lightbox(id) => {
                     if id.is_empty() {
                         self.close_lightbox();
@@ -10030,6 +10047,8 @@ impl Render for Client {
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx)
             })
+            // Over the settings dialog it was opened from.
+            .children(user_settings::identity_confirm(&view, cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
             .children(invite_accept::leave(&view, cx))
