@@ -95,6 +95,7 @@ mod role_editor;
 mod report_user;
 mod away;
 mod call_stats;
+mod last_view;
 mod reactions;
 mod reports;
 mod role_grid;
@@ -3227,6 +3228,43 @@ impl Client {
 
     /// `setShowDiscovery(!showDiscovery)`. Opening starts the browse if it
     /// isn't running, and asks the network again.
+    /// `useServerSettings`' first focus and `useRememberView`'s restore, once at launch.
+    /// A server since removed falls through to the top of the rail.
+    fn restore_last_view(&mut self) {
+        use gryt_core::last_view::LastView;
+        let Some(view) = last_view::read() else { return };
+        let host = gryt_core::last_view::last_view_host(Some(&view)).map(str::to_string);
+        if let Some(ix) = host.and_then(|h| self.servers.iter().position(|s| s.host == h)) {
+            self.switch_to(ix);
+        }
+        match view {
+            LastView::Discovery => self.toggle_discovery(),
+            LastView::Dm { conversation_id, .. } => {
+                let mut st = self.shared.lock().expect("ui state");
+                st.panel = Panel::Messages;
+                st.dm_open = conversation_id;
+            }
+            LastView::Server { .. } => {}
+        }
+    }
+
+    /// What `useRememberView` writes after every move. An open DM with no messages
+    /// is saved as none, since closing the window is leaving it.
+    fn current_view(&self) -> gryt_core::last_view::LastView {
+        use gryt_core::last_view::LastView;
+        let st = self.shared.lock().expect("ui state");
+        if st.discovery_opened.is_some() {
+            return LastView::Discovery;
+        }
+        if st.panel == Panel::Messages {
+            let written = st.dm_open.clone().filter(|id| {
+                dm_feeds::store().for_host(&st.host).iter().any(|c| &c.conversation_id == id && c.last_message_at.is_some())
+            });
+            return LastView::Dm { host: st.host.clone(), conversation_id: written };
+        }
+        LastView::Server { host: st.host.clone() }
+    }
+
     pub fn toggle_discovery(&mut self) {
         let mut st = self.shared.lock().expect("ui state");
         st.discovery_opened = match st.discovery_opened {
@@ -8570,6 +8608,24 @@ fn start_away(cx: &mut Context<Client>) {
     .detach();
 }
 
+/// `useRememberView`: restore once, first, then write after every move. Writing first
+/// would record the launch's own default over the page that was actually open.
+fn start_last_view(cx: &mut Context<Client>) {
+    cx.spawn(async move |this, cx| {
+        let _ = this.update(cx, |client, cx| {
+            client.restore_last_view();
+            cx.notify();
+        });
+        loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+            if this.update(cx, |client, _| last_view::write(client.current_view())).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 /// `CallStatsRecorder`'s once a second: whether any server has you in voice, and that server's socket ping.
 fn start_call_stats(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
@@ -10622,6 +10678,7 @@ fn spawn_session(
                             st.token = s.access_token().unwrap_or_default().to_string();
                         }
                         Event::TokenRefreshed => {
+                            println!("token    refreshed on {}", st.host);
                             st.token = s.access_token().unwrap_or_default().to_string();
                             st.file_access = s.file_access().clone();
                         }
@@ -11481,6 +11538,7 @@ fn main() {
                 away::start(window.is_window_active());
                 start_away(cx);
                 start_call_stats(cx);
+                start_last_view(cx);
                 cx.observe_window_activation(window, |this: &mut Client, window, _| {
                     this.away_flip(away::focus(window.is_window_active()));
                 })
