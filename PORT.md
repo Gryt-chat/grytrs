@@ -2184,8 +2184,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's percentages come from its own analyser. Noise
       reduction is a setting only, since the native helper has no
       noise reduction. Push to talk is only a setting so far, and the mic
-      still sends. eSports doesn't switch to 10 ms frames. Nothing here is stored
-      between runs. Clicking a preset or a tab hasn't been driven yet,
+      still sends. eSports doesn't switch to 10 ms frames. The engine's
+      settings are stored now, in `%APPDATA%/gryt-rs/user-store.json`:
+      volume, the gate and its release, auto gain and its target, and the
+      compressor and its amount. They're loaded at launch and saved on
+      every change, under the keys Gryt's `userStorage.ts` uses. Core's
+      `user_store.rs` is that store and `loadAudioFromCache`. 8 rows from
+      Gryt's own function match, a blank `micID` and a stored null among
+      them. Gryt keeps one store per signed-in user, and the port has one
+      identity, so it has one file. The other audio settings, the presets'
+      eSports switch and the output volume aren't stored yet. Built and
+      tested, not run yet, since that needs a relaunch. Clicking a preset
+      or a tab hasn't been driven yet,
       because the debug socket can't press them.
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
       and `serverNotificationList`, on `notificationPrefs.ts` as Core's
