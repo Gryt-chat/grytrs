@@ -98,6 +98,9 @@ pub struct Composer {
     role: Role,
     pub focus_handle: FocusHandle,
     content: SharedString,
+    /// `MentionNode`s: a mention or channel drawn as `@Name` and sent as its link. Gryt's node
+    /// is a Lexical token, so the caret steps over one and a delete takes it whole.
+    pills: Vec<(Range<usize>, gryt_core::edit_mentions::EditorPill)>,
     placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -204,6 +207,7 @@ impl Composer {
             return;
         }
         self.content = "".into();
+        self.pills.clear();
         crate::wake();
         self.selected_range = 0..0;
         self.marked_range = None;
@@ -237,8 +241,23 @@ impl Composer {
         if self.selected_range.is_empty() {
             return;
         }
-        let (text, selection) =
-            crate::format_bar::apply(&self.content, self.selected_range.clone(), format);
+        let old = self.selected_range.clone();
+        let (text, selection) = crate::format_bar::apply(&self.content, old.clone(), format);
+        let lead = selection.start as isize - old.start as isize;
+        let total = text.len() as isize - self.content.len() as isize;
+        self.pills.retain_mut(|(r, _)| {
+            let by = if r.end <= old.start {
+                0
+            } else if r.start >= old.start && r.end <= old.end {
+                lead
+            } else if r.start >= old.end {
+                total
+            } else {
+                return false;
+            };
+            *r = (r.start as isize + by) as usize..(r.end as isize + by) as usize;
+            true
+        });
         self.content = text.into();
         crate::wake();
         self.selected_range = selection;
@@ -257,6 +276,7 @@ impl Composer {
         Self {
             focus_handle: cx.focus_handle(),
             content: "".into(),
+            pills: Vec::new(),
             placeholder: "Message".into(),
             selected_range: 0..0,
             selection_reversed: false,
@@ -296,6 +316,10 @@ impl Composer {
             return None;
         }
         let q = crate::mention_bar::query_at(&self.content, self.cursor())?;
+        // The query allows spaces, so a fresh `@Name ` pill would reopen the list.
+        if self.pills.iter().any(|(r, _)| r.start <= q.2 && q.2 < r.end) {
+            return None;
+        }
         if self.dismissed.as_deref() == Some(q.1.as_str()) {
             return None;
         }
@@ -374,10 +398,25 @@ impl Composer {
         let Some(hit) = hits.get(at) else { return };
         let insert = hit.insert();
         let end = self.cursor();
-        let mut next = self.content.to_string();
-        next.replace_range(start..end, &insert);
-        let to = start + insert.len();
-        self.content = next.into();
+        let name = hit.name.clone();
+        let segments = gryt_core::edit_mentions::parse_edit_segments(insert.trim_end(), &|_| Some(name.clone()));
+        let to = match segments.as_slice() {
+            // `pillFor`: shown with the name tag, sent with the plain name.
+            [gryt_core::edit_mentions::Segment::Pill(pill)] => {
+                let shown = match &hit.tag {
+                    Some(tag) if pill.dataset.contains_key("mentionId") => format!("{} {tag}", pill.text),
+                    _ => pill.text.clone(),
+                };
+                self.splice(start..end, &format!("{shown} "));
+                self.pills.push((start..start + shown.len(), pill.clone()));
+                self.pills.sort_by_key(|(r, _)| r.start);
+                start + shown.len() + 1
+            }
+            _ => {
+                self.splice(start..end, &insert);
+                start + insert.len()
+            }
+        };
         crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
@@ -479,10 +518,8 @@ impl Composer {
             }
         };
         let end = self.cursor();
-        let mut next = self.content.to_string();
-        next.replace_range(q.start..end, &insert);
+        self.splice(q.start..end, &insert);
         let to = q.start + insert.len();
-        self.content = next.into();
         crate::wake();
         self.selected_range = to..to;
         self.marked_range = None;
@@ -569,7 +606,7 @@ impl Composer {
             self.pick_suggestion(at, window, cx);
             return;
         }
-        let text = self.content.trim().to_string();
+        let text = self.wire_text().trim().to_string();
         if text.is_empty() {
             return;
         }
@@ -615,6 +652,7 @@ impl Composer {
         }
         let _ = self.target.lock().expect("active target").commands.send(command);
         self.content = "".into();
+        self.pills.clear();
         crate::wake();
         self.selected_range = 0..0;
         self.marked_range = None;
@@ -633,6 +671,7 @@ impl Composer {
                 return;
             }
             self.content = "".into();
+            self.pills.clear();
             crate::wake();
             self.selected_range = 0..0;
             self.marked_range = None;
@@ -667,6 +706,7 @@ impl Composer {
         };
         if was_composing || !self.content.is_empty() {
             self.content = "".into();
+            self.pills.clear();
             crate::wake();
             self.selected_range = 0..0;
             self.marked_range = None;
@@ -687,9 +727,7 @@ impl Composer {
         } else {
             text.to_string()
         };
-        let mut next = self.content.to_string();
-        next.insert_str(at, &insert);
-        self.content = next.into();
+        self.splice(at..at, &insert);
         crate::wake();
         let to = at + insert.len();
         self.selected_range = to..to;
@@ -704,11 +742,88 @@ impl Composer {
     /// keeping in step with a list rather than typing into.
     pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.content = text.into();
+        self.pills.clear();
         crate::wake();
         let end = self.content.len();
         self.selected_range = end..end;
         self.marked_range = None;
         cx.notify();
+    }
+
+    /// Replaces `range`. A pill the edit touches turns back into plain text; one after it moves.
+    fn splice(&mut self, range: Range<usize>, text: &str) {
+        let delta = text.len() as isize - range.len() as isize;
+        self.pills.retain_mut(|(r, _)| {
+            let cut = if range.is_empty() { r.start < range.start && range.start < r.end } else { r.start < range.end && range.start < r.end };
+            if cut {
+                return false;
+            }
+            if r.start >= range.end {
+                *r = (r.start as isize + delta) as usize..(r.end as isize + delta) as usize;
+            }
+            true
+        });
+        self.content = (self.content[..range.start].to_owned() + text + &self.content[range.end..]).into();
+    }
+
+    /// For the debug socket: the field, what it would send, and where its pills are.
+    pub fn dump(&self) -> String {
+        let pills: Vec<Range<usize>> = self.pills.iter().map(|(r, _)| r.clone()).collect();
+        format!("{:?} wire {:?} pills {pills:?} caret {} query {:?} hits {}", self.content.as_ref(), self.wire_text(), self.cursor(), self.mention_query(), self.mentions().len()) + &format!(" disabled {} terms {} emoji {}", self.disabled, crate::terms::agreed(), self.suggestions().len())
+    }
+
+    pub fn press(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            "backspace" => self.backspace(&Backspace, window, cx),
+            "delete" => self.delete(&Delete, window, cx),
+            "left" => self.left(&Left, window, cx),
+            "right" => self.right(&Right, window, cx),
+            "enter" => self.submit(&Submit, window, cx),
+            "pick" => {
+                let at = self.highlighted();
+                self.pick_mention(at, window, cx);
+            }
+            k => {
+                if let Some(text) = k.strip_prefix("insert ") {
+                    self.replace_text_in_range(None, &text.replace('_', " "), window, cx);
+                }
+            }
+        }
+    }
+
+    /// `reserializeEditSegments`: what goes to the server, each pill as its link.
+    pub fn wire_text(&self) -> String {
+        use gryt_core::edit_mentions::{reserialize_edit_segments, Segment};
+        let mut segments = Vec::new();
+        let mut at = 0;
+        for (r, pill) in &self.pills {
+            if r.start > at {
+                segments.push(Segment::Text(self.content[at..r.start].to_string()));
+            }
+            segments.push(Segment::Pill(pill.clone()));
+            at = r.end;
+        }
+        segments.push(Segment::Text(self.content[at..].to_string()));
+        reserialize_edit_segments(&segments)
+    }
+
+    /// `parseEditSegments`: an edit loads its mentions as pills. `channel_name` names a channel pill.
+    pub fn set_text_with_mentions(&mut self, text: &str, channel_name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        use gryt_core::edit_mentions::{parse_edit_segments, Segment};
+        let mut content = String::new();
+        let mut pills = Vec::new();
+        for segment in parse_edit_segments(text, channel_name) {
+            match segment {
+                Segment::Text(t) => content.push_str(&t),
+                Segment::Pill(p) => {
+                    let start = content.len();
+                    content.push_str(&p.text);
+                    pills.push((start..content.len(), p));
+                }
+            }
+        }
+        self.set_text(content, window, cx);
+        self.pills = pills;
     }
 
     pub fn set_text(
@@ -718,6 +833,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         self.content = text.into();
+        self.pills.clear();
         crate::wake();
         let end = self.content.len();
         self.selected_range = end..end;
@@ -879,6 +995,9 @@ impl Composer {
     /// Grapheme boundaries, not chars. One arrow press should step over a
     /// combining mark or a flag emoji, not land inside it.
     fn previous_boundary(&self, offset: usize) -> usize {
+        if let Some((r, _)) = self.pills.iter().find(|(r, _)| r.start < offset && offset <= r.end) {
+            return r.start;
+        }
         self.content
             .grapheme_indices(true)
             .rev()
@@ -887,6 +1006,9 @@ impl Composer {
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
+        if let Some((r, _)) = self.pills.iter().find(|(r, _)| r.start <= offset && offset < r.end) {
+            return r.end;
+        }
         self.content
             .grapheme_indices(true)
             .find_map(|(ix, _)| (ix > offset).then_some(ix))
@@ -986,8 +1108,7 @@ impl EntityInputHandler for Composer {
             None => new_text,
         };
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+        self.splice(range.clone(), new_text);
         crate::wake();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
@@ -1018,8 +1139,7 @@ impl EntityInputHandler for Composer {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+        self.splice(range.clone(), new_text);
         crate::wake();
         self.marked_range = (!new_text.is_empty())
             .then(|| range.start..range.start + new_text.len());
@@ -1163,27 +1283,35 @@ impl Element for Line {
             underline: None,
             strikethrough: None,
         };
-        // Composition underlining is what tells somebody mid-IME that the text
-        // is not committed yet.
-        let runs = match marked {
-            Some(m) if !display.is_empty() => vec![
-                TextRun { len: m.start, ..run.clone() },
-                TextRun {
-                    len: m.end - m.start,
-                    underline: Some(UnderlineStyle {
-                        color: Some(run.color),
-                        thickness: px(1.0),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun { len: display.len() - m.end, ..run },
-            ]
-            .into_iter()
+        // Composition underlining tells somebody mid-IME the text isn't committed yet.
+        // `.chat-editor-mention`: accent-11 on accent-a3 at 600. GPUI can't round or pad a run.
+        let pills = if composer.content.is_empty() { Vec::new() } else { composer.pills.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>() };
+        let mut cuts: Vec<usize> = vec![0, display.len()];
+        for r in pills.iter().chain(marked.iter()) {
+            cuts.push(r.start);
+            cuts.push(r.end);
+        }
+        cuts.retain(|c| *c <= display.len());
+        cuts.sort_unstable();
+        cuts.dedup();
+        let pill_font = gpui::Font { family: t::FONT_BODY_SEMIBOLD.into(), weight: gpui::FontWeight::SEMIBOLD, ..run.font.clone() };
+        let runs: Vec<TextRun> = cuts
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let mut r = TextRun { len: b - a, ..run.clone() };
+                if pills.iter().any(|p| p.start <= a && b <= p.end) {
+                    r.font = pill_font.clone();
+                    r.color = rgb(t::ACCENT_11).into();
+                    r.background_color = Some(gpui::rgba(0x968aff24).into());
+                }
+                if marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end) {
+                    r.underline = Some(UnderlineStyle { color: Some(r.color), thickness: px(1.0), wavy: false });
+                }
+                r
+            })
             .filter(|r| r.len > 0)
-            .collect(),
-            _ => vec![run],
-        };
+            .collect();
 
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window

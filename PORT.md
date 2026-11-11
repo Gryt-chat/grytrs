@@ -2570,9 +2570,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       mention kind, broken links, code spans and fences. It skips links
       inside code and won't take a `]` into a label, as Gryt's does.
       `mentions.rs`' own link finder does neither.
-- [ ] The port's composer has no mention pills, so editing a message shows
-      its mentions as raw `[label](mention:…)` text. `edit_mentions` is what
-      it would draw them from.
+- [x] The composer draws mentions as pills now, as Gryt's `MentionNode`
+      does. Before, a picked mention showed as raw `[@Name](mention:id)`
+      text, both while writing and while editing. Picking a member writes
+      `@Name`, with the name tag when two members share it, and picking a
+      channel writes `#name`. What's sent is the link, through
+      `reserialize_edit_segments`. The caret steps over a pill. Backspace at
+      its end and Delete at its start take it whole, and an edit that still
+      lands inside one turns it back into text. Editing a message loads its
+      mentions as pills through `parse_edit_segments`. They're drawn in
+      accent-11 on accent-a3 at 600, without Gryt's rounded corners and 2px
+      padding, which a GPUI text run can't have. Checked with the debug
+      socket's new `composer`. Echo picked into `hi @Ech` sent
+      `hi [@Echo](mention:…)`, and `#Ran` sent `[#channel](channel:random)`.
+      Backspace at the pill's end took `@Echo` whole. A stored message with
+      two mentions loaded as two pills, and its wire text matched the
+      message byte for byte. Not seen on screen: the window has been opening
+      at a different scale today, and `shot.ps1` captures only its top-left
+      corner.
 - [x] `heldVoicePresence.ts`, as `held_presence.rs`. A member whose socket
       changed, after a server restart or a reconnect, keeps the voice state
       they had until the new socket says where they are or their media
