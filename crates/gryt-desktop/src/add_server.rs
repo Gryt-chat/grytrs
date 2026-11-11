@@ -410,7 +410,7 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: &str, code: Option<S
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key).map_err(|_| a::describe_join_error("connect_error", None))?;
     let identity = gryt_core::identity::Identity::from_secret(&bytes, gryt_core::identity::SELF_ISSUER)
         .map_err(|_| a::describe_join_error("connect_error", None))?;
-    let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note);
+    let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note).with_pins(crate::pins_store::shared());
     if let Some(code) = code {
         session = session.with_invite(code);
     }
@@ -432,6 +432,14 @@ fn join_once(host: &str, secure: bool, nickname: &str, key: &str, code: Option<S
             }
             Event::WrongHost { claimed } => {
                 let message = gryt_core::add_server::wrong_host_message(claimed.as_deref(), host);
+                outcome = Some(Err(a::describe_join_error("identity_error", Some(&message))));
+                false
+            }
+            Event::PinsChanged(pins) => {
+                crate::pins_store::save(&pins);
+                true
+            }
+            Event::IdentityRefused { message, .. } => {
                 outcome = Some(Err(a::describe_join_error("identity_error", Some(&message))));
                 false
             }

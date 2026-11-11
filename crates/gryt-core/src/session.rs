@@ -31,6 +31,8 @@ pub enum State {
     New,
     /// Socket.IO CONNECT sent, waiting for it back.
     Connecting,
+    /// `server:identify` sent, everything else held until the proof is checked.
+    Identifying,
     /// `server:join` sent, waiting for the challenge.
     Joining,
     /// `server:verify` sent, waiting for the tokens.
@@ -49,7 +51,12 @@ pub enum Action {
     SendLater { delay_ms: u64, frame: String },
     /// Drop whatever `SendLater` left waiting.
     CancelLater,
+    /// Call `on_timer` after `delay_ms`.
+    Timer { delay_ms: u64 },
 }
+
+/// `IDENTITY_TIMEOUT_MS`: an older server never answers, and silence is no proof.
+pub const IDENTITY_TIMEOUT_MS: u64 = 5000;
 
 /// What came of one `token:revoked`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +300,12 @@ pub enum Event {
     /// A frame we could not read. Worth surfacing rather than dropping, since it
     /// means the server and this client disagree about the protocol.
     Undecodable(String),
+    /// The pins after this connection's proof was checked, to be saved.
+    PinsChanged(crate::server_pins::Pins),
+    /// `logDecision`'s line, when it has one.
+    IdentityLog(String),
+    /// The server's identity was refused and the connection is over.
+    IdentityRefused { reason: &'static str, message: String, help_url: Option<&'static str> },
 }
 
 /// What the app asks the session to do, so a UI thread can drive the socket
@@ -620,6 +633,9 @@ pub struct Session {
     contact_prefs: Option<crate::contact_prefs::Prefs>,
     /// The last `SetBackground`, sent again on each join.
     background: Option<bool>,
+    /// Shared by every server, so a key seen at one address is known at the next.
+    pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
+    identify_nonce: Option<String>,
 }
 
 impl Session {
@@ -631,6 +647,8 @@ impl Session {
             sid: None,
             contact_prefs: None,
             background: None,
+            pins: None,
+            identify_nonce: None,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -643,6 +661,51 @@ impl Session {
             recovery: crate::session_recovery::idle_recovery(),
             signed_out: false,
         }
+    }
+
+    /// `guardSocket`: the server proves its identity before anything else is sent.
+    pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
+        self.pins = Some(pins);
+        self
+    }
+
+    /// The silence timer. A server that never answered `server:identify` offered no proof.
+    pub fn on_timer(&mut self) -> Vec<Action> {
+        self.settle_identity(None, Vec::new())
+    }
+
+    fn settle_identity(&mut self, proof: Option<&str>, vouches: Vec<String>) -> Vec<Action> {
+        use crate::server_pins::{help_url, log_line, refusal_message, Decision, Failure, Thrown};
+        if self.state != State::Identifying {
+            return Vec::new();
+        }
+        let Some(pins) = self.pins.clone() else { return self.send_join() };
+        let nonce = self.identify_nonce.take().unwrap_or_default();
+        let now = now_ms();
+        let mut p = pins.lock().unwrap_or_else(|e| e.into_inner());
+        // Gryt's connection hangs held where its check throws. Refusing is the safer reading.
+        let decision = p
+            .evaluate(&self.host, proof, &nonce, &vouches, now)
+            .unwrap_or_else(|Thrown(why)| Decision::Block(Failure::Malformed(why)));
+        let before = p.clone();
+        p.apply(&self.host, &decision, now);
+        let mut out = Vec::new();
+        if *p != before {
+            out.push(Action::Event(Event::PinsChanged(p.clone())));
+        }
+        out.extend(log_line(&self.host, &decision).map(|l| Action::Event(Event::IdentityLog(l))));
+        if let Decision::Block(failure) = &decision {
+            self.state = State::Failed;
+            out.push(Action::Event(Event::IdentityRefused {
+                reason: failure.reason(),
+                message: refusal_message(failure, &p),
+                help_url: help_url(failure),
+            }));
+            return out;
+        }
+        drop(p);
+        out.extend(self.send_join());
+        out
     }
 
     /// `isSignedOut` for this host. A challenge goes unanswered while it holds.
@@ -749,7 +812,16 @@ impl Session {
             Packet::Pong => Vec::new(),
             Packet::Connect(ack) => {
                 self.sid = ack.as_ref().and_then(|a| a.get("sid")).and_then(Value::as_str).map(String::from);
-                self.send_join()
+                if self.pins.is_none() {
+                    return self.send_join();
+                }
+                self.state = State::Identifying;
+                let nonce = crate::server_pins::client_nonce();
+                self.identify_nonce = Some(nonce.clone());
+                vec![
+                    Action::Send(socketio::encode_event(events::IDENTIFY, &[json!({ "clientNonce": nonce })])),
+                    Action::Timer { delay_ms: IDENTITY_TIMEOUT_MS },
+                ]
             }
             Packet::Disconnect | Packet::Close => {
                 self.state = State::Failed;
@@ -1483,6 +1555,16 @@ impl Session {
     fn on_event(&mut self, name: &str, data: Vec<Value>) -> Vec<Action> {
         let first = data.into_iter().next().unwrap_or(Value::Null);
         match name {
+            // An `error` answer carries no proof, and is read as none.
+            events::IDENTITY => {
+                let proof = first.get("proof").and_then(Value::as_str).map(String::from);
+                let vouches = first
+                    .get("vouches")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+                    .unwrap_or_default();
+                self.settle_identity(proof.as_deref(), vouches)
+            }
             events::CHALLENGE => self.answer_challenge(first),
             events::JOINED => {
                 self.recovery = crate::session_recovery::idle_recovery();
@@ -2293,6 +2375,86 @@ mod tests {
             r#"42["voice:device:disconnect",{"type":"something_else","message":"m"}]"#,
         );
         assert!(events(&out).is_empty());
+    }
+
+    fn guarded() -> (Session, std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) {
+        let pins = std::sync::Arc::new(std::sync::Mutex::new(crate::server_pins::Pins::default()));
+        (session().with_pins(pins.clone()), pins)
+    }
+
+    fn identify_nonce(out: &[Action]) -> String {
+        let frame = &sent(out)[0];
+        assert!(frame.starts_with(r#"42["server:identify","#), "{frame}");
+        let v: Value = serde_json::from_str(&frame[2..]).unwrap();
+        v[1]["clientNonce"].as_str().unwrap().to_string()
+    }
+
+    fn signed_proof(key: &p256::ecdsa::SigningKey, nonce: &str) -> String {
+        use p256::ecdsa::signature::Signer as _;
+        use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+        let b64 = crate::server_pins::base64url;
+        let point = key.verifying_key().to_encoded_point(false);
+        let jwk = json!({ "kty": "EC", "crv": "P-256", "x": b64(point.x().unwrap()), "y": b64(point.y().unwrap()) });
+        let input = format!("{}.{}", b64(json!({ "alg": "ES256", "jwk": jwk }).to_string().as_bytes()), b64(json!({ "nonce": nonce }).to_string().as_bytes()));
+        let sig: p256::ecdsa::Signature = key.sign(input.as_bytes());
+        format!("{input}.{}", b64(&sig.to_bytes()))
+    }
+
+    #[test]
+    fn a_guarded_session_holds_the_join_until_the_server_proves_itself() {
+        let (mut s, pins) = guarded();
+        s.start();
+        let out = s.on_frame(r#"40{"sid":"a"}"#);
+        assert_eq!(s.state(), State::Identifying);
+        assert!(out.contains(&Action::Timer { delay_ms: IDENTITY_TIMEOUT_MS }));
+        let nonce = identify_nonce(&out);
+        assert_eq!(sent(&out).len(), 1);
+
+        let key = p256::ecdsa::SigningKey::random(&mut rand_core::OsRng);
+        let frame = format!(r#"42["server:identity",{{"proof":"{}","vouches":[]}}]"#, signed_proof(&key, &nonce));
+        let out = s.on_frame(&frame);
+        assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
+        assert!(matches!(events(&out)[0], Event::PinsChanged(_)));
+        assert!(pins.lock().unwrap().expected_key_id("chat.example.com").is_some());
+        // The silence timer firing late changes nothing.
+        assert!(s.on_timer().is_empty());
+    }
+
+    #[test]
+    fn silence_is_no_proof_and_joins_a_server_never_pinned() {
+        let (mut s, _) = guarded();
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_timer();
+        assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
+        assert!(matches!(&events(&out)[0], Event::IdentityLog(l) if l.contains("offered no identity proof")));
+    }
+
+    #[test]
+    fn a_pinned_server_that_stops_proving_itself_is_refused() {
+        let (mut s, pins) = guarded();
+        pins.lock().unwrap().save_pin("k1", json!({}), "chat.example.com", None, 0);
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:identity",{"error":"identity_unavailable"}]"#);
+        assert!(sent(&out).is_empty());
+        assert_eq!(s.state(), State::Failed);
+        let refused = events(&out).into_iter().find_map(|e| match e {
+            Event::IdentityRefused { reason, message, .. } => Some((reason, message)),
+            _ => None,
+        });
+        let (reason, message) = refused.expect("refused");
+        assert_eq!(reason, "proof_withdrawn");
+        assert!(message.starts_with("This server proved its identity before"));
+        assert_eq!(pins.lock().unwrap().blocked.len(), 1);
+    }
+
+    #[test]
+    fn an_unguarded_session_joins_straight_away() {
+        let mut s = session();
+        s.start();
+        let out = s.on_frame(r#"40{"sid":"a"}"#);
+        assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
     }
 
     #[test]

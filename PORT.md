@@ -274,9 +274,12 @@ here, ahead of everything else, against the TSX.
       It takes the caret as the picker opens, which is `autoFocusSearch`.
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
       480px single picture, and the 220-340 card with its icon by media type
-- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players. Blocked:
-      GPUI draws no video and plays no audio, so this needs a decoder and an
-      output device before any of its geometry matters.
+- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players.
+      GPUI has no video element and no audio output. It does paint any
+      image it's handed, which is how Zed shows a screen share. So a player
+      needs a decoder that hands it frames, such as `openh264` for H.264 or
+      `dav1d` for AV1, and an output for the sound, which could be the
+      voice engine. None of that is in yet.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
 - [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
       beside the rest of the window's rather than under whatever opened it,
@@ -2822,13 +2825,24 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       engine's `started 0|1` answer is logged now. One earlier run had an
       engine with no UDP socket at all, which that line would have
       explained. It didn't happen again.
-- [ ] The port doesn't ask servers to prove who they are. It never sends
-      `server:identify`, so a different server answering at a known
-      address is treated as the old one. `server_pins.rs` has the decision.
-      The session still has to hold everything it sends until the proof is
-      checked, as `guardSocket` does. After that come the pins file, the
-      refusal toast, and the two places that read the pins: the Server
-      identities page and the rail's Merge.
+- [x] The port asks servers to prove who they are now, as `guardSocket`
+      does. Each connection sends `server:identify` first and holds the
+      join until `server_pins.rs` has checked the answer. Five seconds of
+      silence counts as no proof. Pins are kept in
+      `%APPDATA%/gryt-rs/server-pins.json`, one file for every server.
+      Removing a server forgets its pin, as `removeServers` does. A refusal
+      shows Gryt's wording on the failure card and in a 12-second toast,
+      and the server waits for Retry, which asks again. Adding a server
+      checks too, as `joinServerOnce` does. Where Gryt's check throws and
+      the connection hangs, the port refuses instead. Checked on the dev
+      servers: both were pinned on first join and trusted on a relaunch.
+      With their two pins swapped, both were refused as a different server
+      and blocked. Retry was refused again with the "Blocked:" wording, and
+      with the pins put back both joined.
+- [ ] The Server identities page doesn't read the pins yet. It shows no
+      known servers and no blocked list, and the only way to lift a block
+      is editing `server-pins.json`. Merge in the rail menu waits on the
+      same pins.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.

@@ -5,6 +5,8 @@ use serde::Deserialize;
 
 pub mod events {
     pub const JOIN: &str = "server:join";
+    pub const IDENTIFY: &str = "server:identify";
+    pub const IDENTITY: &str = "server:identity";
     pub const VERIFY: &str = "server:verify";
     pub const TOKEN_REFRESH: &str = "token:refresh";
     pub const CHAT_FETCH: &str = "chat:fetch";
