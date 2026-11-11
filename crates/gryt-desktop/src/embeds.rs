@@ -55,7 +55,7 @@ pub fn is_trusted(host: &str) -> bool {
 /// `AskFirst`: nothing to ask about, the reader has said yes to this one, the
 /// site is trusted, or the setting is off everywhere.
 pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
-    view.auto_load_embeds || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
+    crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) || view.loaded_embeds.contains(url) || is_trusted(&provider.host)
 }
 
 /// `DismissButton`: 24px at radius-md in the corner, black at 55%, and only
