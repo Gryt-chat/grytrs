@@ -1366,6 +1366,16 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Composer(key) => {
+                    if let Some(id) = key.strip_prefix("edit ") {
+                        self.start_edit(id, window, cx);
+                    }
+                    let composer = self.composer.clone();
+                    composer.update(cx, |c, cx| {
+                        c.press(&key, window, cx);
+                        println!("composer {}", c.dump());
+                    });
+                }
                 R::Merge(arg) => match arg.as_str() {
                     "yes" => {
                         let keep = self.shared.lock().expect("ui state").merge_confirm.take().map(|(k, _)| k);
@@ -7875,10 +7885,13 @@ impl Client {
             st.editing = Some(message_id.to_string());
             st.replying_to = None;
             st.picking_for = None;
-            m.body().to_string()
+            let names: Vec<(String, String)> = st.channels.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
+            (m.body().to_string(), names)
         };
+        let (text, names) = text;
         let composer = self.composer.clone();
-        composer.update(cx, |c, cx| c.set_text(text, window, cx));
+        let name = move |id: &str| names.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone());
+        composer.update(cx, |c, cx| c.set_text_with_mentions(&text, &name, window, cx));
         window.focus(&composer.read(cx).focus_handle.clone(), cx);
     }
 
