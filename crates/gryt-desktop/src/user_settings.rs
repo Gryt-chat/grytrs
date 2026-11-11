@@ -338,13 +338,13 @@ fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
     let mut page = container()
         .child(plain_heading(us::CHAT_TITLE))
-        .child(toggle("blur-profanity", us::BLUR_PROFANITY, us::BLUR_PROFANITY_TEXT, !view.profanity_unblurred, |c, on| {
-            c.shared.lock().expect("ui state").profanity_unblurred = !on;
+        .child(toggle("blur-profanity", us::BLUR_PROFANITY, us::BLUR_PROFANITY_TEXT, crate::prefs::get(&crate::prefs::BLUR_PROFANITY), |_, on| {
+            crate::prefs::set(&crate::prefs::BLUR_PROFANITY, on);
         }, cx))
-        .child(toggle("auto-embeds", us::AUTO_EMBEDS, us::AUTO_EMBEDS_TEXT, view.auto_load_embeds, |c, on| {
-            c.shared.lock().expect("ui state").auto_load_embeds = on;
+        .child(toggle("auto-embeds", us::AUTO_EMBEDS, us::AUTO_EMBEDS_TEXT, crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS), |_, on| {
+            crate::prefs::set(&crate::prefs::AUTO_LOAD_EMBEDS, on);
         }, cx));
-    if !view.auto_load_embeds && !trusted.is_empty() {
+    if !crate::prefs::get(&crate::prefs::AUTO_LOAD_EMBEDS) && !trusted.is_empty() {
         page = page.child(
             div()
                 .flex()
@@ -846,7 +846,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
                         .child(ui::switch("offer-official", on).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
-                                crate::add_server::OFFICIAL_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+                                crate::prefs::set(&crate::add_server::OFFICIAL_HIDDEN, on);
                                 cx.notify();
                             }),
                         ))

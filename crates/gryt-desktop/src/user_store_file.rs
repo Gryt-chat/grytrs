@@ -17,15 +17,26 @@ pub fn audio() -> gryt_core::voice_effects::Audio {
     us::audio_effects(&us::load_audio(&read()))
 }
 
-/// Writes the engine's settings back over whatever else the file holds. A file that can't be
-/// written means the next launch starts from the defaults again.
-pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
-    let mut store = read();
-    us::save_audio_effects(&mut store, a);
+fn write(store: &UserStore) {
     if let Some(p) = path() {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(p, store.to_json());
     }
+}
+
+/// `setUserValue`: one key, over whatever else the file holds.
+pub fn set(key: &str, value: serde_json::Value) {
+    let mut store = read();
+    store.set(key, value);
+    write(&store);
+}
+
+/// Writes the engine's settings back over whatever else the file holds. A file that can't be
+/// written means the next launch starts from the defaults again.
+pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
+    let mut store = read();
+    us::save_audio_effects(&mut store, a);
+    write(&store);
 }

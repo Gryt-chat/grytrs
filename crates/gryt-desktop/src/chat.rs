@@ -2654,7 +2654,7 @@ fn row_inner(
     // `MarkdownRenderer` is handed the flagged ranges and puts its markers in
     // before parsing, so a flagged word survives emphasis or a link around it.
     // `blurProfanity`, on unless it's been turned off.
-    let flagged: Vec<(usize, usize)> = if view.profanity_unblurred {
+    let flagged: Vec<(usize, usize)> = if !crate::prefs::get(&crate::prefs::BLUR_PROFANITY) {
         Vec::new()
     } else {
         m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()

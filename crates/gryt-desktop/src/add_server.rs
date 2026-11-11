@@ -340,7 +340,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                     .underline()
                     .child(a::HIDE_FOREVER)
                     .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-                        OFFICIAL_HIDDEN.store(true, Ordering::Relaxed);
+                        crate::prefs::set(&OFFICIAL_HIDDEN, true);
                         cx.notify();
                     })),
             ),

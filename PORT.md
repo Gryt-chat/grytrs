@@ -2935,6 +2935,13 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       socket's `identities`: a blocked 5099 was unblocked, kept the key
       5098 still uses, and joined on Retry. Forgetting 5099 dropped its
       pin, and the next launch pinned it again.
+- [x] Five switches are stored between runs now, under Gryt's keys in
+      `user-store.json`: blur profanity, load embeds automatically, show
+      advanced settings, the microphone overlay and hiding the official
+      server. The first two lived on each server's own state, so turning
+      one off on server A left it on for server B. They're app-wide now, as
+      Gryt has them. Per-person volumes are still per server and not
+      stored. Built and tested, not run yet, since that needs a relaunch.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.

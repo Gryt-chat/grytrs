@@ -17,12 +17,12 @@ pub fn advanced_page(cx: &mut Context<Client>) -> AnyElement {
     let shown = SHOW_ADVANCED.load(Ordering::Relaxed);
     let mut page = crate::user_settings::container()
         .child(crate::user_settings::plain_heading(dbg::ADVANCED_TITLE))
-        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, dbg::SHOW_ADVANCED_TEXT, shown, |_, on| SHOW_ADVANCED.store(on, Ordering::Relaxed), cx));
+        .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, dbg::SHOW_ADVANCED_TEXT, shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
     if shown {
         page = page
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
             .child(div().text_color(rgb(t::MUTED)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(dbg::DIAGNOSTICS))
-            .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| SHOW_MIC.store(on, Ordering::Relaxed), cx));
+            .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx));
     }
     page.into_any_element()
 }
