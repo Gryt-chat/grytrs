@@ -3098,8 +3098,16 @@ Still open from that pass:
   date separator and the member card. On General the member list and message
   text now sit on Gryt's exact pixel rows. Text drawn anywhere else still sits
   low until it's wrapped too.
-- [ ] A self-mention pill has square corners. GPUI draws a text highlight's
-  background as a plain rectangle, where Gryt's has an 8px radius.
+- [x] Mention pills are rounded now, in the chat and in the composer. GPUI
+  paints a run's background as a plain rectangle. So the tint comes off the
+  highlight and goes behind the text instead. It has an 8px radius and
+  reaches 2px past each side, as Gryt's padding has it. In the chat it covers
+  the font's ascender and descender, 1.047em, centred in the line. That's how
+  Chrome draws an inline span's background. Gryt's composer pill is
+  `inline-flex`, so there it's the full line tall. A pill that wraps gets a
+  piece on each row. A test covers that, but nobody has seen one yet. Checked
+  on server A with a message from Echo naming Sivert #2, Druid, #General and
+  a hidden channel, and with two pills in the composer.
 - [x] Deleting the last character in the composer froze the port.
   `stop_typing` held the target's lock through an `if let` and locked it
   again inside. Sending never hit it, since a send clears the field another
