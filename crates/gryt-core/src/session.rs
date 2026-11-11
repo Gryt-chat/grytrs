@@ -161,6 +161,8 @@ pub enum Event {
     InviteCreated(crate::invites::Invite),
     /// `server:invite:revoked`: one code's flag.
     InviteRevoked { code: String, revoked: bool },
+    /// `server:members:invites`: each member who joined on an invite, by server user id.
+    MemberInvites(Vec<(String, crate::gallery::MemberInvite)>),
     /// `server:roles:definitions`: what the invite form's role picker
     /// offers, once the ones an invite may not hand out are dropped.
     RoleDefinitions {
@@ -420,6 +422,8 @@ pub enum Command {
     ListBans,
     ListBots,
     ListInvites,
+    /// `server:members:invites`: which invite each member joined with.
+    ListMemberInvites,
     ListTemplates,
     /// `server:permissions:template:save`, with `templates::save_payload`.
     SaveTemplate(serde_json::Value),
@@ -1023,6 +1027,9 @@ impl Session {
             ),
             Command::ListInvites => {
                 self.emit(events::SERVER_INVITES_LIST, json!({ "accessToken": self.access_token }))
+            }
+            Command::ListMemberInvites => {
+                self.emit(events::SERVER_MEMBERS_INVITES, json!({ "accessToken": self.access_token }))
             }
             Command::CreateInvite(mut payload) => {
                 if let Some(map) = payload.as_object_mut() {
@@ -1785,6 +1792,24 @@ impl Session {
             },
             // Both halves have to be there and be the right kind, or the
             // row is left alone.
+            events::SERVER_MEMBERS_INVITES => {
+                let rows = first.get("members").and_then(Value::as_array).cloned().unwrap_or_default();
+                let members = rows
+                    .iter()
+                    .filter_map(|m| {
+                        let id = m.get("serverUserId")?.as_str()?.to_string();
+                        let invite = crate::gallery::MemberInvite {
+                            code: m.get("code")?.as_str()?.to_string(),
+                            note: m.get("note").and_then(Value::as_str).map(str::to_string),
+                            revoked: m.get("revoked").and_then(Value::as_bool),
+                            uses_consumed: m.get("usesConsumed").and_then(Value::as_u64),
+                            max_uses: m.get("maxUses").and_then(Value::as_u64),
+                        };
+                        Some((id, invite))
+                    })
+                    .collect();
+                vec![Action::Event(Event::MemberInvites(members))]
+            }
             events::SERVER_INVITE_REVOKED => match (
                 first.get("code").and_then(|v| v.as_str()),
                 first.get("revoked").and_then(|v| v.as_bool()),
@@ -2569,6 +2594,25 @@ mod tests {
             panic!("a frame")
         };
         assert!(frame.contains(r#""messages":"friends""#) && frame.contains(r#""accessToken":"at""#));
+    }
+
+    #[test]
+    fn member_invites_are_read_with_a_deleted_invite_as_its_own_state() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::ListMemberInvites) else { panic!("a frame") };
+        assert!(frame.starts_with(r#"42["server:members:invites""#) && frame.contains(r#""accessToken":"at""#));
+        let out = s.on_frame(
+            r#"42["server:members:invites",{"serverId":"x","members":[{"serverUserId":"u1","code":"abc","note":"Kari's friends","revoked":false,"usesConsumed":2,"maxUses":5},{"serverUserId":"u2","code":"gone","note":null,"revoked":null,"usesConsumed":null,"maxUses":null},{"code":"no-id"}]}]"#,
+        );
+        let Some(Event::MemberInvites(members)) = events(&out).into_iter().next() else { panic!("{out:?}") };
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].0, "u1");
+        assert_eq!(members[0].1.note.as_deref(), Some("Kari's friends"));
+        assert_eq!((members[0].1.revoked, members[0].1.uses_consumed, members[0].1.max_uses), (Some(false), Some(2), Some(5)));
+        assert_eq!(members[1].1.revoked, None, "deleted, which is a third state");
+        let state = crate::gallery::invite_state(&members[1].1);
+        assert!(state.dead && state.reason == Some("deleted"), "{state:?}");
     }
 
     #[test]

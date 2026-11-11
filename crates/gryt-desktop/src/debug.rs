@@ -370,6 +370,7 @@ fn snapshot(st: &Shared) -> Value {
     // Outside the macro, which is already at its recursion limit.
     out["callTimeline"] = json!(crate::call_stats::lines());
     out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
+    out["memberInvites"] = json!(st.member_invites.as_ref().map(|m| m.iter().map(|(id, i)| (id.clone(), i.code.clone())).collect::<std::collections::BTreeMap<_, _>>()));
     out
 }
 

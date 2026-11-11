@@ -2594,8 +2594,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       its own. Checked with a message holding a picture and a text file: the
       lightbox had just the picture. A test covers three pictures with a
       video, a text file and a processing one between them.
-- [ ] Nothing on the desktop shows a member's invite yet, though Core's
-      `invite_state` has it.
+- [x] The Members tab in server settings shows how each member got in,
+      from `server:members:invites`. It's asked for when the tab opens or
+      refreshes, and only when the server says you hold `manage_invites`.
+      A member who came in on one gets "Joined with" and the note or code,
+      struck through once the invite is dead, then "revoked" or "deleted".
+      A live one has Revoke beside it. A revoke from anywhere marks the
+      row dead straight away. Checked as the owner on server A: the server
+      answered with nobody, which is right, since nobody on any dev server
+      joined with an invite. So the line itself hasn't been seen yet. A
+      session test covers a live invite and a deleted one. The code and
+      use count Gryt puts in a tooltip aren't shown, since the port has no
+      tooltip.
 - [x] `soundPresets.ts`, `soundPresetValue.ts` and `audioVolume.ts`, as
       `sound.rs`. It has the seven message sounds and six ringtones. A
       preset is stored as `preset:<id>` in the same setting as an uploaded

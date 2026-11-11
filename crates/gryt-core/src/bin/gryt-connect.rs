@@ -619,6 +619,10 @@ async fn main() {
             println!("invite   {code} revoked={revoked}");
             true
         }
+        Event::MemberInvites(members) => {
+            println!("invites  {} members joined with one", members.len());
+            true
+        }
         Event::RoleDefinitions { roles: defs, .. } => {
             println!("roles    {} definitions", defs.len());
             true
