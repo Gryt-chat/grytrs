@@ -1955,9 +1955,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       groups a key id by eight the way the page does. 1 test. Checked both
       pages with `usersettings devices` and `usersettings servers/identities`.
       Blocked in part. The device list under Add a device is
-      `OwnDevicesSection`, which reads MLS. The port doesn't pin server keys,
-      so Server identities is always empty and has no blocked servers to
-      show. Pinning is a security gap of its own.
+      `OwnDevicesSection`, which reads MLS. Server identities reads the pins
+      now. That has its own row under Known gaps.
       See `findings/settings-components.md` for why Gryt's advanced settings
       aren't cyan, which the port copies.
 - [ ] `profileSettings`, in `profile.rs`. The page has the All Servers tab
@@ -2839,10 +2838,18 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       With their two pins swapped, both were refused as a different server
       and blocked. Retry was refused again with the "Blocked:" wording, and
       with the pins put back both joined.
-- [ ] The Server identities page doesn't read the pins yet. It shows no
-      known servers and no blocked list, and the only way to lift a block
-      is editing `server-pins.json`. Merge in the rail menu waits on the
-      same pins.
+- [x] The Server identities page reads the pins. Blocked servers come
+      first, newest first. Each shows the reason, the fingerprint it
+      expected and the one it got, Gryt's advice and Unblock. Known servers
+      follow, most recently seen first, with the date they were first
+      trusted, the fingerprint and Forget. A click on a fingerprint copies
+      it. Both buttons ask first, with Gryt's wording. Unblocking also
+      retires the key it expected, unless another address still expects
+      it. The port has no tooltips, so "Click to copy" and "Forget this
+      server" aren't shown. Checked on the dev servers with the debug
+      socket's `identities`: a blocked 5099 was unblocked, kept the key
+      5098 still uses, and joined on Retry. Forgetting 5099 dropped its
+      pin, and the next launch pinned it again.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.

@@ -206,6 +206,49 @@ pub const IDENTITIES_TITLE: &str = "Server identities";
 pub const IDENTITIES_TEXT: &str = "Gryt remembers each server's identity key the first time you join, so it can tell that a server which moved to a new address is still the same one \u{2014} and notice when something else answers in its place.";
 pub const KNOWN_SERVERS: &str = "Known servers";
 pub const NO_IDENTITIES: &str = "No server identities remembered yet";
+pub const BLOCKED: &str = "Blocked";
+pub const KEY_MISMATCH_TEXT: &str = "A different server answered at this address than the one you joined before.";
+pub const PROOF_WITHDRAWN_TEXT: &str = "This server proved its identity before, and then stopped.";
+pub const GOT_INSTEAD: &str = "Got instead";
+pub const NO_IDENTITY_OFFERED: &str = "No identity was offered at all, so there is no fingerprint to compare.";
+pub const REBUILT_ALERT: &str = "If you rebuilt or replaced this server yourself, check its startup log \u{2014} it prints its identity key on boot. Unblock only if that matches the fingerprint above.";
+pub const DOWNGRADED_ALERT: &str = "If you downgraded this server to an older version, that would explain it. Otherwise treat it as suspicious.";
+pub const UNBLOCK: &str = "Unblock";
+pub const UNBLOCK_TEXT: &str = "Gryt will forget the identity it expected here and trust whatever answers next time, the same as joining a server for the first time. Only do this if you know why the identity changed.";
+pub const FORGET_SERVER: &str = "Forget this server";
+pub const FORGET_SERVER_TEXT: &str = "Gryt will stop recognising this server's identity. The next time you connect it will be treated as a server you have never joined, and whatever answers will be trusted.";
+pub const SERVER_FORGOTTEN: &str = "Server forgotten";
+pub const FINGERPRINT_COPIED: &str = "Fingerprint copied";
+pub const CLICK_TO_COPY: &str = "Click to copy";
+
+/// `Blocked {date}` on a blocked row's chip.
+pub fn blocked_on(date: &str) -> String {
+    format!("Blocked {date}")
+}
+
+/// "Expected", and when it was first seen if the pin is still there.
+pub fn expected(first_seen: Option<&str>) -> String {
+    match first_seen {
+        Some(d) => format!("Expected, first seen {d}"),
+        None => "Expected".into(),
+    }
+}
+
+pub fn trusted_since(date: &str) -> String {
+    format!("Trusted since {date}")
+}
+
+pub fn unblock_title(host: &str) -> String {
+    format!("Unblock {host}?")
+}
+
+pub fn forget_title(host: &str) -> String {
+    format!("Forget {host}?")
+}
+
+pub fn unblocked(host: &str) -> String {
+    format!("{host} unblocked")
+}
 
 pub const CHAT_TITLE: &str = "Chat";
 pub const BLUR_PROFANITY: &str = "Blur profanity";
