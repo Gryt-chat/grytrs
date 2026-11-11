@@ -748,7 +748,7 @@ here, ahead of everything else, against the TSX.
       "New connection from" panel is fed by a `newDevice` the server never
       sends. The port draws both, because the component is already right the
       day something fills them.
-- [ ] The server ending a call, as `useSocketEvents` hears it.
+- [x] The server ending a call, as `useSocketEvents` hears it.
       `voice:kicked` used to end the call with "unknown" on the status line
       and no toast. It shows Gryt's toast now, the reason the admin gave or
       "You were disconnected from voice by an admin." The port ignored three
@@ -781,7 +781,10 @@ here, ahead of everything else, against the TSX.
       app-wide. A removed server's toasts now move to the one left on
       screen. The device switch wasn't run. The server only sends it once
       both clients have set a stream, and the port's clients don't yet. The
-      replaced session wasn't run either.
+      replaced session can't be run at all. Gryt's client listens for
+      `server:session:replaced`, but no server sends it: the dev server is
+      the server's `main` (04aeddf), and that has no emit for it anywhere.
+      So the port's handling stays as Gryt's, untested against a server.
 - [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
       avatar that grows with how loudly somebody is talking, in the voice
       tiles and in the member list.
