@@ -581,6 +581,8 @@ pub struct Shared {
     /// `server:roles`: every member's roles, which is a different answer
     /// from the one role the member list carries.
     pub member_roles: std::collections::HashMap<String, Vec<String>>,
+    /// `server:members:invites`, by server user id. None until the server answers.
+    pub member_invites: Option<std::collections::HashMap<String, gryt_core::gallery::MemberInvite>>,
     /// `ServerRolesTab`'s search.
     pub roles_query: String,
     /// `ServerRoleEditorTab`: which role the right-hand panel is showing.
@@ -4278,7 +4280,10 @@ impl Client {
             "bots" => send(self, Command::ListBots),
             "role-editor" => send(self, Command::ListRoleDefinitions),
             // `ServerRolesTab` asks on mount. It needs manage_roles, so not on join.
-            "roles" => send(self, Command::ListMemberRoles),
+            "roles" => {
+                send(self, Command::ListMemberRoles);
+                self.ask_member_invites();
+            }
             "reports" => self.fetch_reports(),
             "permission-templates" => {
                 send(self, Command::ListTemplates);
@@ -4312,6 +4317,18 @@ impl Client {
     /// `refresh`: the roles list and the member list, together.
     pub fn refresh_roles(&self) {
         let _ = self.commands.send(Command::ListMemberRoles);
+        self.ask_member_invites();
+    }
+
+    /// `has("manage_invites")`, not the optimistic `can`: a refused request is worse than not asking.
+    fn ask_member_invites(&self) {
+        let has = {
+            let st = self.shared.lock().expect("ui state");
+            st.permissions_known && st.permissions.iter().any(|p| p == "manage_invites")
+        };
+        if has {
+            let _ = self.commands.send(Command::ListMemberInvites);
+        }
     }
 
     /// The Refresh button on all three moderation tabs. The guard is
@@ -10817,7 +10834,12 @@ fn spawn_session(
                         }
                         Event::InviteRevoked { code, revoked } => {
                             gryt_core::invites::mark_revoked(&mut st.invites, &code, revoked);
+                            // The roles tab's row says whether the door is still open.
+                            for invite in st.member_invites.iter_mut().flat_map(|m| m.values_mut()).filter(|i| i.code == code) {
+                                invite.revoked = Some(true);
+                            }
                         }
+                        Event::MemberInvites(members) => st.member_invites = Some(members.into_iter().collect()),
                         Event::Reports { reports, user_reports } => {
                             st.reports = reports;
                             st.user_reports = user_reports;

@@ -101,6 +101,8 @@ pub mod events {
     pub const SERVER_INVITE_CREATED: &str = "server:invite:created";
     pub const SERVER_INVITES_REVOKE: &str = "server:invites:revoke";
     pub const SERVER_INVITE_REVOKED: &str = "server:invite:revoked";
+    /// How each member got in, for whoever may manage invites.
+    pub const SERVER_MEMBERS_INVITES: &str = "server:members:invites";
     /// Every role, with whether an invite may hand it out.
     pub const SERVER_ROLE_DEFINITIONS_LIST: &str = "server:roles:definitions:list";
     pub const SERVER_ROLE_DEFINITIONS: &str = "server:roles:definitions";

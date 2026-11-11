@@ -10,8 +10,7 @@
 //!
 //! Three gaps. The search draws its text rather than taking the caret. The
 //! actions menu is a `Menu` with Kick and Ban behind a confirm, and this
-//! port has neither. And the invite column needs `server:members:invites`,
-//! which is `ServerInvitesTab`'s row.
+//! port has neither. And the invite's code-and-uses hint has no tooltip.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 
@@ -194,7 +193,8 @@ fn row(
                         .text_size(px(t::TEXT_XS))
                         .text_color(rgb(t::NEUTRAL_10))
                         .child(m.id.clone()),
-                ),
+                )
+                .children(joined_with(view, &m.id, cx)),
         )
         .child(
             div()
@@ -255,6 +255,42 @@ fn row(
                 })),
         )
         .into_any_element()
+}
+
+/// How they got in (GRYT-923): the note or the code, struck through once the
+/// invite is dead. Nobody who joined without one gets a line at all.
+fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let may = view.permissions_known && view.permissions.iter().any(|p| p == "manage_invites");
+    let invite = view.member_invites.as_ref()?.get(member).filter(|_| may)?.clone();
+    let state = gryt_core::gallery::invite_state(&invite);
+    let label = div()
+        .font_family(t::FONT_MONO)
+        .text_color(rgb(if state.dead { t::NEUTRAL_10 } else { t::TEXT }))
+        .when(state.dead, |d| d.line_through())
+        .child(state.label.clone());
+    let code = invite.code.clone();
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .text_size(px(t::TEXT_XS))
+            .child(div().text_color(rgb(t::MUTED)).child("Joined with"))
+            .child(label)
+            .children(state.reason.map(|r| div().text_color(rgb(t::MUTED)).child(format!("\u{b7} {r}"))))
+            .children((!state.dead).then(|| {
+                ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Ghost, ui::Size::XSmall)
+                    .child("Revoke")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.revoke_invite(&code);
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
 }
 
 fn chip(label: &str, colour: u32) -> AnyElement {
