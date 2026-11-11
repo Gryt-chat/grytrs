@@ -2295,8 +2295,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       logic is in Core as `addons.rs`: `capabilities.ts` with its labels,
       risks and grants, and the manifest checks and release-tag reading
       from Electron's `addonManager.ts`. 67 rows from Gryt's own files match.
-      Not done: the pages. The update check compares versions with the
-      `semver` package, so it waits on a decision about porting that.
+      Not done: the pages. The update check's logic is in Core now.
+      `semver.rs` is our own, and does only the five things Gryt's updater
+      asks of npm's `semver`: `valid`, `prerelease`, `compare`, `gt` and
+      `rcompare`. `update_feed.rs` is `updateFeedPin.ts`: which release a
+      Check for Updates points at, the tags newer than what's held,
+      GitHub's rate-limit reset and the message for a failed lookup.
+      `semver` 7.7.4 and Gryt's own file ran under node and gave 56
+      versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
+      sets and 5 messages. The Rust matches all of them. Not done: the page,
+      and the updater itself, since the port has no installer to update.
       Running a plugin needs a JavaScript engine the port doesn't have.
 - [x] Settings helpers with no page of their own, in Core and not wired in
       yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
