@@ -93,6 +93,7 @@ mod server_overview;
 mod server_plugins;
 mod role_editor;
 mod report_user;
+mod away;
 mod reactions;
 mod reports;
 mod role_grid;
@@ -3140,6 +3141,7 @@ impl Client {
         );
         self.servers.push(Server { host, shared, commands: tx });
         push_contact_prefs(self.servers.last().expect("just pushed"));
+        let _ = self.servers.last().expect("just pushed").commands.send(Command::SetBackground(away::current()));
         self.servers.len() - 1
     }
 
@@ -7649,6 +7651,14 @@ impl Client {
         }
     }
 
+    /// `push:presence` to every server when `watchAway` flips. Each session sends it again on its next join.
+    fn away_flip(&self, flip: Option<bool>) {
+        let Some(away) = flip else { return };
+        for server in &self.servers {
+            let _ = server.commands.send(Command::SetBackground(away));
+        }
+    }
+
     fn react(&self, message_id: &str, src: &str) {
         let (open, host) = {
             let st = self.shared.lock().expect("ui state");
@@ -8517,6 +8527,20 @@ fn sidebar(
                 .children(pill_above)
                 .children(pill_below),
         )
+}
+
+/// `watchAway`'s ticks, every 15 seconds. It starts at not away, which each new session already says.
+fn start_away(cx: &mut Context<Client>) {
+    cx.spawn(async move |this, cx| {
+        loop {
+            let wait = gryt_core::desktop_away::TICK_MS as u64;
+            cx.background_executor().timer(std::time::Duration::from_millis(wait)).await;
+            if this.update(cx, |client, _| client.away_flip(away::tick())).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 /// `useContactPrefsSync`: the answer resolved for this server. The session holds it for each join.
@@ -9862,7 +9886,17 @@ impl Render for Client {
             .children(first_run::splash(&view));
         // Everything sits under the bar, dialogs and the splash included, the
         // way `--titlebar-inset` keeps Gryt's overlays off the drag region.
-        div().flex().flex_col().size_full().child(titlebar::bar(window)).child(app)
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            // `browserAwayDeps`' input: only the time of the last one matters, so nothing redraws.
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| this.away_flip(away::input())))
+            .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| this.away_flip(away::input())))
+            .on_scroll_wheel(cx.listener(|this, _: &gpui::ScrollWheelEvent, _, _| this.away_flip(away::input())))
+            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.away_flip(away::input())))
+            .child(titlebar::bar(window))
+            .child(app)
     }
 }
 
@@ -10044,6 +10078,10 @@ fn spawn_session(
             }
             let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), &host);
             session = session.with_signed_out(signed_out);
+            // Every connection is a new session, and Gryt sends both again on each one.
+            let prefs = gryt_core::contact_prefs::resolve(&shared.lock().expect("ui state").contact_prefs, &host);
+            let _ = session.apply(Command::SetContactPrefs(prefs));
+            let _ = session.apply(Command::SetBackground(away::current()));
             {
                 let mut st = shared.lock().expect("ui state");
                 st.failed = false;
@@ -11385,6 +11423,12 @@ fn main() {
                 window.focus(&handle, cx);
                 cx.new(|cx| {
                 start_frames(cx);
+                away::start(window.is_window_active());
+                start_away(cx);
+                cx.observe_window_activation(window, |this: &mut Client, window, _| {
+                    this.away_flip(away::focus(window.is_window_active()));
+                })
+                .detach();
                 let name_focus = profile_name.read(cx).focus_handle.clone();
                 let activity_focus = profile_activity.read(cx).focus_handle.clone();
                 let _profile_blur = vec![

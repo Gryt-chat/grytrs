@@ -2602,8 +2602,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server as `push:presence { background }`, so a message you're reading
       here doesn't buzz your phone too. The caller feeds in focus changes,
       input and a 15-second tick. It matches Gryt's own `watchAway` in
-      `tests/away_fixtures.json`. The desktop doesn't watch focus or input
-      yet, so it never sends `push:presence`.
+      `tests/away_fixtures.json`. The desktop feeds it now, in `away.rs`:
+      window activation, mouse moves, clicks, the wheel and keys at the
+      root, and the 15-second tick. A flip goes to every server as
+      `push:presence { background }`, with no token, the way Gryt sends it.
+      Each new connection sends the current value on join, and the contact
+      prefs again too. Before this, a reconnect dropped the contact prefs
+      until you changed them, since every connection is a new session.
+      Checked through a proxy that unmasks the frames: `false` on join,
+      `true` 60 seconds after starting unfocused, and `true` again after a
+      cut and rejoin. Coming back by focus or input isn't checked yet,
+      since that needs the mouse.
 - [x] `lib/identityClaimOutcome.ts`, as `claim_outcome.rs`. It's what the
       server did with a yes to moving this device's guest onto your
       account: the toast for each `identityClaim` answer, and whether the
