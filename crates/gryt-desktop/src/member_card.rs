@@ -207,6 +207,74 @@ fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool,
         .child(crate::icons::icon_rgba(glyph, 17.0, if plain { ink } else { muted }))
 }
 
+/// One of `moreItems`, on the open card. The menu's own items and the debug socket's
+/// `card id|block|style` both come through here.
+pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
+    let mut st = c.shared.lock().expect("ui state");
+    st.card_menu = false;
+    let Some(row) = st.card.as_ref().and_then(|id| st.members.iter().find(|m| &m.id == id)).cloned() else { return };
+    let (copy, done) = match key {
+        "id" => (row.id.clone(), "Copied user ID"),
+        "style" => (gryt_core::card_style::encode(&row.profile.card_style), "Card style copied. Paste it in Edit my card to use it."),
+        "block" if row.id != st.me => {
+            let blocked = gryt_core::report_user::is_blocked(&st.blocked, &row.id);
+            drop(st);
+            c.block(&row.id, !blocked);
+            cx.notify();
+            return;
+        }
+        _ => return,
+    };
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy));
+    crate::toasts::push(&mut st, crate::toasts::line("card-copy", done, crate::toasts::Tone::Good, crate::now_ms()));
+    drop(st);
+    cx.notify();
+}
+
+/// `CardMenu` with `moreItems`: `.gmc-pop` 4px under the button and 190px wide, in the card's colours.
+fn more_menu(row: &crate::Row, mine: bool, view: &Shared, text: Rgba, danger: Rgba, bg: Rgba, border: Rgba, hover: Rgba, cx: &mut Context<Client>) -> AnyElement {
+    let blocked = gryt_core::report_user::is_blocked(&view.blocked, &row.id);
+    let mut item = |key: &'static str, label: &'static str, colour: Rgba| {
+        div()
+            .id(key)
+            .px(px(8.0))
+            .py(px(7.0))
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .text_color(colour)
+            .hover(move |d| d.bg(hover))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |c, _, _, cx| {
+                cx.stop_propagation();
+                pick(c, key, cx);
+            }))
+            .child(crate::ui::lift(label))
+    };
+    let copy_id = item("id", "Copy ID", text);
+    let block = (!mine).then(|| if blocked { item("block", "Unblock", text) } else { item("block", "Block", danger) });
+    let style = item("style", "Copy card style", text);
+    div()
+        .absolute()
+        .right_0()
+        .top(px(38.0))
+        .w(px(190.0))
+        .p(px(6.0))
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .rounded(px(12.0))
+        .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.6), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(-8.0), inset: false }])
+        .text_size(px(13.5))
+        .on_mouse_down_out(cx.listener(|c, _, _, cx| {
+            c.shared.lock().expect("ui state").card_menu = false;
+            cx.notify();
+        }))
+        .child(copy_id)
+        .children(block)
+        .child(div().my(px(4.0)).border_t_1().border_color(border))
+        .child(style)
+        .into_any_element()
+}
+
 pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.card.clone()?;
     let row = view.members.iter().find(|m| m.id == id)?.clone();
@@ -392,7 +460,25 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
                 }),
             ))
         })
-        .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover));
+        .child(
+            div()
+                .relative()
+                .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        let mut st = this.shared.lock().expect("ui state");
+                        st.card_menu = !st.card_menu;
+                        drop(st);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ))
+                .when(view.card_menu, |d| {
+                    let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+                    let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
+                    d.child(gpui::deferred(more_menu(&row, mine, view, text, danger, menu_bg, border, hover, cx)).with_priority(1))
+                }),
+        );
 
     let who_open = view.card_who;
     let summary = div()
@@ -483,7 +569,8 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
             .flex()
             .flex_col()
             .w(px(320.0))
-            .overflow_hidden()
+            // `.gmc.menu-open { overflow: visible }`, so the menu can hang out of the card.
+            .when(!view.card_menu, |d| d.overflow_hidden())
             .relative()
             .rounded(px(t::RADIUS_SURFACE))
             .when(!whole, |d| d.bg(rgb(t::SURFACE)))
