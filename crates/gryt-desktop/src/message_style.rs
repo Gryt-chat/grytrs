@@ -1,5 +1,5 @@
-//! `MessageStyleSettings`, and the choice the chat reads. Gryt keeps both in
-//! local storage on this device; here they're memory.
+//! `MessageStyleSettings`, and the choice the chat reads. Both are kept on this device, in
+//! `local_store` under Gryt's `theme.*` keys.
 
 use crate::{theme as t, Client};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
@@ -21,12 +21,29 @@ pub fn side() -> Side {
     if SIDE.load(Ordering::Relaxed) == 1 { Side::Right } else { Side::Left }
 }
 
-pub fn set_style(s: Style) {
+fn hold_style(s: Style) {
     STYLE.store(match s { Style::Cozy => 0, Style::Compact => 1, Style::Bubbles => 2 }, Ordering::Relaxed);
 }
 
-pub fn set_side(s: Side) {
+fn hold_side(s: Side) {
     SIDE.store(if s == Side::Right { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn set_style(s: Style) {
+    hold_style(s);
+    let v = match s { Style::Cozy => "cozy", Style::Compact => "compact", Style::Bubbles => "bubbles" };
+    crate::local_store::save(|t| t.set_message_style(v));
+}
+
+pub fn set_side(s: Side) {
+    hold_side(s);
+    crate::local_store::save(|t| t.set_own_message_side(if s == Side::Right { "right" } else { "left" }));
+}
+
+/// What was stored, before the first frame.
+pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
+    hold_style(match t.message_style.as_str() { "compact" => Style::Compact, "bubbles" => Style::Bubbles, _ => Style::Cozy });
+    hold_side(if t.own_message_side == "right" { Side::Right } else { Side::Left });
 }
 
 fn bar(width: f32, colour: u32, height: f32) -> gpui::Div {

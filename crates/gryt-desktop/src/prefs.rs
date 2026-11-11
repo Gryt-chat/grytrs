@@ -23,6 +23,9 @@ pub fn load() {
     for (flag, key, default) in switches() {
         flag.store(store.get(key, default.into()).as_bool().unwrap_or(default), Ordering::Relaxed);
     }
+    let theme = crate::local_store::theme();
+    crate::message_style::load(&theme);
+    crate::display::load(&theme);
 }
 
 pub fn get(flag: &AtomicBool) -> bool {

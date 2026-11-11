@@ -1,0 +1,41 @@
+//! `localStorage` for this device, as one JSON object of strings in
+//! `%APPDATA%/gryt-rs/local-storage.json`. Gryt keeps the `theme.*` settings here rather than in
+//! the per-user store, so they belong to the machine.
+
+use std::collections::BTreeMap;
+
+use gryt_core::theme::settings::ThemeSettings;
+
+fn path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))
+}
+
+fn read() -> BTreeMap<String, String> {
+    path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// `localStorage.setItem`.
+pub fn set_item(key: &str, value: String) {
+    let mut all = read();
+    all.insert(key.to_string(), value);
+    if let (Some(p), Ok(text)) = (path(), serde_json::to_string(&all)) {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, text);
+    }
+}
+
+/// `useTheme` as stored. The port draws its own colours still, so only the
+/// message style, its side and the two sizes are read back into anything.
+pub fn theme() -> ThemeSettings {
+    let all = read();
+    ThemeSettings::load(&|k| all.get(k).cloned(), true)
+}
+
+/// Writes one setting the way the setter that clamps it says to.
+pub fn save(write: impl FnOnce(&mut ThemeSettings) -> (&'static str, String)) {
+    let (key, value) = write(&mut theme());
+    set_item(key, value);
+}
