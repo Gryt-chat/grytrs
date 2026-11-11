@@ -2547,6 +2547,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       12px in from the top and right, 22,80,71 against 22,80,70 from
       hsl(170 57% 20%). The debug snapshot's `voiceClients` showed the
       server echoing the mute back.
+- [x] `server-pins.ts` and the messages in `serverAuth.ts`, as
+      `server_pins.rs`. A server's identity key is pinned the first time it
+      proves itself, and it's filed under the key, so it follows the server
+      to a new address. A later proof is checked against the pin. A
+      different key at a known address is refused and blocked, unless the
+      server hands over vouches signed by the key it had, up to 16 hops. An
+      address that proved itself before and stops is refused too. Gryt's
+      own file ran under node through 131 steps: first joins, a server
+      moving address, rotations one and three keys behind, broken vouch
+      chains, and about 45 malformed or forged proofs. Every decision,
+      refusal message and stored pin matches. In six of them Gryt's code
+      throws instead of deciding, on a null header or a curve that isn't
+      P-256 for example, and its connection then hangs. `server_pins.rs`
+      returns `Thrown` there, so the session can refuse instead.
 - [x] `chatEditorMentions.ts` and `findMentionLinks`, as `edit_mentions.rs`:
       a message being edited, split into plain runs and mention pills, and
       the text the pills send back. It matches Gryt's own code for 300
@@ -2808,6 +2822,13 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       engine's `started 0|1` answer is logged now. One earlier run had an
       engine with no UDP socket at all, which that line would have
       explained. It didn't happen again.
+- [ ] The port doesn't ask servers to prove who they are. It never sends
+      `server:identify`, so a different server answering at a known
+      address is treated as the old one. `server_pins.rs` has the decision.
+      The session still has to hold everything it sends until the proof is
+      checked, as `guardSocket` does. After that come the pins file, the
+      refusal toast, and the two places that read the pins: the Server
+      identities page and the rail's Merge.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.
@@ -3095,6 +3116,9 @@ Still open from that pass:
   works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
 - [ ] The rail menu is still missing "I've used this server before" and
   Merge.
+  "I've used this server before" needs a signed-in account, which the port
+  doesn't have, so Gryt wouldn't show it either. Merge groups entries by
+  their pinned server key, so it waits on the identity row under Known gaps.
 - [x] Suppress @everyone and @here is on the rail's right-click menu now,
   under Hide muted channels. With it on, an @everyone or @here no longer
   counts toward a mention badge, and the pill in the message draws plain.
