@@ -122,7 +122,28 @@ fn owl_of(row: &crate::Row) -> String {
 }
 
 fn vars_of(row: &crate::Row) -> gryt_core::card_vars::CardVars {
-    card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile: None, mark: None })
+    let (tile, mark) = gryt_core::card_marks::pattern_assets(&row.profile.card_style, &row.name, row.worn.as_deref());
+    card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile, mark: mark.as_ref() })
+}
+
+/// `--pat-img` over the banner, as one picture the banner's size. GPUI draws an SVG at one
+/// device pixel per unit, so it's sized at the window's scale and shrunk back to fit.
+fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>) -> Option<AnyElement> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LAST: OnceLock<Mutex<Option<(String, Arc<gpui::Image>)>>> = OnceLock::new();
+    let key = format!("{w}x{h}@{scale}:{fade:?}:{url}");
+    let mut last = LAST.get_or_init(Default::default).lock().ok()?;
+    let image = match last.as_ref().filter(|(k, _)| *k == key) {
+        Some((_, image)) => image.clone(),
+        None => {
+            let svg = gryt_core::card_pattern::svg_from_url(url)?;
+            let svg = gryt_core::card_pattern::banner_svg(&svg, w.into(), h.into(), scale.into(), fade);
+            let image = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
+            *last = Some((key, image.clone()));
+            image
+        }
+    };
+    Some(gpui::img(image).absolute().inset_0().size_full().into_any_element())
 }
 
 /// `.member-row-card`'s two layers (GRYT-1726): the card's banner colours, and a
@@ -186,7 +207,7 @@ fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool,
         .child(crate::icons::icon_rgba(glyph, 17.0, if plain { ink } else { muted }))
 }
 
-pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.card.clone()?;
     let row = view.members.iter().find(|m| m.id == id)?.clone();
     let mine = row.id == view.me;
@@ -289,12 +310,18 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(div().text_size(px(12.5)).text_color(dot.map(rgb).unwrap_or(muted)).child(crate::ui::lift(label))),
         );
 
+    let banner_h = if short { 96.0 } else { 164.0 };
+    // Inside the card's 1px border. A card coloured whole fades it out, unless it covers the whole card.
+    let cover_card = vars.attrs.get("data-cover").map(String::as_str) == Some("card");
+    let fade = whole.then(|| vars.attrs.get("data-fade").map(String::as_str).unwrap_or("bottom"));
+    let pattern = if cover_card { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade)) };
     let banner = div()
         .relative()
-        .h(px(if short { 96.0 } else { 164.0 }))
+        .h(px(banner_h))
         .rounded_t(px(t::RADIUS_SURFACE - 1.0))
         .overflow_hidden()
         .children(banner_fill)
+        .children(pattern)
         .child(over);
 
     let fingerprint = row.fingerprint.clone().filter(|_| local).map(|value| {

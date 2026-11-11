@@ -10077,7 +10077,7 @@ impl Render for Client {
             // the panes, because a later child paints over an earlier one and
             // a card drawn before the chat is a card the chat covers.
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(member_card::card(&view, cx).map(|card| {
+            .children(member_card::card(&view, window.scale_factor(), cx).map(|card| {
                 // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     Some(row) => gpui::anchored()
