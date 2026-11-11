@@ -2612,6 +2612,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the caller passes its UTC offset. Both match Gryt's own code in
       `tests/claim_outcome_fixtures.json`, including dates either side of
       Oslo's summer time. Nothing calls it yet.
+- [x] `utils/reconnectGrace.ts`, as `reconnect_grace.rs`. A drop that's
+      back within 3 seconds never shows: no amber ring, no banner, no
+      toast. A close on purpose is reported straight away, and a socket
+      put down during the grace shows nothing. Gryt's `setTimeout` is a
+      deadline here, which the caller ticks. It matches Gryt's own
+      `watchReconnects` on 300 runs in `tests/reconnect_grace_fixtures.json`.
+      The rail's ring still turns amber the moment a link drops, since the
+      connect loop doesn't use it yet.
 - [x] `bannerCrop.ts`, as `banner_crop.rs`. It's the profile banner's crop:
       zoom over cover between 1 and 4, no edge of the picture pulled inside
       the frame, zooming about the cursor, and the source rectangle a 960 by
