@@ -2589,8 +2589,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       of that reaction, since the older string list can hold one twice. It
       keeps the 30 most used. All of it matches Gryt's own code in
       `tests/reactions_fixtures.json`, broken storage and the older list
-      included. The reaction bar still shows the four defaults, because
-      nothing in the desktop records a use yet.
+      included. The desktop uses it now, through `reactions.rs`. Every
+      reaction you add is recorded per server in
+      `%APPDATA%/gryt-rs/recent-reactions.json`, under Gryt's own keys. The
+      hover bar and the right-click menu show your four most used, and the
+      picker's Recently used row shows up to 16 by last use, custom emoji
+      included. Checked by reacting 🔥, 🦉, 🔥 on server A: the menu then
+      read 🔥 🦉 👍 ❤️.
 - [x] `utils/desktopAway.ts`, as `desktop_away.rs`. You're away after a
       minute out of focus or five minutes with no input, and coming back to
       the window counts as input. Gryt sends whether you're away to each
