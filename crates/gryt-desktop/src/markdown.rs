@@ -42,6 +42,9 @@ pub struct Line {
     /// weight and a `font_weight` on its own picks nothing. Sorted and
     /// non-overlapping, which is what `with_font_family_overrides` wants.
     pub faces: Vec<(Range<usize>, &'static str)>,
+    /// Each mention pill's tint. A highlight's background can't be rounded,
+    /// so `chat::Pills` paints these behind the text instead.
+    pub pills: Vec<(Range<usize>, gpui::Hsla)>,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +144,21 @@ fn rgba(hex: u32, alpha: f32) -> Hsla {
 }
 
 impl Marks {
+    /// `--gryt-accent-a5` when the pill named this reader, `--gryt-accent-a3`
+    /// when it named somebody else, `--gryt-neutral-a3` for a hidden channel.
+    /// A blurred or spoilered pill keeps its cover instead.
+    fn tint(self) -> Option<gpui::Hsla> {
+        if self.blurred || self.spoiler {
+            return None;
+        }
+        match self.mention {
+            Pill::No => None,
+            Pill::Hit => Some(rgba(0x9083ff, 0.260)),
+            Pill::Plain => Some(rgba(0x968aff, 0.143)),
+            Pill::Private => Some(rgba(0xcdcfff, 0.069)),
+        }
+    }
+
     fn style(self) -> Option<HighlightStyle> {
         if self == Marks::default() {
             return None;
@@ -175,28 +193,15 @@ impl Marks {
             });
         }
         match self.mention {
-            // `pillStyle`: `--gryt-accent-11` on `--gryt-accent-a5` when it
-            // named this reader and `--gryt-accent-a3` when it named somebody
-            // else, at weight 600.
-            //
-            // The real pill also carries `--gryt-radius-sm` and 2px of side
-            // padding. A highlight range cannot be rounded or padded in GPUI,
-            // so the colours are the whole of it here.
+            // `pillStyle`'s text, at weight 600. Its background is `tint`.
             Pill::No => {}
-            Pill::Hit => {
+            Pill::Hit | Pill::Plain => {
                 s.color = Some(rgba(t::ACCENT_11, 1.0));
-                s.background_color = Some(rgba(0x9083ff, 0.260));
-                s.font_weight = Some(FontWeight::SEMIBOLD);
-            }
-            Pill::Plain => {
-                s.color = Some(rgba(t::ACCENT_11, 1.0));
-                s.background_color = Some(rgba(0x968aff, 0.143));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
             }
             // `--gryt-neutral-9` on `--gryt-neutral-a3`.
             Pill::Private => {
                 s.color = Some(rgba(t::NEUTRAL_9, 1.0));
-                s.background_color = Some(rgba(0xcdcfff, 0.069));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
             }
         }
@@ -262,6 +267,7 @@ struct Out {
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<(Range<usize>, String)>,
     faces: Vec<(Range<usize>, &'static str)>,
+    pills: Vec<(Range<usize>, gpui::Hsla)>,
     /// Pictures on the message's own server, drawn under the line.
     images: Vec<String>,
 }
@@ -276,6 +282,9 @@ impl Out {
         let range = start..self.text.len();
         if let Some(style) = marks.style() {
             self.highlights.push((range.clone(), style));
+        }
+        if let Some(tint) = marks.tint() {
+            self.pills.push((range.clone(), tint));
         }
         // Inline code is the mono face; everything else picks by weight and
         // slant. A plain run takes the body face, which it would inherit
@@ -464,9 +473,9 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     // number when the first one is revealed.
     let mut blurs = 0usize;
     let mut styled = |body: &str, blurs: &mut usize| {
-        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), images: Vec::new() };
+        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), pills: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
-        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces }, o.images)
+        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, pills: o.pills }, o.images)
     };
     let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new() };
     use gryt_core::md_blocks::{LineKind, Piece};
@@ -652,11 +661,9 @@ mod tests {
         let theirs = parse_with("[@you](mention:xyz)", &ctx)[0].line.clone();
         assert_eq!(mine.text, "@me");
         assert_eq!(theirs.text, "@you");
-        assert_ne!(
-            mine.highlights[0].1.background_color,
-            theirs.highlights[0].1.background_color,
-            "accent-a5 when it named you, accent-a3 when it did not"
-        );
+        assert_ne!(mine.pills[0].1, theirs.pills[0].1, "accent-a5 when it named you, accent-a3 when it did not");
+        assert_eq!(mine.pills[0].0, 0..3);
+        assert_eq!(mine.highlights[0].1.background_color, None, "the tint is painted round, behind the text");
         assert!(mine.links.is_empty(), "a user pill goes nowhere");
     }
 

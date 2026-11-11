@@ -780,6 +780,8 @@ impl Composer {
             "delete" => self.delete(&Delete, window, cx),
             "left" => self.left(&Left, window, cx),
             "right" => self.right(&Right, window, cx),
+            "up" => self.up(&Up, window, cx),
+            "down" => self.down(&Down, window, cx),
             "enter" => self.submit(&Submit, window, cx),
             "pick" => {
                 let at = self.highlighted();
@@ -1221,6 +1223,7 @@ struct Prepaint {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    pills: Vec<Range<usize>>,
 }
 
 impl IntoElement for Line {
@@ -1305,7 +1308,6 @@ impl Element for Line {
                 if pills.iter().any(|p| p.start <= a && b <= p.end) {
                     r.font = pill_font.clone();
                     r.color = rgb(t::ACCENT_11).into();
-                    r.background_color = Some(gpui::rgba(0x968aff24).into());
                 }
                 if marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end) {
                     r.underline = Some(UnderlineStyle { color: Some(r.color), thickness: px(1.0), wavy: false });
@@ -1345,7 +1347,7 @@ impl Element for Line {
             )
         };
 
-        Prepaint { line: Some(line), cursor, selection }
+        Prepaint { line: Some(line), cursor, selection, pills }
     }
 
     fn paint(
@@ -1367,9 +1369,13 @@ impl Element for Line {
         let line = prepaint.line.take().expect("prepaint shaped a line");
         // `ui::lift`'s correction, done here because this element paints its own line.
         let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
-        // A run's background, the pills' tint, is painted apart from its glyphs and under the selection.
-        line.paint_background(point(bounds.origin.x, bounds.origin.y - lift), window.line_height(), gpui::TextAlign::Left, None, window, cx)
-            .expect("painting a shaped line's background");
+        // `.chat-editor-mention`: accent-a3 under the selection, the line's full height since it's
+        // inline-flex, `--gryt-radius-sm` and 2px of padding a run's own background can't have.
+        for p in &prepaint.pills {
+            let (x0, x1) = (line.x_for_index(p.start), line.x_for_index(p.end));
+            let pill = Bounds::new(point(bounds.origin.x + x0 - px(2.0), bounds.origin.y - lift), gpui::size(x1 - x0 + px(4.0), window.line_height()));
+            window.paint_quad(gpui::fill(pill, gpui::rgba(0x968aff24)).corner_radii(px(t::RADIUS_SM)));
+        }
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }
