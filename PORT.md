@@ -56,7 +56,7 @@ here, ahead of everything else, against the TSX.
       channel's More menu is ported. And the placeholder takes the server's
       word on posting for the whole server, since the port has no
       per-channel read or post check.
-- [ ] `mergeMessages`, as Core's `message_merge.rs`, and the chat using it
+- [x] `mergeMessages`, as Core's `message_merge.rs`, and the chat using it
       the way `chatEventHandlers` does. A history page is merged into
       what's shown, so a message that arrived while the page was loading
       stays. An older page lands by time, a live message that comes twice
@@ -75,7 +75,11 @@ here, ahead of everything else, against the TSX.
       lists match Gryt's `mergeSenders` and the purge handler's own code.
       `chat:attachments` puts a message's settled attachments in place, so
       a picture that finished processing shows without a reload. Text and
-      edit time stay as they were. Built and tested, not run yet.
+      edit time stay as they were. Run on server A: Echo posted into
+      General while the port was opening it and fetching its history. The
+      message showed once, with no id twice among the 30. Asking for an
+      older page then found nothing, since the first message shown was
+      already the oldest in the server's database.
 - [ ] Server mutes and deafens, as `useSocketEvents` and `textMute.ts`
       have them. `server:muted` and `server:deafened` used to be ignored, so
       the call bar's server mute only moved from the debug socket. Now both
