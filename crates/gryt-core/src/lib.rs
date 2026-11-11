@@ -106,6 +106,7 @@ pub mod planets;
 pub mod planets_data;
 pub mod qr;
 pub mod recent_reactions;
+pub mod reconnect_grace;
 pub mod terms;
 pub mod text_mute;
 pub mod theme;
