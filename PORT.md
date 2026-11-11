@@ -3145,11 +3145,18 @@ Still open from that pass:
   on the server on screen, so for another server they switch to it first.
   Gryt opens that server's settings without switching. Mark as read only
   works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
-- [ ] The rail menu is still missing "I've used this server before" and
-  Merge.
-  "I've used this server before" needs a signed-in account, which the port
-  doesn't have, so Gryt wouldn't show it either. Merge groups entries by
-  their pinned server key, so it waits on the identity row under Known gaps.
+- [x] The rail menu has Merge now. Entries whose pins name the same server, by
+  the key it was first pinned under, get "Merge with the other entry…" after
+  Doctor. The confirm is Gryt's, with "Keep {host}". Merging drops the others
+  the way Remove from sidebar does, pins included. The kept entry takes the
+  group's earliest place in the rail, and a last channel if it had none. If
+  you were looking at a dropped one, you end up on the kept one. "I've used
+  this server before" needs a signed-in account, which the port doesn't have,
+  so Gryt wouldn't show it either. Checked with `localhost:5099` beside
+  `127.0.0.1:5099`. The second address was trusted as the same server, Merge
+  offered it, and the merge left one entry, in second place and on screen,
+  with the other pin gone. Gryt's confirm has `\u2014` in JSX text, so it
+  shows those six characters. The port shows the dash it meant.
 - [x] Suppress @everyone and @here is on the rail's right-click menu now,
   under Hide muted channels. With it on, an @everyone or @here no longer
   counts toward a mention badge, and the pill in the message draws plain.
