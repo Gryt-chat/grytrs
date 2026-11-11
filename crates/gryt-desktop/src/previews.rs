@@ -2,18 +2,24 @@
 //!
 //! The same shape as `images`, and for the same reason: the fetch goes through
 //! `gryt_core::http` on a background thread, because GPUI's default
-//! `HttpClient` refuses everything.
-//!
-//! The retry ladder in `linkPreviewRetry.ts` is not here. A 4xx is the
-//! server's verdict and is remembered as a refusal, the way mobile's
-//! `fetchLinkPreview` does it; a 5xx is simply not cached, so the next frame
-//! that wants the card asks again.
+//! `HttpClient` refuses everything. A failure takes `linkPreviewRetry.ts`'s
+//! next step, from Core's `preview_retry`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use gryt_core::links::Preview;
+use gryt_core::preview_retry::{next_preview_step, Failure, Step, PREVIEW_REQUEST_TIMEOUT_MS};
+
+/// The base, the token, the URL, and which try this is.
+type Ask = (String, String, String, u32);
+
+/// `Math.random()` for the jitter: a screenful of cards only needs spreading out.
+fn random() -> f64 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    f64::from(nanos % 1_000_000) / 1_000_000.0
+}
 
 /// A card's worth of JSON. Generous: a description can be long and the server
 /// sends the image's dimensions with it.
@@ -26,7 +32,7 @@ pub struct Previews {
     /// key means nobody has asked.
     held: Held,
     asked: Mutex<HashSet<String>>,
-    tx: Sender<(String, String, String)>,
+    tx: Sender<Ask>,
 }
 
 pub fn cache() -> &'static Previews {
@@ -53,42 +59,52 @@ impl Previews {
     fn new() -> Self {
         let held: Held = Arc::new(Mutex::new(HashMap::new()));
         let into = held.clone();
-        let (tx, rx) = channel::<(String, String, String)>();
+        let (tx, rx) = channel::<Ask>();
+        let again = tx.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .expect("runtime");
+            let timeout = std::time::Duration::from_millis(PREVIEW_REQUEST_TIMEOUT_MS as u64);
             // One at a time. The server fetches the page itself, so these are
             // slow, and a message with four links would otherwise open four.
-            while let Ok((base, token, url)) = rx.recv() {
+            while let Ok((base, token, url, attempt)) = rx.recv() {
                 let endpoint = format!("{base}/api/link-preview?url={}", escape(&url));
-                let got = rt.block_on(gryt_core::http::get_with(&endpoint, CAP, Some(&token)));
-                let preview = match got {
-                    Ok(r) if r.status == 200 => match serde_json::from_slice::<Preview>(&r.body) {
-                        Ok(p) => Some(p),
-                        Err(e) => {
-                            eprintln!("preview  unreadable answer for {url}: {e}");
-                            None
-                        }
-                    },
-                    Ok(r) if (400..500).contains(&r.status) => {
-                        // The server's verdict, and it will not change.
-                        None
-                    }
-                    Ok(r) => {
-                        eprintln!("preview  {} for {url}", r.status);
-                        // Worth another go, so it is not remembered.
-                        into.lock().expect("previews").remove(&url);
+                let got = rt.block_on(async { tokio::time::timeout(timeout, gryt_core::http::get_with(&endpoint, CAP, Some(&token))).await });
+                let failure = match got {
+                    Ok(Ok(r)) if r.status == 200 => {
+                        let preview = serde_json::from_slice::<Preview>(&r.body)
+                            .map_err(|e| eprintln!("preview  unreadable answer for {url}: {e}"))
+                            .ok();
+                        into.lock().expect("previews").insert(url, preview);
                         continue;
                     }
-                    Err(e) => {
+                    Ok(Ok(r)) => {
+                        let body: Option<serde_json::Value> = serde_json::from_slice(&r.body).ok();
+                        let retry_after_ms = body.as_ref().and_then(|b| b.get("retryAfterMs")).and_then(serde_json::Value::as_f64);
+                        Failure::Status { status: r.status, retry_after: r.retry_after, retry_after_ms }
+                    }
+                    Ok(Err(e)) => {
                         eprintln!("preview  {e} for {url}");
-                        into.lock().expect("previews").remove(&url);
-                        continue;
+                        Failure::Network
                     }
+                    Err(_) => Failure::Network,
                 };
-                into.lock().expect("previews").insert(url, preview);
+                match next_preview_step(&failure, attempt, random(), crate::now_ms() as f64) {
+                    Step::Retry { delay_ms } => {
+                        eprintln!("preview  try {} for {url} failed, again in {delay_ms} ms", attempt + 1);
+                        let again = again.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(delay_ms as u64));
+                            let _ = again.send((base, token, url, attempt + 1));
+                        });
+                    }
+                    // A 4xx is the server's verdict, and a give-up stops the skeleton too.
+                    Step::Refuse | Step::GiveUp => {
+                        into.lock().expect("previews").insert(url, None);
+                    }
+                }
             }
         });
         Self { held, asked: Mutex::new(HashSet::new()), tx }
@@ -105,7 +121,7 @@ impl Previews {
             return None;
         }
         if self.asked.lock().expect("previews").insert(url.to_string()) {
-            let _ = self.tx.send((base.to_string(), token.to_string(), url.to_string()));
+            let _ = self.tx.send((base.to_string(), token.to_string(), url.to_string(), 0));
         }
         None
     }
