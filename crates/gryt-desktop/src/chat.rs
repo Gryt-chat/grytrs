@@ -214,6 +214,84 @@ fn table(
     grid.into_any_element()
 }
 
+/// The mention pills' tints behind a line, as `pillStyle` has them: `--gryt-radius-sm`
+/// corners and 2px past each side. The text's layout lags no frame, since it's read in paint.
+struct Pills {
+    child: AnyElement,
+    layout: gpui::TextLayout,
+    pills: Vec<(std::ops::Range<usize>, gpui::Hsla)>,
+}
+
+impl IntoElement for Pills {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Pills {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        let layout = &self.layout;
+        let left = f32::from(layout.bounds().left());
+        let line_height = f32::from(layout.line_height());
+        for (range, tint) in &self.pills {
+            let Some(font) = layout.line_layout_for_index(range.start).map(|l| f32::from(l.font_size())) else { continue };
+            let text = layout.text();
+            let stops: Vec<(usize, f32, f32)> = (range.start..=range.end.min(text.len()))
+                .filter(|&i| text.is_char_boundary(i))
+                .filter_map(|i| layout.position_for_index(i).map(|p| (i, f32::from(p.x), f32::from(p.y))))
+                .collect();
+            for (x0, x1, y) in pill_rows(&stops, left) {
+                let (top, height) = pill_band(y, line_height, font);
+                let bounds = gpui::Bounds::new(gpui::point(px(x0 - 2.0), px(top)), gpui::size(px(x1 - x0 + 4.0), px(height)));
+                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(t::RADIUS_SM)));
+            }
+        }
+        self.child.paint(window, cx);
+    }
+}
+
+/// Where a pill sits on each row it covers, from its stops' positions in order. A row
+/// that wraps ends at its last stop and the next row starts at the text's left edge.
+fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
+    let mut rows: Vec<(f32, f32, f32)> = Vec::new();
+    for &(_, x, y) in stops {
+        match rows.last_mut() {
+            Some(row) if row.2 == y => row.1 = x,
+            Some(_) => rows.push((left, x, y)),
+            None => rows.push((x, x, y)),
+        }
+    }
+    rows.retain(|(x0, x1, _)| x1 > x0);
+    rows
+}
+
+/// An inline span's background is Atkinson's ascender and descender, 1.047em, centred in
+/// the line box. The text is lifted by `TEXT_LIFT_EM`, and the line box with it, so that goes back.
+fn pill_band(row_top: f32, line_height: f32, font: f32) -> (f32, f32) {
+    let height = font * (796.0 + 251.0) / 1000.0;
+    (row_top + (line_height - height) / 2.0 + font * t::TEXT_LIFT_EM, height)
+}
+
 /// One line of Markdown as text, with its links clickable. `heavy` is the face a
 /// heading or a header cell puts on its plain runs, and on its italic ones in bold.
 fn line_element(
@@ -235,6 +313,22 @@ fn line_element(
                 .iter()
                 .map(|(r, f)| (r.clone(), gpui::SharedString::from(face(f)))),
         );
+    let layout = text.layout().clone();
+    let element = line_text(id, line, text, message, actions);
+    if line.pills.is_empty() {
+        element
+    } else {
+        Pills { child: element, layout, pills: line.pills.clone() }.into_any_element()
+    }
+}
+
+fn line_text(
+    id: u64,
+    line: &markdown::Line,
+    text: StyledText,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+) -> AnyElement {
     if line.links.is_empty() {
         crate::ui::lift(text).into_any_element()
     } else {
@@ -4031,5 +4125,31 @@ mod gallery_tests {
         // Left out of the gallery, so it opens on its own.
         assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
         assert!(message_gallery(&files, false).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pill_tests {
+    use super::{pill_band, pill_rows};
+
+    #[test]
+    fn a_pill_on_one_row_spans_its_text() {
+        let stops = [(0, 40.0, 100.0), (1, 48.0, 100.0), (2, 61.0, 100.0)];
+        assert_eq!(pill_rows(&stops, 10.0), vec![(40.0, 61.0, 100.0)]);
+    }
+
+    #[test]
+    fn a_wrapped_pill_starts_its_second_row_at_the_left_edge() {
+        // The wrap's own index reports the end of the first row, as GPUI's layout does.
+        let stops = [(0, 300.0, 100.0), (1, 312.0, 100.0), (2, 330.0, 100.0), (3, 9.0, 122.0), (4, 20.0, 122.0)];
+        assert_eq!(pill_rows(&stops, 0.0), vec![(300.0, 330.0, 100.0), (0.0, 20.0, 122.0)]);
+        assert!(pill_rows(&[(0, 5.0, 1.0)], 0.0).is_empty(), "nothing to cover");
+    }
+
+    #[test]
+    fn the_band_is_the_content_area_centred_in_the_line_box() {
+        let (top, height) = pill_band(0.0, 22.0, 16.0);
+        assert!((height - 16.752).abs() < 1e-3);
+        assert!((top - ((22.0 - 16.752) / 2.0 + 1.2)).abs() < 1e-3);
     }
 }
