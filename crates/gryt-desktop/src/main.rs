@@ -10050,7 +10050,7 @@ impl Render for Client {
             // `browserAwayDeps`' input: only the time of the last one matters, so nothing redraws.
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| this.away_flip(away::input())))
             .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| this.away_flip(away::input())))
-            .on_scroll_wheel(cx.listener(|this, _: &gpui::ScrollEvent, _, _| this.away_flip(away::input())))
+            .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, _, _| this.away_flip(away::input())))
             .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.away_flip(away::input())))
             .child(titlebar::bar(window))
             .child(app)

@@ -1195,6 +1195,10 @@ pub struct PublicClient {
     pub is_server_muted: bool,
     #[serde(rename = "isServerDeafened", default)]
     pub is_server_deafened: bool,
+    #[serde(rename = "isMuted", default)]
+    pub is_muted: bool,
+    #[serde(rename = "isDeafened", default)]
+    pub is_deafened: bool,
 }
 
 /// One member's roles, as `server:roles` and `server:role:updated` carry

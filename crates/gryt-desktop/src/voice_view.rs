@@ -37,6 +37,8 @@ struct Tile {
     name: String,
     worn: Option<String>,
     level: f32,
+    muted: bool,
+    deafened: bool,
 }
 
 /// `channel_id` is the channel the panel is for. Beside the chat that is
@@ -76,7 +78,18 @@ pub fn panel(
     let here: Vec<Tile> = order
         .iter()
         .filter_map(|id| view.members.iter().find(|m| &m.id == id))
-        .map(|m| Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level })
+        .map(|m| {
+            // Your own state is local and goes out before the server echoes it back.
+            let (muted, deafened) = if m.id == view.me {
+                (view.muted, view.deafened)
+            } else {
+                view.clients
+                    .iter()
+                    .find(|c| c.server_user_id == m.id && c.has_joined_channel)
+                    .map_or((false, false), |c| (c.is_muted, c.is_deafened))
+            };
+            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened }
+        })
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
 
@@ -541,6 +554,32 @@ impl Render for Ghost {
 /// gets a 2.5px `--gryt-accent-9` ring drawn inside the tile rather than
 /// outside it, because the tile fills its cell and an outline drawn outside
 /// lands in the gap.
+const GLOW_STEPS: usize = 24;
+
+/// `MutedBadge`: top right, a step darker than the tile, at 28px on a tile 170px or taller.
+fn muted_badge(tint: &gryt_core::tile_tint::TileTint, deafened: bool, h: f32) -> AnyElement {
+    let size = if h >= 170.0 { 28.0 } else { 20.0 };
+    let bg = gpui::hsla(
+        (tint.hue / 360.0) as f32,
+        ((tint.sat - 3.0).min(100.0).round() / 100.0) as f32,
+        ((tint.light * 0.62).round() / 100.0) as f32,
+        1.0,
+    );
+    let icon = if deafened { icons::SPEAKER_SLASH_FILL } else { icons::MICROPHONE_SLASH_FILL };
+    div()
+        .absolute()
+        .top(px(12.0))
+        .right(px(12.0))
+        .size(px(size))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(bg)
+        .child(icons::icon(icon, (size * 0.55_f32).round(), 0xffffff))
+        .into_any_element()
+}
+
 fn tile(
     view: &Shared,
     m: &Tile,
@@ -550,7 +589,6 @@ fn tile(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let speaking = m.level > 0.25;
-    let me = m.id == view.me;
     let avatar = voice_layout::avatar_size_for_height(h);
     let corner = radius.unwrap_or_else(|| voice_layout::tile_radius(h));
     let dragging = view.dragging.as_deref() == Some(m.id.as_str());
@@ -564,6 +602,34 @@ fn tile(
     };
     let (drag_id, drop_id) = (m.id.clone(), m.id.clone());
     let held = view.drag_handle.clone();
+    // `tileTint`, from the nickname the avatar is drawn from. The port's members carry no avatarColor.
+    let tint = gryt_core::tile_tint::tile_tint(&m.name, None, Some((Some(&m.name), m.worn.as_deref())));
+    let hsl = |s: f64, l: f64| gpui::hsla((tint.hue / 360.0) as f32, (s / 100.0) as f32, (l / 100.0) as f32, 1.0);
+    let edge = hsl((tint.sat + 7.0).min(100.0), (tint.light * 0.48).round());
+    // `radial-gradient(circle at 50% 42%, centre, edge 75%)`. GPUI has no radial gradient, so it's
+    // GLOW_STEPS discs; disc k from the outside at 1/(N-k+1) makes the blend linear in the radius.
+    let reach = 0.75 * ((w * 0.5).powi(2) + (h * 0.58).powi(2)).sqrt();
+    let centre = hsl(tint.sat.round(), tint.light.round());
+    let (gx, gy) = (w * 0.5, h * 0.42);
+    let glow = (1..=GLOW_STEPS).map(move |k| {
+        let r = reach * (GLOW_STEPS - k + 1) as f32 / GLOW_STEPS as f32;
+        div()
+            .absolute()
+            .left(px(gx - r))
+            .top(px(gy - r))
+            .size(px(2.0 * r))
+            .rounded_full()
+            .bg(gpui::Hsla { a: 1.0 / (GLOW_STEPS - k + 1) as f32, ..centre })
+    });
+    // `speakingRingStyle`: on the avatar, 2px off it, in the person's own hue.
+    let ring = div()
+        .absolute()
+        .top(px(-2.0 - voice_layout::SPEAKING_RING))
+        .left(px(-2.0 - voice_layout::SPEAKING_RING))
+        .size(px(avatar + 2.0 * (2.0 + voice_layout::SPEAKING_RING)))
+        .rounded_full()
+        .border(px(voice_layout::SPEAKING_RING))
+        .border_color(if speaking { hsl(65.0, 68.0) } else { gpui::transparent_black() });
     div()
         .relative()
         .flex()
@@ -574,20 +640,15 @@ fn tile(
         .h(px(h))
         .overflow_hidden()
         .rounded(px(corner))
-        .bg(rgb(0x000000))
+        .bg(edge)
         // The source while it is being dragged. dnd-kit puts the 0.85 on the
         // element it is moving; here it is on the one left behind.
         .when(dragging, |d| d.opacity(0.85))
-        .border(px(voice_layout::SPEAKING_RING))
-        .border_color(if speaking {
-            rgb(t::ACCENT_9)
-        } else {
-            rgba(0x00000000)
-        })
+        .children(glow)
         // `SpeakingHalo`: the disc behind the avatar that grows with how
         // loudly somebody is talking. Before the avatar, so it is behind it.
-        .child(halo(&m.id, m.level, avatar))
-        .child(
+        .child(halo(tint.hue, m.level, avatar))
+        .child(div().relative().flex_none().size(px(avatar)).child(
             match crate::owls::designed_for(&m.name, m.worn.as_deref())
                 .or_else(|| view.avatar_url(&m.id).and_then(|url| images::cache().get(&url)))
             {
@@ -609,7 +670,8 @@ fn tile(
                     .child(crate::ui::owl_fill(&m.name))
                     .into_any_element(),
             },
-        )
+        ).child(ring))
+        .children((m.muted || m.deafened).then(|| muted_badge(&tint, m.deafened, h)))
         .child(
             div()
                 .absolute()
@@ -631,9 +693,7 @@ fn tile(
                         .text_color(rgb(0xffffff))
                         .child(m.name.clone()),
                 )
-                .children((me && (view.muted || view.deafened)).then(|| {
-                    icons::icon(icons::MICROPHONE_SLASH_FILL, 14.0, t::DANGER_9)
-                })),
+                ,
         )
         // `CallBubbles` over the tile, not over a screen share: a share is
         // not a face and has nobody typing behind it.
@@ -831,11 +891,8 @@ fn bar_button(
 /// somebody is. Never off — at rest it is 18% of the colour, which is what
 /// makes it part of the avatar rather than something that appears.
 ///
-/// The colour is `hsl(hueFromId(id) 60% 62%)` there, out of `TILE_HUES` in
-/// `@gryt/owl`. That package is not in this checkout, so this uses the
-/// port's own per-person colour instead; `findings/speaking-halo.md` has
-/// why that is not a guess waiting to be corrected.
-pub fn halo(id: &str, level: f32, avatar: f32) -> AnyElement {
+/// The colour is `hsl(hue 60% 62%)` there, the tile's own hue from `tileTint`.
+pub fn halo(hue: f64, level: f32, avatar: f32) -> AnyElement {
     use gryt_core::speaking;
     let size = avatar * speaking::halo_scale(level);
     div()
@@ -843,7 +900,7 @@ pub fn halo(id: &str, level: f32, avatar: f32) -> AnyElement {
         .flex_none()
         .size(px(size))
         .rounded(px(size / 2.0))
-        .bg(rgb(t::tile_colour(id)))
+        .bg(gpui::hsla((hue / 360.0) as f32, 0.6, 0.62, 1.0))
         .opacity(speaking::halo_opacity(level))
         .into_any_element()
 }
