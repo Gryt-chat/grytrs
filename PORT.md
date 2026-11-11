@@ -3100,6 +3100,10 @@ Still open from that pass:
   low until it's wrapped too.
 - [ ] A self-mention pill has square corners. GPUI draws a text highlight's
   background as a plain rectangle, where Gryt's has an 8px radius.
+- [x] Deleting the last character in the composer froze the port.
+  `stop_typing` held the target's lock through an `if let` and locked it
+  again inside. Sending never hit it, since a send clears the field another
+  way. Checked by typing and deleting back to empty over the debug socket.
 - [x] The members column lines up with Gryt's to within 1px, section labels
   and rows both. Gryt puts its sections in one column with no gap of its
   own, inside the list's `gap-1`. The port put them straight in the list, so
