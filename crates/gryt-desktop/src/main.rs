@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod pins_store;
 mod rail_menu;
 mod list_menu;
 mod smiley_prefs;
@@ -1357,6 +1358,7 @@ impl Client {
                     }
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
+                R::Retry => self.reconnect(),
                 R::Lightbox(id) => {
                     if id.is_empty() {
                         self.close_lightbox();
@@ -3775,6 +3777,13 @@ impl Client {
                 }
             }
             let _ = server.commands.send(Command::Close);
+            // `removeServers`: a server rebuilt at this address is a first join again.
+            {
+                let pins = pins_store::shared();
+                let mut pins = pins.lock().unwrap_or_else(|e| e.into_inner());
+                pins.forget_host(host);
+                pins_store::save(&pins);
+            }
             dm_feeds::store().forget_host(host);
             friends::store().forget_host(host);
             signed_out_store(|stored| gryt_core::signed_out::clear_signed_out(stored, host));
@@ -10228,8 +10237,9 @@ fn spawn_session(
                 return;
             }
             let came_up = std::cell::Cell::new(false);
+            let refused = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
-            let mut session = Session::new(identity, &nickname, &host);
+            let mut session = Session::new(identity, &nickname, &host).with_pins(pins_store::shared());
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }
@@ -11288,12 +11298,37 @@ fn spawn_session(
                             st.failed = true;
                         }
                         Event::Undecodable(what) => st.status = format!("unread: {what}"),
+                        Event::PinsChanged(pins) => pins_store::save(&pins),
+                        Event::IdentityLog(line) => println!("identity {line}"),
+                        // `guardSocket`'s refuse: no more reconnecting, and the reason on screen for 12s.
+                        Event::IdentityRefused { reason, message, help_url } => {
+                            println!("identity refused {host}: {reason}");
+                            st.failed = true;
+                            st.failure = Some(format!("identity_{reason}"));
+                            st.failure_message = Some(message.clone());
+                            st.status = format!("refused: {message}");
+                            st.link = gryt_core::server_ring::Link::Down;
+                            refused.set(true);
+                            let text = match help_url {
+                                Some(url) => format!("{message} {url}"),
+                                None => message,
+                            };
+                            let mut toast = toasts::line("server-identity", text, toasts::Tone::Bad, now_ms());
+                            toast.until = now_ms() + 12_000;
+                            toasts::push(&mut st, toast);
+                            return false;
+                        }
                     }
                     true
                 })
                 .await;
             match result {
-                // on_event returned false, which only this client decides.
+                // A refused identity waits for Retry, which asks again and is refused again
+                // until the block is lifted. Any other false is this client closing.
+                Ok(()) if refused.get() => {
+                    nudge.notified().await;
+                    shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
+                }
                 Ok(()) => return,
                 Err(e) => {
                     if came_up.get() {

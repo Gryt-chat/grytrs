@@ -542,6 +542,21 @@ fn parse_vouch(vouch: &str, now: i64) -> Result<Option<ParsedVouch>, Thrown> {
     }))
 }
 
+/// `logDecision`: a pin, a move, a rotation, a server with no proof, or a refusal.
+pub fn log_line(host: &str, decision: &Decision) -> Option<String> {
+    match decision {
+        Decision::Pin { key_id, .. } => Some(format!("[ServerAuth] Pinned {host} as {key_id}")),
+        Decision::Trusted { moved_from: Some(from), .. } => Some(format!("[ServerAuth] {host} is the server previously seen at {from}")),
+        Decision::Trusted { .. } => None,
+        Decision::Rotated { key_id, previous_key_id, hops, .. } => Some(format!(
+            "[ServerAuth] {host} rotated its identity key ({previous_key_id} -> {key_id}{})",
+            if hops.len() > 1 { format!(", {} rotations behind", hops.len()) } else { String::new() }
+        )),
+        Decision::Unauthenticated => Some(format!("[ServerAuth] {host} offered no identity proof \u{2014} not pinning.")),
+        Decision::Block(f) => Some(format!("[ServerAuth] Refusing {host}: {}", f.reason())),
+    }
+}
+
 /// `describeGap`: a rough gap in words.
 pub fn describe_gap(ms: f64) -> String {
     let unit = |n: f64, word: &str| format!("{} {word}{}", js::number_to_string(n), if n == 1.0 { "" } else { "s" });
