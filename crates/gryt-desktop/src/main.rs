@@ -94,6 +94,7 @@ mod server_plugins;
 mod role_editor;
 mod report_user;
 mod away;
+mod call_stats;
 mod reactions;
 mod reports;
 mod role_grid;
@@ -3095,6 +3096,7 @@ impl Client {
                 // chain is proven and a window cannot be read from a script.
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
+            call_stats::note_rtt(&r.rtt);
             let n = r.levels.len() as u32;
             levels = (1..=n)
                 .map(|i| r.levels.get(&i).copied().map(unit).unwrap_or(0.0))
@@ -5021,7 +5023,8 @@ impl Client {
     /// The port keeps no log of its own, so ticking it attaches nothing yet.
     pub fn toggle_bug_logs(&self) {
         if let Some(f) = self.shared.lock().expect("ui state").bug_report.as_mut() {
-            f.logs = if f.logs.is_some() { None } else { Some(Vec::new()) };
+            // `[...recentLogs(), ...callTimeline()]`: the port keeps no console tail, so it's the call's lines.
+            f.logs = if f.logs.is_some() { None } else { Some(call_stats::lines()) };
         }
     }
 
@@ -8550,6 +8553,29 @@ fn start_away(cx: &mut Context<Client>) {
     .detach();
 }
 
+/// `CallStatsRecorder`'s once a second: whether any server has you in voice, and that server's socket ping.
+fn start_call_stats(cx: &mut Context<Client>) {
+    cx.spawn(async move |this, cx| loop {
+        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        let alive = this.update(cx, |client, _| {
+            let voice = client.servers.iter().find_map(|s| {
+                let st = s.shared.lock().expect("ui state");
+                st.in_voice.is_some().then_some((st.latency_ms, &s.commands))
+            });
+            // Pinged every second during a call, as the debug overlay does; the transport's own is every 25.
+            let voice = voice.map(|(latency, commands)| {
+                let _ = commands.send(Command::Ping);
+                latency
+            });
+            call_stats::tick(voice.is_some(), voice.flatten(), away::focused());
+        });
+        if alive.is_err() {
+            break;
+        }
+    })
+    .detach();
+}
+
 /// `useContactPrefsSync`: the answer resolved for this server. The session holds it for each join.
 fn push_contact_prefs(server: &Server) {
     let prefs = gryt_core::contact_prefs::resolve(&server.shared.lock().expect("ui state").contact_prefs, &server.host);
@@ -11432,6 +11458,7 @@ fn main() {
                 start_frames(cx);
                 away::start(window.is_window_active());
                 start_away(cx);
+                start_call_stats(cx);
                 cx.observe_window_activation(window, |this: &mut Client, window, _| {
                     this.away_flip(away::focus(window.is_window_active()));
                 })
