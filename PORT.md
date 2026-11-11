@@ -2525,9 +2525,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the jitter pinned. There's one gap. V8 reads junk like `abc 12` in
       `Retry-After` as a date in 2001 and waits 0, and the port takes it as
       no hint.
-- [ ] The desktop's `previews.rs` doesn't use `preview_retry`. It remembers
-      a 4xx and asks again on the next frame after anything else, with no
-      backoff and nothing for a 429.
+- [x] The desktop's `previews.rs` uses `preview_retry` now. A 4xx is
+      remembered as a refusal. A 429 backs off for up to eight tries, and
+      a 5xx or a request with no answer in 25 seconds gets two more, after
+      2 and 8 seconds with jitter. Running out of tries stops the skeleton
+      too. Before this, a 5xx or a network error was never asked again:
+      the URL stayed in the asked set, so the card stayed a skeleton for
+      good. Checked through a stub that answered 503 twice: the port asked
+      again after 2.2 and 8.2 seconds, and the third ask went through.
 - [x] `streamQuality.ts`, as `stream_quality.rs`, with the three tables it
       reads from `@gryt/voice`: the quality sizes, the 30fps bitrates and the
       camera rates. That covers the screen and camera presets and their names
