@@ -382,6 +382,9 @@ pub enum Command {
     },
     /// `contact:prefs:set`, now and on every join after, as `useContactPrefsSync` does.
     SetContactPrefs(crate::contact_prefs::Prefs),
+    /// `push:presence`, now and on every join after, as `useSockets` does: whether
+    /// you're away from this desktop, so the server knows to wake your phone.
+    SetBackground(bool),
     /// Its second half: the row that points at the channel. Both carry
     /// `parentItemId`, so one made in a folder is never drawn outside it
     /// first.
@@ -611,6 +614,8 @@ pub struct Session {
     sid: Option<String>,
     /// The last `SetContactPrefs`, sent again on each join.
     contact_prefs: Option<crate::contact_prefs::Prefs>,
+    /// The last `SetBackground`, sent again on each join.
+    background: Option<bool>,
 }
 
 impl Session {
@@ -621,6 +626,7 @@ impl Session {
             host: host.into(),
             sid: None,
             contact_prefs: None,
+            background: None,
             invite_code: None,
             join_note: None,
             state: State::New,
@@ -702,6 +708,13 @@ impl Session {
     fn contact_prefs_action(&self) -> Option<Action> {
         let p = self.contact_prefs?;
         self.emit(events::CONTACT_PREFS_SET, json!({ "messages": p.messages.as_str(), "calls": p.calls.as_str() }))
+    }
+
+    /// No token: the flag is this socket's own, and lying about it only changes your own pushes.
+    fn presence_action(&self) -> Option<Action> {
+        let background = self.background?;
+        self.access_token.as_ref()?;
+        Some(Action::Send(socketio::encode_event(crate::desktop_away::PUSH_PRESENCE, &[json!({ "background": background })])))
     }
 
     pub fn emit(&self, name: &str, mut payload: Value) -> Option<Action> {
@@ -1137,6 +1150,10 @@ impl Session {
                 self.contact_prefs = Some(prefs);
                 self.contact_prefs_action()
             }
+            Command::SetBackground(background) => {
+                self.background = Some(background);
+                self.presence_action()
+            }
             Command::ListFriends => {
                 self.emit(events::FRIEND_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1472,6 +1489,7 @@ impl Session {
                         // broadcasts the list when it changes, so a rejoin otherwise gets none.
                         let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
                         out.extend(self.contact_prefs_action());
+                        out.extend(self.presence_action());
                         out
                     }
                     Err(e) => self.fail(format!("server:joined unreadable: {e}")),
@@ -2551,6 +2569,19 @@ mod tests {
             panic!("a frame")
         };
         assert!(frame.contains(r#""messages":"friends""#) && frame.contains(r#""accessToken":"at""#));
+    }
+
+    #[test]
+    fn presence_goes_now_and_on_every_join_without_a_token() {
+        let mut s = session();
+        assert!(s.apply(Command::SetBackground(true)).is_none());
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let sent: Vec<&String> = out.iter().filter_map(|a| if let Action::Send(f) = a { Some(f) } else { None }).collect();
+        assert!(sent.contains(&&r#"42["push:presence",{"background":true}]"#.to_string()), "{sent:?}");
+        let Some(Action::Send(frame)) = s.apply(Command::SetBackground(false)) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["push:presence",{"background":false}]"#);
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at2"}]"#);
+        assert!(out.iter().any(|a| matches!(a, Action::Send(f) if f == r#"42["push:presence",{"background":false}]"#)));
     }
 
     #[test]
