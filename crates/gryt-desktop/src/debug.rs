@@ -139,6 +139,8 @@ pub enum Request {
     RailOrder(String, String),
     /// The Retry on the server's failure card.
     Retry,
+    /// The profile page's avatar, for its tab: a file's path, or `remove`.
+    Avatar(String),
     /// Print the composer, or press `backspace`, `delete`, `left` or `right` in it.
     Composer(String),
     /// The rail's Merge: `<host>` asks, `yes` or `no` answers.
@@ -751,6 +753,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "avatar" => send(Request::Avatar(rest.trim().into())),
         "composer" => send(Request::Composer(rest.trim().into())),
         "merge" => send(Request::Merge(rest.trim().into())),
         "identities" => send(Request::Identities(rest.trim().into())),
