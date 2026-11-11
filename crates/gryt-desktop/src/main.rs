@@ -95,6 +95,7 @@ mod role_editor;
 mod report_user;
 mod away;
 mod call_stats;
+mod last_channels;
 mod last_view;
 mod reactions;
 mod reports;
@@ -319,6 +320,7 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     st.messages = cached.unwrap_or_default();
     st.open = next.clone();
     let Some(id) = next else { return false };
+    last_channels::set(&st.host, &id);
     let now = now_ms() as f64;
     let fetch = gryt_core::message_cache::should_fetch_history(&id, true, has_cache, st.cache_meta.get(&id), now);
     if fetch {
@@ -10420,7 +10422,8 @@ fn spawn_session(
                                 use gryt_core::channel_selection::{select_channel, ChannelSelection, Selectable};
                                 let current = ChannelSelection { host: Some(st.host.clone()), channel_id: st.open.clone() };
                                 let list: Vec<Selectable> = st.channels.iter().map(|c| Selectable { id: &c.id, kind: &c.kind }).collect();
-                                select_channel(&current, Some(&st.host), Some(&list), None).channel_id
+                                let saved = last_channels::get(&st.host);
+                                select_channel(&current, Some(&st.host), Some(&list), saved.as_deref()).channel_id
                             };
                             if next != st.open {
                                 let fetch = switch_open(&mut st, next.clone());

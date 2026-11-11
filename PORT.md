@@ -66,8 +66,12 @@ here, ahead of everything else, against the TSX.
       not run yet. Gryt's `selectChannel` picks the open channel too, as
       Core's `channel_selection.rs`: the open one while it exists, and the
       first text channel when there's none or it was deleted. 630 rows
-      match. The port has no saved last channel per server, so that part
-      goes unused. The port used to ignore `chat:merge_user` and
+      match. The saved last channel per server is Gryt's
+      `lastSelectedChannels`, in the desktop's `last_channels.rs`. Opening
+      a channel saves it in `%APPDATA%/gryt-rs/last-channels.json`, and a
+      server whose list arrives with nothing picked opens it, unless it's
+      voice. Checked: Random opened on server A, and after a relaunch it
+      opened on Random again. The port used to ignore `chat:merge_user` and
       `chat:purge_user`. Both reach the chat now, through Core's
       `sender_merge.rs`. A merge hands one account's messages and reactions
       to another, in the channel and the open thread. A purge drops the
@@ -2290,6 +2294,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `folderMoveAction` now, for dragging a channel into a folder. 135 rows
       from Gryt's own files match, `normalizeHost` among them. Gryt keeps a
       host dragged twice in the rail order twice, and so does the port.
+      Where each stands now: `voice_preset.rs` feeds the audio page's
+      preset. `hosted_servers.rs` is for an embedded server, which the port
+      doesn't run. `server_order.rs` waits on dragging in the rail, which
+      the port doesn't have yet, so that's what keeps this row open.
       `last_view.rs` is wired in now, as `useRememberView`, through the
       desktop's `last_view.rs`. At launch the port reads
       `%APPDATA%/gryt-rs/last-view.json` once and opens that server, its
