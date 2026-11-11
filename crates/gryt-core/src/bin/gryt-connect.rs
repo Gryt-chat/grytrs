@@ -707,6 +707,15 @@ async fn main() {
             println!("unread   {what}");
             true
         }
+        Event::PinsChanged(_) => true,
+        Event::IdentityLog(line) => {
+            println!("identity {line}");
+            true
+        }
+        Event::IdentityRefused { reason, message, .. } => {
+            println!("identity refused ({reason}): {message}");
+            false
+        }
     })
     .await;
 

@@ -71,6 +71,9 @@ pub async fn run(
     let later = tokio::time::sleep(std::time::Duration::ZERO);
     tokio::pin!(later);
     let mut later_frame: Option<String> = None;
+    let timer = tokio::time::sleep(std::time::Duration::ZERO);
+    tokio::pin!(timer);
+    let mut timer_set = false;
 
     let mut pending = session.start();
     loop {
@@ -91,6 +94,10 @@ pub async fn run(
                     later_frame = Some(frame);
                 }
                 Action::CancelLater => later_frame = None,
+                Action::Timer { delay_ms } => {
+                    timer.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_millis(delay_ms));
+                    timer_set = true;
+                }
             }
         }
 
@@ -130,6 +137,10 @@ pub async fn run(
                 if let Some(c) = command {
                     pending = session.apply(c).into_iter().collect();
                 }
+            }
+            _ = &mut timer, if timer_set => {
+                timer_set = false;
+                pending = session.on_timer();
             }
             _ = &mut later, if later_frame.is_some() => {
                 pending = later_frame.take().map(Action::Send).into_iter().collect();
