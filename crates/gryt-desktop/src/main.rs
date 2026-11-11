@@ -384,6 +384,8 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 pub struct Shared {
     /// Where the connect loop is, for the rail's ring and dimming.
     pub link: gryt_core::server_ring::Link,
+    /// Holds a drop back for 3 seconds before any of it shows.
+    pub grace: gryt_core::reconnect_grace::ReconnectWatch,
     pub status: String,
     pub failed: bool,
     /// The refusal's own code and message, which is what decides between
@@ -9949,6 +9951,32 @@ fn spawn_voice_joiner(
     });
 }
 
+/// What a server that can't be reached looks like: the ring, the unreachable
+/// card, and its rows forgotten. `gave_up` adds Gryt's toast.
+fn show_down(st: &mut Shared, gave_up: bool) {
+    st.link = if gave_up { gryt_core::server_ring::Link::Down } else { gryt_core::server_ring::Link::Reconnecting };
+    if gave_up {
+        // `showReconnectGaveUpToast`.
+        let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
+        let id = format!("conn-{}", st.host);
+        let mut toast = toasts::line(&id, gryt_core::connection::gave_up(&name), toasts::Tone::Bad, now_ms());
+        toast.until = now_ms() + gryt_core::connection::GAVE_UP_MS;
+        toasts::push(st, toast);
+        wake();
+    }
+    st.failed = true;
+    st.blocked.clear();
+    st.report_waiting.clear();
+    if st.reports_loading {
+        st.reports_loading = false;
+        st.reports_error = Some(gryt_core::reports::LOST.to_string());
+    }
+    // `forgetHost`: a server that is gone stops contributing rows, rather
+    // than leaving a list nothing can open.
+    dm_feeds::store().forget_host(&st.host.clone());
+    friends::store().forget_host(&st.host.clone());
+}
+
 /// The session runs on its own thread with its own current-thread runtime and
 /// talks to the window through the mutex, so GPUI's loop stays synchronous.
 fn spawn_session(
@@ -10037,6 +10065,7 @@ fn spawn_session(
                     match event {
                         Event::Ready => {
                             came_up.set(true);
+                            st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
@@ -11070,28 +11099,26 @@ fn spawn_session(
                     {
                         let mut st = shared.lock().expect("ui state");
                         st.status = if gave_up { format!("{e} — gave up") } else { format!("{e} — retrying in {backoff}s") };
-                        st.link = if gave_up { gryt_core::server_ring::Link::Down } else { gryt_core::server_ring::Link::Reconnecting };
                         if gave_up {
-                            // `showReconnectGaveUpToast`.
-                            let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
-                            let id = format!("conn-{}", st.host);
-                            let mut toast = toasts::line(&id, gryt_core::connection::gave_up(&name), toasts::Tone::Bad, now_ms());
-                            toast.until = now_ms() + gryt_core::connection::GAVE_UP_MS;
-                            toasts::push(&mut st, toast);
-                            wake();
+                            st.grace.disconnected(false, now_ms());
+                            show_down(&mut st, true);
+                        } else if came_up.get() {
+                            // A live session dropped: socket.io's quick retry gets the grace first.
+                            st.grace.disconnected(true, now_ms());
+                            let shared = shared.clone();
+                            tokio::spawn(async move {
+                                let wait = gryt_core::reconnect_grace::RECONNECT_GRACE_MS as u64;
+                                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                                let mut st = shared.lock().expect("ui state");
+                                let active = !st.closing;
+                                if st.grace.tick(now_ms(), active) == Some(gryt_core::reconnect_grace::Shown::Reconnecting) {
+                                    show_down(&mut st, false);
+                                    wake();
+                                }
+                            });
+                        } else if st.grace.due().is_none() {
+                            show_down(&mut st, false);
                         }
-                        st.failed = true;
-                        st.blocked.clear();
-                        st.report_waiting.clear();
-                        if st.reports_loading {
-                            st.reports_loading = false;
-                            st.reports_error = Some(gryt_core::reports::LOST.to_string());
-                        }
-                        // `forgetHost`: a server that is gone stops
-                        // contributing rows, rather than leaving a list
-                        // nothing can open.
-                        dm_feeds::store().forget_host(&st.host.clone());
-                        friends::store().forget_host(&st.host.clone());
                     }
                     // Whichever comes first: the backoff running out, or
                     // somebody pressing Try now. Having given up, only the latter.

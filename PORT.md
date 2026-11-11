@@ -2618,8 +2618,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       put down during the grace shows nothing. Gryt's `setTimeout` is a
       deadline here, which the caller ticks. It matches Gryt's own
       `watchReconnects` on 300 runs in `tests/reconnect_grace_fixtures.json`.
-      The rail's ring still turns amber the moment a link drops, since the
-      connect loop doesn't use it yet.
+      The connect loop uses it now. When a live session drops, the amber
+      ring, the "Can't reach it" card and forgetting its DM and friend
+      rows all wait 3 seconds. A retry that fails inside that time waits too.
+      A first connect that fails, or giving up, still shows straight away.
+      Before this, every blip flashed the unreachable card for at least
+      the 1 second backoff. Checked through a proxy that cuts the socket
+      (`state` now reports `link`): a 1 second cut stayed Up the whole
+      time, and an 8 second one showed at 3.15 seconds and was back at 15.
 - [x] `bannerCrop.ts`, as `banner_crop.rs`. It's the profile banner's crop:
       zoom over cover between 1 and 4, no edge of the picture pulled inside
       the frame, zooming about the cursor, and the source rectangle a 960 by
