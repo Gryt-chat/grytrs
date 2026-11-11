@@ -150,6 +150,7 @@ pub mod sound;
 pub mod transport;
 pub mod unread;
 pub mod update_feed;
+pub mod user_store;
 pub mod user_menu;
 pub mod user_replace;
 pub mod voice_call;

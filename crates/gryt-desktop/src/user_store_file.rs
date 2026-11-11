@@ -1,0 +1,31 @@
+//! The per-user store in `%APPDATA%/gryt-rs/user-store.json`. Gryt keeps one per signed-in user;
+//! the port has one identity, so it has one file.
+
+use gryt_core::user_store::{self as us, UserStore};
+
+fn path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    Some(std::path::PathBuf::from(base).join("gryt-rs").join("user-store.json"))
+}
+
+pub fn read() -> UserStore {
+    path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| UserStore::from_json(&t)).unwrap_or_default()
+}
+
+/// The audio settings at launch, from what was saved or Gryt's defaults.
+pub fn audio() -> gryt_core::voice_effects::Audio {
+    us::audio_effects(&us::load_audio(&read()))
+}
+
+/// Writes the engine's settings back over whatever else the file holds. A file that can't be
+/// written means the next launch starts from the defaults again.
+pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
+    let mut store = read();
+    us::save_audio_effects(&mut store, a);
+    if let Some(p) = path() {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, store.to_json());
+    }
+}
