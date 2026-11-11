@@ -51,6 +51,46 @@ pub fn in_channel(roster: &gryt_core::held_presence::Roster, channel: &str, join
     ids
 }
 
+/// `useIdle`: three seconds with no pointer or key, while the call is fullscreen.
+pub const IDLE_MS: i64 = 3000;
+static LAST_INPUT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Any pointer or key input. In fullscreen it also asks for the frame that fades the chrome.
+pub fn touched(fullscreen: bool) {
+    let now = crate::now_ms();
+    LAST_INPUT.store(now, std::sync::atomic::Ordering::Relaxed);
+    if fullscreen {
+        crate::redraw_at(Some((now + IDLE_MS + 20) as f64));
+    }
+}
+
+pub fn idle(view: &Shared) -> bool {
+    view.voice_fullscreen && crate::now_ms() - LAST_INPUT.load(std::sync::atomic::Ordering::Relaxed) >= IDLE_MS
+}
+
+/// `FullscreenLabel`: top left, which call this is and how to leave.
+fn fullscreen_label(channel_name: &str, server: &str, people: usize, hidden: bool) -> AnyElement {
+    div()
+        .absolute()
+        .left(px(20.0))
+        .top(px(20.0))
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .rounded_full()
+        .px(px(14.0))
+        .py(px(6.0))
+        .text_size(px(13.0))
+        .text_color(rgb(t::TEXT))
+        .bg(rgba(0x111318d9))
+        .opacity(if hidden { 0.0 } else { 1.0 })
+        .child(div().size(px(8.0)).rounded_full().bg(rgb(t::SUCCESS_9)))
+        .child(div().font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(crate::emoji::shortcodes(channel_name).into_owned()))
+        .child(div().text_color(rgb(t::MUTED)).child(format!("{server} \u{b7} {}", gryt_core::voice_call::people_line(people))))
+        .child(div().text_color(rgb(t::MUTED)).child("Esc to exit"))
+        .into_any_element()
+}
+
 /// A row the panel draws a tile for.
 struct Tile {
     id: String,
@@ -107,6 +147,7 @@ pub fn panel(
         })
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
+    let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
 
     // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
     // nobody to draw but are about to.
@@ -136,9 +177,16 @@ pub fn panel(
                     .h_full()
                     .w_full()
                     .p_3()
-                    .rounded(px(t::RADIUS_LG))
-                    .bg(rgb(t::NEUTRAL_3))
-                    .child(header(view, &channel.name, here.len(), cx))
+                    .when(!fullscreen, |d| d.rounded(px(t::RADIUS_LG)).bg(rgb(t::NEUTRAL_3)))
+                    .when(fullscreen, |d| d.bg(rgb(t::NEUTRAL_1)))
+                    .map(|d| {
+                        if fullscreen {
+                            let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+                            d.child(fullscreen_label(&channel.name, &server, here.len(), hidden))
+                        } else {
+                            d.child(header(view, &channel.name, here.len(), cx))
+                        }
+                    })
                     .children(alone_bar(view, cx))
                     .child(
                         div()
@@ -148,7 +196,7 @@ pub fn panel(
                             .flex_1()
                             .min_h(px(0.0))
                             .child(body)
-                            .children(connected.then(|| bar(view, cx))),
+                            .children(connected.then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, hidden, cx))),
                     ),
             )
             .into_any_element(),
@@ -569,7 +617,10 @@ impl Render for Ghost {
 /// gets a 2.5px `--gryt-accent-9` ring drawn inside the tile rather than
 /// outside it, because the tile fills its cell and an outline drawn outside
 /// lands in the gap.
-const GLOW_STEPS: usize = 24;
+/// One disc per 8px of radius, so a fullscreen tile shows no rings, from 24 up to 96.
+fn glow_steps(reach: f32) -> usize {
+    ((reach / 8.0).round() as usize).clamp(24, 96)
+}
 
 /// `MutedBadge`: top right, a step darker than the tile, at 28px on a tile 170px or taller.
 fn muted_badge(tint: &gryt_core::tile_tint::TileTint, deafened: bool, h: f32) -> AnyElement {
@@ -622,19 +673,20 @@ fn tile(
     let hsl = |s: f64, l: f64| gpui::hsla((tint.hue / 360.0) as f32, (s / 100.0) as f32, (l / 100.0) as f32, 1.0);
     let edge = hsl((tint.sat + 7.0).min(100.0), (tint.light * 0.48).round());
     // `radial-gradient(circle at 50% 42%, centre, edge 75%)`. GPUI has no radial gradient, so it's
-    // GLOW_STEPS discs; disc k from the outside at 1/(N-k+1) makes the blend linear in the radius.
+    // `glow_steps` discs; disc k from the outside at 1/(N-k+1) makes the blend linear in the radius.
     let reach = 0.75 * ((w * 0.5).powi(2) + (h * 0.58).powi(2)).sqrt();
     let centre = hsl(tint.sat.round(), tint.light.round());
     let (gx, gy) = (w * 0.5, h * 0.42);
-    let glow = (1..=GLOW_STEPS).map(move |k| {
-        let r = reach * (GLOW_STEPS - k + 1) as f32 / GLOW_STEPS as f32;
+    let steps = glow_steps(reach);
+    let glow = (1..=steps).map(move |k| {
+        let r = reach * (steps - k + 1) as f32 / steps as f32;
         div()
             .absolute()
             .left(px(gx - r))
             .top(px(gy - r))
             .size(px(2.0 * r))
             .rounded_full()
-            .bg(gpui::Hsla { a: 1.0 / (GLOW_STEPS - k + 1) as f32, ..centre })
+            .bg(gpui::Hsla { a: 1.0 / (steps - k + 1) as f32, ..centre })
     });
     // `speakingRingStyle`: on the avatar, 2px off it, in the person's own hue.
     let ring = div()
@@ -793,12 +845,45 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
 /// drawing the pill with no arrow would be a shape that means nothing. And
 /// `isServerMuted` is an admin's mute, which this client has no event for —
 /// the blocked state is ported and reachable from the debug socket.
-fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+/// `cornerFullscreen`: the grid has room for the corner button from 424px.
+const CORNER_FULLSCREEN_MIN: f32 = 424.0;
+
+fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
+    let toggle = cx.listener(move |this, _, window, cx| {
+        this.set_voice_fullscreen(!on, window, cx);
+        cx.notify();
+    });
+    if on {
+        // "Leave fullscreen": 44px round, neutral-5, beside the controls.
+        div()
+            .id("leave-fullscreen")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(44.0))
+            .rounded_full()
+            .cursor_pointer()
+            .bg(rgb(t::NEUTRAL_5))
+            .hover(|s| s.bg(rgb(t::NEUTRAL_6)))
+            .child(icons::icon(icons::CORNERS_IN_FILL, 18.0, t::NEUTRAL_12))
+            .on_mouse_down(MouseButton::Left, toggle)
+            .into_any_element()
+    } else {
+        ui::icon_button("voice-fullscreen", ui::Tone::Neutral, ui::Size::XSmall)
+            .child(icons::icon(icons::CORNERS_OUT_FILL, 18.0, t::TEXT))
+            .on_mouse_down(MouseButton::Left, toggle)
+            .into_any_element()
+    }
+}
+
+fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::call_controls::{control_state, State};
     let (muted, deafened) = (view.muted, view.deafened);
     let mic = control_state(view.server_muted, muted);
     let headset = control_state(view.server_deafened, deafened);
     let in_a_call = view.in_voice.is_some();
+    let fullscreen = view.voice_fullscreen;
     div()
         .absolute()
         .bottom(px(0.0))
@@ -809,6 +894,7 @@ fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .justify_center()
         .gap_3()
         .py_3()
+        .opacity(if hidden { 0.0 } else { 1.0 })
         .child(
             div()
                 .flex()
@@ -856,6 +942,8 @@ fn bar(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     }),
                 )),
         )
+        .children(fullscreen.then(|| fullscreen_button(true, cx)))
+        .children((corner && !fullscreen).then(|| div().absolute().right(px(24.0)).bottom(px(20.0)).child(fullscreen_button(false, cx))))
         .into_any_element()
 }
 
