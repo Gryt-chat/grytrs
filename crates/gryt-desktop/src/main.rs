@@ -664,6 +664,8 @@ pub struct Shared {
     pub invite: Option<invite_accept::Invite>,
     /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
+    /// The rail's Merge, waiting on a yes: the entry kept, and the others.
+    pub merge_confirm: Option<(String, Vec<String>)>,
     /// `approvalRequestedAt`: asked to join, and a moderator hasn't let us in.
     pub awaiting_approval: bool,
     pub add_server: Option<add_server::AddServer>,
@@ -1361,6 +1363,23 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Merge(arg) => match arg.as_str() {
+                    "yes" => {
+                        let keep = self.shared.lock().expect("ui state").merge_confirm.take().map(|(k, _)| k);
+                        if let Some(keep) = keep {
+                            self.merge_duplicates(&keep);
+                        }
+                    }
+                    "no" => self.shared.lock().expect("ui state").merge_confirm = None,
+                    host => {
+                        let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+                        let dups = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).duplicates_of(&hosts, host);
+                        println!("merge    {host}: duplicates {dups:?}");
+                        if !dups.is_empty() {
+                            self.shared.lock().expect("ui state").merge_confirm = Some((host.to_string(), dups));
+                        }
+                    }
+                },
                 R::Identities(arg) => {
                     use user_settings::IdentityConfirm;
                     let pins = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -3769,6 +3788,36 @@ impl Client {
             .collect();
         if !gone.is_empty() {
             self.remove_servers(&gone);
+        }
+    }
+
+    /// `mergeDuplicates`: drop the other entries for the server at `keep`. It keeps the
+    /// group's earliest place in the rail, a last channel if it had none, and the view.
+    pub fn merge_duplicates(&mut self, keep: &str) {
+        let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+        let dropped = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).duplicates_of(&hosts, keep);
+        if dropped.is_empty() || !hosts.iter().any(|h| h == keep) {
+            return;
+        }
+        if last_channels::get(keep).is_none()
+            && let Some(channel) = dropped.iter().find_map(|h| last_channels::get(h))
+        {
+            last_channels::set(keep, &channel);
+        }
+        let viewing_dropped = self.servers.get(self.active).is_some_and(|s| dropped.contains(&s.host));
+        let order = gryt_core::server_order::merged_order(&hosts, keep, &dropped);
+        self.remove_servers(&dropped);
+        let mut left = std::mem::take(&mut self.servers);
+        for host in &order {
+            if let Some(i) = left.iter().position(|s| &s.host == host) {
+                self.servers.push(left.remove(i));
+            }
+        }
+        self.servers.extend(left);
+        rail_order::write(&self.servers.iter().map(|s| s.host.clone()).collect::<Vec<_>>());
+        let showing = if viewing_dropped { Some(keep.to_string()) } else { self.servers.get(self.active).map(|s| s.host.clone()) };
+        if let Some(ix) = showing.and_then(|h| self.servers.iter().position(|s| s.host == h)) {
+            self.switch_to(ix);
         }
     }
 
@@ -9988,7 +10037,8 @@ impl Render for Client {
                     .and_then(|o| self.servers.iter().find(|s| s.host == o.host))
                     .map(|s| s.shared.lock().expect("ui state").contact_prefs.clone())
                     .unwrap_or_default();
-                rail_menu::menu(&view, &contact, cx)
+                let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
+                rail_menu::menu(&view, &contact, &hosts, cx)
             })
             .children(list_menu::menu(&view, cx))
             .children(user_menu::menu(&view, cx))
@@ -10031,6 +10081,7 @@ impl Render for Client {
             .children(friend_button::confirm(&view, cx))
             .children(user_replace::confirm(&view, cx))
             .children(reports::confirms(&view, cx))
+            .children(rail_menu::merge_confirm(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
             .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
             .children(server_plugins::modal(&view, cx))
