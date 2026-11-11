@@ -22,6 +22,12 @@ pub struct ReconnectWatch {
     shown: bool,
 }
 
+impl Default for ReconnectWatch {
+    fn default() -> Self {
+        Self::new(RECONNECT_GRACE_MS)
+    }
+}
+
 impl ReconnectWatch {
     pub fn new(grace_ms: i64) -> Self {
         Self { grace_ms, due: None, shown: false }

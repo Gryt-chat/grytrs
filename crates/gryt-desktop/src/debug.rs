@@ -190,6 +190,7 @@ fn snapshot(st: &Shared) -> Value {
         "host": st.host,
         "status": st.status,
         "failed": st.failed,
+        "link": format!("{:?}", st.link),
         "me": st.me,
         "subject": st.subject,
         "role": st.role,
