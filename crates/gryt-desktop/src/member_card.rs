@@ -394,7 +394,9 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
         })
         .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover));
 
-    let who = div()
+    let who_open = view.card_who;
+    let summary = div()
+        .id("card-who")
         .flex()
         .items_center()
         .gap(px(6.0))
@@ -406,8 +408,44 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
         .font_family(t::FONT_BODY_BOLD)
         .font_weight(FontWeight::BOLD)
         .text_color(muted)
+        .cursor_pointer()
+        .hover(move |d| d.text_color(text))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            st.card_who = !st.card_who;
+            drop(st);
+            cx.notify();
+        }))
         .child(crate::ui::lift("Who they are"))
-        .child(crate::icons::icon_rgba(icons::CARET_DOWN_BOLD, 10.0, muted));
+        .child(
+            gpui::svg()
+                .path(icons::CARET_DOWN_BOLD)
+                .size(px(10.0))
+                .flex_none()
+                .text_color(muted)
+                .when(who_open, |s| s.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))),
+        );
+    // `.gmc-who dl`: a label on the left in muted 12px, its answer on the right in 13px.
+    let facts: Vec<(&str, String)> = [
+        gryt_core::member_facts::Tier::parse(&row.tier).map(|tier| ("Account", tier.label().to_string())),
+        row.joined_ms.map(|ms| ("Joined", crate::short_month_date(ms))),
+        gryt_core::member_facts::describe_renames(row.renames.0, row.renames.1.as_deref(), crate::now_ms(), &crate::short_month_date).map(|r| ("Name", r)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let who = div().flex().flex_col().child(summary).when(who_open && !facts.is_empty(), |d| {
+        d.child(
+            div().mt(px(10.0)).flex().flex_col().gap(px(6.0)).children(facts.into_iter().map(|(label, answer)| {
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(14.0))
+                    .child(div().flex_none().text_size(px(12.0)).text_color(muted).child(crate::ui::lift(label)))
+                    .child(div().flex_1().min_w_0().text_size(px(13.0)).text_color(text).text_right().child(crate::ui::lift(answer)))
+            })),
+        )
+    });
 
     let body = div()
         .flex()

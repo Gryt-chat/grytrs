@@ -883,6 +883,8 @@ pub struct Shared {
     pub poll: poll_dialog::Draft,
     /// The member whose card is open in the members pane.
     pub card: Option<String>,
+    /// Its "Who they are" drawer, which shuts with the card.
+    pub card_who: bool,
     /// The first message that arrived in a channel while it was closed, per
     /// channel. Read off when the channel is opened, to place the divider.
     pub first_unread: std::collections::HashMap<String, String>,
@@ -1127,6 +1129,8 @@ pub struct Row {
     pub tier: String,
     /// When they joined, for "Joined ..." under a name.
     pub joined_ms: Option<i64>,
+    /// `nicknameChangeCount` and `nicknameChangedAt`, for the card's "Who they are".
+    pub renames: (Option<i64>, Option<String>),
     pub fingerprint: Option<String>,
     /// Their card, or the one generated from their name when they have none.
     pub profile: gryt_core::card_style::CardProfile,
@@ -1356,7 +1360,13 @@ impl Client {
                         limit: 25,
                     });
                 }
-                R::Card(id) => self.toggle_card(&id),
+                R::Card(id) => match id.as_str() {
+                    "who" => {
+                        let mut st = self.shared.lock().expect("ui state");
+                        st.card_who = !st.card_who;
+                    }
+                    _ => self.toggle_card(&id),
+                },
                 R::Attach { ids, text } => {
                     if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
@@ -3416,6 +3426,7 @@ impl Client {
             Some(open) if open == member_id => None,
             _ => Some(member_id.to_string()),
         };
+        st.card_who = false;
     }
 
     /// Puts `@name ` in the composer. That is also what goes on the wire: the
@@ -3565,6 +3576,7 @@ impl Client {
             game: None,
             tier: String::new(),
             joined_ms: None,
+            renames: (None, None),
             fingerprint: None,
             profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
         };
@@ -6050,6 +6062,7 @@ impl Client {
                 // The fakes say nothing, which draws no chip.
                 tier: String::new(),
                 joined_ms: None,
+                renames: (None, None),
                 fingerprint: None,
                 profile: gryt_core::card_generated::card_profile_for(&serde_json::Value::Null, name),
             });
@@ -10664,6 +10677,7 @@ fn spawn_session(
                                         &m.nickname,
                                     ),
                                     fingerprint: m.identity_fingerprint.clone(),
+                                    renames: (m.nickname_change_count, m.nickname_changed_at.clone()),
                                     tag: tags.get(&m.server_user_id).cloned(),
                                     id: m.server_user_id,
                                     name: m.nickname,

@@ -434,6 +434,11 @@ pub struct Member {
     /// An HMAC of their identity, never the identity itself, so it can be read aloud.
     #[serde(rename = "identityFingerprint", default)]
     pub identity_fingerprint: Option<String>,
+    /// How often and when they last changed their name, never what it was.
+    #[serde(rename = "nicknameChangeCount", default)]
+    pub nickname_change_count: Option<i64>,
+    #[serde(rename = "nicknameChangedAt", default)]
+    pub nickname_changed_at: Option<String>,
     #[serde(rename = "cardStyle", default)]
     pub card_style: Option<serde_json::Value>,
     #[serde(default)]
