@@ -184,7 +184,7 @@ quit                      close the window
 fn snapshot(st: &Shared) -> Value {
     let contact = gryt_core::contact_prefs::resolve(&st.contact_prefs, &st.host);
     let books = crate::friends::store().groups();
-    json!({
+    let mut out = json!({
         "server": st.server,
         "serverId": st.server_id,
         "host": st.host,
@@ -366,7 +366,11 @@ fn snapshot(st: &Shared) -> Value {
             })).collect::<Vec<_>>(),
         },
         "messageCount": st.messages.len(),
-    })
+    });
+    // Outside the macro, which is already at its recursion limit.
+    out["callTimeline"] = json!(crate::call_stats::lines());
+    out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
+    out
 }
 
 fn messages(st: &Shared, n: usize) -> Value {
