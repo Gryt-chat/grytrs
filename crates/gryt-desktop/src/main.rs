@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod prefs;
 mod user_store_file;
 mod debug_overlay;
 mod avatar_change;
@@ -811,10 +812,6 @@ pub struct Shared {
     pub loaded_embeds: std::collections::HashSet<String>,
     pub dismissed_embeds: std::collections::HashSet<String>,
     pub dismissing_embed: Option<String>,
-    /// Settings -> Chat: load every embed without asking.
-    pub auto_load_embeds: bool,
-    /// `blurProfanity` turned off. Gryt's default is on, so this is the inverse.
-    pub profanity_unblurred: bool,
     /// `NewFolderDialog`, which names a folder before it exists.
     pub folder_open: bool,
     /// `SidebarEditDialog`: the row being edited and everything about it that
@@ -2966,7 +2963,7 @@ impl Client {
                         }
                         "trust" => embeds::trust(rest),
                         "drop" => st.dismissing_embed = Some(rest.to_string()),
-                        "auto" => st.auto_load_embeds = rest != "off",
+                        "auto" => prefs::set(&prefs::AUTO_LOAD_EMBEDS, rest != "off"),
                         _ => {}
                     }
                 }
@@ -11543,6 +11540,7 @@ const RECONNECT_ATTEMPTS: u32 = 15;
 
 fn main() {
     bug_report::mark_started();
+    prefs::load();
     let args = match parse() {
         Ok(a) => a,
         Err(e) => {
