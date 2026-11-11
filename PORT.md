@@ -3136,11 +3136,17 @@ Still open from that pass:
 - [x] `Avatar`'s `ring-1` is a box-shadow outside the circle. The port drew a
   1px border inside it, which took a pixel off the picture all round and showed
   as a dark ring on a coloured row. It's an outside ring now, on every avatar.
-- [ ] Still missing from the card: the ••• menu and the "Who they are" drawer
-  opening. Sivert #1's picture is AVIF, which the port decodes now, so the
-  card should show the violet circle Gryt does. It hasn't been looked at on
-  the card itself. The banner's pattern draws now, apart from three cases
-  listed in the row below.
+- [ ] Still missing from the card: the ••• menu. Sivert #1's picture is AVIF,
+  which the port decodes now, so the card should show the violet circle Gryt
+  does. It hasn't been looked at on the card itself. The banner's pattern
+  draws now, apart from three cases listed in the row below.
+- [x] "Who they are" opens now and shuts with the card, as Gryt's `<details>`
+  does. It lists the account, the join date and how often they've changed
+  their name and when, never the old name. Core's `describe_renames` matches
+  Gryt's `describeRenames` on 19 cases run under node with the clock fixed.
+  Bad dates and a future time are among them. `node scripts/gq.mjs card who`
+  opens it. Checked on Echo's card. Not done: the message key rows, the
+  key-change warning and "Check this is really them", which all need MLS.
 - [x] The banner draws the card's pattern. Core's `pattern_assets` is
   `usePatternAssets`: a tile from the 306, the Gryt faces, the member's own
   owl, or a unicode emoji. The pattern's SVG has no size of its own, so the
