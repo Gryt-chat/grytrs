@@ -244,6 +244,29 @@ impl Pins {
         self.host_index.remove(host);
     }
 
+    /// `handleUnblock`: unblocking says the server was replaced, so the key it expected is
+    /// retired too, unless another address still expects it.
+    pub fn unblock_and_retire(&mut self, entry: &BlockedServer) {
+        self.unblock(&entry.host, entry.key_id.as_deref());
+        if !self.host_index.values().any(|id| *id == entry.expected_key_id) {
+            self.forget_pin(&entry.expected_key_id);
+        }
+    }
+
+    /// The page's order: the server seen most recently first.
+    pub fn pins_by_last_seen(&self) -> Vec<&ServerPin> {
+        let mut v: Vec<&ServerPin> = self.pins.values().collect();
+        v.sort_by(|a, b| b.last_seen_at.cmp(&a.last_seen_at));
+        v
+    }
+
+    /// The newest block first.
+    pub fn blocked_by_date(&self) -> Vec<&BlockedServer> {
+        let mut v: Vec<&BlockedServer> = self.blocked.iter().collect();
+        v.sort_by(|a, b| b.blocked_at.cmp(&a.blocked_at));
+        v
+    }
+
     /// `evaluateServerProof`. Writes nothing, so a decision can be checked without a pin.
     pub fn evaluate(&self, host: &str, proof: Option<&str>, sent_nonce: &str, vouches: &[String], now: i64) -> Result<Decision, Thrown> {
         let expected = self.expected_key_id(host);
@@ -598,5 +621,30 @@ pub fn refusal_message(failure: &Failure, pins: &Pins) -> String {
             if *skew > 0.0 { "behind" } else { "ahead of" }
         ),
         Failure::Malformed(_) | Failure::BadSignature(_) => "This server's identity proof could not be checked.".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blocked(host: &str, expected: &str) -> BlockedServer {
+        BlockedServer { host: host.into(), key_id: Some("new".into()), expected_key_id: expected.into(), blocked_at: 5, reason: BlockReason::KeyMismatch }
+    }
+
+    #[test]
+    fn unblocking_retires_the_old_key_only_when_nothing_else_expects_it() {
+        let mut p = Pins::default();
+        p.save_pin("old", json!({}), "a", None, 1);
+        p.save_pin("old", json!({}), "b", None, 2);
+        p.block(blocked("a", "old"));
+        p.unblock_and_retire(&blocked("a", "old"));
+        assert!(p.blocked.is_empty());
+        assert_eq!(p.expected_key_id("a"), None);
+        assert!(p.pin("old").is_some(), "b still expects it");
+
+        p.block(blocked("b", "old"));
+        p.unblock_and_retire(&blocked("b", "old"));
+        assert!(p.pin("old").is_none());
     }
 }
