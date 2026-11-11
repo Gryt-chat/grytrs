@@ -139,6 +139,8 @@ pub enum Request {
     RailOrder(String, String),
     /// The Retry on the server's failure card.
     Retry,
+    /// Print the composer, or press `backspace`, `delete`, `left` or `right` in it.
+    Composer(String),
     /// The rail's Merge: `<host>` asks, `yes` or `no` answers.
     Merge(String),
     /// The Server identities page: `unblock N`, `forget N`, `yes` or `no`.
@@ -379,6 +381,7 @@ fn snapshot(st: &Shared) -> Value {
     out["callTimeline"] = json!(crate::call_stats::lines());
     out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
     out["voiceHere"] = json!(st.channels.iter().filter(|c| c.kind == "voice").map(|c| (c.id.clone(), crate::voice_view::in_channel(&st.roster, &c.id, st.in_voice.as_deref(), &st.me))).collect::<std::collections::BTreeMap<_, _>>());
+    out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
     out["avatars"] = json!(st
         .members
         .iter()
@@ -748,6 +751,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "composer" => send(Request::Composer(rest.trim().into())),
         "merge" => send(Request::Merge(rest.trim().into())),
         "identities" => send(Request::Identities(rest.trim().into())),
         "railorder" => match rest.split_once(' ') {
