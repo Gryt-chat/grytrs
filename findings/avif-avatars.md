@@ -2,6 +2,16 @@
 
 Found 2026-11-08, while wiring avatar images into the Rust client.
 
+## Fixed in the client, 2026-11-11
+
+Option 2, with dav1d. Sivert picked it over rav1d for how long it's been around
+and who keeps it up. It's VideoLAN's, and it's what Chrome and Firefox decode
+AV1 with. vcpkg builds it on Windows with MSVC and fetches its own meson and
+nasm, which got round the MinGW gcc problem. The first version re-encoded the
+picture as PNG for GPUI. Now the pixels go over as PAM, a header in front of
+raw RGBA. Option 1 still helps any client that isn't a browser and doesn't carry
+a decoder.
+
 ## What happens
 
 A current Gryt server re-encodes every avatar to AVIF and serves it as

@@ -23,6 +23,14 @@ fi
 VOICE=${GRYT_VOICE:-"../voice-src/native/build/gryt-voice.exe"}
 LOG=${GRYT_LOG:-"$PWD/target/gui.log"}
 
+# dav1d for AVIF, from vcpkg on Windows. system-deps reads these instead of pkg-config;
+# macOS and Linux use pkg-config and need none of it.
+DAV1D_LIB="${VCPKG_ROOT:-$LOCALAPPDATA/vcpkg}/installed/x64-windows-static-md/lib"
+if [ -f "$DAV1D_LIB/dav1d.lib" ]; then
+  export SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG=1 SYSTEM_DEPS_DAV1D_LIB=dav1d SYSTEM_DEPS_DAV1D_LINK=static
+  export SYSTEM_DEPS_DAV1D_SEARCH_NATIVE="$DAV1D_LIB"
+fi
+
 taskkill //IM gryt-desktop.exe //F >/dev/null 2>&1 || true
 cargo build -j "${JOBS:-4}"
 
