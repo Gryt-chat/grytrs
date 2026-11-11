@@ -1353,7 +1353,14 @@ impl Client {
                     if id.is_empty() {
                         self.close_lightbox();
                     } else {
-                        self.open_lightbox(vec![id], 0);
+                        // As a click on it would: the gallery of the message that holds it.
+                        let gallery = {
+                            let st = self.shared.lock().expect("ui state");
+                            let files = st.messages.iter().map(|m| m.files()).find(|f| f.iter().any(|a| a.file_id == id)).unwrap_or(&[]);
+                            chat::message_gallery(files, !st.host.is_empty())
+                        };
+                        let (gallery, at) = chat::gallery_at(&gallery, &id);
+                        self.open_lightbox(gallery, at);
                     }
                 }
                 R::Reveal { message, at } => {
@@ -9893,7 +9900,7 @@ impl Render for Client {
             // `browserAwayDeps`' input: only the time of the last one matters, so nothing redraws.
             .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| this.away_flip(away::input())))
             .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| this.away_flip(away::input())))
-            .on_scroll_wheel(cx.listener(|this, _: &gpui::ScrollWheelEvent, _, _| this.away_flip(away::input())))
+            .on_scroll_wheel(cx.listener(|this, _: &gpui::ScrollEvent, _, _| this.away_flip(away::input())))
             .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.away_flip(away::input())))
             .child(titlebar::bar(window))
             .child(app)
