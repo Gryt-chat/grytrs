@@ -82,6 +82,27 @@ impl Tier {
     }
 }
 
+/// `describeRenames` in `MemberIdentityCard`: how often and when, never what the name was.
+/// `date` is the card's `toLocaleDateString` for a time over 30 days back.
+pub fn describe_renames(count: Option<i64>, at: Option<&str>, now_ms: i64, date: &dyn Fn(i64) -> String) -> Option<String> {
+    let count = count.filter(|c| *c >= 1)?;
+    let times = if count == 1 { "Renamed once".to_string() } else { format!("Renamed {count} times") };
+    let Some(when) = at.and_then(crate::protocol::iso_to_ms) else { return Some(times) };
+    let minutes = (now_ms - when).div_euclid(60_000);
+    if minutes < 60 {
+        return Some(format!("{times}, last just now"));
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return Some(format!("{times}, last {hours} hour{} ago", if hours == 1 { "" } else { "s" }));
+    }
+    let days = hours / 24;
+    if days < 30 {
+        return Some(format!("{times}, last {days} day{} ago", if days == 1 { "" } else { "s" }));
+    }
+    Some(format!("{times}, last {}", date(when)))
+}
+
 /// Ban lengths, as minutes. `None` is permanent, which is what the server
 /// stores as a null expiry, so the two agree without the client knowing the
 /// encoding.
