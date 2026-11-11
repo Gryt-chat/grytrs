@@ -28,6 +28,22 @@ pub fn load() {
     crate::display::load(&theme);
 }
 
+/// Every switch by its key, as it stands now.
+pub fn snapshot() -> std::collections::BTreeMap<&'static str, bool> {
+    switches().into_iter().map(|(flag, key, _)| (key, flag.load(Ordering::Relaxed))).collect()
+}
+
+/// `set` by Gryt's key. False when no switch has that key.
+pub fn set_key(key: &str, on: bool) -> bool {
+    match switches().into_iter().find(|(_, k, _)| *k == key) {
+        Some((flag, ..)) => {
+            set(flag, on);
+            true
+        }
+        None => false,
+    }
+}
+
 pub fn get(flag: &AtomicBool) -> bool {
     flag.load(Ordering::Relaxed)
 }

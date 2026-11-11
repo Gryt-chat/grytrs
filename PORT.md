@@ -2196,8 +2196,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's own function match, a blank `micID` and a stored null among
       them. Gryt keeps one store per signed-in user, and the port has one
       identity, so it has one file. The other audio settings, the presets'
-      eSports switch and the output volume aren't stored yet. Built and
-      tested, not run yet, since that needs a relaunch. Clicking a preset
+      eSports switch and the output volume aren't stored yet. Checked
+      across a relaunch. With the volume at 80, the gate at 12 and the
+      compressor at 20, the next launch sent the engine
+      `effects 80 12 200 0.8 0 -20 1 20 1`. The engine used to start on
+      Gryt's defaults, so the stored values only reached it after a slider
+      moved. It gets the stored ones at start now. Clicking a preset
       or a tab hasn't been driven yet,
       because the debug socket can't press them.
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
@@ -2944,13 +2948,15 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       server. The first two lived on each server's own state, so turning
       one off on server A left it on for server B. They're app-wide now, as
       Gryt has them. Per-person volumes are still per server and not
-      stored. Built and tested, not run yet, since that needs a relaunch.
+      stored. Checked across a relaunch with all five flipped, using the
+      debug socket's `switch <key> on|off`.
 - [x] The message style, its side and the two Display sizes are stored
       between runs now. Gryt keeps them in `localStorage`, which belongs to
       the device. So the port has a second file for them,
       `local-storage.json`, next to `user-store.json`. They're written
       through `ThemeSettings`' setters, so the keys and clamps are Gryt's.
-      Built and tested, not run yet, since that needs a relaunch.
+      Checked across a relaunch with bubbles on the right, a 20px chat font
+      and 40px emoji.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.

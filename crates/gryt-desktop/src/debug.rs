@@ -97,6 +97,7 @@ pub enum Request {
     AddServer(String),
     AddServerDialog(String),
     MessageStyle(String),
+    Effect(String),
     Dev(String),
     Profile(String),
     Press(String),
@@ -388,6 +389,13 @@ fn snapshot(st: &Shared) -> Value {
     out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
     out["voiceFullscreen"] = json!(st.voice_fullscreen);
     out["voiceIdle"] = json!(crate::voice_view::idle(st));
+    out["stored"] = json!({
+        "switches": crate::prefs::snapshot(),
+        "messageStyle": format!("{:?}", crate::message_style::style()),
+        "ownSide": format!("{:?}", crate::message_style::side()),
+        "chatFont": crate::display::chat_font(),
+        "emojiSize": crate::display::emoji_size(),
+    });
     out["avatars"] = json!(st
         .members
         .iter()
@@ -757,10 +765,19 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it
+        "effect" => send(Request::Effect(rest.trim().into())),
+        // switch <key> on|off: one of prefs' stored switches, by Gryt's key
+        "switch" => {
+            let (key, word) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+            let ok = crate::prefs::set_key(key, on_off(Some(word), true));
+            crate::wake();
+            json!({"ok": ok}).to_string()
+        }
         "overlay" => {
             let on = on_off(Some(rest), true);
-            crate::debug_overlay::SHOW_MIC.store(on, std::sync::atomic::Ordering::Relaxed);
-            crate::debug_overlay::SHOW_ADVANCED.store(on, std::sync::atomic::Ordering::Relaxed);
+            crate::prefs::set(&crate::debug_overlay::SHOW_MIC, on);
+            crate::prefs::set(&crate::debug_overlay::SHOW_ADVANCED, on);
             crate::wake();
             json!({"ok": true, "mic": on}).to_string()
         }
