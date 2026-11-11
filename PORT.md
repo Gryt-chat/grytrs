@@ -2854,7 +2854,16 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.
       It needs a call with a real microphone and someone on the other end.
-- [ ] Avatars are initials on any real server: `findings/avif-avatars.md`.
+- [x] Avatars draw on real servers now. Every Gryt server re-encodes
+      avatars to AVIF, which GPUI can't read, so the port turns on
+      `image`'s `avif-native`. That's Mozilla's `mp4parse` for the
+      container and VideoLAN's dav1d for the picture, the decoder Chrome
+      and Firefox ship. The pixels go to GPUI as PAM, a header in front of
+      the raw RGBA, so nothing is compressed a second time. On Windows
+      dav1d comes from vcpkg, and `scripts/restart.sh` points the build at
+      it. A test decodes a thumbnail a dev server wrote and lands within 2
+      levels of what sharp reads from it. On server A, Sivert #1's avatar
+      decoded live. `findings/avif-avatars.md` has the history.
 - [x] Access tokens are refreshed now. The port read `token:refreshed` but
       never sent `token:refresh`, so an expired token was never replaced.
       Each connection has a timer on Gryt's `tokenRefreshSchedule.ts`, in
@@ -3009,8 +3018,9 @@ Still open from that pass:
   1px border inside it, which took a pixel off the picture all round and showed
   as a dark ring on a coloured row. It's an outside ring now, on every avatar.
 - [ ] Still missing from the card: the banner's pattern, the ••• menu and the
-  "Who they are" drawer opening. Sivert #1 is an owl in the port and a violet
-  circle in Gryt because its picture is AVIF: `findings/avif-avatars.md`.
+  "Who they are" drawer opening. Sivert #1's picture is AVIF, which the port
+  decodes now, so the card should show the violet circle Gryt does. It hasn't
+  been looked at on the card itself.
 - [x] The message menu has Gryt's items and rules now. Quick reactions need
   `add_reactions`. Open thread or Start thread comes after Reply, and Report
   needs `report_messages`, sent as `chat:report` with a toast for either
@@ -3209,3 +3219,14 @@ node scripts/gq.mjs state                # read the window
 node scripts/gq.mjs help                 # drive it
 powershell -ExecutionPolicy Bypass -File scripts/shot.ps1 shots/x.png
 ```
+
+On Windows, AVIF needs dav1d from vcpkg, once per machine:
+
+```powershell
+git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:LOCALAPPDATA\vcpkg"; & "$env:LOCALAPPDATA\vcpkg\bootstrap-vcpkg.bat" -disableMetrics; & "$env:LOCALAPPDATA\vcpkg\vcpkg.exe" install dav1d:x64-windows-static-md --disable-metrics
+```
+
+`scripts/restart.sh` finds it under `%LOCALAPPDATA%\vcpkg`, or `VCPKG_ROOT`.
+A plain `cargo build` needs the four `SYSTEM_DEPS_DAV1D_*` variables the script
+sets. On macOS it's `brew install dav1d`, on Linux `libdav1d-dev`, and
+pkg-config finds it.

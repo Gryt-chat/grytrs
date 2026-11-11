@@ -37,6 +37,23 @@ pub fn cache() -> &'static Images {
     IMAGES.get_or_init(Images::new)
 }
 
+fn is_avif(content_type: &str, bytes: &[u8]) -> bool {
+    content_type.split(';').next().unwrap_or("").trim() == "image/avif"
+        || (bytes.len() > 12 && &bytes[4..8] == b"ftyp" && matches!(&bytes[8..12], b"avif" | b"avis"))
+}
+
+/// GPUI has no AVIF format. dav1d decodes it once, and the pixels go on as PAM, a header in
+/// front of raw RGBA that GPUI's Netpbm path copies without decompressing anything.
+fn avif_as_pam(bytes: &[u8]) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Avif)
+        .map_err(|e| eprintln!("image    avif: {e}"))
+        .ok()?
+        .into_rgba8();
+    let mut pam = format!("P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", picture.width(), picture.height()).into_bytes();
+    pam.extend_from_slice(picture.as_raw());
+    Some(pam)
+}
+
 /// The format from the Content-Type, falling back to the magic bytes. A server
 /// that says `application/octet-stream` is common enough to be worth handling.
 fn format_of(content_type: &str, bytes: &[u8]) -> Option<ImageFormat> {
@@ -85,11 +102,16 @@ impl Images {
             while let Ok(url) = rx.recv() {
                 let got = rt.block_on(gryt_core::http::get(&url, CAP));
                 let image = match got {
+                    Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
+                        Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
+                        None => {
+                            *count.lock().expect("images").entry("image/avif".into()).or_insert(0) += 1;
+                            None
+                        }
+                    },
                     Ok(r) if r.status == 200 => {
                         let format = format_of(&r.content_type, &r.body);
                         if format.is_none() {
-                            // Gryt's image worker writes AVIF, and GPUI's
-                            // image features do not include an AV1 decoder.
                             let mime = r
                                 .content_type
                                 .split(';')
@@ -136,6 +158,15 @@ impl Images {
     /// The image if it is here. The first call for a URL asks for it and
     /// answers None, so the caller draws its fallback and the redraw the
     /// fetch wakes has the picture.
+    /// What a fetch came to, without asking for one: the format GPUI got, `"failed"`, or none yet.
+    pub fn state(&self, url: &str) -> Option<&'static str> {
+        let held = self.held.lock().expect("images");
+        held.get(url).map(|slot| match slot {
+            Some(image) => image.format.mime_type(),
+            None => "failed",
+        })
+    }
+
     pub fn get(&self, url: &str) -> Option<Arc<Image>> {
         if let Some(slot) = self.held.lock().expect("images").get(url) {
             return slot.clone();
@@ -150,6 +181,23 @@ impl Images {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A thumbnail a dev server wrote, against the pixels sharp (libheif and libaom) reads from it.
+    #[test]
+    fn an_avif_thumbnail_decodes_to_the_pixels_another_decoder_reads() {
+        let bytes = include_bytes!("../testdata/avatar-thumb.avif");
+        assert!(is_avif("", bytes));
+        let pam = avif_as_pam(bytes).expect("decodes");
+        let picture = image::load_from_memory_with_format(&pam, image::ImageFormat::Pnm).expect("PAM reads back").into_rgba8();
+        assert_eq!(picture.dimensions(), (128, 128));
+        for (x, y, want) in [(0, 0, [18, 19, 24]), (64, 64, [150, 143, 247]), (127, 127, [18, 19, 24]), (10, 100, [18, 19, 24])] {
+            let got = picture.get_pixel(x, y).0;
+            for c in 0..3 {
+                assert!((got[c] as i32 - want[c]).abs() <= 2, "({x},{y}) {got:?} against {want:?}");
+            }
+            assert_eq!(got[3], 255);
+        }
+    }
 
     #[test]
     fn the_content_type_picks_the_format() {
