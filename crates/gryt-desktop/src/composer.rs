@@ -562,7 +562,9 @@ impl Composer {
 
     fn stop_typing(&mut self) {
         self.typing_sent = None;
-        if let Some(conversation_id) = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone() {
+        // An `if let` would hold the target's lock through its block, and the send locks it again.
+        let open = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone();
+        if let Some(conversation_id) = open {
             let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: false });
         }
     }
