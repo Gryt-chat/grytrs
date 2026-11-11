@@ -2529,9 +2529,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       functions for 305 members in `tests/tile_tint_fixtures.jsonl`, hues
       and the gradient's CSS included. `TILE_HUES` is in it too, which the
       voice view's comments said was missing.
-- [ ] The desktop's voice tiles, badges and speaking halo don't use
-      `tile_tint` yet. They still take one of six theme colours. Switching
-      them needs a look side by side with Gryt.
+- [x] The desktop's voice tiles take `tile_tint` now. The tile's gradient,
+      the speaking ring and the halo are all in the person's own hue. GPUI
+      has no radial gradient, so the tile is 24 stacked discs, with alphas
+      picked so the blend is straight along the radius. For Sivert that's
+      hsl(170 60% 33%) in the middle to hsl(170 67% 16%) at 75%. In a
+      screenshot the corners read 14,68,59 where the CSS gives 13,68,59.
+      Points along the radius are within 5 levels of a straight blend. The
+      port's members don't carry an avatarColor, so a tile takes the owl's
+      colour, then the hashed hue. It hasn't been put next to Gryt's own
+      window, since the dev Electron isn't running.
+- [x] `MutedBadge`, in the tile's top-right corner for anybody muted or
+      deafened, a step darker than the tile. Other people's state comes off
+      `isMuted` and `isDeafened` in `server:clients`, and yours is local. It
+      replaces the microphone that sat next to your own name, which Gryt
+      only draws on a compact tile. Measured on a 555px tile: 28px across,
+      12px in from the top and right, 22,80,71 against 22,80,70 from
+      hsl(170 57% 20%). The debug snapshot's `voiceClients` showed the
+      server echoing the mute back.
 - [x] `chatEditorMentions.ts` and `findMentionLinks`, as `edit_mentions.rs`:
       a message being edited, split into plain runs and mention pills, and
       the text the pills send back. It matches Gryt's own code for 300
