@@ -2576,8 +2576,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       when revoked or deleted, and "3 of 10 used" while it still exists.
       `Attachment` reads `open_sealed` and `local_url` now. Both match Gryt's
       own code for 200 cases each in `tests/gallery_fixtures.json`.
-- [ ] The desktop's lightbox still builds its own list in `chat.rs` from
-      pictures only, and nothing on the desktop shows a member's invite yet.
+- [x] The desktop's lightbox pages through `gallery_of` now. A sealed file
+      that isn't open yet stays out, and so does everything when there's no
+      server to load from. Videos stay out too until the port can play one.
+      A click opens at that file's place in the gallery, and a single
+      picture pages through the message's others, where it used to open on
+      its own. Checked with a message holding a picture and a text file: the
+      lightbox had just the picture. A test covers three pictures with a
+      video, a text file and a processing one between them.
+- [ ] Nothing on the desktop shows a member's invite yet, though Core's
+      `invite_state` has it.
 - [x] `soundPresets.ts`, `soundPresetValue.ts` and `audioVolume.ts`, as
       `sound.rs`. It has the seven message sounds and six ringtones. A
       preset is stored as `preset:<id>` in the same setting as an uploaded

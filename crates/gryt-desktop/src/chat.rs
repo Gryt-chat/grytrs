@@ -323,7 +323,7 @@ fn grid_tile(
     let picture = view
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url));
-    let gallery = gallery.to_vec();
+    let (gallery, at) = gallery_at(gallery, &file.file_id);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     div()
@@ -359,7 +359,7 @@ fn grid_tile(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.open_lightbox(gallery.clone(), a);
+                this.open_lightbox(gallery.clone(), at);
                 cx.notify();
             }),
         )
@@ -457,11 +457,27 @@ pub(crate) fn file_card(
         .into_any_element()
 }
 
+/// `galleryOf`: what the lightbox pages through. Videos stay out until the port can play one.
+pub fn message_gallery(files: &[gryt_core::protocol::Attachment], has_host: bool) -> Vec<String> {
+    let ids: Vec<String> = files.iter().map(|f| f.file_id.clone()).collect();
+    gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().filter(|g| g.kind == "image").map(|g| g.file_id).collect()
+}
+
+/// The gallery and where this file sits in it. A file the gallery left out, a
+/// sealed one say, opens on its own.
+pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
+    match gallery.iter().position(|g| g == file_id) {
+        Some(at) => (gallery.to_vec(), at),
+        None => (vec![file_id.to_string()], 0),
+    }
+}
+
 /// `.chat-attachment-image-wrapper`: one picture, capped at 480 either way and
 /// rounded to `--gryt-radius-md`.
 fn single_image(
     ix: usize,
     file: &gryt_core::protocol::Attachment,
+    gallery: &[String],
     message: &str,
     view: &Shared,
     cx: &mut Context<Client>,
@@ -469,7 +485,7 @@ fn single_image(
     let image = view
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url))?;
-    let id = file.file_id.clone();
+    let (gallery, at) = gallery_at(gallery, &file.file_id);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     Some(
@@ -485,7 +501,7 @@ fn single_image(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
-                    this.open_lightbox(vec![id.clone()], 0);
+                    this.open_lightbox(gallery.clone(), at);
                     cx.notify();
                 }),
             )
@@ -546,12 +562,11 @@ fn attachment_elements(
         .iter()
         .filter(|f| f.is_image() && !f.processing && !f.refused)
         .collect();
-    // What the lightbox pages through: this message's pictures, in order.
-    let gallery: Vec<String> = pictures.iter().map(|f| f.file_id.clone()).collect();
+    let gallery = message_gallery(files, !view.host.is_empty());
     match pictures.len() {
         0 => {}
         1 => {
-            if let Some(el) = single_image(ix, pictures[0], message, view, cx) {
+            if let Some(el) = single_image(ix, pictures[0], &gallery, message, view, cx) {
                 out.push(el);
             } else {
                 // Nothing decodable: a card says what it is rather than
@@ -3993,4 +4008,28 @@ pub fn pane(
                 ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod gallery_tests {
+    use super::{gallery_at, message_gallery};
+
+    #[test]
+    fn the_lightbox_pages_through_the_message_pictures_only() {
+        let files: Vec<gryt_core::protocol::Attachment> = serde_json::from_value(serde_json::json!([
+            {"fileId": "a", "mime": "image/png"},
+            {"fileId": "notes", "mime": "text/plain"},
+            {"fileId": "clip", "mime": "video/mp4"},
+            {"fileId": "b", "mime": "image/webp"},
+            {"fileId": "busy", "mime": "image/png", "processing": true},
+            {"fileId": "c", "mime": "image/jpeg"},
+        ]))
+        .unwrap();
+        let gallery = message_gallery(&files, true);
+        assert_eq!(gallery, ["a", "b", "c"]);
+        assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "b".into(), "c".into()], 1));
+        // Left out of the gallery, so it opens on its own.
+        assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
+        assert!(message_gallery(&files, false).is_empty());
+    }
 }
