@@ -16,6 +16,7 @@ mod call_bubbles;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
+mod local_store;
 mod prefs;
 mod user_store_file;
 mod debug_overlay;
