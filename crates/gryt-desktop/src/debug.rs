@@ -139,6 +139,8 @@ pub enum Request {
     RailOrder(String, String),
     /// The Retry on the server's failure card.
     Retry,
+    /// The voice panel's fullscreen, `on` or `off`.
+    Fullscreen(bool),
     /// The profile page's avatar, for its tab: a file's path, or `remove`.
     Avatar(String),
     /// Print the composer, or press `backspace`, `delete`, `left` or `right` in it.
@@ -384,6 +386,8 @@ fn snapshot(st: &Shared) -> Value {
     out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
     out["voiceHere"] = json!(st.channels.iter().filter(|c| c.kind == "voice").map(|c| (c.id.clone(), crate::voice_view::in_channel(&st.roster, &c.id, st.in_voice.as_deref(), &st.me))).collect::<std::collections::BTreeMap<_, _>>());
     out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
+    out["voiceFullscreen"] = json!(st.voice_fullscreen);
+    out["voiceIdle"] = json!(crate::voice_view::idle(st));
     out["avatars"] = json!(st
         .members
         .iter()
@@ -753,6 +757,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "fullscreen" => send(Request::Fullscreen(on_off(Some(rest), true))),
         "avatar" => send(Request::Avatar(rest.trim().into())),
         "composer" => send(Request::Composer(rest.trim().into())),
         "merge" => send(Request::Merge(rest.trim().into())),

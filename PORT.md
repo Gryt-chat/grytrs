@@ -2392,7 +2392,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       It isn't checked side by side yet. The button width, the hover colour
       and the glyphs are guesses at what Electron draws. The 0.5px letter
       spacing isn't there, since GPUI has none.
-- [ ] `trayVoiceState`, `FullscreenChrome`, `MobileServerView`
+- [ ] `trayVoiceState`, `MobileServerView`. The port has no tray icon for
+      the first to update, and GPUI has none to offer, so it needs a tray of
+      its own first.
+- [x] `FullscreenChrome` and the voice view's fullscreen. The corner button
+      shows when the grid is at least 424px wide. It puts the window into
+      fullscreen with the voice panel alone in it, as `requestFullscreen` on
+      the panel does. `FullscreenLabel` takes the header's place, with a
+      green dot, the channel, the server and how many people, and "Esc to
+      exit". "Leave fullscreen" sits beside the controls. The label and the
+      bar fade after three seconds with no pointer or key, as `useIdle` has
+      it. Esc, that button, or the call going away ends it. The glow behind
+      a tile now uses one disc per 8px of radius, from 24 up to 96, because
+      a fullscreen tile showed rings with 24. Not done: hiding the cursor
+      while idle, since GPUI has no hidden cursor style. Checked with the
+      debug socket's new `fullscreen`: on, idle after three seconds, then
+      off. The label's text was black at first and is the theme's now. Esc
+      and the two buttons haven't been pressed, since nothing here drives
+      the port's mouse or keyboard.
 - [x] `ConfirmDialog`, in `confirm_dialog.rs`, on `@gryt/ui`'s
       AlertDialog. It's a 512px popup with 20px padding and a 16px gap, over
       black at 60%. The TSX's `mt-2` and `mt-4` add to that gap, so the

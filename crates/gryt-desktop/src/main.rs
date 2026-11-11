@@ -670,6 +670,8 @@ pub struct Shared {
     pub invite: Option<invite_accept::Invite>,
     /// `showRemoveServer`: the host, and whether it's a leave or a remove.
     pub leave_server: Option<(String, bool)>,
+    /// The voice panel fills the screen, as `requestFullscreen` on it does in Gryt.
+    pub voice_fullscreen: bool,
     /// The rail's Merge, waiting on a yes: the entry kept, and the others.
     pub merge_confirm: Option<(String, Vec<String>)>,
     /// `approvalRequestedAt`: asked to join, and a moderator hasn't let us in.
@@ -1190,6 +1192,8 @@ struct Client {
     /// The `appended` value already scrolled for, so one new message scrolls
     /// once rather than on every frame after it.
     scrolled_at: u64,
+    /// Holds focus in fullscreen, where the composer isn't drawn, so Esc arrives.
+    fullscreen_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
@@ -1369,6 +1373,7 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Fullscreen(on) => self.set_voice_fullscreen(on, window, cx),
                 R::Avatar(arg) => {
                     let tab = profile::current_tab();
                     match arg.as_str() {
@@ -7850,6 +7855,18 @@ impl Client {
     }
 
     /// `push:presence` to every server when `watchAway` flips. Each session sends it again on its next join.
+    /// `toggleFullscreen`: the window and the panel together.
+    pub fn set_voice_fullscreen(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let was = std::mem::replace(&mut self.shared.lock().expect("ui state").voice_fullscreen, on);
+        if was != on {
+            window.toggle_fullscreen();
+            voice_view::touched(on);
+            if on {
+                window.focus(&self.fullscreen_focus, cx);
+            }
+        }
+    }
+
     fn away_flip(&self, flip: Option<bool>) {
         let Some(away) = flip else { return };
         for server in &self.servers {
@@ -9852,6 +9869,33 @@ impl Render for Client {
             self.new_below = 0;
         }
 
+        // Fullscreen is the voice panel alone at the window's size, with nothing else drawn.
+        if view.voice_fullscreen {
+            let size = window.viewport_size();
+            let (w, h) = (f32::from(size.width), f32::from(size.height));
+            match voice_view::panel(&view, view.open.as_deref(), w, h, false, cx) {
+                Some(panel) => {
+                    let fullscreen = true;
+                    return div()
+                        .size_full()
+                        .track_focus(&self.fullscreen_focus)
+                        .bg(rgb(t::NEUTRAL_1))
+                        .on_mouse_move(cx.listener(move |_, _: &gpui::MouseMoveEvent, _, _| voice_view::touched(fullscreen)))
+                        .capture_any_mouse_down(cx.listener(move |_, _: &gpui::MouseDownEvent, _, _| voice_view::touched(fullscreen)))
+                        .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                            voice_view::touched(true);
+                            if e.keystroke.key == "escape" {
+                                this.set_voice_fullscreen(false, window, cx);
+                                cx.notify();
+                            }
+                        }))
+                        .child(panel)
+                        .into_any_element();
+                }
+                // The call it was showing has gone.
+                None => self.set_voice_fullscreen(false, window, cx),
+            }
+        }
         let voice_panel = voice_view::panel(
             &view,
             view.open.as_deref(),
@@ -10159,6 +10203,7 @@ impl Render for Client {
             .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.away_flip(away::input())))
             .child(titlebar::bar(window))
             .child(app)
+            .into_any_element()
     }
 }
 
@@ -11767,6 +11812,7 @@ fn main() {
                     settings_scroll: gpui::ScrollHandle::new(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
+                    fullscreen_focus: cx.focus_handle(),
                     composer,
                     emoji_search,
                     emoji_name,
