@@ -135,6 +135,8 @@ pub enum Request {
     Picker(String),
     Hover(String),
     Lightbox(String),
+    /// A rail drag: the first host takes the second one's place.
+    RailOrder(String, String),
     Older,
     JoinVoice(String),
     LeaveVoice,
@@ -731,6 +733,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
+        "railorder" => match rest.split_once(' ') {
+            Some((from, to)) => send(Request::RailOrder(from.trim().into(), to.trim().into())),
+            None => json!({"ok": false, "error": "railorder <host> <onto host>"}).to_string(),
+        },
         "panel" => send(Request::Panel(rest.into())),
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
