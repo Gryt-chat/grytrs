@@ -93,6 +93,7 @@ mod server_overview;
 mod server_plugins;
 mod role_editor;
 mod report_user;
+mod reactions;
 mod reports;
 mod role_grid;
 mod server_roles;
@@ -7649,9 +7650,13 @@ impl Client {
     }
 
     fn react(&self, message_id: &str, src: &str) {
-        let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
-            return;
+        let (open, host) = {
+            let st = self.shared.lock().expect("ui state");
+            (st.open.clone(), st.host.clone())
         };
+        let Some(conversation_id) = open else { return };
+        // `recordReaction`, which the hover bar and the picker read back.
+        crate::reactions::record(&host, src);
         let _ = self.commands.send(Command::React {
             conversation_id,
             message_id: message_id.to_string(),

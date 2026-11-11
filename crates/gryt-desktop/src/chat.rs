@@ -868,8 +868,6 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
     )
 }
 
-/// `DEFAULT_REACTIONS`: what "Recently used" is padded with, and all of it until a use is recorded.
-const RECENT_DEFAULTS: [&str; 6] = ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f44e}"];
 
 fn picker(
     message_id: &str,
@@ -898,10 +896,13 @@ fn picker(
         if !customs.is_empty() {
             all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
         }
-        let recent = RECENT_DEFAULTS
+        // `getRecentReactions(16)`, keeping what this server or the emoji set still has.
+        let recent = crate::reactions::recent(&view.host, 16)
             .iter()
-            .filter_map(|g| crate::emoji::GROUPS.iter().flat_map(|grp| grp.items.iter()).find(|e| e.emoji == *g))
-            .map(Cell::Glyph)
+            .filter_map(|src| match customs.iter().find(|c| format!(":{}:", c.name) == *src) {
+                Some(c) => Some(Cell::Custom(c.clone())),
+                None => crate::emoji::GROUPS.iter().flat_map(|grp| grp.items.iter()).find(|e| e.emoji == *src).map(Cell::Glyph),
+            })
             .collect();
         all.push(("Recently used", icons::CLOCK_BOLD, recent));
         all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon, g.items.iter().map(Cell::Glyph).collect())));
@@ -1079,11 +1080,6 @@ fn picker(
         )
         .into_any_element()
 }
-
-/// `DEFAULT_REACTIONS` in `utils/recentReactions.ts`. The real client pads a
-/// person's four most-used with these; nothing here records use yet, so these
-/// are what the bar offers.
-const QUICK_REACTIONS: [&str; 4] = ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}"];
 
 /// `BAR_BUTTON`: 36px square at radius 8, no fill until hovered, when it takes
 /// `--gryt-neutral-5`.
@@ -2238,7 +2234,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                             .gap_1()
                             .px_2()
                             .py_1()
-                            .children(QUICK_REACTIONS.iter().map(|src| {
+                            .children(crate::reactions::frequent(&view.host, 4).into_iter().map(|src| {
                                 let on = id.clone();
                                 let src = src.to_string();
                                 div()
@@ -2742,7 +2738,7 @@ fn row_inner(
         .when(!held, |d| {
             d.invisible().group_hover(group.clone(), |s| s.visible())
         })
-        .children(QUICK_REACTIONS.iter().enumerate().map(|(i, src)| {
+        .children(crate::reactions::frequent(&view.host, 4).into_iter().enumerate().map(|(i, src)| {
             let src = src.to_string();
             let on = id_react.clone();
             bar_button(("quick", i as u64), cx)
