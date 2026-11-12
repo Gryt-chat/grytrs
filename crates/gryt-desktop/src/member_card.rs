@@ -128,7 +128,7 @@ fn vars_of(row: &crate::Row) -> gryt_core::card_vars::CardVars {
 
 /// `--pat-img` over the banner, as one picture the banner's size. GPUI draws an SVG at one
 /// device pixel per unit, so it's sized at the window's scale and shrunk back to fit.
-fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>) -> Option<AnyElement> {
+fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>, all_corners: bool) -> Option<AnyElement> {
     use std::sync::{Arc, Mutex, OnceLock};
     static LAST: OnceLock<Mutex<Option<(String, Arc<gpui::Image>)>>> = OnceLock::new();
     let key = format!("{w}x{h}@{scale}:{fade:?}:{url}");
@@ -143,7 +143,37 @@ fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>) -> O
             image
         }
     };
-    Some(gpui::img(image).absolute().inset_0().size_full().into_any_element())
+    let r = px(t::RADIUS_SURFACE - 1.0);
+    let img = gpui::img(image).absolute().inset_0().size_full();
+    Some(if all_corners { img.rounded(r) } else { img.rounded_t(r) }.into_any_element())
+}
+
+/// `.gmc[data-fc][data-cover="card"]`: the pattern over the whole card, unfaded. The card's
+/// height follows what's on it, so the layer measures itself and asks for a frame when that moves.
+fn cover_layer(url: &str, scale: f32) -> AnyElement {
+    static SIZE: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
+    let size = SIZE.lock().ok().and_then(|s| *s);
+    div()
+        .absolute()
+        .inset_0()
+        .children(size.and_then(|(w, h)| pattern_layer(url, w, h, scale, None, true)))
+        .child(
+            gpui::canvas(
+                |bounds, window, _| {
+                    let now = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                    if let Ok(mut held) = SIZE.lock() {
+                        if *held != Some(now) {
+                            *held = Some(now);
+                            window.refresh();
+                        }
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
+        .into_any_element()
 }
 
 /// `.member-row-card`'s two layers (GRYT-1726): the card's banner colours, and a
@@ -382,7 +412,8 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
     // Inside the card's 1px border. A card coloured whole fades it out, unless it covers the whole card.
     let cover_card = vars.attrs.get("data-cover").map(String::as_str) == Some("card");
     let fade = whole.then(|| vars.attrs.get("data-fade").map(String::as_str).unwrap_or("bottom"));
-    let pattern = if cover_card { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade)) };
+    let pattern = if cover_card { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
+    let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
     let banner = div()
         .relative()
         .h(px(banner_h))
@@ -575,6 +606,7 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
             .rounded(px(t::RADIUS_SURFACE))
             .when(!whole, |d| d.bg(rgb(t::SURFACE)))
             .children(card_fill)
+            .children(cover)
             .border_1()
             .border_color(if whole { gpui::transparent_black().into() } else { border })
             .text_size(px(14.0))
