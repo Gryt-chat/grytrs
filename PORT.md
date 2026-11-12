@@ -3144,8 +3144,12 @@ Still open from that pass:
   `node scripts/gq.mjs card more|id|block|style` drives it. Checked on Echo's
   card: the ID and the style's share code reached the clipboard, and Block
   went to the server and turned the item into Unblock, then back. Sivert #1's
-  card shows the violet circle from the AVIF picture. Not done: Escape and
-  the arrow keys in the menu.
+  card shows the violet circle from the AVIF picture. Escape shuts the menu,
+  the arrows move round its items and wrap, and Enter picks one. The first
+  item has the keyboard when it opens. It isn't marked until a key moves it,
+  the way Chrome's `:focus-visible` stays off after a click. Checked with
+  `press`: two downs and Enter copied the style, up from the top went to the
+  last item, and Escape shut the menu and left the card open.
 - [x] "Who they are" opens now and shuts with the card, as Gryt's `<details>`
   does. It lists the account, the join date and how often they've changed
   their name and when, never the old name. Core's `describe_renames` matches
