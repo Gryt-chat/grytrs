@@ -885,8 +885,10 @@ pub struct Shared {
     pub card: Option<String>,
     /// Its "Who they are" drawer, which shuts with the card.
     pub card_who: bool,
-    /// Its ••• menu.
+    /// Its ••• menu, the item the keyboard is on, and whether a key has moved it yet.
     pub card_menu: bool,
+    pub card_menu_at: usize,
+    pub card_menu_keyed: bool,
     /// The first message that arrived in a channel while it was closed, per
     /// channel. Read off when the channel is opened, to place the divider.
     pub first_unread: std::collections::HashMap<String, String>,
@@ -1200,6 +1202,7 @@ struct Client {
     scrolled_at: u64,
     /// Holds focus in fullscreen, where the composer isn't drawn, so Esc arrives.
     fullscreen_focus: gpui::FocusHandle,
+    pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
@@ -1367,10 +1370,7 @@ impl Client {
                         let mut st = self.shared.lock().expect("ui state");
                         st.card_who = !st.card_who;
                     }
-                    "more" => {
-                        let mut st = self.shared.lock().expect("ui state");
-                        st.card_menu = !st.card_menu;
-                    }
+                    "more" => member_card::toggle_menu(self, window, cx),
                     "id" | "block" | "style" => member_card::pick(self, &id, cx),
                     _ => self.toggle_card(&id),
                 },
@@ -10098,7 +10098,7 @@ impl Render for Client {
             // the panes, because a later child paints over an earlier one and
             // a card drawn before the chat is a card the chat covers.
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(member_card::card(&view, window.scale_factor(), cx).map(|card| {
+            .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).map(|card| {
                 // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     Some(row) => gpui::anchored()
@@ -11841,6 +11841,7 @@ fn main() {
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),
+                    card_menu_focus: cx.focus_handle(),
                     composer,
                     emoji_search,
                     emoji_name,
