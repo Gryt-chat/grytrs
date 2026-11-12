@@ -116,7 +116,7 @@ fn links(text: &str) -> Vec<(std::ops::Range<usize>, &str, &str)> {
             continue;
         };
         let label = &text[i + 1..close];
-        if label.contains('\n') {
+        if label.contains('\n') || label.contains(']') {
             i += 1;
             continue;
         }
@@ -136,6 +136,59 @@ fn links(text: &str) -> Vec<(std::ops::Range<usize>, &str, &str)> {
         i = end + 1;
     }
     out
+}
+
+/// `LITERAL`: a fence up to its own close or the end, or inline code, each swapped for a space.
+fn without_literals(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut kept) = (0, 0);
+    while i < b.len() {
+        let end = if text[i..].starts_with("```") || text[i..].starts_with("~~~") {
+            let fence = &text[i..i + 3];
+            Some(text[i + 3..].find(fence).map_or(b.len(), |n| i + 3 + n + 3))
+        } else if b[i] == b'`' {
+            text[i + 1..].find(['`', '\n']).filter(|&n| b[i + 1 + n] == b'`').map(|n| i + 1 + n + 1)
+        } else {
+            None
+        };
+        match end {
+            Some(end) => {
+                out.push_str(&text[kept..i]);
+                out.push(' ');
+                i = end;
+                kept = end;
+            }
+            None => i += text[i..].chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
+/// `massMentionHits`: @everyone or @here the reader hasn't muted, or a role they hold.
+/// Code doesn't count.
+pub fn mass_mention_hits(text: &str, suppress_everyone: bool, role_ids: &[String]) -> bool {
+    let prose = without_literals(text);
+    links(&prose).into_iter().any(|(_, _, href)| match target(href) {
+        Some(Target::Everyone | Target::Here) => !suppress_everyone,
+        Some(Target::Role(id)) => role_ids.contains(&id),
+        _ => false,
+    })
+}
+
+/// `mentionsViewer`: whether a message names the reader, which tints its row. A mass mention
+/// only counts from a person, not the system or a webhook. `mass` is `(suppressEveryone, roleIds)`.
+pub fn mentions_viewer(text: &str, text_fallback: bool, sender: Option<&str>, viewer_id: Option<&str>, mass: Option<(bool, &[String])>) -> bool {
+    let Some(viewer) = viewer_id.filter(|v| !v.is_empty()) else { return false };
+    if text.is_empty() || text_fallback {
+        return false;
+    }
+    if text.contains(&format!("mention:{viewer}")) {
+        return true;
+    }
+    let person = sender.is_some_and(|s| !s.is_empty() && s != "system" && !s.starts_with("webhook:"));
+    person && mass.is_some_and(|(suppress, roles)| mass_mention_hits(text, suppress, roles))
 }
 
 /// `plainMentionTokens`: mass, role and channel links become words. A user
