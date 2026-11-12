@@ -261,9 +261,27 @@ pub fn pick(c: &mut Client, key: &str, cx: &mut Context<Client>) {
     cx.notify();
 }
 
+/// Opens or shuts the ••• menu. Open, it has the keyboard, on its first item, unmarked until a key
+/// moves it: Chrome's `:focus-visible` stays off after a click.
+pub fn toggle_menu(c: &mut Client, window: &mut gpui::Window, cx: &mut Context<Client>) {
+    let mut st = c.shared.lock().expect("ui state");
+    st.card_menu = !st.card_menu;
+    st.card_menu_at = 0;
+    st.card_menu_keyed = false;
+    let open = st.card_menu;
+    drop(st);
+    if open {
+        window.focus(&c.card_menu_focus, cx);
+    }
+    cx.notify();
+}
+
 /// `CardMenu` with `moreItems`: `.gmc-pop` 4px under the button and 190px wide, in the card's colours.
-fn more_menu(row: &crate::Row, mine: bool, view: &Shared, text: Rgba, danger: Rgba, bg: Rgba, border: Rgba, hover: Rgba, cx: &mut Context<Client>) -> AnyElement {
+/// Escape shuts it, the arrows move round its items, and Enter picks one.
+fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHandle, text: Rgba, danger: Rgba, bg: Rgba, border: Rgba, hover: Rgba, cx: &mut Context<Client>) -> AnyElement {
     let blocked = gryt_core::report_user::is_blocked(&view.blocked, &row.id);
+    let keys: Vec<&'static str> = if mine { vec!["id", "style"] } else { vec!["id", "block", "style"] };
+    let marked = view.card_menu_keyed.then(|| keys.get(view.card_menu_at).copied()).flatten();
     let mut item = |key: &'static str, label: &'static str, colour: Rgba| {
         div()
             .id(key)
@@ -272,6 +290,7 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, text: Rgba, danger: Rg
             .rounded(px(6.0))
             .cursor_pointer()
             .text_color(colour)
+            .when(marked == Some(key), |d| d.bg(hover))
             .hover(move |d| d.bg(hover))
             .on_mouse_down(MouseButton::Left, cx.listener(move |c, _, _, cx| {
                 cx.stop_propagation();
@@ -294,6 +313,29 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, text: Rgba, danger: Rg
         .rounded(px(12.0))
         .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.6), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(-8.0), inset: false }])
         .text_size(px(13.5))
+        .track_focus(focus)
+        .on_key_down(cx.listener(move |c, e: &gpui::KeyDownEvent, _, cx| {
+            let mut st = c.shared.lock().expect("ui state");
+            let n = keys.len();
+            match e.keystroke.key.as_str() {
+                "escape" => st.card_menu = false,
+                "down" | "up" => {
+                    st.card_menu_at = if e.keystroke.key == "down" { (st.card_menu_at + 1) % n } else { (st.card_menu_at + n - 1) % n };
+                    st.card_menu_keyed = true;
+                }
+                "enter" | "space" => {
+                    let key = keys[st.card_menu_at.min(n - 1)];
+                    drop(st);
+                    cx.stop_propagation();
+                    pick(c, key, cx);
+                    return;
+                }
+                _ => return,
+            }
+            drop(st);
+            cx.stop_propagation();
+            cx.notify();
+        }))
         .on_mouse_down_out(cx.listener(|c, _, _, cx| {
             c.shared.lock().expect("ui state").card_menu = false;
             cx.notify();
@@ -305,7 +347,7 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, text: Rgba, danger: Rg
         .into_any_element()
 }
 
-pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.card.clone()?;
     let row = view.members.iter().find(|m| m.id == id)?.clone();
     let mine = row.id == view.me;
@@ -496,18 +538,15 @@ pub fn card(view: &Shared, scale: f32, cx: &mut Context<Client>) -> Option<AnyEl
                 .relative()
                 .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        let mut st = this.shared.lock().expect("ui state");
-                        st.card_menu = !st.card_menu;
-                        drop(st);
+                    cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
-                        cx.notify();
+                        toggle_menu(this, window, cx);
                     }),
                 ))
                 .when(view.card_menu, |d| {
                     let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
                     let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
-                    d.child(gpui::deferred(more_menu(&row, mine, view, text, danger, menu_bg, border, hover, cx)).with_priority(1))
+                    d.child(gpui::deferred(more_menu(&row, mine, view, focus, text, danger, menu_bg, border, hover, cx)).with_priority(1))
                 }),
         );
 
