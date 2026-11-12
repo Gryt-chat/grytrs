@@ -2038,9 +2038,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
-      `ownDevicesSection`. The three switches the port already draws are the
-      wrong size: Gryt's is 40 by 24 with an 18px thumb. One shared switch
-      comes with the first page that needs a toggle.
+      `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
+      24 with an 18px thumb. `ToggleSetting` is `user_settings::toggle`.
 - [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
@@ -3108,6 +3107,19 @@ Still open from that pass:
   piece on each row. A test covers that, but nobody has seen one yet. Checked
   on server A with a message from Echo naming Sivert #2, Druid, #General and
   a hidden channel, and with two pills in the composer.
+- [x] A user pill says the member's name as it is now, the way
+  `MarkdownRenderer` reads it from the member list. When somebody else here
+  has the same name, it adds their `#1` or `#2`. The tag is mono, medium and
+  neutral-10 inside the pill. Gryt also draws it at 0.85em, which a run
+  can't. A message that names you rests on accent-a3, as `MessageRow`'s
+  `restingBg` does, and hovering it still gives neutral-4. Core's
+  `mentions_viewer` and `mass_mention_hits` are Gryt's `mentionsViewer` and
+  `massMentionHits`. Code spans and fences don't count, and a mass mention
+  only counts from a person. 600 cases from Gryt's own files match, emoji and
+  accented text among them. The first try panicked on a message starting
+  with 📊, because the code scan stepped by bytes. It steps by characters
+  now. Found beside Gryt's own client on Echo's message, where the pixels
+  that differ went from 5.45% to 4.27%.
 - [x] Deleting the last character in the composer froze the port.
   `stop_typing` held the target's lock through an `if let` and locked it
   again inside. Sending never hit it, since a send clears the field another

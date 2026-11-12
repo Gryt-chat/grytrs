@@ -75,6 +75,9 @@ struct Marks {
     spoiler: bool,
     link: bool,
     mention: Pill,
+    /// `NameTag` inside a pill: mono, medium, neutral-10. Gryt also draws it at 0.85em, which a
+    /// run can't.
+    name_tag: bool,
     /// A word the server flagged. Covered until it is clicked.
     blurred: bool,
     revealed: bool,
@@ -97,11 +100,13 @@ pub struct Ctx<'a> {
     pub revealed: &'a [usize],
     /// `getServerHttpBase` for the server the message came from, which images are checked against.
     pub server_base: &'a str,
+    /// Who's here, for a user pill's current name and its `#1`, `#2` tag.
+    pub members: &'a [crate::Row],
 }
 
 impl Default for Ctx<'_> {
     fn default() -> Self {
-        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "" }
+        Ctx { me: "", channels: &[], suppress_everyone: false, revealed: &[], server_base: "", members: &[] }
     }
 }
 
@@ -195,6 +200,10 @@ impl Marks {
         match self.mention {
             // `pillStyle`'s text, at weight 600. Its background is `tint`.
             Pill::No => {}
+            Pill::Hit | Pill::Plain if self.name_tag => {
+                s.color = Some(rgba(t::NEUTRAL_10, 1.0));
+                s.font_weight = Some(FontWeight::MEDIUM);
+            }
             Pill::Hit | Pill::Plain => {
                 s.color = Some(rgba(t::ACCENT_11, 1.0));
                 s.font_weight = Some(FontWeight::SEMIBOLD);
@@ -284,12 +293,16 @@ impl Out {
             self.highlights.push((range.clone(), style));
         }
         if let Some(tint) = marks.tint() {
-            self.pills.push((range.clone(), tint));
+            match self.pills.last_mut() {
+                // A pill's name and its tag are one span in Gryt, so one rounded box here.
+                Some((last, t)) if last.end == range.start && *t == tint => last.end = range.end,
+                _ => self.pills.push((range.clone(), tint)),
+            }
         }
         // Inline code is the mono face; everything else picks by weight and
         // slant. A plain run takes the body face, which it would inherit
         // anyway — naming it keeps the overrides contiguous.
-        let face = if marks.code {
+        let face = if marks.code || marks.name_tag {
             t::FONT_MONO
         } else {
             t::face(marks.bold, marks.italic)
@@ -301,18 +314,22 @@ impl Out {
     }
 }
 
-/// Which pill a mention draws as, and the word it shows.
+/// Which pill a mention draws as, the word it shows, and a user's name tag. A user pill
+/// says their name as it is now, the way `MarkdownRenderer` reads it from `membersById`.
 fn pill_for<'a>(
     target: &gryt_core::mentions::Target,
     label: &'a str,
     ctx: &Ctx,
-) -> (Pill, std::borrow::Cow<'a, str>) {
+) -> (Pill, std::borrow::Cow<'a, str>, Option<String>) {
     use gryt_core::mentions::Target;
-    match target {
-        Target::User(id) => (
-            if !ctx.me.is_empty() && ctx.me == id { Pill::Hit } else { Pill::Plain },
-            label.into(),
-        ),
+    let (pill, word) = match target {
+        Target::User(id) => {
+            let pill = if !ctx.me.is_empty() && ctx.me == id { Pill::Hit } else { Pill::Plain };
+            return match ctx.members.iter().find(|m| &m.id == id) {
+                Some(m) => (pill, format!("@{}", m.name).into(), m.tag.clone()),
+                None => (pill, label.into(), None),
+            };
+        }
         // Mass mentions are allowed everywhere here: `massAllowed` is false
         // only in a DM, and this client has none yet.
         Target::Everyone | Target::Here => (
@@ -334,7 +351,8 @@ fn pill_for<'a>(
                 None => (Pill::Private, gryt_core::mentions::PRIVATE_CHANNEL.into()),
             }
         }
-    }
+    };
+    (pill, word, None)
 }
 
 fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut usize) {
@@ -424,7 +442,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                         // nowhere. A channel pill is a link, and `channel:`
                         // is what the click handler routes on.
                         Some(target) => {
-                            let (pill, word) = pill_for(&target, label, ctx);
+                            let (pill, word, tag) = pill_for(&target, label, ctx);
                             let click = matches!(pill, Pill::Plain)
                                 && matches!(target, gryt_core::mentions::Target::Channel { .. });
                             out.push(
@@ -432,6 +450,10 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                                 Marks { mention: pill, ..marks },
                                 click.then_some(href),
                             );
+                            if let Some(tag) = tag {
+                                out.push(" ", Marks { mention: pill, ..marks }, None);
+                                out.push(&tag, Marks { mention: pill, name_tag: true, ..marks }, None);
+                            }
                         }
                         None => out.push(label, Marks { link: true, ..marks }, Some(href)),
                     }
