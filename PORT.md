@@ -3161,10 +3161,12 @@ Still open from that pass:
   coloured whole it fades out like Gryt's `--fade` mask, done here as an SVG
   mask. `gryt-connect --card <json>` sets a card style, as `profile:update`
   with `cardStyle`. Checked on Echo's card with `waves-1` and `my-owl`. Not
-  compared side by side with Gryt yet. Not done: a pattern that covers the
-  whole card, since its height follows what's on the card. The icon pattern
-  needs Gryt's icon set. A server emoji draws the default ✨, where Gryt
-  fetches the picture.
+  compared side by side with Gryt yet. A pattern that covers the whole card
+  goes over the card's colour, unfaded. Its height follows what's on the
+  card. So the layer measures itself and asks for one more frame when that
+  changes, like when the drawer opens. Checked with `waves-1` covering Echo's
+  card. Not done: the icon pattern needs Gryt's icon set. A server emoji
+  draws the default ✨, where Gryt fetches the picture.
 - [x] The message menu has Gryt's items and rules now. Quick reactions need
   `add_reactions`. Open thread or Start thread comes after Reply, and Report
   needs `report_messages`, sent as `chat:report` with a toast for either
