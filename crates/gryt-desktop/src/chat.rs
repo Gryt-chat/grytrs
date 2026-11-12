@@ -2768,6 +2768,7 @@ fn row_inner(
         suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
         revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
         server_base: &server_base,
+        members: &view.members,
     };
     // `drawsMessageText`: a fallback line is the summary the server wrote for
     // a client that cannot draw the cards, so a client that can draws the
@@ -2992,6 +2993,15 @@ fn row_inner(
     // at most 85% of the row or 680px, in accent-4 for yours and neutral-4
     // for everyone else's, a step up while it's hovered.
     let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
+    // `restingBg`: a message that names the reader rests on accent-a3 until it's hovered.
+    let roles: Vec<String> = (!view.role.is_empty()).then(|| view.role.clone()).into_iter().collect();
+    let mentioned = gryt_core::mentions::mentions_viewer(
+        m.body(),
+        m.text_fallback,
+        m.sender_id.as_deref(),
+        Some(view.me.as_str()),
+        Some((crate::notify_prefs::suppress_everyone(&view.host), roles.as_slice())),
+    );
     let probe_id: String = m.message_id.chars().take(6).collect();
     let inner = div()
         .relative()
@@ -3011,6 +3021,7 @@ fn row_inner(
                 .my(px(-2.0))
                 .p_2()
                 .rounded(px(t::RADIUS_MD + 8.0))
+                .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
                 .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
         })
