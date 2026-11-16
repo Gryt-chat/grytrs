@@ -17,12 +17,12 @@ static OPEN: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// A theme asked to be deleted, waiting on the confirm.
 static DELETING: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-fn saved() -> SavedThemes {
+pub(crate) fn saved() -> SavedThemes {
     let get = crate::local_store::get_item;
     SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref())
 }
 
-fn store(s: &SavedThemes) {
+pub(crate) fn store(s: &SavedThemes) {
     let (themes, active) = s.storage();
     crate::local_store::set_item(THEMES_KEY, themes);
     match active {
@@ -377,6 +377,11 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::RADIUS_SURFACE)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
         .child(
             div().flex().flex_wrap().items_center().gap_3().pt_1().child(
+                ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    crate::theme_import::open(this, window, cx);
+                    cx.notify();
+                })),
+            ).child(
                 div()
                     .id("theme-make-one")
                     .text_size(px(t::TEXT_XS))
@@ -388,6 +393,33 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
             ),
         )
         .into_any_element()
+}
+
+/// Debug: open or shut a collection, or ask to delete a saved theme by its place in Yours.
+pub fn verb(verb: &str) {
+    match verb.split_once(' ') {
+        Some(("open", name)) => {
+            let mut open = OPEN.lock().expect("theme collections");
+            let list = open.get_or_insert_with(Vec::new);
+            match list.iter().position(|c| c == name) {
+                Some(i) => {
+                    list.remove(i);
+                }
+                None => list.push(name.to_string()),
+            }
+        }
+        Some(("delete", n)) => {
+            if let Some(e) = n.parse::<usize>().ok().and_then(|n| saved().themes.get(n).cloned()) {
+                *DELETING.lock().expect("theme delete") = Some((e.id, e.name));
+            }
+        }
+        _ if verb == "delete-yes" => {
+            if let Some((id, _)) = DELETING.lock().expect("theme delete").take() {
+                delete(&id);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The confirm a trash button opens.

@@ -17,6 +17,7 @@ mod banner;
 mod card_presets;
 mod appearance;
 mod theme_library;
+mod theme_import;
 mod call_devices;
 mod card_page;
 mod tile_picker;
@@ -1263,6 +1264,8 @@ struct Client {
     card_c2: gpui::Entity<composer::Composer>,
     card_ink: gpui::Entity<composer::Composer>,
     card_icon_search: gpui::Entity<composer::Composer>,
+    theme_import_input: gpui::Entity<composer::Composer>,
+    theme_import_name: gpui::Entity<composer::Composer>,
     /// The pattern ink the field was last filled with, so leaving it alone sets nothing.
     card_ink_shown: std::sync::Mutex<Option<String>>,
     /// The emoji picker's own search box. One field for whichever message's
@@ -1776,6 +1779,16 @@ impl Client {
                     "card game" => self.card_edit.no_game = !self.card_edit.no_game,
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
                     "theme gryt" => theme_library::use_theme(None),
+                    "import open" => theme_import::open(self, window, cx),
+                    "import read" => theme_import::read(self, window, cx),
+                    "import light" => theme_import::flip(),
+                    "import save" => theme_import::save(self, cx),
+                    "import close" => theme_import::close(),
+                    other if other.starts_with("library ") => theme_library::verb(&other[8..]),
+                    other if other.starts_with("import text ") => {
+                        let text = other[12..].to_string();
+                        self.theme_import_input.update(cx, |f, cx| f.set_text(text, window, cx));
+                    }
                     other if other.starts_with("theme ") => theme_library::use_theme(Some(&other[6..])),
                     "presets" => {
                         for (i, p) in card_presets::list().iter().enumerate() {
@@ -10750,6 +10763,7 @@ impl Render for Client {
             // Over the settings dialog it was opened from.
             .children(user_settings::identity_confirm(&view, cx))
             .children(theme_library::delete_dialog(cx))
+            .children(theme_import::dialog(self, cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
             .children(invite_accept::leave(&view, cx))
@@ -12298,6 +12312,8 @@ fn main() {
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
                 let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
+                let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
+                let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
@@ -12493,6 +12509,8 @@ fn main() {
                     card_c2,
                     card_ink,
                     card_icon_search,
+                    theme_import_input,
+                    theme_import_name,
                     card_ink_shown: std::sync::Mutex::new(None),
                     emoji_search,
                     emoji_name,
