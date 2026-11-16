@@ -127,17 +127,35 @@ pub const UNREAD: u32 = 0xed756e;
 pub const ON_UNREAD: u32 = 0x2a0c0a;
 
 // --- radii -------------------------------------------------------------
-pub const RADIUS_SM: f32 = 8.0;
-pub const RADIUS_MD: f32 = 12.0;
-pub const RADIUS_LG: f32 = 20.0;
-pub const RADIUS_XL: f32 = 28.0;
+pub fn radius_sm() -> f32 {
+    8.0
+}
+pub fn radius_md() -> f32 {
+    12.0
+}
+pub fn radius_lg() -> f32 {
+    20.0
+}
+pub fn radius_xl() -> f32 {
+    28.0
+}
 /// `--gryt-radius-control: 999px`. Buttons are pills, which is the single
 /// biggest shape difference between this palette and a generic dark one.
-pub const RADIUS_CONTROL: f32 = 999.0;
-pub const RADIUS_FIELD: f32 = 12.0;
-pub const RADIUS_SURFACE: f32 = 20.0;
-pub const RADIUS_POPUP: f32 = 20.0;
-pub const RADIUS_FULL: f32 = 999.0;
+pub fn radius_control() -> f32 {
+    999.0
+}
+pub fn radius_field() -> f32 {
+    12.0
+}
+pub fn radius_surface() -> f32 {
+    20.0
+}
+pub fn radius_popup() -> f32 {
+    20.0
+}
+pub fn radius_full() -> f32 {
+    999.0
+}
 
 /// Tailwind's spacing unit is 0.25rem at a 16px root, so `gap-4` is 16px.
 pub const fn space(steps: f32) -> f32 {

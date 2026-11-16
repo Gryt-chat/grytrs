@@ -41,7 +41,7 @@ pub fn alert(severity: Severity, text: impl IntoElement) -> gpui::Div {
     div()
         .px_4()
         .py_3()
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .border_1()
         .border_color(rgb(border))
         .bg(rgb(bg))
@@ -55,7 +55,7 @@ fn row() -> gpui::Div {
 }
 
 fn boxed() -> gpui::Div {
-    div().flex().flex_col().p_3().rounded(px(t::RADIUS_MD)).border_1().border_color(rgb(t::BORDER))
+    div().flex().flex_col().p_3().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER))
 }
 
 fn edit(c: &Client, f: impl FnOnce(&mut State)) {

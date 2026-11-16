@@ -24,7 +24,7 @@ const OPTIONS: &[(TileLayout, &str, &str)] = &[
 ];
 
 fn frame() -> gpui::Div {
-    div().w(px(SWATCH.0)).h(px(SWATCH.1)).flex_none().rounded(px(t::RADIUS_SM)).bg(rgb(t::NEUTRAL_3))
+    div().w(px(SWATCH.0)).h(px(SWATCH.1)).flex_none().rounded(px(t::radius_sm())).bg(rgb(t::NEUTRAL_3))
 }
 
 fn grid_swatch(large: bool) -> gpui::Div {
@@ -112,7 +112,7 @@ fn choice(id: &'static str, selected: bool, swatch: gpui::Div, label: &'static s
         .gap_2()
         .p_2()
         .max_w(px(160.0))
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .border_1()
         .border_color(rgb(if selected { t::ACCENT_8 } else { t::NEUTRAL_6 }))
         .when(selected, |d| d.bg(rgba(ACCENT_A3)))
