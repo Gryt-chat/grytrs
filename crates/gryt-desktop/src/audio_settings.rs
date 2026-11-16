@@ -22,7 +22,7 @@ const INPUT_MODE_TEXT: &str = "Voice activity transmits whenever you speak above
 
 impl Client {
     /// eSports takes the input mode over, so push to talk is on while it is.
-    fn push_to_talk_now(&self) -> bool {
+    pub(crate) fn push_to_talk_now(&self) -> bool {
         self.esports_mode || self.push_to_talk
     }
 
