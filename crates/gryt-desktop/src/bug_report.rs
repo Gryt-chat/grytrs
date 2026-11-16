@@ -373,7 +373,7 @@ fn json(text: &str) -> AnyElement {
 }
 
 /// `Checkbox`: an 18px box going accent when ticked.
-fn checkbox(checked: bool) -> AnyElement {
+pub(crate) fn checkbox(checked: bool) -> AnyElement {
     div()
         .flex()
         .flex_none()
