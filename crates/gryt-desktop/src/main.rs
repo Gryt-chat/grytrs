@@ -1769,6 +1769,7 @@ impl Client {
                     "card pattern" => self.card_edit.pane = card_page::Pane::Pattern,
                     "card close" => self.card_edit.open = false,
                     "card save" => card_page::save(self, cx),
+                    "card game" => self.card_edit.no_game = !self.card_edit.no_game,
                     "presets" => {
                         for (i, p) in card_presets::list().iter().enumerate() {
                             println!("preset   {i} {} banner {:?}", gryt_core::card_style::for_wire(&p.style).map(|v| v.to_string()).unwrap_or_default(), p.banner);
