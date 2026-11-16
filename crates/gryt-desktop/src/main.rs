@@ -933,6 +933,10 @@ pub struct Shared {
     pub speaker_name: String,
     /// The engine's mic level in dBFS, for the menu's bar.
     pub mic_db: f32,
+    /// The mic before the effects and the mute, the gate's level, and the meter's drawn level.
+    pub mic_raw_db: f32,
+    pub gate_level: Option<f32>,
+    pub meter_shown: f32,
     pub senders_seen: u64,
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
@@ -1306,6 +1310,9 @@ struct Client {
     audio_device_open: Option<call_devices::Menu>,
     /// Whether the open Audio page has asked the engine for its devices yet.
     audio_devices_asked: bool,
+    /// Test microphone, and the `monitor` mode the engine was last told.
+    pub(crate) test_mic: bool,
+    monitor_sent: u8,
     output_gain: f32,
     bitrate: i32,
     /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
@@ -3360,6 +3367,22 @@ impl Client {
         if on_audio && !self.audio_devices_asked {
             self.engine.send("devices");
         }
+        // The page opens the mic with no call, as `useMicrophone(true)` does, and a call takes over.
+        let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
+        let monitor = match (on_audio && !in_call, self.test_mic) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        };
+        if monitor != self.monitor_sent {
+            self.monitor_sent = monitor;
+            self.engine.send(&format!("monitor {monitor}"));
+            if monitor == 0 {
+                let mut st = self.shared.lock().expect("ui state");
+                st.gate_level = None;
+                st.meter_shown = 0.0;
+            }
+        }
         self.audio_devices_asked = on_audio;
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
@@ -3388,7 +3411,15 @@ impl Client {
                     continue;
                 }
             };
-            self.shared.lock().expect("ui state").mic_db = r.mic_db;
+            {
+                let mut st = self.shared.lock().expect("ui state");
+                st.mic_db = r.mic_db;
+                st.mic_raw_db = r.raw_db.unwrap_or(r.mic_db);
+                st.gate_level = r.gate_level;
+                if let Some(g) = r.gate_level {
+                    st.meter_shown = gryt_core::audio_levels::smooth(st.meter_shown, g);
+                }
+            }
             if r.mic_speaking {
                 self.voice_activity();
             }
@@ -12352,6 +12383,8 @@ fn main() {
                     audio_select_open: false,
                     audio_device_open: None,
                     audio_devices_asked: false,
+                    test_mic: false,
+                    monitor_sent: 0,
                     output_gain: 1.0,
                     bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),
