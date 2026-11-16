@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod call_devices;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
@@ -916,6 +917,17 @@ pub struct Shared {
     pub peer_rtt: std::collections::HashMap<String, f32>,
     /// The SFU's `audio_senders`: the engine's sender ids to user ids. Bumped `senders_seen` on each.
     pub voice_senders: std::collections::HashMap<u64, String>,
+    /// The engine's devices from its last `devices`, and the call bar menu showing them.
+    pub mic_devices: Vec<String>,
+    pub speaker_devices: Vec<String>,
+    pub fresh_mics: Vec<String>,
+    pub device_menu: Option<call_devices::Menu>,
+    pub device_select_open: bool,
+    /// The chosen devices by name, empty for the default.
+    pub mic_name: String,
+    pub speaker_name: String,
+    /// The engine's mic level in dBFS, for the menu's bar.
+    pub mic_db: f32,
     pub senders_seen: u64,
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
@@ -1290,6 +1302,9 @@ struct Client {
     gains: std::collections::HashMap<u32, f32>,
     /// The `senders_seen` the gains were last sent for.
     senders_applied: u64,
+    /// The `devices` answer being read, capture then playback, and the mics the menu last saw.
+    listing: (Vec<String>, Vec<String>),
+    mics_seen: Option<Vec<String>>,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -1588,6 +1603,19 @@ impl Client {
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
+                R::DeviceMenu(rest) => match rest.trim().split_once(' ') {
+                    Some(("mic", name)) => self.choose_mic(name.into()),
+                    Some(("speaker", name)) => self.choose_speaker(Some(name.to_string()).filter(|n| !n.is_empty())),
+                    _ => match rest.trim() {
+                        "mic" => self.toggle_device_menu(call_devices::Menu::Mic),
+                        "speaker" => self.toggle_device_menu(call_devices::Menu::Speaker),
+                        "select" => {
+                            let mut st = self.shared.lock().expect("ui state");
+                            st.device_select_open = !st.device_select_open;
+                        }
+                        _ => println!("devicemenu usage: mic|speaker|select | mic <name> | speaker [name]"),
+                    },
+                },
                 R::ServerConfirm(rest) => {
                     use server_confirm::Pending;
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
@@ -3255,7 +3283,24 @@ impl Client {
                     println!("engine   started {}", u8::from(ok));
                     continue;
                 }
+                voice::Line::Device { capture, name } => {
+                    if capture { self.listing.0.push(name) } else { self.listing.1.push(name) }
+                    continue;
+                }
+                voice::Line::DevicesDone => {
+                    let (mics, speakers) = std::mem::take(&mut self.listing);
+                    let mut st = self.shared.lock().expect("ui state");
+                    // `MicMenu` marks what's new since its last open, so only an open menu compares.
+                    if st.device_menu == Some(call_devices::Menu::Mic) {
+                        st.fresh_mics = gryt_core::call_devices::fresh(self.mics_seen.as_deref(), &mics);
+                        self.mics_seen = Some(mics.clone());
+                    }
+                    st.mic_devices = mics;
+                    st.speaker_devices = speakers;
+                    continue;
+                }
             };
+            self.shared.lock().expect("ui state").mic_db = r.mic_db;
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
             if r.route >= 0 && self.real_voice && !self.routed {
@@ -3485,6 +3530,37 @@ impl Client {
     }
 
     /// `openUserSettings(tab)`.
+    /// Opens or closes a call bar device menu. Opening asks the engine for its devices again, so
+    /// a headset plugged in mid-call is there.
+    pub fn toggle_device_menu(&mut self, menu: call_devices::Menu) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.device_select_open = false;
+        st.device_menu = if st.device_menu == Some(menu) { None } else { Some(menu) };
+        let opened = st.device_menu.is_some();
+        if opened {
+            (st.mic_name, st.speaker_name) = user_store_file::devices();
+        }
+        drop(st);
+        if opened {
+            self.engine.send("devices");
+        }
+    }
+
+    /// `setMicID`, by the device's name. The engine moves a running call onto it.
+    pub fn choose_mic(&mut self, name: String) {
+        self.engine.send(&format!("mic {name}"));
+        user_store_file::set("micID", serde_json::json!(name));
+        self.shared.lock().expect("ui state").mic_name = name;
+    }
+
+    /// `setOutputDeviceID`, with None for Default.
+    pub fn choose_speaker(&mut self, name: Option<String>) {
+        let name = name.unwrap_or_default();
+        self.engine.send(&format!("speaker {name}"));
+        user_store_file::set("outputDeviceID", serde_json::json!(if name.is_empty() { "default" } else { name.as_str() }));
+        self.shared.lock().expect("ui state").speaker_name = name;
+    }
+
     pub fn open_user_settings(&self, tab: &str) {
         self.shared.lock().expect("ui state").user_settings = Some(tab.to_string());
     }
@@ -10333,6 +10409,7 @@ impl Render for Client {
             .children(reports::confirms(&view, cx))
             .children(rail_menu::merge_confirm(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
+            .children(call_devices::menu(&view, self, cx))
             .children(server_confirm::dialog(
                 &view,
                 server_confirm::Fields { kick_reason: &self.kick_reason.clone(), ban_reason: &self.ban_reason.clone(), ban_phrase: &self.ban_phrase.clone() },
@@ -11784,6 +11861,9 @@ fn main() {
                 println!("voice    {stored}");
                 engine.send(&stored);
                 engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
+                let (mic, speaker) = user_store_file::devices();
+                engine.send(&format!("mic {mic}"));
+                engine.send(&format!("speaker {speaker}"));
                 (engine, true)
             }
             Err(e) => {
@@ -12097,6 +12177,8 @@ fn main() {
                     bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),
                     senders_applied: 0,
+                    listing: (Vec::new(), Vec::new()),
+                    mics_seen: None,
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
