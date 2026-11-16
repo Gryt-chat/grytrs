@@ -54,11 +54,11 @@ pub const PRONOUNS_MAX: usize = 40;
 pub const STATUS_LINE_MAX: usize = 80;
 
 /// `TUNING`: the ranges the server keeps, as (min, max, default).
-const P_SCALE: (i64, i64, i64) = (50, 300, 100);
-const P_ROTATE: (i64, i64, i64) = (0, 359, 0);
-const P_OPACITY: (i64, i64) = (3, 40);
-const P_SEED: (i64, i64) = (0, 65535);
-const P_STROKE: (i64, i64, i64) = (40, 300, 100);
+pub const P_SCALE: (i64, i64, i64) = (50, 300, 100);
+pub const P_ROTATE: (i64, i64, i64) = (0, 359, 0);
+pub const P_OPACITY: (i64, i64) = (3, 40);
+pub const P_SEED: (i64, i64) = (0, 65535);
+pub const P_STROKE: (i64, i64, i64) = (40, 300, 100);
 pub const EDGE: (i64, i64, i64) = (0, 6, 1);
 
 impl Default for CardStyle {

@@ -15,6 +15,7 @@ use crate::{icons, theme as t, toasts, ui, Client, Shared};
 pub enum Pane {
     #[default]
     Colour,
+    Pattern,
     About,
 }
 
@@ -43,6 +44,12 @@ pub fn draft_now(c: &Client, cx: &Context<Client>) -> CardProfile {
     d.pronouns = words(text_of(c, &c.card_pronouns, cx), PRONOUNS_MAX);
     d.bio = words(text_of(c, &c.card_bio, cx), BIO_MAX);
     d.status_line = words(text_of(c, &c.card_status, cx), STATUS_LINE_MAX);
+    if let Some(ink) = ce::hex_input(&text_of(c, &c.card_ink, cx)) {
+        // Only a colour somebody typed: the field starts on the card's own.
+        if d.card_style.p_ink.is_some() || Some(&ink) != c.card_ink_shown.lock().expect("ink").as_ref() {
+            d.card_style.p_ink = Some(ink);
+        }
+    }
     if d.card_style.fill != Fill::Owl {
         if let Some(c1) = ce::hex_input(&text_of(c, &c.card_c1, cx)) {
             d.card_style.c1 = Some(c1.clone());
@@ -68,6 +75,9 @@ fn fill_fields(c: &Client, card: &CardProfile, window: &mut Window, cx: &mut Con
     set(&c.card_status, card.status_line.clone().unwrap_or_default(), window, cx);
     set(&c.card_c1, card.card_style.c1.clone().unwrap_or_else(|| ce::START.0.into()), window, cx);
     set(&c.card_c2, card.card_style.c2.clone().unwrap_or_else(|| ce::START.1.into()), window, cx);
+    let ink = card.card_style.p_ink.clone().or_else(|| paint(&c.shared.lock().expect("ui state"), &card.card_style).map(|p| p.drawn_ink));
+    set(&c.card_ink, ink.clone().unwrap_or_default(), window, cx);
+    c.card_ink_shown.lock().expect("ink").clone_from(&ink);
 }
 
 pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
@@ -259,6 +269,248 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     ]
 }
 
+/// What the swatches and the tuning read: the card's colours with no pattern, and the ink and
+/// strength the real pattern is drawn with.
+struct Paint {
+    owl: String,
+    ground: String,
+    surface: String,
+    ink: String,
+    alpha: f64,
+    drawn_ink: String,
+    drawn_alpha: f64,
+    seed: u32,
+    name: String,
+    worn: Option<String>,
+}
+
+fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Paint> {
+    use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
+    let row = my_row(view)?;
+    let owl = crate::member_card::owl_of(&row);
+    let seed = gryt_core::card_pattern::seed_from_id(&row.id);
+    let mut plain = style.clone();
+    plain.pattern = "none".into();
+    plain.p_fade = "none";
+    let card = card_vars(&plain, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile: None, mark: None });
+    let (tile, mark) = gryt_core::card_marks::pattern_assets(style, &row.name, row.worn.as_deref());
+    let drawn = card_vars(style, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile, mark: mark.as_ref() });
+    let var = |k: &str| card.vars.get(k).cloned();
+    Some(Paint {
+        ground: var("--fc-bg").or_else(|| var("--base")).unwrap_or_else(|| owl.clone()),
+        surface: var("--fc-mid").unwrap_or_else(|| owl.clone()),
+        ink: card.pattern_ink.clone(),
+        alpha: card.pattern_alpha,
+        drawn_ink: drawn.pattern_ink,
+        drawn_alpha: drawn.pattern_alpha,
+        owl,
+        seed,
+        name: row.name,
+        worn: row.worn,
+    })
+}
+
+type SwatchCache = std::collections::HashMap<String, std::sync::Arc<gpui::Image>>;
+static SWATCHES: std::sync::Mutex<Option<SwatchCache>> = std::sync::Mutex::new(None);
+
+/// `PatternTile`: the pattern in the card's own colours, stronger than on the card so a 56px
+/// swatch still shows it, and scattered marks drawn smaller.
+fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card_style::CardStyle) -> AnyElement {
+    use gryt_core::card_pattern as cp;
+    let scatter = kind == ce::PatternKind::Scatter;
+    let mut s = style.clone();
+    s.pattern = id.into();
+    let (tile, mark) = gryt_core::card_marks::pattern_assets(&s, &p.name, p.worn.as_deref());
+    let draw = cp::Draw { ink: p.ink.clone(), alpha: p.alpha.max(0.35), scale: if scatter { 0.45 } else { 0.8 }, rotate: 0.0, fade: "none", seed: p.seed, stroke: None, tile, mark: mark.as_ref() };
+    let layers = cp::pattern_layers(id, &draw, &p.owl, &p.ink, &p.surface);
+    let r = px(t::RADIUS_SM);
+    let base = crate::member_card::fill_layer(layers.base.as_deref().unwrap_or(&p.ground), gpui::Corners::all(r));
+    let image = layers.image.and_then(|url| {
+        let key = format!("{id}|{}|{}|{}|{}|{}|{}", p.ink, p.alpha, p.owl, p.surface, p.seed, s.p_icon.as_deref().unwrap_or(""));
+        let mut held = SWATCHES.lock().expect("swatches");
+        let cache = held.get_or_insert_with(Default::default);
+        if let Some(img) = cache.get(&key) {
+            return Some(img.clone());
+        }
+        let svg = cp::svg_from_url(&url)?;
+        let svg = cp::banner_svg(&svg, 56.0, 40.0, 1.0, None);
+        let img = std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()));
+        cache.insert(key, img.clone());
+        Some(img)
+    });
+    div()
+        .relative()
+        .w(px(56.0))
+        .h(px(40.0))
+        .overflow_hidden()
+        .rounded(r)
+        .children(base)
+        .children(image.map(|img| gpui::img(img).absolute().inset_0().size_full().rounded(r)))
+        .into_any_element()
+}
+
+/// `Range`: a label, the slider, and the value with its unit.
+fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32), value: u32, unit: &'static str, set: impl Fn(&mut Client, u32) + Clone + 'static, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(10.0))
+        .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(label))
+        .child(div().flex_1().min_w(px(120.0)).child(crate::display::slider(id, value, min, max, step, set, cx)))
+        .child(div().min_w(px(42.0)).font_family(t::FONT_MONO).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{value}{unit}")))
+        .into_any_element()
+}
+
+fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::card_style::{PATTERN_FADES, P_OPACITY, P_ROTATE, P_SCALE, P_STROKE};
+    let style = card.card_style.clone();
+    let Some(p) = paint(&c.shared.lock().expect("ui state"), &style) else { return Vec::new() };
+    let current = ce::pattern(&style.pattern);
+    let all = ce::patterns();
+    let mut picker = div()
+        .id("card-patterns")
+        .flex()
+        .flex_col()
+        .gap_3()
+        .max_h(px(320.0))
+        .overflow_y_scroll()
+        .rounded(px(t::RADIUS_MD))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .p(px(10.0))
+        .child(
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .pb(px(6.0))
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(gpui::StyledText::new(format!("{}{}", ce::SELECTED, current.1)).with_highlights(vec![(ce::SELECTED.len()..ce::SELECTED.len() + current.1.len(), gpui::HighlightStyle { color: Some(rgb(t::TEXT).into()), font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })])),
+        );
+    for group in ce::PATTERN_GROUPS {
+        let tiles: Vec<AnyElement> = all
+            .iter()
+            .filter(|x| x.2 == group)
+            .enumerate()
+            .map(|(i, (id, _, _, kind))| {
+                let picked = style.pattern == *id;
+                let id = id.to_string();
+                div()
+                    .id(gpui::SharedString::from(format!("pattern-{group}-{i}")))
+                    .p(px(2.0))
+                    .rounded(px(t::RADIUS_SM + 2.0))
+                    .border_2()
+                    .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
+                    .cursor_pointer()
+                    .child(swatch_of(&id, *kind, &p, &style))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.card_edit.draft = draft_now(this, cx);
+                        this.card_edit.draft.card_style.pattern = id.clone();
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        picker = picker.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group))
+                .child(div().flex().flex_wrap().gap(px(2.0)).children(tiles)),
+        );
+    }
+    let mut out = vec![group(ce::PATTERN.0, ce::PATTERN.1).child(picker).into_any_element()];
+    if !style.colours_banner {
+        let on = if style.cover_card { "card" } else { "banner" };
+        let options = ce::COVERS.iter().map(|(v, l)| {
+            let v = *v;
+            (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.cover_card = v == "card"))
+        }).collect();
+        let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
+        out.push(group(ce::PATTERN_COVERS.0, ce::PATTERN_COVERS.1).child(select("card-covers", label, options, cx)).into_any_element());
+    }
+    if ce::is_tunable(&style.pattern) {
+        let strength = (p.drawn_alpha * 100.0).round() as i64;
+        let limited = style.p_opacity.is_some_and(|o| strength < o);
+        let scatter = current.3 == ce::PatternKind::Scatter;
+        let fade_options = PATTERN_FADES.iter().map(|f| {
+            let f: &'static str = f;
+            (ce::fade_label(f).to_string(), style.p_fade == f, pick(move |c: &mut Client| c.card_edit.draft.card_style.p_fade = f))
+        }).collect();
+        let mut tuning = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(range("p-scale", "Size", (P_SCALE.0 as u32, P_SCALE.1 as u32, 1), style.p_scale as u32, "%", |c, v| c.card_edit.draft.card_style.p_scale = i64::from(v), cx))
+            .child(range("p-rotate", "Rotation", (P_ROTATE.0 as u32, P_ROTATE.1 as u32, 1), style.p_rotate as u32, "\u{b0}", |c, v| c.card_edit.draft.card_style.p_rotate = i64::from(v), cx));
+        if !scatter {
+            let stroke = style.p_stroke.unwrap_or(P_STROKE.2) as u32;
+            tuning = tuning.child(range("p-stroke", "Line weight", (P_STROKE.0 as u32, P_STROKE.1 as u32, 1), stroke, "%", |c, v| {
+                let v = i64::from(v);
+                c.card_edit.draft.card_style.p_stroke = (v != P_STROKE.2).then_some(v);
+            }, cx));
+        }
+        let shown = style.p_opacity.unwrap_or(strength).clamp(P_OPACITY.0, P_OPACITY.1) as u32;
+        tuning = tuning
+            .child(range("p-opacity", "Strength", (P_OPACITY.0 as u32, P_OPACITY.1 as u32, 1), shown, "%", |c, v| c.card_edit.draft.card_style.p_opacity = Some(i64::from(v)), cx))
+            .children(limited.then(|| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::held_line(strength))))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Fade"))
+                    .child(div().flex_1().min_w(px(160.0)).child(select("card-pfade", ce::fade_label(style.p_fade), fade_options, cx))),
+            );
+        let small = |id: &'static str, label: &'static str| ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(label);
+        let ink = style.p_ink.clone().unwrap_or_else(|| p.drawn_ink.clone());
+        let mut colour = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.0))
+            .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Colour"))
+            .child(swatch(Some(&ink)))
+            .child(div().w(px(110.0)).child(field(&c.card_ink)));
+        if style.p_ink.is_some() {
+            colour = colour.child(small("p-ink-own", ce::USE_CARDS_OWN).on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                this.card_edit.draft = draft_now(this, cx);
+                this.card_edit.draft.card_style.p_ink = None;
+                let draft = this.card_edit.draft.clone();
+                fill_fields(this, &draft, window, cx);
+                cx.notify();
+            })));
+        }
+        if scatter {
+            colour = colour.child(small("p-shuffle", ce::SHUFFLE).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.card_edit.draft = draft_now(this, cx);
+                let seed = (crate::now_ms() as u64).wrapping_mul(2654435761) % (gryt_core::card_style::P_SEED.1 as u64 + 1);
+                this.card_edit.draft.card_style.p_seed = Some(seed as i64);
+                cx.notify();
+            })));
+        }
+        colour = colour.child(small("p-reset", ce::RESET).on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            this.card_edit.draft = draft_now(this, cx);
+            let s = &mut this.card_edit.draft.card_style;
+            s.p_scale = P_SCALE.2;
+            s.p_rotate = P_ROTATE.2;
+            s.p_opacity = None;
+            s.p_fade = "none";
+            s.p_seed = None;
+            s.p_ink = None;
+            s.p_stroke = None;
+            let draft = this.card_edit.draft.clone();
+            fill_fields(this, &draft, window, cx);
+            cx.notify();
+        })));
+        out.push(group(ce::CUSTOMISE.0, ce::CUSTOMISE.1).child(tuning.child(colour)).into_any_element());
+    }
+    out
+}
+
 fn about_pane(c: &Client) -> Vec<AnyElement> {
     vec![
         crate::user_settings::group(ce::PRONOUNS.0, ce::PRONOUNS.1).child(field(&c.card_pronouns)).into_any_element(),
@@ -384,6 +636,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
     };
     let content = match pane {
         Pane::Colour => colour_pane(c, &card, cx),
+        Pane::Pattern => pattern_pane(c, &card, cx),
         Pane::About => about_pane(c),
     };
     let editor = div()
@@ -401,7 +654,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                 .gap_2()
                 .px_4()
                 .pt_3()
-                .child(ui::tab_list().child(pane_tab("card-pane-colour", icons::PALETTE_FILL, ce::COLOUR_PANE, Pane::Colour, cx)).child(pane_tab("card-pane-about", icons::USER_FILL, ce::ABOUT_PANE, Pane::About, cx)))
+                .child(ui::tab_list().child(pane_tab("card-pane-colour", icons::PALETTE_FILL, ce::COLOUR_PANE, Pane::Colour, cx)).child(pane_tab("card-pane-pattern", icons::SQUARES_FOUR_FILL, ce::PATTERN_PANE, Pane::Pattern, cx)).child(pane_tab("card-pane-about", icons::USER_FILL, ce::ABOUT_PANE, Pane::About, cx)))
                 .child(ui::button("card-surprise", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::SHUFFLE_BOLD, 14.0, t::TEXT)).child(ce::SURPRISE).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {

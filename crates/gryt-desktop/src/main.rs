@@ -1254,6 +1254,9 @@ struct Client {
     card_status: gpui::Entity<composer::Composer>,
     card_c1: gpui::Entity<composer::Composer>,
     card_c2: gpui::Entity<composer::Composer>,
+    card_ink: gpui::Entity<composer::Composer>,
+    /// The pattern ink the field was last filled with, so leaving it alone sets nothing.
+    card_ink_shown: std::sync::Mutex<Option<String>>,
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
@@ -1759,6 +1762,7 @@ impl Client {
                     "copy" => avatar_change::copy_everywhere(self, &profile::current_tab()),
                     "card" => card_page::open(self, window, cx),
                     "card about" => self.card_edit.pane = card_page::Pane::About,
+                    "card pattern" => self.card_edit.pane = card_page::Pane::Pattern,
                     "card close" => self.card_edit.open = false,
                     "card save" => card_page::save(self, cx),
                     "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
@@ -12225,6 +12229,7 @@ fn main() {
                 let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
+                let card_ink = card_field(cx, "#ffffff", 7);
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
@@ -12418,6 +12423,8 @@ fn main() {
                     card_status,
                     card_c1,
                     card_c2,
+                    card_ink,
+                    card_ink_shown: std::sync::Mutex::new(None),
                     emoji_search,
                     emoji_name,
                     emoji_names,
