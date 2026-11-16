@@ -12,6 +12,14 @@ use crate::theme::{self as t, rgb};
 use crate::Client;
 
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
+/// The families this machine has, read once from GPUI's text system.
+static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn know_fonts(names: Vec<String>) {
+    if INSTALLED.set(names).is_ok() {
+        refresh();
+    }
+}
 /// The theme editor's draft: what the window shows while the editor is open.
 static DRAFT: std::sync::Mutex<Option<gryt_core::theme::document::GrytTheme>> = std::sync::Mutex::new(None);
 
@@ -66,6 +74,9 @@ pub fn refresh() {
     let settings = crate::local_store::theme_with(SYSTEM_DARK.load(Ordering::Relaxed));
     let dark = settings.resolved_appearance() == "dark";
     let theme = shown_theme();
+    let installed = |f: &str| INSTALLED.get().is_some_and(|all| all.iter().any(|n| n.eq_ignore_ascii_case(f)));
+    use gryt_core::theme::fonts::face_for;
+    t::set_faces(face_for(theme.fonts.as_ref(), "body", &installed), face_for(theme.fonts.as_ref(), "mono", &installed));
     t::apply(&create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light })));
     DARK.store(dark, Ordering::Relaxed);
 }
