@@ -19,6 +19,8 @@ mod appearance;
 mod owl_designer;
 mod links;
 mod eyedropper;
+mod tray;
+static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
 mod theme_import;
@@ -3354,7 +3356,10 @@ impl Client {
                 R::Deafen(on) => self.set_deafened(on),
                 R::Step(by) => self.step_channel(by),
                 R::StepServer(by) => self.step_server(by),
-                R::Quit => cx.quit(),
+                R::Quit => {
+                    tray::stop();
+                    cx.quit();
+                }
             }
         }
         let _ = window;
@@ -3842,6 +3847,39 @@ impl Client {
             join_error: String::new(),
         });
         invite_accept::look_up(host, self.shared.clone());
+    }
+
+    /// The tray's side of a frame: the window remembered, the close hooked once, the voice
+    /// state shown, and whatever the menu asked for done.
+    fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        tray::remember_window();
+        if !CLOSE_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            window.on_window_should_close(cx, |_, _| {
+                if tray::close_to_tray() && tray::hide_window() {
+                    return false;
+                }
+                tray::stop();
+                true
+            });
+        }
+        let (state, muted, deafened) = {
+            let st = self.shared.lock().expect("ui state");
+            let name = st.rail_servers.iter().find(|(h, _)| *h == st.host).map(|(_, n)| n.clone());
+            let state = gryt_core::tray::VoiceState { in_voice: st.in_voice.is_some(), muted: st.muted, deafened: st.deafened, server_name: name };
+            (state, st.muted, st.deafened)
+        };
+        tray::show(state);
+        for command in tray::take() {
+            match command {
+                gryt_core::tray::Command::ToggleMute => self.set_muted(!muted),
+                gryt_core::tray::Command::ToggleDeafen => self.set_deafened(!deafened),
+                gryt_core::tray::Command::Quit => {
+                    tray::stop();
+                    cx.quit();
+                }
+                gryt_core::tray::Command::ToggleWindow => tray::toggle_window(),
+            }
+        }
     }
 
     pub fn open_user_settings(&self, tab: &str) {
@@ -10391,6 +10429,7 @@ impl Render for Client {
         }
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
+        self.sync_tray(window, cx);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
@@ -12270,6 +12309,7 @@ fn main() {
         return;
     }
     links::listen();
+    tray::start();
     if let Some(url) = &args.link {
         links::queue(url);
     }
