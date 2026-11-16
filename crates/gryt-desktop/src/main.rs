@@ -17,6 +17,7 @@ mod banner;
 mod card_presets;
 mod appearance;
 mod owl_designer;
+mod links;
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
 mod theme_import;
@@ -1752,23 +1753,8 @@ impl Client {
                     } else if words.first() == Some(&"join") {
                         invite_accept::press_join(self, cx);
                     } else {
-                        let host = gryt_core::invites::normalize_host(words[0]);
-                        let code = words.get(1).filter(|w| **w != "-").map(|c| gryt_core::invites::normalize_code(c)).unwrap_or_default();
-                        let already_member = self.servers.iter().any(|s| s.host == host) && !words.contains(&"guest");
-                        self.invite_code.update(cx, |f, cx| f.clear(window, cx));
-                        self.invite_note.update(cx, |f, cx| f.clear(window, cx));
-                        self.shared.lock().expect("ui state").invite = Some(invite_accept::Invite {
-                            host: host.clone(),
-                            code,
-                            lookup: gryt_core::invite_dialog::Lookup::Loading,
-                            already_member,
-                            invite_required: words.contains(&"refused"),
-                            account_required: false,
-                            awaiting: words.contains(&"asked"),
-                            joining: false,
-                            join_error: String::new(),
-                        });
-                        invite_accept::look_up(host, self.shared.clone());
+                        let code = words.get(1).filter(|w| **w != "-").copied().unwrap_or_default();
+                        self.offer_invite(words[0], code, words.contains(&"guest"), words.contains(&"refused"), words.contains(&"asked"), window, cx);
                     }
                 }
                 R::Discovery => self.toggle_discovery(),
@@ -3832,6 +3818,29 @@ impl Client {
         self.engine.send(&format!("speaker {name}"));
         user_store_file::set("outputDeviceID", serde_json::json!(if name.is_empty() { "default" } else { name.as_str() }));
         self.shared.lock().expect("ui state").speaker_name = name;
+    }
+
+    /// The invite dialog for a host and code, from a `gryt://invite` link or the debug socket.
+    /// `guest` shows it as if this machine weren't on that server yet.
+    #[allow(clippy::too_many_arguments)]
+    pub fn offer_invite(&mut self, host: &str, code: &str, guest: bool, refused: bool, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let host = gryt_core::invites::normalize_host(host);
+        let code = gryt_core::invites::normalize_code(code);
+        let already_member = self.servers.iter().any(|s| s.host == host) && !guest;
+        self.invite_code.update(cx, |f, cx| f.clear(window, cx));
+        self.invite_note.update(cx, |f, cx| f.clear(window, cx));
+        self.shared.lock().expect("ui state").invite = Some(invite_accept::Invite {
+            host: host.clone(),
+            code,
+            lookup: gryt_core::invite_dialog::Lookup::Loading,
+            already_member,
+            invite_required: refused,
+            account_required: false,
+            awaiting: asked,
+            joining: false,
+            join_error: String::new(),
+        });
+        invite_accept::look_up(host, self.shared.clone());
     }
 
     pub fn open_user_settings(&self, tab: &str) {
@@ -10380,6 +10389,7 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         self.drain_debug(window, cx);
+        links::drain(self, window, cx);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
@@ -10862,12 +10872,15 @@ struct Args {
     join_voice: Option<String>,
     /// Opens a line protocol on loopback for reading and driving the window.
     debug_port: Option<u16>,
+    /// A `gryt://` link, as Windows passes one to the app it's registered to.
+    link: Option<String>,
+    register_protocol: bool,
 }
 
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let mut out =
-        Args { hosts: Vec::new(), secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None };
+        Args { hosts: Vec::new(), secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None, link: None, register_protocol: false };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
@@ -10885,11 +10898,13 @@ fn parse() -> Result<Args, String> {
             "--nickname" => out.nickname = it.next().ok_or("--nickname wants a value")?,
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
+            "--register-protocol" => out.register_protocol = true,
+            link if gryt_core::deep_link::in_args([link]).is_some() => out.link = Some(link.to_string()),
             flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
             host => out.hosts.push(host.to_string()),
         }
     }
-    if out.hosts.is_empty() {
+    if out.hosts.is_empty() && out.link.is_none() && !out.register_protocol {
         return Err("usage: gryt-desktop <host[:port]> [<host[:port]>...] [--secure] [--nickname N] [--secret B64] [--invite CODE]".into());
     }
     Ok(out)
@@ -12233,6 +12248,30 @@ fn main() {
             std::process::exit(2);
         }
     };
+
+    if args.register_protocol {
+        match links::register() {
+            Ok(command) => println!("link     gryt:// opens {command}"),
+            Err(why) => eprintln!("link     could not register gryt://: {why}"),
+        }
+    }
+    if let Some(url) = &args.link {
+        if links::hand_over(url) {
+            println!("link     handed {url} to the port already running");
+            return;
+        }
+    }
+    if args.hosts.is_empty() {
+        if let Some(url) = &args.link {
+            eprintln!("link     no port is running to open {url}, and this launch names no server");
+            std::process::exit(2);
+        }
+        return;
+    }
+    links::listen();
+    if let Some(url) = &args.link {
+        links::queue(url);
+    }
 
     let activate = args.activate;
 
