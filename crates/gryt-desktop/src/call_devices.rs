@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Bounds, Context, MouseButton, Pixels};
+use gpui::{canvas, div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels};
+use crate::theme::{rgb};
 use gryt_core::call_controls::State;
 use gryt_core::call_devices as cd;
 

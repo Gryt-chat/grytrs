@@ -2,7 +2,8 @@
 //! window buttons Electron's `titleBarOverlay` puts on the right.
 
 use crate::theme as t;
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Window, WindowControlArea};
+use gpui::{div, prelude::*, px, AnyElement, Window, WindowControlArea};
+use crate::theme::{rgb, rgba};
 
 pub const HEIGHT: f32 = 36.0;
 const NEUTRAL_A3: u32 = 0xcdcfff12;

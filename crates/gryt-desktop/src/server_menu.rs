@@ -5,7 +5,8 @@
 //! Manage server isn't here: it's for a server this app hosts, and the port
 //! hosts none. Server settings has no update or report chip yet.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
 use crate::sidebar_menu::{item_in, level_menu, rule};

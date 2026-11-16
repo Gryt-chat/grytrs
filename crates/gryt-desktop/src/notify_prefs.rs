@@ -1,7 +1,8 @@
 //! The notification prefs store and the Notifications settings page. One
 //! store for the app, like Gryt's module-scope one; it lives in memory here.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::theme::{rgb};
 use gryt_core::notification_prefs::{self as np, Level, Placement, Prefs, Scope};
 use std::sync::{Mutex, MutexGuard};
 

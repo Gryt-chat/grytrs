@@ -3,8 +3,9 @@
 
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{
-    div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton,
+    div, prelude::*, px, AnyElement, Context, MouseButton,
 };
+use crate::theme::{rgb, rgba};
 use gryt_core::report_user as ru;
 
 pub fn dialog(

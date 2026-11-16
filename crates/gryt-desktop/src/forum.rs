@@ -2,7 +2,8 @@
 //! with its filter bar, its tag row, the rows themselves, and the New topic
 //! dialog.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::forum::{self, Filter, Topic};
 use gryt_core::forum_tags::Tag;

@@ -8,7 +8,8 @@
 
 #![allow(dead_code)]
 
-use gpui::{div, prelude::*, px, rgb, rgba, Div, Stateful};
+use gpui::{div, prelude::*, px, Div, Stateful};
+use crate::theme::{rgb, rgba};
 
 use crate::theme as t;
 

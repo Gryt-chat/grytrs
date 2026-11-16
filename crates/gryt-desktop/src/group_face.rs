@@ -8,7 +8,8 @@
 //! You go on the end, to fill the grid when the group has fewer than four
 //! other people.
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement};
+use gpui::{div, img, prelude::*, px, AnyElement};
+use crate::theme::{rgb};
 
 use gryt_core::dm::{Conversation, Participant};
 use gryt_core::group_face as gf;

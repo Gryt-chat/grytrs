@@ -1,7 +1,8 @@
 //! `ChannelList`'s own right-click, on the list rather than on a row: how loud
 //! the server is for everyone, and for `manage_channels` the palette too.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Pixels, Point};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
+use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
 use crate::sidebar_menu::{check_item, group_label, item_in, level_menu, rule};

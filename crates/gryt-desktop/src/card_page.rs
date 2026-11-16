@@ -4,7 +4,8 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::theme::{rgb, rgba};
 use gryt_core::banner_crop as bc;
 use gryt_core::card_editor as ce;
 use gryt_core::card_style::{card_text, CardProfile, Fade, Fill, BIO_MAX, EDGE, PRONOUNS_MAX, STATUS_LINE_MAX};

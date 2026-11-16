@@ -21,7 +21,8 @@
 //! the pinned group is a `Reorder.Group` there — the pins store keeps the
 //! order and `Pins::reorder` is ready, but no row is draggable yet.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::dm::{conversation_title, Entry};
 use gryt_core::dm_rows::{self, Stamp};

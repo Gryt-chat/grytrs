@@ -1,7 +1,8 @@
 //! `audioSettings.tsx`: the voice preset, the input mode, then the input,
 //! voice processing and output sections. Devices and the level meter aren't here.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
 
 use crate::user_settings::{container, group, toggle_with};
@@ -398,7 +399,7 @@ fn gate_meter(c: &Client, threshold: f32, cx: &mut Context<Client>) -> AnyElemen
                 .h(px(8.0))
                 .w(gpui::relative(f))
                 .rounded(px(4.0))
-                .bg(if live { gpui::rgba((t::SUCCESS_9 << 8) | 0x1a) } else { gpui::rgba(t::NEUTRAL_A4) }),
+                .bg(if live { crate::theme::rgba((t::SUCCESS_9 << 8) | 0x1a) } else { crate::theme::rgba(t::NEUTRAL_A4) }),
         )
         .child(slider)
         .child(

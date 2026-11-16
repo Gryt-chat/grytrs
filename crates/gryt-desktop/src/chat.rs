@@ -7,9 +7,10 @@
 //! the wrong thing the moment that stops being true.
 
 use gpui::{
-    div, img, prelude::*, px, rgb, rgba, AnyElement, Context, InteractiveText, MouseButton,
+    div, img, prelude::*, px, AnyElement, Context, InteractiveText, MouseButton,
     StyledText, Window,
 };
+use crate::theme::{rgb, rgba};
 use gryt_core::protocol::Message;
 
 use crate::icons;
