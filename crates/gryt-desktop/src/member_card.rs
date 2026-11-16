@@ -485,7 +485,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let pattern = if cover_card || banner_picture.is_some() && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
     let picture_layer = banner_picture.map(|(id, p)| {
         let drawn = crate::banner::drawn(&id, &p, (318.0 * scale).round() as u32, (banner_h * scale).round() as u32, fade);
-        gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full()
+        gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full().rounded_t(px(t::RADIUS_SURFACE - 1.0))
     });
     let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
     let banner = div()
