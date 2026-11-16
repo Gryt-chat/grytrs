@@ -292,6 +292,10 @@ pub fn tab_list() -> Div {
 
 /// `Tabs.Tab`: 32px, `6px 16px`, 14px medium. The chosen one sits on the accent indicator in `--gryt-on-accent`.
 pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
+    tab_base(id, on).child(lift(label.into()))
+}
+
+fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -309,7 +313,12 @@ pub fn tab(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedString>,
         .text_color(rgb(if on { t::ON_ACCENT } else { t::MUTED }))
         .when(on, |d| d.bg(rgb(t::ACCENT_9)))
         .when(!on, |d| d.hover(|d| d.text_color(rgb(t::TEXT))))
-        .child(lift(label.into()))
+}
+
+/// `Tabs.Tab` with an icon before its label, `gap-2` apart.
+pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: impl Into<gpui::SharedString>, on: bool) -> Stateful<Div> {
+    let ink = if on { t::ON_ACCENT } else { t::MUTED };
+    tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
 /// Text raised by `TEXT_LIFT_EM` of the font size it inherits.

@@ -59,7 +59,7 @@ const P_ROTATE: (i64, i64, i64) = (0, 359, 0);
 const P_OPACITY: (i64, i64) = (3, 40);
 const P_SEED: (i64, i64) = (0, 65535);
 const P_STROKE: (i64, i64, i64) = (40, 300, 100);
-const EDGE: (i64, i64, i64) = (0, 6, 1);
+pub const EDGE: (i64, i64, i64) = (0, 6, 1);
 
 impl Default for CardStyle {
     /// `DEFAULT_CARD_STYLE`.
