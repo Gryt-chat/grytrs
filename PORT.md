@@ -2022,11 +2022,21 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and Remove cleared both again. With five or more servers the tabs
       become a select, as `SERVERS_BEFORE_DROPDOWN` has it. That one's built
       and not seen, with only two dev servers. Still not done: video
-      avatars and the owl designer. The designer's Core half is in, as
-      `owl_designer.rs` with `encode_worn` in `owl.rs`: the panes, the
-      wardrobe of 20 looks, which cosmetics are new, Surprise me's roll,
-      the export file names, the share link and the words. Sync sends the
-      name only, since the port has no designed owl to send with it. The
+      avatars. The owl designer is in. The camera badge asks first, as
+      `AvatarChoiceDialog` does: design an owl, or upload a picture. The
+      designer is `owl_designer.rs` in both crates, with `encode_worn` in
+      `owl.rs`. It has the rail with its counts and new badges, the grid of
+      your owl with each option swapped in, Colour with time of day and
+      ears, Worn before, Surprise me, Copy link and Save as in all four
+      formats. GPUI's own SVG renderer draws the rasters. Use this owl sends
+      a 512px PNG and the worn code. A server that won't take a picture
+      gets the code alone. Sync sends the stored code with the name.
+      Checked on both dev servers: a teal owl in a bear hat went to both
+      as a PNG, and both stored `----aw----acabab`. The 1024px PNG, WebP,
+      JPEG and SVG all wrote, and the link came out as
+      `ui.gryt.chat/avatars?name=Sivert&worn=…`. The tiles don't spring on
+      hover, and the preview swaps rather than cross-fading. The port takes
+      no `gryt://` links yet, so a shared owl can't open the designer. The
       copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
       on rich presence, which is blocked. The tab and the activity live in
       memory. `profile:media-refused` is handled as
