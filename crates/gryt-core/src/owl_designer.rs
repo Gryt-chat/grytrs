@@ -33,6 +33,17 @@ pub const COPY_LINK: &str = "Copy link";
 pub const COPIED: &str = "Copied";
 pub const COULDNT_COPY: &str = "Couldn't copy";
 pub const SAVE_FAILED: &str = "Could not save the owl";
+/// `processAndUpload` with no server to send to, or none that takes a picture.
+pub const SAVED_FOR_LATER: &str = "Avatar saved. Your servers get it next time you connect.";
+
+/// "Upload a picture" when no server the tab covers takes one.
+pub fn upload_refused(hosts: usize) -> &'static str {
+    if hosts == 1 {
+        "This server does not let you upload a picture. Designing an owl still works."
+    } else {
+        "None of your servers let you upload a picture. Designing an owl still works."
+    }
+}
 
 /// `optionLabel`: a drawing's own name, without the type it already sits under.
 pub fn option_label(name: &str) -> String {
@@ -164,7 +175,7 @@ impl Wardrobe {
     }
 
     pub fn to_json(&self) -> String {
-        serde_json::Value::Array(self.entries.iter().map(|e| serde_json::json!({ "worn": e.worn, "at": e.at })).collect())
+        serde_json::Value::Array(self.entries.iter().map(|e| serde_json::json!({ "worn": e.worn, "at": e.at as i64 })).collect())
             .to_string()
     }
 
