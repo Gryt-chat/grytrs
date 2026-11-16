@@ -9,6 +9,7 @@ pub mod bento_layout;
 pub mod bots;
 pub mod bug_report;
 pub mod call_bubbles;
+pub mod call_devices;
 pub mod call_clock;
 pub mod call_controls;
 pub mod call_members;

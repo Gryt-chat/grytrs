@@ -19,6 +19,10 @@ pub struct Report {
 pub enum Line {
     Report(Report),
     Started(bool),
+    /// `device capture|playback <name>`, one per device, from `devices`.
+    Device { capture: bool, name: String },
+    /// `devices <count>`, after the last of them.
+    DevicesDone,
 }
 
 fn pairs(section: &str) -> HashMap<u32, f32> {
@@ -46,6 +50,13 @@ pub fn parse(line: &str) -> Option<Line> {
     let line = line.trim_end();
     if let Some(rest) = line.strip_prefix("started ") {
         return Some(Line::Started(rest.trim() == "1"));
+    }
+    if let Some(rest) = line.strip_prefix("device ") {
+        let (kind, name) = rest.split_once(' ')?;
+        return Some(Line::Device { capture: kind == "capture", name: name.to_string() });
+    }
+    if line.starts_with("devices ") {
+        return Some(Line::DevicesDone);
     }
     let rest = line.strip_prefix("r ")?;
     let mut head = rest.split(' ');
@@ -232,6 +243,9 @@ mod tests {
     fn parses_started() {
         assert_eq!(parse("started 1"), Some(Line::Started(true)));
         assert_eq!(parse("started 0"), Some(Line::Started(false)));
+        assert_eq!(parse("device capture Mic (USB Audio)"), Some(Line::Device { capture: true, name: "Mic (USB Audio)".into() }));
+        assert_eq!(parse("device playback Speakers"), Some(Line::Device { capture: false, name: "Speakers".into() }));
+        assert_eq!(parse("devices 2"), Some(Line::DevicesDone));
     }
 
     #[test]
