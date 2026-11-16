@@ -915,40 +915,49 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))
-                .child(bar_button(
-                    "call-mute",
-                    if matches!(mic, State::Off | State::Blocked) {
-                        icons::MICROPHONE_SLASH_FILL
-                    } else {
-                        icons::MICROPHONE_FILL
-                    },
-                    mic,
-                    false,
-                    cx.listener(move |this, _, _, cx| {
-                        this.press_mic();
-                        cx.notify();
-                    }),
-                ))
-                .child(bar_button(
-                    "call-deafen",
-                    if matches!(headset, State::Off | State::Blocked) {
-                        icons::SPEAKER_SLASH_FILL
-                    } else {
-                        icons::SPEAKER_HIGH_FILL
-                    },
-                    headset,
-                    false,
-                    cx.listener(move |this, _, _, cx| {
-                        this.press_headset();
-                        cx.notify();
-                    }),
-                ))
+                .child({
+                    let button = bar_button(
+                        "call-mute",
+                        if matches!(mic, State::Off | State::Blocked) {
+                            icons::MICROPHONE_SLASH_FILL
+                        } else {
+                            icons::MICROPHONE_FILL
+                        },
+                        mic,
+                        false,
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            this.press_mic();
+                            cx.notify();
+                        }),
+                    );
+                    crate::call_devices::split(view, crate::call_devices::Menu::Mic, mic, button, cx)
+                })
+                .child({
+                    let button = bar_button(
+                        "call-deafen",
+                        if matches!(headset, State::Off | State::Blocked) {
+                            icons::SPEAKER_SLASH_FILL
+                        } else {
+                            icons::SPEAKER_HIGH_FILL
+                        },
+                        headset,
+                        false,
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            this.press_headset();
+                            cx.notify();
+                        }),
+                    );
+                    crate::call_devices::split(view, crate::call_devices::Menu::Speaker, headset, button, cx)
+                })
                 .child(bar_button(
                     "call-leave",
                     // A call is hung up; a voice channel is only left.
                     if in_a_call { icons::PHONE_DISCONNECT_FILL } else { icons::SIGN_OUT_FILL },
                     State::Idle,
                     true,
+                    false,
                     cx.listener(|this, _, _, cx| {
                         this.leave_voice();
                         cx.notify();
@@ -965,6 +974,8 @@ fn bar_button(
     glyph: &'static str,
     state: gryt_core::call_controls::State,
     leave: bool,
+    // Inside a `SplitControl`, where an idle button is a step lighter than the pill.
+    split: bool,
     click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     use gryt_core::call_controls::State;
@@ -974,7 +985,7 @@ fn bar_button(
         (false, State::Live) => (t::SUCCESS_6, t::SUCCESS_11),
         // `blocked` keeps the neutral rest fill and only reddens the glyph.
         (false, State::Blocked) => (t::NEUTRAL_5, t::DANGER_11),
-        (false, State::Idle) => (t::NEUTRAL_5, t::NEUTRAL_12),
+        (false, State::Idle) => (if split { t::NEUTRAL_6 } else { t::NEUTRAL_5 }, t::NEUTRAL_12),
     };
     let blocked = !leave && state == State::Blocked;
     div()

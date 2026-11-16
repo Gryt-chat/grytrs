@@ -17,6 +17,13 @@ pub fn audio() -> gryt_core::voice_effects::Audio {
     us::audio_effects(&us::load_audio(&read()))
 }
 
+/// The stored `micID` and `outputDeviceID`, as device names, blank for the default.
+pub fn devices() -> (String, String) {
+    let audio = us::load_audio(&read());
+    let name = |k: &str| audio.get(k).and_then(serde_json::Value::as_str).filter(|s| *s != "default").unwrap_or("").to_string();
+    (name("micID"), name("outputDeviceID"))
+}
+
 /// `voiceBitrateKbps`, as stored or Gryt's default.
 pub fn bitrate_kbps() -> u32 {
     us::voice_bitrate_kbps(&us::load_audio(&read()))
