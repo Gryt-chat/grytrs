@@ -24,6 +24,11 @@ pub fn devices() -> (String, String) {
     (name("micID"), name("outputDeviceID"))
 }
 
+/// `afkTimeoutMinutes`, as stored or Gryt's default of 5.
+pub fn afk_minutes() -> u32 {
+    read().get("afkTimeoutMinutes", serde_json::json!(gryt_core::voice_afk::DEFAULT_MINUTES)).as_f64().map_or(gryt_core::voice_afk::DEFAULT_MINUTES, |v| v.max(0.0).round() as u32)
+}
+
 /// `voiceBitrateKbps`, as stored or Gryt's default.
 pub fn bitrate_kbps() -> u32 {
     us::voice_bitrate_kbps(&us::load_audio(&read()))
