@@ -99,6 +99,7 @@ struct Tile {
     level: f32,
     muted: bool,
     deafened: bool,
+    rtt: Option<f32>,
 }
 
 /// `channel_id` is the channel the panel is for. Beside the chat that is
@@ -143,7 +144,11 @@ pub fn panel(
                     .find(|c| c.server_user_id == m.id && c.has_joined_channel)
                     .map_or((false, false), |c| (c.is_muted, c.is_deafened))
             };
-            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened }
+            // `getLatencyStats` on the own transport: measured for others, nothing for yourself.
+            let rtt = (m.id != view.me && crate::debug_overlay::SHOW_PEER_LATENCY.load(std::sync::atomic::Ordering::Relaxed))
+                .then(|| view.peer_rtt.get(&m.id).copied())
+                .flatten();
+            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt }
         })
         .collect();
     let connected = view.in_voice.as_deref() == Some(open);
@@ -760,7 +765,15 @@ fn tile(
                         .text_color(rgb(0xffffff))
                         .child(m.name.clone()),
                 )
-                ,
+                // `LatencyBadge`, gone on a tile under `SMALL_TILE_HEIGHT`.
+                .children(m.rtt.filter(|_| h >= 110.0).map(|rtt| {
+                    let colour = match gryt_core::debug_overlay::latency_level(f64::from(rtt)) {
+                        gryt_core::debug_overlay::Level::Low => t::SUCCESS_9,
+                        gryt_core::debug_overlay::Level::Warm => t::WARNING_9,
+                        gryt_core::debug_overlay::Level::Hot => t::DANGER_9,
+                    };
+                    div().flex_none().text_size(px(t::TEXT_XS)).text_color(rgb(colour)).child(gryt_core::debug_overlay::latency_label(f64::from(rtt)))
+                })),
         )
         // `CallBubbles` over the tile, not over a screen share: a share is
         // not a face and has nobody typing behind it.
