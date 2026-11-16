@@ -60,6 +60,7 @@ pub enum Request {
     Overview(String),
     Role(String),
     Moderation(String),
+    ServerConfirm(String),
     Bots(String),
     Hook(String),
     Invite(String),
@@ -617,6 +618,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | mod empty bans|requests: the list arrived with nothing in it
         // | mod deciding <id>|none: a join request mid-decision
         "mod" => send(Request::Moderation(rest.trim().into())),
+        // serverconfirm disconnect|kick|ban <member id> | reason <text> | phrase <text> | duration <i> | delete | yes | no
+        "serverconfirm" => send(Request::ServerConfirm(rest.trim().into())),
         // bots fill | bots empty | bots token | bots copy | bots busy on|off
         // | bots policy on|off: the bots tab without a real bot
         "bots" => send(Request::Bots(rest.trim().into())),
