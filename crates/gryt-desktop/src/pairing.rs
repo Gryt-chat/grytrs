@@ -250,6 +250,7 @@ pub fn linked_toast(st: &mut Shared, device_id: &str, name: Option<&str>, server
             tone: toasts::Tone::Plain,
             stacked: true,
             close: true,
+            second: None,
         },
     );
 }
