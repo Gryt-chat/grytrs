@@ -2450,14 +2450,27 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
       Not done: the backdrop blur, since GPUI has none.
-- [ ] `ErrorBoundary`, `NoticeDialog`, `ServerConfirmDialogs`. Blocked.
-      `ErrorBoundary` catches a render error and offers Reload. In GPUI a
-      panic ends the process, and nothing can catch it. Both of
-      `NoticeDialog`'s callers are the notification and voice settings
-      pages, which aren't ported yet, so it waits for them.
-      `ServerConfirmDialogs` confirms a kick, ban, voice disconnect, channel
-      delete or folder move, and the port sends none of those. The menu
-      that opens most of them is `UserContextMenu`, which has its own row.
+- [ ] `ErrorBoundary`, `NoticeDialog`. Blocked. `ErrorBoundary` catches a
+      render error and offers Reload. In GPUI a panic ends the process, and
+      nothing can catch it. Both of `NoticeDialog`'s callers are the
+      notification and voice settings pages, which aren't ported yet, so it
+      waits for them.
+- [x] `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, on
+      `ConfirmDialog`. The member menu has Gryt's moderation items after the
+      volume now. Disconnect from voice sits on its own, then Server mute and
+      Server deafen, then Kick and Ban. Each shows only where your rank is
+      over theirs and you hold its permission. Ban asks for their name typed
+      back, and has Gryt's reason, duration and delete-content fields. The
+      Roles tab's ⋮ menu opens the same two dialogs with that tab's wording.
+      Core's `server_confirm.rs` has the items and wording, and the session
+      sends `server:deafen` and `server:ban` now. Ban has no Revoke the
+      invite they joined with, since the port doesn't ask
+      `server:member:invite`. And the menu has no Roles submenu. Channel
+      delete and the folder move wait on the sidebar menu's Delete and on
+      dragging in the sidebar. Checked on server A: Echo's menu showed all
+      four items, and a kick with a reason reached the server, which kicked
+      Echo. The Roles tab's menu is built but not seen, since the port's
+      member there doesn't hold manage_roles.
 - [x] `connectionToasts`, `friendRequestToast`. The connect loop now
       gives up the way `useSockets` does. The wait doubles up to 10s, and
       after 15 misses in a row it stops. Then a red toast says "Gave up
