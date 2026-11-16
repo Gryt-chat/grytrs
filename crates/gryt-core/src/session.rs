@@ -653,6 +653,8 @@ pub struct Session {
     contact_prefs: Option<crate::contact_prefs::Prefs>,
     /// The last `SetBackground`, sent again on each join.
     background: Option<bool>,
+    /// The last activity line, sent again on each join, since the server keeps it per connection.
+    activity: Option<String>,
     /// Shared by every server, so a key seen at one address is known at the next.
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     identify_nonce: Option<String>,
@@ -667,6 +669,7 @@ impl Session {
             sid: None,
             contact_prefs: None,
             background: None,
+            activity: None,
             pins: None,
             identify_nonce: None,
             invite_code: None,
@@ -1529,6 +1532,7 @@ impl Session {
                 )))
             }
             Command::Activity(text) => {
+                self.activity = Some(text.clone());
                 self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
             }
             Command::Playing(card) => self.emit(
@@ -1621,6 +1625,7 @@ impl Session {
                         let mut out = vec![Action::Send(socketio::encode_event(events::MEMBERS_FETCH, &[]))];
                         out.extend(self.contact_prefs_action());
                         out.extend(self.presence_action());
+                        out.extend(self.activity.clone().filter(|a| !a.is_empty()).and_then(|a| self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": a }))));
                         out
                     }
                     Err(e) => self.fail(format!("server:joined unreadable: {e}")),
@@ -2830,6 +2835,18 @@ mod tests {
         assert_eq!(members[1].1.revoked, None, "deleted, which is a third state");
         let state = crate::gallery::invite_state(&members[1].1);
         assert!(state.dead && state.reason == Some("deleted"), "{state:?}");
+    }
+
+    #[test]
+    fn the_activity_line_goes_again_on_every_join() {
+        let mut s = session();
+        let sent = |out: &[Action]| out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("presence:activity") && f.contains("Factorio")));
+        assert!(!sent(&s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#)));
+        assert!(s.apply(Command::Activity("Factorio".into())).is_some());
+        assert!(sent(&s.on_frame(r#"42["server:joined",{"accessToken":"at2"}]"#)));
+        s.apply(Command::Activity(String::new()));
+        let out = s.on_frame(r#"42["server:joined",{"accessToken":"at3"}]"#);
+        assert!(!out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("presence:activity"))), "an empty line isn't sent");
     }
 
     #[test]
