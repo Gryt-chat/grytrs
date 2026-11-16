@@ -1,0 +1,532 @@
+//! `ThemeEditorPanel` and `ThemeEditor`: the theme being edited, floating over the running
+//! app and drawn on it as it changes. Type, motion, the contrast report and Load one back
+//! aren't here yet.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use gryt_core::theme::create::Appearance;
+use gryt_core::theme::document::{gryt_theme, is_hex_color, normalize_hex_color, GrytTheme};
+use gryt_core::theme::editor as ed;
+
+use crate::theme::{self as t, rgb};
+use crate::{icons, ui, Client};
+
+const POSITION_KEY: &str = "theme.editor.position";
+const WIDTH: f32 = 380.0;
+/// Enough of the header to grab after a window resize leaves it half off.
+const KEEP_VISIBLE: f32 = 96.0;
+
+/// The fields, in the order `Client::theme_fields` holds them.
+pub const FIELDS: [&str; 19] = [
+    "name", "bg", "surface", "surfaceRaised", "surfaceHover", "border", "text", "muted", "accent", "accentLight", "onAccent", "secondary", "secondaryLight", "onSecondary",
+    "success", "danger", "dangerLight", "onDanger", "warning",
+];
+
+struct Editor {
+    draft: GrytTheme,
+    opened_with: GrytTheme,
+    /// What each field was last filled with, so a value from outside replaces the text.
+    seen: BTreeMap<&'static str, String>,
+    auto_labels: bool,
+    copied_until: i64,
+    at: (f32, f32),
+    /// Where in the header it was grabbed, while it's being dragged.
+    grab: Option<(f32, f32)>,
+}
+
+static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
+
+fn with<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
+    EDITOR.lock().expect("theme editor").as_mut().map(f)
+}
+
+pub fn is_open() -> bool {
+    EDITOR.lock().expect("theme editor").is_some()
+}
+
+fn appearance() -> Appearance {
+    if crate::appearance::is_dark() { Appearance::Dark } else { Appearance::Light }
+}
+
+fn auto(d: &GrytTheme) -> bool {
+    ed::labels_are_auto(&d.hue) && d.light_hue.as_ref().is_none_or(ed::labels_are_auto)
+}
+
+fn read_position() -> (f32, f32) {
+    let v: Option<serde_json::Value> = crate::local_store::get_item(POSITION_KEY).and_then(|t| serde_json::from_str(&t).ok());
+    match v.as_ref().map(|v| (v.get("x").and_then(|x| x.as_f64()), v.get("y").and_then(|y| y.as_f64()))) {
+        Some((Some(x), Some(y))) => (x as f32, y as f32),
+        _ => (24.0, 72.0),
+    }
+}
+
+/// `openEditor`: on whatever is being worn, or Gryt's own.
+pub fn open() {
+    let from = crate::theme_library::saved().active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
+    *EDITOR.lock().expect("theme editor") =
+        Some(Editor { auto_labels: auto(&from), draft: from.clone(), opened_with: from.clone(), seen: BTreeMap::new(), copied_until: 0, at: read_position(), grab: None });
+    crate::appearance::set_draft(Some(from));
+}
+
+pub fn close() {
+    *EDITOR.lock().expect("theme editor") = None;
+    crate::appearance::set_draft(None);
+}
+
+/// Every edit goes through here, so the automatic labels can't be bypassed.
+fn commit(change: impl FnOnce(&mut GrytTheme)) {
+    let draft = with(|e| {
+        change(&mut e.draft);
+        if e.auto_labels {
+            e.draft.hue = ed::with_auto_labels(&e.draft.hue);
+            e.draft.light_hue = e.draft.light_hue.as_ref().map(ed::with_auto_labels);
+        }
+        e.draft.clone()
+    });
+    crate::appearance::set_draft(draft);
+}
+
+/// A whole theme from elsewhere: a preset, Generate, Revert.
+fn adopt(next: GrytTheme) {
+    with(|e| {
+        e.auto_labels = auto(&next);
+        e.draft = next.clone();
+    });
+    crate::appearance::set_draft(Some(next));
+}
+
+fn value_of(d: &GrytTheme, a: Appearance, key: &str) -> String {
+    if key == "name" {
+        return d.name.clone().unwrap_or_default();
+    }
+    let neutrals = if a == Appearance::Light { &d.light } else { &d.dark };
+    if let Some(v) = neutrals.get(key) {
+        return v.clone();
+    }
+    gryt_core::theme::document::theme_hues(d, a).get(key).cloned().unwrap_or_default()
+}
+
+fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
+    if ["bg", "surface", "surfaceRaised", "surfaceHover", "border", "text", "muted"].contains(&key) {
+        if a == Appearance::Light { &mut d.light } else { &mut d.dark }.insert(key.into(), value);
+    } else if ed::hue_slot(d, a) == "lightHue" {
+        if let Some(h) = d.light_hue.as_mut() {
+            h.insert(key.into(), value);
+        }
+    } else {
+        d.hue.insert(key.into(), value);
+    }
+}
+
+/// The fields and the draft, kept in step: typed hex goes into the draft once it parses, and
+/// a value that changed from outside replaces what's in the box.
+fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
+    let a = appearance();
+    let Some((draft, seen)) = with(|e| (e.draft.clone(), e.seen.clone())) else { return };
+    let mut typed = None;
+    for (key, field) in FIELDS.iter().zip(&c.theme_fields) {
+        let text = field.read(cx).text().to_string();
+        if seen.get(key).is_some_and(|s| *s != text) {
+            typed = Some((*key, text));
+            break;
+        }
+    }
+    let typed_key = typed.as_ref().map(|(k, _)| *k);
+    match typed {
+        Some(("name", text)) => {
+            with(|e| e.seen.insert("name", text.clone()));
+            commit(|d| d.name = (!text.is_empty()).then_some(text));
+        }
+        Some((key, text)) => {
+            with(|e| e.seen.insert(key, text.clone()));
+            if is_hex_color(&text) {
+                let hex = normalize_hex_color(&text);
+                commit(|d| set_value(d, a, key, hex));
+            }
+        }
+        None => {}
+    }
+    let draft = with(|e| e.draft.clone()).unwrap_or(draft);
+    for (key, field) in FIELDS.iter().zip(&c.theme_fields) {
+        let value = value_of(&draft, a, key);
+        if seen.get(key) != Some(&value) && typed_key != Some(*key) {
+            with(|e| e.seen.insert(key, value.clone()));
+            field.update(cx, |f, cx| f.set_text(value, window, cx));
+        }
+    }
+}
+
+/// `ColorField`: the label, a warning when a check blames this colour, the swatch and the hex.
+fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning: Option<&String>, disabled: bool) -> AnyElement {
+    let field = FIELDS.iter().position(|k| *k == key).map(|i| c.theme_fields[i].clone());
+    div()
+        .min_w(px(0.0))
+        .child(
+            div()
+                .mb_1()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(t::TEXT_XS))
+                .font_family(t::FONT_BODY_MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(t::MUTED))
+                .child(div().truncate().child(label.to_string()))
+                .children(warning.map(|_| div().flex_none().child(icons::icon(icons::WARNING_REGULAR, 13.0, t::WARNING_11)))),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .when(disabled, |d| d.opacity(0.6))
+                .child(div().flex_none().size(px(32.0)).rounded(px(t::RADIUS_SM)).border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(value).unwrap_or_else(|| rgb(t::SURFACE))))
+                .child(div().flex_1().min_w(px(0.0)).font_family(t::FONT_MONO).children(field)),
+        )
+        .into_any_element()
+}
+
+/// `ScaleStrip`: the twelve steps a family generated.
+fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
+    div()
+        .min_w(px(0.0))
+        .child(div().mb_1().text_size(px(11.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label.to_string()))
+        .child(
+            div()
+                .flex()
+                .gap(px(1.0))
+                .overflow_hidden()
+                .rounded(px(t::RADIUS_SM))
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .children(steps.iter().map(|s| div().h(px(24.0)).flex_1().min_w(px(0.0)).bg(crate::member_card::css_colour(s).unwrap_or_else(|| rgb(t::SURFACE))))),
+        )
+        .into_any_element()
+}
+
+fn group(title: &str, children: Vec<AnyElement>) -> AnyElement {
+    div()
+        .min_w(px(0.0))
+        .child(div().pb_2().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(title.to_uppercase()))
+        .child(div().flex().flex_col().gap_3().children(children))
+        .into_any_element()
+}
+
+fn checkbox_row(id: &'static str, on: bool, label: &'static str, toggle: fn(bool), cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::MUTED))
+        .child(crate::bug_report::checkbox(on))
+        .child(label)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            toggle(!on);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let a = appearance();
+    let light = a == Appearance::Light;
+    let theme = ed::theme_style(draft, a);
+    let warnings = ed::warnings(&ed::contrast_checks(draft, &theme, a));
+    let half = if light { "light" } else { "dark" };
+    let slot = ed::hue_slot(draft, a);
+    let label = |key: &'static str| -> &'static str { ed::NEUTRAL_LABELS.iter().chain(ed::HUE_LABELS.iter()).find(|(k, _)| *k == key).map_or(key, |(_, l)| *l) };
+    let neutral_field = |key: &'static str| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{half}.{key}")), false);
+    let hue_field = |key: &'static str| colour_field(c, key, label(key), &value_of(draft, a, key), warnings.get(&format!("{slot}.{key}")), auto_labels && ed::AUTO_LABEL_KEYS.contains(&key));
+
+    let presets = gryt_core::theme::presets::presets();
+    let active = presets.iter().find(|p| p.theme.hue == draft.hue && p.theme.light_hue == draft.light_hue && p.theme.dark == draft.dark && p.theme.light == draft.light && p.theme.radius == draft.radius);
+    let mut options: Vec<(String, bool, crate::select::Pick)> = presets
+        .iter()
+        .map(|p| {
+            let theme = p.theme.clone();
+            (p.name.clone(), active.is_some_and(|a| a.id == p.id), std::rc::Rc::new(move |_: &mut Client| adopt(theme.clone())) as crate::select::Pick)
+        })
+        .collect();
+    if active.is_none() {
+        options.push(("Custom".into(), true, std::rc::Rc::new(|_: &mut Client| {})));
+    }
+    let current = active.map_or("Custom".to_string(), |p| p.name.clone());
+    let mode = |id: &'static str, label: &'static str, to: &'static str, on: bool, cx: &mut Context<Client>| {
+        ui::toggle(id, label, on, false).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            crate::appearance::set_mode(to);
+            cx.refresh_windows();
+        }))
+    };
+    let top = div()
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap_3()
+        .py_3()
+        .border_t_1()
+        .border_b_1()
+        .border_color(rgb(t::BORDER))
+        .child(div().w(px(208.0)).flex().flex_col().gap_1().child(small_label("Preset")).child(crate::select::select("theme-editor-preset", current, options, cx)))
+        .child(div().w(px(192.0)).flex().flex_col().gap_1().child(small_label("Name")).child(c.theme_fields[0].clone()))
+        .child(ui::button("theme-editor-generate", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::ARROWS_CLOCKWISE_REGULAR, 15.0, t::TEXT)).child(ed::GENERATE).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, _, _, cx| {
+                let mut seed = crate::now_ms() as u64 | 1;
+                let mut random = move || {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    (seed >> 11) as f64 / (1u64 << 53) as f64
+                };
+                adopt(ed::generate_draft(&mut random));
+                cx.refresh_windows();
+            }),
+        ))
+        .child(div().ml_auto().child(ui::toggle_group().child(mode("theme-editor-dark", "Dark", "dark", !light, cx)).child(mode("theme-editor-light", "Light", "light", light, cx))));
+    let mut boxes = Vec::new();
+    if light {
+        boxes.push(checkbox_row("theme-editor-split", draft.light_hue.is_some(), ed::OWN_HUES, |on| commit(|d| d.light_hue = on.then(|| d.hue.clone())), cx));
+    }
+    boxes.push(checkbox_row(
+        "theme-editor-auto",
+        auto_labels,
+        ed::AUTO_LABELS,
+        |on| {
+            with(|e| e.auto_labels = on);
+            if on {
+                commit(|_| {});
+            }
+        },
+        cx,
+    ));
+    let strip = |family: &str| scale_strip(family, ed::scale_from(&theme, family));
+    let mut groups = vec![
+        group("Surfaces", ed::SURFACE_KEYS.iter().map(|k| neutral_field(k)).chain([strip("neutral")]).collect()),
+        group("Text", ed::TEXT_KEYS.iter().map(|k| neutral_field(k)).collect()),
+    ];
+    for (title, keys, strips) in ed::HUE_GROUPS {
+        groups.push(group(title, keys.iter().map(|k| hue_field(k)).chain(strips.iter().map(|f| strip(f))).collect()));
+    }
+    let radius = ed::RADIUS_LABELS
+        .iter()
+        .map(|&(key, label, hint)| {
+            let value = draft.radius.get(key).copied().unwrap_or(0.0);
+            let max = ed::RADIUS_MAX.iter().find(|(k, _)| *k == key).map_or(40.0, |(_, m)| *m) as u32;
+            let id: &'static str = Box::leak(format!("theme-radius-{key}").into_boxed_str());
+            div()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .mb_1()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label))
+                        .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(if value >= ed::PILL { "pill".to_string() } else { format!("{}px", gryt_core::js::number_to_string(value)) })),
+                )
+                .child(crate::display::slider(id, ed::radius_position(key, value) as u32, 0, max, 1, move |_: &mut Client, v| commit(|d| {
+                    d.radius.insert(key.into(), ed::radius_value(key, v as f64));
+                }), cx))
+                .child(div().pt_1().text_size(px(11.0)).text_color(rgb(t::MUTED)).child(hint))
+                .into_any_element()
+        })
+        .collect();
+    groups.push(group("Radius", radius));
+    vec![
+        top.into_any_element(),
+        div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ed::editing_line(a, draft.light_hue.is_some())).into_any_element(),
+        div().flex().flex_col().gap_2().children(boxes).into_any_element(),
+        div().flex().flex_col().gap(px(24.0)).children(groups).into_any_element(),
+    ]
+}
+
+fn small_label(text: &'static str) -> AnyElement {
+    div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(text).into_any_element()
+}
+
+fn copy_link(cx: &mut Context<Client>) {
+    let Some(draft) = with(|e| e.draft.clone()) else { return };
+    let query = gryt_core::js::search_string(&gryt_core::theme::document::encode_gryt_theme(&draft, Some(appearance())));
+    let link = if query.is_empty() { gryt_core::theme::library::GENERATOR.to_string() } else { format!("{}?{query}", gryt_core::theme::library::GENERATOR) };
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
+    with(|e| e.copied_until = crate::now_ms() + 1600);
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1650));
+        crate::wake();
+    });
+}
+
+/// `saveTheme(draft.name ?? "Custom theme")`, then closed.
+pub fn save(cx: &mut Context<Client>) {
+    let Some(draft) = with(|e| e.draft.clone()) else { return };
+    let now = crate::now_ms() as u64;
+    let mut saved = crate::theme_library::saved();
+    let name = draft.name.clone().unwrap_or_else(|| ed::CUSTOM_NAME.into());
+    saved.save(gryt_core::theme::saved::new_id(now, (now % 9973) as f64 / 9973.0), &name, &draft, now as f64);
+    close();
+    crate::theme_library::store(&saved);
+    cx.refresh_windows();
+}
+
+pub fn revert() {
+    if let Some(from) = with(|e| e.opened_with.clone()) {
+        adopt(from);
+    }
+}
+
+pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Option<AnyElement> {
+    sync(c, window, cx);
+    let (draft, opened_with, auto_labels, copied, at, dragging) = with(|e| (e.draft.clone(), e.opened_with.clone(), e.auto_labels, crate::now_ms() < e.copied_until, e.at, e.grab.is_some()))?;
+    let view = window.viewport_size();
+    let (vw, vh) = (f32::from(view.width), f32::from(view.height));
+    let clamp = move |(x, y): (f32, f32)| (x.clamp(0.0, (vw - KEEP_VISIBLE).max(0.0)), y.clamp(0.0, (vh - KEEP_VISIBLE).max(0.0)));
+    let (x, y) = clamp(at);
+    let dirty = draft != opened_with;
+    let ghost = |id: &'static str| ui::button(id, ui::Tone::Ghost, ui::Size::Small);
+    let header = div()
+        .id("theme-editor-head")
+        .flex()
+        .items_center()
+        .gap_2()
+        .border_b_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .px_3()
+        .py_2()
+        .cursor(if dragging { gpui::CursorStyle::ClosedHand } else { gpui::CursorStyle::OpenHand })
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+            let (mx, my) = (f32::from(e.position.x), f32::from(e.position.y));
+            with(|ed| ed.grab = Some((mx - x, my - y)));
+            cx.notify();
+        }))
+        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::EDITOR_TITLE.to_uppercase()))
+        .child(
+            div()
+                .ml_auto()
+                .flex()
+                .items_center()
+                .gap_1()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child({
+                    let b = ghost("theme-editor-revert").child(icons::icon(icons::ARROW_COUNTER_CLOCKWISE_REGULAR, 14.0, t::TEXT)).child(ed::REVERT);
+                    if dirty {
+                        b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                            revert();
+                            cx.refresh_windows();
+                        }))
+                    } else {
+                        b.opacity(0.5).cursor_default()
+                    }
+                })
+                .child(ghost("theme-editor-link").child(icons::icon(icons::LINK_REGULAR, 14.0, t::TEXT)).child(if copied { ed::COPIED } else { ed::LINK }).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    copy_link(cx);
+                    cx.notify();
+                })))
+                .child(ghost("theme-editor-x").child(icons::icon(icons::X_REGULAR, 14.0, t::TEXT)).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    close();
+                    cx.refresh_windows();
+                }))),
+        );
+    let save_button = ui::button("theme-editor-save", ui::Tone::Primary, ui::Size::Small).child(ed::SAVE_NEW);
+    let footer = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .border_t_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .px_3()
+        .py_2()
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(if dirty { ed::NOT_SAVED } else { ed::SAVED }))
+        .child(
+            div()
+                .ml_auto()
+                .flex()
+                .gap_2()
+                .child(ui::button("theme-editor-close", ui::Tone::Neutral, ui::Size::Small).child("Close").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    close();
+                    cx.refresh_windows();
+                })))
+                .child(if dirty { save_button.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| save(cx))) } else { save_button.opacity(0.5).cursor_default() }),
+        );
+    let panel = div()
+        .id("theme-editor")
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(WIDTH))
+        .max_h(px((vh * 0.8).min(736.0)))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_LG))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE))
+        .text_color(rgb(t::TEXT))
+        .shadow_2xl()
+        .occlude()
+        .child(header)
+        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, cx)))
+        .child(footer);
+    // While dragging, the whole window follows the pointer so a fast drag doesn't drop it.
+    let catcher = dragging.then(|| {
+        div()
+            .id("theme-editor-drag")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .cursor(gpui::CursorStyle::ClosedHand)
+            .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+                let (mx, my) = (f32::from(e.position.x), f32::from(e.position.y));
+                with(|ed| {
+                    if let Some((dx, dy)) = ed.grab {
+                        ed.at = clamp((mx - dx, my - dy));
+                    }
+                });
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                if let Some((x, y)) = with(|ed| {
+                    ed.grab = None;
+                    ed.at
+                }) {
+                    crate::local_store::set_item(POSITION_KEY, serde_json::json!({ "x": x, "y": y }).to_string());
+                }
+                cx.notify();
+            }))
+    });
+    Some(div().absolute().inset_0().child(panel).children(catcher).into_any_element())
+}
+
+/// Debug: move it, or set one colour as if typed.
+pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Client>) {
+    let mut words = verb.split_whitespace();
+    match (words.next(), words.next(), words.next()) {
+        (Some("open"), ..) => open(),
+        (Some("close"), ..) => close(),
+        (Some("save"), ..) => save(cx),
+        (Some("revert"), ..) => revert(),
+        (Some("at"), Some(x), Some(y)) => {
+            with(|e| e.at = (x.parse().unwrap_or(24.0), y.parse().unwrap_or(72.0)));
+        }
+        (Some("set"), Some(key), Some(value)) => {
+            if let Some(i) = FIELDS.iter().position(|k| *k == key) {
+                let value = value.to_string();
+                c.theme_fields[i].update(cx, |f, cx| f.set_text(value, window, cx));
+            }
+        }
+        (Some("preset"), Some(id), _) => {
+            if let Some(p) = gryt_core::theme::presets::preset(id) {
+                adopt(p.theme.clone());
+            }
+        }
+        _ => {}
+    }
+}

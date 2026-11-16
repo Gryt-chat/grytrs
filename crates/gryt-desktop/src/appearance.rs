@@ -12,6 +12,22 @@ use crate::theme::{self as t, rgb};
 use crate::Client;
 
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
+/// The theme editor's draft: what the window shows while the editor is open.
+static DRAFT: std::sync::Mutex<Option<gryt_core::theme::document::GrytTheme>> = std::sync::Mutex::new(None);
+
+pub fn set_draft(draft: Option<gryt_core::theme::document::GrytTheme>) {
+    *DRAFT.lock().expect("theme draft") = draft;
+    refresh();
+}
+
+fn shown_theme() -> gryt_core::theme::document::GrytTheme {
+    if let Some(d) = DRAFT.lock().expect("theme draft").clone() {
+        return d;
+    }
+    let get = |k: &str| crate::local_store::get_item(k);
+    let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
+    saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone())
+}
 static DARK: AtomicBool = AtomicBool::new(true);
 
 pub static GOOGLE_FONTS: AtomicBool = AtomicBool::new(false);
@@ -41,19 +57,15 @@ pub fn follow(system: WindowAppearance) {
 
 /// The theme in use, as variables in either appearance.
 pub fn vars(light: bool) -> std::collections::BTreeMap<String, String> {
-    let get = |k: &str| crate::local_store::get_item(k);
-    let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
-    let theme = saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
+    let theme = shown_theme();
     create_gryt_theme(&theme_to_options(&theme, if light { Appearance::Light } else { Appearance::Dark }))
 }
 
 /// The stored mode and theme, turned into the colours every `rgb` call draws with.
 pub fn refresh() {
-    let get = |k: &str| crate::local_store::get_item(k);
     let settings = crate::local_store::theme_with(SYSTEM_DARK.load(Ordering::Relaxed));
     let dark = settings.resolved_appearance() == "dark";
-    let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
-    let theme = saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
+    let theme = shown_theme();
     t::apply(&create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light })));
     DARK.store(dark, Ordering::Relaxed);
 }
@@ -109,7 +121,26 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
                 .child(div().flex().flex_col().gap_2().children(radios)),
         )
-        .child(crate::user_settings::group(THEME_GROUP.0, THEME_GROUP.1).child(crate::theme_library::library(cx)))
+        .child(
+            crate::user_settings::group(THEME_GROUP.0, THEME_GROUP.1).child(crate::theme_library::library(cx)).child(
+                div()
+                    .pt_2()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(
+                        crate::ui::button("theme-open-editor", crate::ui::Tone::Neutral, crate::ui::Size::Small)
+                            .child(crate::icons::icon(crate::icons::PENCIL_SIMPLE_REGULAR, 15.0, t::TEXT))
+                            .child(gryt_core::theme::editor::OPEN_EDITOR)
+                            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                                crate::theme_editor::open();
+                                cx.refresh_windows();
+                            })),
+                    )
+                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(gryt_core::theme::editor::OPEN_EDITOR_TEXT)),
+            ),
+        )
         .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
             div()
                 .id("theme-google-fonts")
