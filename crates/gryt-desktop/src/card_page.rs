@@ -37,6 +37,8 @@ pub struct Edit {
     pub crop: Option<Cropping>,
     /// The banner is on its way up; Save, Change and Remove wait for it.
     pub busy: bool,
+    /// `With a game` unticked; the preview shows one by default.
+    pub no_game: bool,
 }
 
 #[derive(Clone)]
@@ -701,6 +703,34 @@ fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) ->
         .into_any_element()
 }
 
+/// The figure's caption: `With a game`, or `Show your game` while you're playing one.
+fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    let playing = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_end()
+        .gap_3()
+        .child(
+            div()
+                .id("card-with-game")
+                .flex()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::TEXT))
+                .child(crate::bug_report::checkbox(!c.card_edit.no_game))
+                .child(if playing { ce::SHOW_YOUR_GAME } else { ce::WITH_A_GAME })
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.card_edit.no_game = !this.card_edit.no_game;
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
 fn used_before(cx: &mut Context<Client>) -> Option<AnyElement> {
     let presets = crate::card_presets::list();
     if presets.is_empty() {
@@ -737,6 +767,8 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     }
     row.tag = None;
     row.fingerprint = None;
+    static STARTED: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    row.game = if c.card_edit.no_game { None } else { row.game.or_else(|| Some(ce::sample_game(*STARTED.get_or_init(crate::now_ms)))) };
     crate::member_card::draw(&view, &row, 1.0, None, cx)
 }
 
@@ -1339,6 +1371,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .border_l_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
+        .child(with_a_game(c, cx))
         .child(div().p_4().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::BG)).children(preview(c, cx)))
         .children(used_before(cx));
     Some(
