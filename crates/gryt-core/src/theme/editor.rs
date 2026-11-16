@@ -68,6 +68,37 @@ pub const UNTITLED: &str = "Untitled theme";
 pub const OWN_HUES: &str = "Light has its own hues";
 pub const AUTO_LABELS: &str = "Pick label colours automatically";
 pub const OPEN_EDITOR: &str = "Open editor";
+pub const SPEED: &str = "Speed";
+pub const SPEED_OFF: &str = "Nothing animates. A real choice, not a broken one \u{2014} some people find movement unpleasant.";
+pub const SPEED_ON: &str = "One multiplier over every tier, so a drawer stays slower than a button.";
+pub const CURVE: &str = "Curve";
+pub const CURVES: [(&str, &str); 4] = [
+    ("spring", "Spring \u{2014} overshoots and settles"),
+    ("smooth", "Smooth \u{2014} settles without passing"),
+    ("linear", "Linear \u{2014} no easing at all"),
+    ("custom", "Draw one\u{2026}"),
+];
+pub const CURVE_NOTE: &str = "The faint line is the shipped spring, to compare against. Anything drawn above the box overshoots \u{2014} fine on a button, and it throws a drawer outside its own edge, because one curve now does both jobs.";
+pub const MOTION_PREVIEW: &str = "Preview";
+/// Somewhere to start dragging from: roughly ease-out with no overshoot.
+pub const CUSTOM_START: [f64; 4] = [0.22, 1.0, 0.36, 1.0];
+
+/// The Speed readout: `off`, or the multiplier and what the spring tier lasts at it.
+pub fn speed_value(scale: f64) -> String {
+    if scale == 0.0 { "off".into() } else { format!("{scale:.2}\u{d7} \u{b7} {}ms", (500.0 * scale).round()) }
+}
+
+/// `cubic-bezier(…)` as the editor prints it under the graph.
+pub fn bezier_text(b: [f64; 4]) -> String {
+    format!("cubic-bezier({})", b.iter().map(|v| crate::js::number_to_string(*v)).collect::<Vec<_>>().join(", "))
+}
+
+/// A dragged handle, clamped as `CurveEditor` does: x to 0..1, both to three places.
+pub fn drag_handle(b: [f64; 4], handle: usize, x: f64, y: f64) -> [f64; 4] {
+    let x = ((x * 1000.0).round() / 1000.0).clamp(0.0, 1.0);
+    let y = (y * 1000.0).round() / 1000.0;
+    if handle == 0 { [x, y, b[2], b[3]] } else { [b[0], b[1], x, y] }
+}
 pub const CONTRAST: &str = "Contrast";
 pub const FIX_TEXT: &str = "Fix the text colours";
 pub const LOAD_TITLE: &str = "Load one back";
@@ -424,5 +455,9 @@ mod tests {
         assert_eq!(family_stack("mono", "Fira Code").as_deref(), Some("\"Fira Code\", ui-monospace, Menlo, Consolas, monospace"));
         assert_eq!(family_stack("body", "  "), None);
         assert_eq!(family_stack("body", "x; color: red"), None);
+        assert_eq!(speed_value(0.0), "off");
+        assert_eq!(speed_value(1.25), "1.25\u{d7} \u{b7} 625ms");
+        assert_eq!(bezier_text([0.22, 1.0, 0.36, 1.0]), "cubic-bezier(0.22, 1, 0.36, 1)");
+        assert_eq!(drag_handle([0.1, 0.2, 0.3, 0.4], 1, 1.4, -0.12345), [0.1, 0.2, 1.0, -0.123]);
     }
 }

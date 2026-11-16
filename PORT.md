@@ -2270,8 +2270,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Fix the text colours runs `repair_draft`. Load one back reads JSON or
       a link and switches to the appearance it was made in. Checked: text
       at #444444 failed 2 of 13, and the fix brought all 13 back. The Nord
-      link loaded. Comic Sans MS typed into Body drew the sample in it. Not
-      done: Motion. There's no colour picker, since GPUI has
+      link loaded. Comic Sans MS typed into Body drew the sample in it.
+      Motion is in now, which finishes the editor's fields. Speed is the
+      multiplier with its readout, and Curve is Spring, Smooth, Linear or
+      Draw one. The graph draws the named curves' samples. A bezier gets
+      two handles to drag over the faint shipped spring, with the
+      `cubic-bezier` line under it. A square slides on the draft's own
+      curve, there and back at the scaled `springSoft`. Checked: the spring
+      drew in its box, and a drawn curve's handle moved to 0.6, 1.3 and
+      redrew above it. The port's own animations don't follow a theme's
+      motion yet. There's no colour picker, since GPUI has
       none, and the warning has no tooltip yet. Fonts and radii don't
       change with a theme yet either.
       The two sizes, the message style and its side are stored between
