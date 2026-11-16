@@ -233,7 +233,58 @@ fn row(
                 // is not outranked, whatever permissions are held.
                 .children(can_act.then(|| {
                     let _ = is_owner;
-                    div()
+                    let open = view.roles_menu.as_deref() == Some(m.id.as_str());
+                    let toggle_id = m.id.clone();
+                    let item = |ix: usize, icon: &'static str, label: &'static str, danger: bool, ban: bool| {
+                        let colour = if danger { t::DANGER } else { t::TEXT };
+                        let (id, name) = (m.id.clone(), m.name.clone());
+                        div()
+                            .id((gpui::SharedString::from(format!("roles-menu-item-{}", m.id)), ix))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(t::RADIUS_MD))
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgb(colour))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                            .child(icons::icon(icon, 16.0, colour))
+                            .child(label)
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                use crate::server_confirm::Pending;
+                                this.shared.lock().expect("ui state").roles_menu = None;
+                                let (id, name) = (id.clone(), name.clone());
+                                let pending = if ban {
+                                    Pending::Ban { id, name, duration: gryt_core::server_confirm::DEFAULT_DURATION, delete_content: true, choosing: false, roles: true }
+                                } else {
+                                    Pending::Kick { id, name, roles: true }
+                                };
+                                this.open_server_confirm(pending, window, cx);
+                                cx.notify();
+                            }))
+                    };
+                    let kick = may_kick.then(|| item(0, icons::BOOT_FILL, "Kick from server", false, false));
+                    let ban = may_ban.then(|| item(1, icons::PROHIBIT_FILL, "Ban from server", true, true));
+                    let menu = open.then(|| {
+                        div()
+                            .absolute()
+                            .top(px(32.0))
+                            .right_0()
+                            .flex()
+                            .flex_col()
+                            .min_w(px(180.0))
+                            .p_2()
+                            .rounded(px(t::RADIUS_POPUP))
+                            .bg(rgb(t::SURFACE))
+                            .border_1()
+                            .border_color(rgb(t::BORDER))
+                            .shadow_lg()
+                            .children(kick)
+                            .children(ban)
+                    });
+                    div().relative().child(div()
                         .id(gpui::SharedString::from(format!("roles-menu-{}", m.id)))
                         .flex()
                         .items_center()
@@ -245,13 +296,13 @@ fn row(
                         .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 16.0, t::MUTED))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                // Kick and Ban live behind a `Menu` and a
-                                // confirm there; neither has a row here.
-                                this.say_not_ported("Kick and ban");
+                            cx.listener(move |this, _, _, cx| {
+                                let mut st = this.shared.lock().expect("ui state");
+                                st.roles_menu = if st.roles_menu.as_deref() == Some(toggle_id.as_str()) { None } else { Some(toggle_id.clone()) };
+                                drop(st);
                                 cx.notify();
                             }),
-                        )
+                        )).children(menu)
                 })),
         )
         .into_any_element()
