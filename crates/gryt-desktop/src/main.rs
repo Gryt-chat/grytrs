@@ -1616,6 +1616,20 @@ impl Client {
                             });
                         }
                         "rolesmenu" => self.shared.lock().expect("ui state").roles_menu = Some(arg.into()).filter(|a: &String| !a.is_empty()),
+                        "move" => {
+                            let (id, dir) = arg.split_once(' ').unwrap_or((arg, "down"));
+                            self.move_sidebar_item(id, dir == "up");
+                        }
+                        "deleteitem" => {
+                            let channel = {
+                                let st = self.shared.lock().expect("ui state");
+                                st.sidebar.iter().find(|i| i.id == arg).and_then(|i| i.channel_id.clone()).map(|c| {
+                                    let name = st.channels.iter().find(|ch| ch.id == c).map(|ch| ch.name.clone()).unwrap_or_default();
+                                    (c, name)
+                                })
+                            };
+                            self.open_server_confirm(Pending::DeleteItem { item_id: arg.into(), channel }, window, cx);
+                        }
                         "choosing" => self.edit_ban(|_, choosing, _| *choosing = !*choosing),
                         "delete" => self.edit_ban(|_, _, delete| *delete = !*delete),
                         "yes" => self.confirm_server_action(cx),
@@ -5169,11 +5183,42 @@ impl Client {
         let focus = match pending {
             server_confirm::Pending::Kick { .. } => Some(self.kick_reason.read(cx).focus_handle.clone()),
             server_confirm::Pending::Ban { .. } => Some(self.ban_reason.read(cx).focus_handle.clone()),
-            server_confirm::Pending::Disconnect { .. } => None,
+            server_confirm::Pending::Disconnect { .. } | server_confirm::Pending::DeleteItem { .. } => None,
         };
         self.shared.lock().expect("ui state").server_confirm = Some(pending);
         if let Some(handle) = focus {
             window.focus(&handle, cx);
+        }
+    }
+
+    /// `moveItem`: a swap in the server's order, or, while rows are hidden, a step past them with
+    /// the hidden ones put back where they were. None when there's nothing that way.
+    pub fn sidebar_move(view: &Shared, item_id: &str, up: bool) -> Option<Vec<serde_json::Value>> {
+        use gryt_core::sidebar as sb;
+        let items = &view.sidebar;
+        if let Some((gone, _)) = notify_prefs::hidden_rows(view, items) {
+            let gone: Vec<String> = gone.into_iter().collect();
+            let shown: Vec<sb::Item> = items.iter().filter(|i| !gone.contains(&i.id)).cloned().collect();
+            let order = sb::move_among_drawn(&sb::flatten(&shown, &view.collapsed, false), item_id, up)?;
+            let before: Vec<sb::Item> = sb::flatten(items, &view.collapsed, false).into_iter().map(|r| r.item).collect();
+            let full = sb::restore_hidden_rows(&order, &before, &gone, item_id);
+            let payload = sb::reorder_payload(&full, items, item_id, sb::folder_of(items, item_id).as_deref());
+            return Some(payload.into_iter().map(|e| serde_json::json!({ "itemId": e.item_id, "parentItemId": e.parent_item_id })).collect());
+        }
+        let mut ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+        let at = ids.iter().position(|i| i == item_id)?;
+        let to = if up { at.checked_sub(1)? } else { at + 1 };
+        if to >= ids.len() {
+            return None;
+        }
+        ids.swap(at, to);
+        Some(ids.into_iter().map(serde_json::Value::from).collect())
+    }
+
+    pub fn move_sidebar_item(&self, item_id: &str, up: bool) {
+        let order = Self::sidebar_move(&self.shared.lock().expect("ui state"), item_id, up);
+        if let Some(order) = order {
+            let _ = self.commands.send(Command::SidebarReorder(order));
         }
     }
 
@@ -5188,6 +5233,11 @@ impl Client {
         use server_confirm::Pending;
         let Some(pending) = self.shared.lock().expect("ui state").server_confirm.take() else { return };
         let command = match pending {
+            Pending::DeleteItem { item_id, channel } => {
+                let _ = self.commands.send(Command::SidebarItemDelete { item_id });
+                let Some((channel_id, _)) = channel else { return };
+                Command::ChannelDelete { channel_id }
+            }
             Pending::Disconnect { id, .. } => Command::DisconnectFromVoice { target_server_user_id: id },
             Pending::Kick { id, .. } => Command::Kick { target_server_user_id: id, reason: gryt_core::server_confirm::reason(&self.kick_reason.read(cx).text()) },
             Pending::Ban { id, name, duration, delete_content, .. } => {
