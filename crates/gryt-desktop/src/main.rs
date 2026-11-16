@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod banner;
+mod card_presets;
 mod call_devices;
 mod card_page;
 mod tile_picker;
@@ -1768,6 +1769,11 @@ impl Client {
                     "card pattern" => self.card_edit.pane = card_page::Pane::Pattern,
                     "card close" => self.card_edit.open = false,
                     "card save" => card_page::save(self, cx),
+                    "presets" => {
+                        for (i, p) in card_presets::list().iter().enumerate() {
+                            println!("preset   {i} {} banner {:?}", gryt_core::card_style::for_wire(&p.style).map(|v| v.to_string()).unwrap_or_default(), p.banner);
+                        }
+                    }
                     "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
                     other => match other.split_once(' ') {
                         Some(("tab", to)) => profile::set_tab(self, to.trim()),
@@ -1780,6 +1786,17 @@ impl Client {
                             }
                         }
                         Some(("crop", verb)) => card_page::crop_verb(self, verb),
+                        Some(("preset", n)) => {
+                            let list = card_presets::list();
+                            if let Some(p) = n.trim().parse::<usize>().ok().and_then(|n| list.get(n)) {
+                                card_page::pick_preset(self, &p.id.clone(), window, cx);
+                            }
+                        }
+                        Some(("forget-preset", n)) => {
+                            if let Some(p) = n.trim().parse::<usize>().ok().and_then(|n| card_presets::list().get(n).cloned()) {
+                                card_presets::forget(&p.id);
+                            }
+                        }
                         Some(("card-banner", n)) => card_page::use_banner_swatch(self, n.trim().parse().unwrap_or(0), window, cx),
                         Some(("pronouns", text)) => {
                             let text = if text.trim() == "-" { String::new() } else { text.trim().to_string() };
