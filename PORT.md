@@ -2111,14 +2111,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sends the banner first, and the card only goes if a server took it,
       as `sendBanner` does. From your banner is on the Colour pane.
       Checked on both dev servers: a picture went up, read as four colours,
-      faded into a card coloured whole, and came off again. Not done: the
-      crop dialog, so a still picture goes up as it is. Video banners
-      aren't drawn and can't be picked, since the port plays no video, and
-      the hint line about them is left out for that reason. Also not done:
+      faded into a card coloured whole, and came off again. The crop dialog
+      is in too. A still PNG, JPEG or WebP opens Frame your banner first.
+      Drag moves the picture, and the wheel or the slider zooms it up to 4x.
+      It never leaves a gap in the frame. Use this cuts it to 960 by 492 and
+      sends a PNG, which is what Gryt sends where there's no WebP encoder. A
+      GIF still goes up as it is. If every server refuses the banner now,
+      the card stays unsaved and the banner stays picked, as in Gryt.
+      Checked on both dev servers with a grid picture zoomed to 2.5x and
+      dragged into its corner, and with a 10 MB GIF that both refused. Not
+      done: pinch to zoom. Video banners aren't drawn and can't be picked,
+      since the port plays no video. The hint line about them is left out
+      for that reason. Also not done:
       the icon and emoji choosers, presets, the Light and Dark preview
       switch, and With a game.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
-      `settingsComponents`, `accountSettings`, `BannerCropDialog`,
+      `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
       24 with an 18px thumb. `ToggleSetting` is `user_settings::toggle`.

@@ -160,6 +160,15 @@ pub const UPLOAD_BANNER: &str = "Upload a banner";
 pub const CHANGE_BANNER: &str = "Change banner";
 pub const REMOVE_BANNER: &str = "Remove banner";
 
+/// `BannerCropDialog`.
+pub const CROP_TITLE: &str = "Frame your banner";
+pub const CROP_TEXT: &str = "Drag to move it, scroll or pinch to zoom. The box is exactly what your card shows.";
+pub const ZOOM: &str = "Zoom";
+pub const CANCEL: &str = "Cancel";
+pub const USE_THIS: &str = "Use this";
+pub const CANT_OPEN: &str = "Couldn't open that picture";
+pub const CANT_CROP: &str = "Couldn't crop the banner";
+
 /// The Banner group's line: every server you're on, or only the ones that let you upload.
 pub fn banner_text(hosts: usize, connected: usize) -> String {
     if hosts == connected {
