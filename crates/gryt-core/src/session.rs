@@ -584,6 +584,10 @@ pub enum Command {
     DisconnectFromVoice { target_server_user_id: String },
     /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
+    /// `handleServerDeafenUser`.
+    ServerDeafen { target_server_user_id: String, deafened: bool },
+    /// `handleBanUser`. `None` minutes is permanent, sent as null.
+    Ban { target_server_user_id: String, reason: Option<String>, expires_in_minutes: Option<i64>, delete_content: bool, revoke_invite: bool },
     /// The client is done with this server, so the connection ends.
     Close,
     /// `profile:update` with a new name for this server.
@@ -979,6 +983,21 @@ impl Session {
                     payload["reason"] = json!(reason);
                 }
                 self.emit("server:kick", payload)
+            }
+            Command::ServerDeafen { target_server_user_id, deafened } => {
+                self.emit("server:deafen", json!({ "targetServerUserId": target_server_user_id, "deafened": deafened }))
+            }
+            Command::Ban { target_server_user_id, reason, expires_in_minutes, delete_content, revoke_invite } => {
+                let mut payload = json!({
+                    "targetServerUserId": target_server_user_id,
+                    "expiresInMinutes": expires_in_minutes,
+                    "deleteContent": delete_content,
+                    "revokeInvite": revoke_invite,
+                });
+                if let Some(reason) = reason.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+                    payload["reason"] = json!(reason);
+                }
+                self.emit("server:ban", payload)
             }
             Command::ResumeHere => {
                 self.signed_out = false;
@@ -2632,6 +2651,19 @@ mod tests {
         assert_ne!(s.state(), State::Verifying);
         let out = s.on_frame(r#"42["server:challenge",{"nonce":"n","serverHost":" Chat.Example.com. "}]"#);
         assert!(sent(&out)[0].starts_with(r#"42["server:verify""#));
+    }
+
+    #[test]
+    fn deafen_and_ban_send_what_use_admin_actions_sends() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::ServerDeafen { target_server_user_id: "u2".into(), deafened: true }) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["server:deafen",{"accessToken":"at","deafened":true,"targetServerUserId":"u2"}]"#);
+        let ban = |reason: &str, minutes| Command::Ban { target_server_user_id: "u2".into(), reason: Some(reason.into()), expires_in_minutes: minutes, delete_content: true, revoke_invite: false };
+        let Some(Action::Send(frame)) = s.apply(ban("  ", None)) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["server:ban",{"accessToken":"at","deleteContent":true,"expiresInMinutes":null,"revokeInvite":false,"targetServerUserId":"u2"}]"#);
+        let Some(Action::Send(frame)) = s.apply(ban(" spam ", Some(60))) else { panic!("a frame") };
+        assert!(frame.contains(r#""reason":"spam""#) && frame.contains(r#""expiresInMinutes":60"#));
     }
 
     #[test]

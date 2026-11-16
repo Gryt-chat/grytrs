@@ -135,6 +135,7 @@ pub mod server_overview;
 pub mod semver;
 pub mod server_pins;
 pub mod server_ring;
+pub mod server_confirm;
 pub mod server_roles;
 pub mod server_settings;
 pub mod service_status;

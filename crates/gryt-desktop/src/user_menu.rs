@@ -2,6 +2,8 @@
 //! the channel menu, `min-w-55` for someone else and `min-w-45` for you.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gryt_core::server_confirm as sc;
+use gryt_core::session::Command;
 use gryt_core::user_menu::{self as um, Item};
 
 use crate::{icons, theme as t, Client, Shared};
@@ -65,6 +67,84 @@ fn row(ix: usize, item: Item, open: &Open, host: &str, cx: &mut Context<Client>)
             }),
         )
         .into_any_element()
+}
+
+fn mod_row(ix: usize, item: sc::Item, open: &Open, cx: &mut Context<Client>) -> AnyElement {
+    let colour = if item.danger() { t::DANGER } else { t::TEXT };
+    let (id, name) = (open.server_user_id.clone(), open.nickname.clone());
+    div()
+        .id(("user-menu-mod", ix))
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .text_size(px(t::TEXT_SM))
+        .text_color(rgb(colour))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .child(item.label())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                use crate::server_confirm::Pending;
+                this.close_row_menu();
+                let (id, name) = (id.clone(), name.clone());
+                match item {
+                    sc::Item::Disconnect => this.open_server_confirm(Pending::Disconnect { id, name }, window, cx),
+                    sc::Item::Kick => this.open_server_confirm(Pending::Kick { id, name, roles: false }, window, cx),
+                    sc::Item::Ban => this.open_server_confirm(
+                        Pending::Ban { id, name, duration: sc::DEFAULT_DURATION, delete_content: true, choosing: false, roles: false },
+                        window,
+                        cx,
+                    ),
+                    sc::Item::Mute { muted } => {
+                        let _ = this.commands.send(Command::ServerMute { target_server_user_id: id, muted: !muted });
+                    }
+                    sc::Item::Deafen { deafened } => {
+                        let _ = this.commands.send(Command::ServerDeafen { target_server_user_id: id, deafened: !deafened });
+                    }
+                }
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// Disconnect from voice in a group of its own, then the moderator's group.
+fn moderation(view: &Shared, open: &Open, is_self: bool, mut popup: gpui::Div, cx: &mut Context<Client>) -> gpui::Div {
+    let roles: Vec<gryt_core::member_facts::RoleSummary> =
+        view.roles.iter().map(|r| gryt_core::member_facts::RoleSummary { id: r.id.clone(), name: r.name.clone(), rank: r.rank }).collect();
+    let theirs = view
+        .member_roles
+        .get(&open.server_user_id)
+        .cloned()
+        .unwrap_or_else(|| if open.role.is_empty() { Vec::new() } else { vec![open.role.clone()] });
+    let client = view.clients.iter().find(|c| c.server_user_id == open.server_user_id);
+    let (disconnect, voice, removal) = sc::items(&sc::Input {
+        is_self,
+        in_voice: client.is_some_and(|c| c.has_joined_channel),
+        server_muted: client.is_some_and(|c| c.is_server_muted),
+        server_deafened: client.is_some_and(|c| c.is_server_deafened),
+        permissions: &view.permissions,
+        roles: &roles,
+        my_role: (!view.role.is_empty()).then_some(view.role.as_str()),
+        their_roles: &theirs,
+    });
+    let rule = || div().my_1().h(px(1.0)).bg(rgb(t::BORDER));
+    if let Some(item) = disconnect {
+        popup = popup.child(rule()).child(mod_row(0, item, open, cx));
+    }
+    if voice.is_empty() && removal.is_empty() {
+        return popup;
+    }
+    popup = popup.child(rule());
+    for (ix, item) in voice.into_iter().enumerate() {
+        popup = popup.child(mod_row(1 + ix, item, open, cx));
+    }
+    popup = popup.child(rule());
+    for (ix, item) in removal.into_iter().enumerate() {
+        popup = popup.child(mod_row(3 + ix, item, open, cx));
+    }
+    popup
 }
 
 pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -157,6 +237,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             );
         }
     }
+    popup = moderation(view, &open, is_self, popup, cx);
     Some(
         div()
             .id("user-menu-backdrop")
