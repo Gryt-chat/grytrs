@@ -2284,7 +2284,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       follow the theme now, read from its `--gryt-radius-*` variables. Gryt
       Rounded's 8px corners reached the channel pill, the avatars and the
       panels. A shape drawn with GPUI's own `rounded_full()` stays round,
-      the composer among them. Fonts don't change with a theme yet.
+      the composer among them. Fonts follow the theme too. A stack that
+      starts with Atkinson keeps the bundled faces. Anything else draws in
+      the first face in the stack this machine has, with CSS's generic
+      names read as Segoe UI, Georgia and Consolas. Checked: Comic Sans MS
+      typed into Body in the editor redrew the whole window in it. Not
+      done: bold inside a message picks its weight by family name, so it
+      draws regular under a theme's own face. Headings don't take the
+      display face yet.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
