@@ -30,6 +30,100 @@ pub struct Edit {
     pub avatar: Vec<String>,
     /// The uploaded picture being read on its own thread, until its swatches come back.
     pub avatar_url: Option<String>,
+    /// A banner picked and not saved: a file with the key its preview is held under, or None
+    /// for removed. Left alone, it's None here too.
+    pub banner: Option<Option<(std::path::PathBuf, String)>>,
+}
+
+/// A server the banner goes to, read off its state before the upload leaves the UI thread.
+struct BannerHost {
+    base: String,
+    token: String,
+    commands: tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>,
+}
+
+fn banner_hosts(c: &Client) -> (Vec<BannerHost>, usize) {
+    let hosts = c
+        .servers
+        .iter()
+        .filter_map(|s| {
+            let st = s.shared.lock().expect("ui state");
+            ce::may_upload_banner(&st.catalogue, st.permissions_known.then_some(st.permissions.as_slice()))
+                .then(|| BannerHost { base: st.http_base(), token: st.token.clone(), commands: s.commands.clone() })
+        })
+        .collect();
+    (hosts, c.servers.len())
+}
+
+/// Upload a banner: the platform picker, then the picture held for the preview until Save.
+pub fn choose_banner(cx: &mut Context<Client>) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else { return };
+        let Some(path) = paths.into_iter().next() else { return };
+        let _ = this.update(cx, |this, cx| {
+            pick_banner(this, path);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
+    let Some(picture) = std::fs::read(&path).ok().filter(|b| crate::avatar_change::mime_of(b).is_some()).and_then(|b| image::load_from_memory(&b).ok()) else {
+        eprintln!("banner   {} isn't a picture", path.display());
+        return;
+    };
+    let key = format!("pending:{}", path.display());
+    crate::banner::put(&key, picture.into_rgba8());
+    c.card_edit.banner = Some(Some((path, key)));
+}
+
+/// `save` with a banner: it goes up first, and the card is only saved if a server took it.
+fn save_with_banner(c: &Client, card: CardProfile, banner: Option<std::path::PathBuf>) {
+    let (hosts, _) = banner_hosts(c);
+    let everyone: Vec<_> = c.servers.iter().map(|s| s.commands.clone()).collect();
+    let shared = c.shared.clone();
+    let payload = ce::payload(&card);
+    std::thread::spawn(move || {
+        let bytes = banner.as_ref().and_then(|p| std::fs::read(p).ok());
+        let mime = bytes.as_deref().and_then(crate::avatar_change::mime_of).unwrap_or("image/png");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let mut errors = Vec::new();
+        for h in &hosts {
+            let url = format!("{}/api/uploads/banner", h.base);
+            let token = (!h.token.is_empty()).then_some(h.token.as_str());
+            let sent = match &bytes {
+                Some(bytes) => {
+                    let boundary = gryt_core::http::boundary();
+                    let form = gryt_core::http::multipart(&[], "file", &format!("banner.{}", mime.trim_start_matches("image/")), mime, bytes, &boundary);
+                    let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+                    rt.block_on(gryt_core::http::send("POST", &url, 64 * 1024, token, Some(&body)))
+                }
+                None => rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, token, None)),
+            };
+            match sent {
+                Ok(r) if (200..300).contains(&r.status) => {}
+                Ok(r) => errors.push(ce::banner_error(r.status, &r.body)),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        println!("banner   {} on {} of {}", if bytes.is_some() { "uploaded" } else { "removed" }, hosts.len() - errors.len(), hosts.len());
+        let (text, tone) = if !hosts.is_empty() && errors.len() == hosts.len() {
+            (ce::banner_failed(bytes.is_some(), &errors[0]), toasts::Tone::Bad)
+        } else {
+            for h in &hosts {
+                let _ = h.commands.send(gryt_core::session::Command::AvatarUpdated);
+            }
+            for commands in &everyone {
+                let _ = commands.send(gryt_core::session::Command::ProfileUpdate(payload.clone()));
+            }
+            if errors.is_empty() { (ce::SAVED.to_string(), toasts::Tone::Good) } else { (ce::saved_but_refused(errors.len()), toasts::Tone::Good) }
+        };
+        let mut st = shared.lock().expect("ui state");
+        toasts::push(&mut st, toasts::line("card", text, tone, crate::now_ms()));
+        crate::wake();
+    });
 }
 
 /// An uploaded avatar is fetched and read on its own thread, keyed by its address.
@@ -150,6 +244,52 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     read_avatar(c, cx);
 }
 
+/// Your banner on the server on screen, read for its colours once it has come.
+fn banner_colours(c: &Client) -> Option<gryt_core::banner_colours::BannerColours> {
+    let st = c.shared.lock().expect("ui state");
+    let (id, video) = my_row(&st)?.banner?;
+    if video {
+        return None;
+    }
+    let picture = crate::banner::picture(&id, || st.file_url(&id, false).map(|u| (u, st.token.clone())))?;
+    static READ: std::sync::Mutex<Option<(String, gryt_core::banner_colours::BannerColours)>> = std::sync::Mutex::new(None);
+    let mut read = READ.lock().expect("banner read");
+    if let Some((_, colours)) = read.as_ref().filter(|(key, _)| *key == id) {
+        return Some(colours.clone());
+    }
+    let colours = crate::banner::colours(&picture);
+    *read = Some((id, colours.clone()));
+    Some(colours)
+}
+
+pub fn use_banner_swatch(c: &mut Client, n: usize, window: &mut Window, cx: &mut Context<Client>) {
+    let Some((hex, fade)) = banner_colours(c).map(|r| ce::banner_swatches(&r)).and_then(|s| s.into_iter().nth(n)) else { return };
+    use_colour(c, &hex, window, cx);
+    c.card_edit.draft.card_style.fade = fade;
+}
+
+fn colour_chip(id: String, hex: &str, label: String) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(gpui::SharedString::from(id))
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .py(px(4.0))
+        .pl(px(4.0))
+        .pr(px(10.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
+        .cursor_pointer()
+        .text_size(px(12.5))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(div().size(px(18.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(hex).unwrap_or_else(|| rgb(t::SURFACE))))
+        .child(label)
+}
+
 /// A swatch from a picture, picked.
 pub fn use_colour(c: &mut Client, hex: &str, window: &mut Window, cx: &mut Context<Client>) {
     let mut now = draft_now(c, cx);
@@ -160,6 +300,12 @@ pub fn use_colour(c: &mut Client, hex: &str, window: &mut Window, cx: &mut Conte
 
 pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     let card = draft_now(c, cx);
+    if let Some(banner) = c.card_edit.banner.take() {
+        save_with_banner(c, card.clone(), banner.map(|(path, _)| path));
+        c.card_edit.saved = card.clone();
+        c.card_edit.draft = card;
+        return;
+    }
     let payload = ce::payload(&card);
     for s in &c.servers {
         let _ = s.commands.send(gryt_core::session::Command::ProfileUpdate(payload.clone()));
@@ -212,6 +358,9 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let view = shared.lock().expect("ui state");
     let mut row = my_row(&view)?;
     row.profile = card;
+    if let Some(pending) = &c.card_edit.banner {
+        row.banner = pending.as_ref().map(|(_, key)| (key.clone(), false));
+    }
     row.tag = None;
     row.fingerprint = None;
     crate::member_card::draw(&view, &row, 1.0, None, cx)
@@ -298,25 +447,7 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     let from_avatar = (!swatches.is_empty()).then(|| {
         let chips = swatches.iter().map(|hex| {
             let h = hex.clone();
-            div()
-                .id(gpui::SharedString::from(format!("card-avatar-{hex}")))
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .py(px(4.0))
-                .pl(px(4.0))
-                .pr(px(10.0))
-                .rounded(px(t::RADIUS_CONTROL))
-                .border_1()
-                .border_color(rgb(t::BORDER))
-                .bg(rgb(t::SURFACE_RAISED))
-                .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .font_family(t::FONT_BODY_BOLD)
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(div().size(px(18.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(hex).unwrap_or_else(|| rgb(t::SURFACE))))
-                .child(hex.clone())
+            colour_chip(format!("card-avatar-{hex}"), hex, hex.clone())
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                     use_colour(this, &h, window, cx);
                     cx.notify();
@@ -351,7 +482,18 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     let heights = choices(&ce::HEIGHTS, height_on, |s, v| s.banner_short = v == "short");
     let label = |list: &[(&str, &'static str)], on: &str| list.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l).to_string();
     let edge = style.edge.unwrap_or(EDGE.2);
+    let from_banner = banner_colours(c).map(|read| {
+        let chips = ce::banner_swatches(&read).into_iter().enumerate().map(|(i, (hex, _))| {
+            let label = if i == 0 { ce::BOTTOM_EDGE.to_string() } else { hex.clone() };
+            colour_chip(format!("card-banner-{i}"), &hex, label).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                use_banner_swatch(this, i, window, cx);
+                cx.notify();
+            }))
+        });
+        group(ce::FROM_BANNER.0, ce::FROM_BANNER.1).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
+    });
     let mut out = vec![colour.into_any_element()];
+    out.extend(from_banner);
     out.extend(from_avatar);
     out.extend([
         group(ce::FILLS.0, ce::FILLS.1).child(select("card-fills", label(&ce::FILL_CHOICES, fills_on), fills, cx)).into_any_element(),
@@ -536,6 +678,16 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
         let label = ce::COVERS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
         out.push(group(ce::PATTERN_COVERS.0, ce::PATTERN_COVERS.1).child(select("card-covers", label, options, cx)).into_any_element());
     }
+    let has_banner = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some());
+    if has_banner && style.pattern != "none" {
+        let on = if style.p_layer_front { "front" } else { "behind" };
+        let options = ce::SITS.iter().map(|(v, l)| {
+            let v = *v;
+            (l.to_string(), v == on, pick(move |c: &mut Client| c.card_edit.draft.card_style.p_layer_front = v == "front"))
+        }).collect();
+        let label = ce::SITS.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l);
+        out.push(group(ce::PATTERN_SITS.0, ce::PATTERN_SITS.1).child(select("card-sits", label, options, cx)).into_any_element());
+    }
     if ce::is_tunable(&style.pattern) {
         let strength = (p.drawn_alpha * 100.0).round() as i64;
         let limited = style.p_opacity.is_some_and(|o| strength < o);
@@ -616,12 +768,38 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
     out
 }
 
-fn about_pane(c: &Client) -> Vec<AnyElement> {
-    vec![
+fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    let mut out = vec![
         crate::user_settings::group(ce::PRONOUNS.0, ce::PRONOUNS.1).child(field(&c.card_pronouns)).into_any_element(),
         crate::user_settings::group("Bio", ce::bio_text()).child(field(&c.card_bio)).into_any_element(),
         crate::user_settings::group(ce::STATUS.0, ce::STATUS.1).child(field(&c.card_status)).into_any_element(),
-    ]
+    ];
+    let (hosts, connected) = banner_hosts(c);
+    if !hosts.is_empty() {
+        let has = match &c.card_edit.banner {
+            Some(pending) => pending.is_some(),
+            None => my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
+        };
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(ui::button("card-banner-pick", ui::Tone::Primary, ui::Size::Small).child(if has { ce::CHANGE_BANNER } else { ce::UPLOAD_BANNER }).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| choose_banner(cx)),
+            ))
+            .when(has, |d| {
+                d.child(ui::button("card-banner-remove", ui::Tone::Neutral, ui::Size::Small).child(ce::REMOVE_BANNER).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.card_edit.banner = Some(None);
+                        cx.notify();
+                    }),
+                ))
+            });
+        out.push(crate::user_settings::group(ce::BANNER, ce::banner_text(hosts.len(), connected)).child(buttons).into_any_element());
+    }
+    out
 }
 
 /// The settings page: the card, and the way into the editor.
@@ -742,7 +920,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
     let content = match pane {
         Pane::Colour => colour_pane(c, &card, cx),
         Pane::Pattern => pattern_pane(c, &card, cx),
-        Pane::About => about_pane(c),
+        Pane::About => about_pane(c, cx),
     };
     let editor = div()
         .flex()

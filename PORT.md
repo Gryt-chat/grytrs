@@ -2101,11 +2101,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       picture is fetched and decoded on its own thread. Both are then read
       by `banner_colours.rs`. A swatch makes the card solid in that colour
       across the whole card. Checked on server A with Sivert's owl and with
-      an uploaded picture, which was removed again. Not done: the icon and
-      emoji choosers, Pattern sits, From your banner, the banner upload and
-      its crop, presets, the Light and Dark preview switch, and With a
-      game. The port doesn't read `bannerFileId` yet, so From your banner
-      waits for the banner.
+      an uploaded picture, which was removed again. Banners are in now. The
+      member list's `bannerFileId` is read, and the picture is fetched once
+      and cut to the banner's size. GPUI has no masks, so the card's fade
+      goes into the picture's own alpha. A pattern only shows over the
+      picture when Pattern sits puts it in front, as in Gryt. About you has
+      the Banner group, with Upload a banner, Change banner and Remove
+      banner, on the servers where you hold `upload_banner_image`. Save
+      sends the banner first, and the card only goes if a server took it,
+      as `sendBanner` does. From your banner is on the Colour pane.
+      Checked on both dev servers: a picture went up, read as four colours,
+      faded into a card coloured whole, and came off again. Not done: the
+      crop dialog, so a still picture goes up as it is. Video banners
+      aren't drawn and can't be picked, since the port plays no video, and
+      the hint line about them is left out for that reason. Also not done:
+      the icon and emoji choosers, presets, the Light and Dark preview
+      switch, and With a game.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
