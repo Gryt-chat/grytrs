@@ -1031,6 +1031,8 @@ struct Paint {
     seed: u32,
     name: String,
     worn: Option<String>,
+    /// Where a `server:<name>` emoji is looked up: the server on screen.
+    base: String,
 }
 
 fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Paint> {
@@ -1042,7 +1044,8 @@ fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Pain
     plain.pattern = "none".into();
     plain.p_fade = "none";
     let card = card_vars(&plain, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile: None, mark: None });
-    let (tile, mark) = gryt_core::card_marks::pattern_assets(style, &row.name, row.worn.as_deref());
+    let base = view.http_base();
+    let (tile, mark) = gryt_core::card_marks::pattern_assets_with(style, &row.name, row.worn.as_deref(), &|id| crate::custom_emoji::data_url(&base, id));
     let drawn = card_vars(style, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile, mark: mark.as_ref() });
     let var = |k: &str| card.vars.get(k).cloned();
     Some(Paint {
@@ -1056,6 +1059,7 @@ fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Pain
         seed,
         name: row.name,
         worn: row.worn,
+        base,
     })
 }
 
@@ -1069,7 +1073,7 @@ fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card
     let scatter = kind == ce::PatternKind::Scatter;
     let mut s = style.clone();
     s.pattern = id.into();
-    let (tile, mark) = gryt_core::card_marks::pattern_assets(&s, &p.name, p.worn.as_deref());
+    let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&s, &p.name, p.worn.as_deref(), &|id| crate::custom_emoji::data_url(&p.base, id));
     let draw = cp::Draw { ink: p.ink.clone(), alpha: p.alpha.max(0.35), scale: if scatter { 0.45 } else { 0.8 }, rotate: 0.0, fade: "none", seed: p.seed, stroke: None, tile, mark: mark.as_ref() };
     let layers = cp::pattern_layers(id, &draw, &p.owl, &p.ink, &p.surface);
     let r = px(t::RADIUS_SM);

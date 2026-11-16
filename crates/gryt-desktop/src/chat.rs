@@ -953,7 +953,11 @@ fn emoji_cell(
             cx.listener(move |this, _, window, cx| {
                 if on == CARD_EMOJI {
                     this.card_edit.draft = crate::card_page::draft_now(this, cx);
-                    this.card_edit.draft.card_style.p_emoji = Some(format!("unicode:{src}"));
+                    let id = match src.strip_prefix(':').and_then(|s| s.strip_suffix(':')) {
+                        Some(name) => format!("server:{name}"),
+                        None => format!("unicode:{src}"),
+                    };
+                    this.card_edit.draft.card_style.p_emoji = Some(id);
                 } else {
                     this.react(&on, &src);
                 }
@@ -1009,7 +1013,7 @@ fn picker(
 ) -> AnyElement {
     let id = message_id.to_string();
     let card = message_id == CARD_EMOJI;
-    let customs = if card { Default::default() } else { crate::custom_emoji::cache().get(&view.http_base()) };
+    let customs = crate::custom_emoji::cache().get(&view.http_base());
     // `filterEmojiItems`: with a query the grid is the hits under one heading.
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
