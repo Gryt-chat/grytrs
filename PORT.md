@@ -2630,13 +2630,28 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
       it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
       than the top of the rail.
-- [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
-      Blocked. The pages front two things the port doesn't have. One is
+- [ ] `richPresence`, `presenceHelper`. Blocked. Both sit on top of
       Discord's local IPC connection, which Gryt takes over to hear what
-      games report. The other is a scan of the programs running. Testing
-      the first on this machine would also take the connection from the
-      Discord that's running on it. `howItWorks` is only used by these
-      pages.
+      games report. The game detection runs beside it. Testing the
+      connection on this machine would take it from the Discord that's
+      running here. Gryt's line about the two ways to show what you're
+      playing stays out until then, since only one of the two is in.
+- [x] `watchedPrograms` and `howItWorks`, as `watched_programs.rs` in Core
+      and on the Profile page under What you're playing. It asks first and
+      reads nothing until you allow it. After that it reads the running
+      programs every ten seconds, but only while the list has something on
+      it. A change to the list makes it look again straight away. The list
+      and the consent go in `gryt-global.json`, as Gryt keeps them. The
+      process list comes from a Toolhelp snapshot rather than `tasklist`,
+      so nothing gets spawned. While a listed program runs, servers get its
+      name as your activity line in place of the typed one. Each server
+      also gets the line again on every join now, since it's kept per
+      connection and a reconnect left it blank. `node scripts/gq.mjs
+      "profile watch ..."` drives it. Checked with `PING.EXE` added as
+      Pinging. It showed under the name in the member list within a second
+      and cleared one poll after ping stopped. It came back on its own
+      after a restart, and Stop and forget cleared the list, the consent
+      and the line.
 - [x] `myServersSettings`, as the page Gryt shows on a build with no server
       bundled, which this port is. It has the "My servers" heading and the
       line saying there's nothing to run here and joining somebody else's
