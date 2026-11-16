@@ -24,11 +24,29 @@ pub fn running() -> bool {
     RUNNING.load(Ordering::Relaxed)
 }
 
+fn config_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("gryt-rs").join("gryt-config.json"))
+}
+
+fn config() -> Option<serde_json::Value> {
+    config_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok())
+}
+
 /// `gryt-config.json`'s `closeToTray`, read each time the window closes.
 pub fn close_to_tray() -> bool {
-    let path = std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("gryt-rs").join("gryt-config.json"));
-    let config = path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok());
-    rules::close_to_tray(config.as_ref())
+    rules::close_to_tray(config().as_ref())
+}
+
+/// `set-close-to-tray`: written into `gryt-config.json` beside whatever else is there.
+pub fn set_close_to_tray(on: bool) {
+    let mut all = config().filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+    all["closeToTray"] = serde_json::Value::Bool(on);
+    if let (Some(path), Ok(text)) = (config_path(), serde_json::to_string_pretty(&all)) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, text);
+    }
 }
 
 #[cfg(windows)]
