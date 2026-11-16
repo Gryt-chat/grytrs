@@ -1804,7 +1804,7 @@ impl Client {
                             "open" => self.toggle_picker(chat::CARD_EMOJI, window, cx),
                             e => {
                                 self.card_edit.draft = card_page::draft_now(self, cx);
-                                self.card_edit.draft.card_style.p_emoji = Some(format!("unicode:{e}"));
+                                self.card_edit.draft.card_style.p_emoji = Some(if e.starts_with("server:") { e.to_string() } else { format!("unicode:{e}") });
                             }
                         },
                         Some(("icon-search", q)) => {

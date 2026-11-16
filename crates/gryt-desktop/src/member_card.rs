@@ -135,8 +135,8 @@ pub(crate) fn owl_of(row: &crate::Row) -> String {
     gryt_core::owl::avatar_seed(&row.name).map(|s| gryt_core::owl::colour(&s)).unwrap_or_else(|| FALLBACK_OWL.into())
 }
 
-fn vars_of(row: &crate::Row) -> gryt_core::card_vars::CardVars {
-    let (tile, mark) = gryt_core::card_marks::pattern_assets(&row.profile.card_style, &row.name, row.worn.as_deref());
+fn vars_of(row: &crate::Row, base: &str) -> gryt_core::card_vars::CardVars {
+    let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&row.profile.card_style, &row.name, row.worn.as_deref(), &|id| crate::custom_emoji::data_url(base, id));
     card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile, mark: mark.as_ref() })
 }
 
@@ -193,7 +193,7 @@ fn cover_layer(url: &str, scale: f32) -> AnyElement {
 /// `.member-row-card`'s two layers (GRYT-1726): the card's banner colours, and a
 /// shade darker where the name is. Hidden until the row is pointed at or its card is open.
 pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool) -> Vec<AnyElement> {
-    let vars = vars_of(row);
+    let vars = vars_of(row, "");
     let key = if vars.attrs.contains_key("data-fc") { "--fc-bg" } else { "--base" };
     let owl = owl_of(row);
     let fill = vars.vars.get(key).map(String::as_str).unwrap_or(&owl).to_string();
@@ -375,7 +375,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let mine = row.id == view.me && !preview;
     let style = &row.profile.card_style;
     let owl = owl_of(&row);
-    let vars = vars_of(&row);
+    let vars = vars_of(&row, &view.http_base());
     let var = |k: &str| vars.vars.get(k).map(String::as_str);
     let whole = vars.attrs.contains_key("data-fc");
     let colour_of = |k: &str, or: u32| var(k).and_then(css_colour).unwrap_or_else(|| rgb(or));

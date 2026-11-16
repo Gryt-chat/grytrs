@@ -17,6 +17,45 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 
+enum Picture {
+    Asked,
+    Got(String),
+    Failed,
+}
+
+static PICTURES: Mutex<Option<HashMap<String, Picture>>> = Mutex::new(None);
+
+/// `server:<name>` from the list at `base`, as a PNG data URL once it has been fetched.
+pub fn data_url(base: &str, id: &str) -> Option<String> {
+    let name = id.strip_prefix("server:")?;
+    let url = cache().get(base).into_iter().find(|c| c.name == name)?.url;
+    let mut held = PICTURES.lock().expect("emoji pictures");
+    let held = held.get_or_insert_with(HashMap::new);
+    match held.get(&url) {
+        Some(Picture::Got(data)) => return Some(data.clone()),
+        Some(_) => return None,
+        None => {}
+    }
+    held.insert(url.clone(), Picture::Asked);
+    std::thread::spawn(move || {
+        let got = (|| {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+            let r = rt.block_on(gryt_core::http::get(&url, 4 * 1024 * 1024)).ok()?;
+            let picture = image::load_from_memory(&r.body).ok().filter(|_| (200..300).contains(&r.status))?;
+            let mut png = Vec::new();
+            picture.thumbnail(128, 128).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+            use base64::Engine as _;
+            Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+        })();
+        if got.is_none() {
+            eprintln!("emoji    no picture for {url}");
+        }
+        PICTURES.lock().expect("emoji pictures").get_or_insert_with(HashMap::new).insert(url, got.map_or(Picture::Failed, Picture::Got));
+        crate::wake();
+    });
+    None
+}
+
 /// A server's list is small: a few hundred names at most.
 const CAP: usize = 512 * 1024;
 
