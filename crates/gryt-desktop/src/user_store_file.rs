@@ -17,6 +17,11 @@ pub fn audio() -> gryt_core::voice_effects::Audio {
     us::audio_effects(&us::load_audio(&read()))
 }
 
+/// `voiceBitrateKbps`, as stored or Gryt's default.
+pub fn bitrate_kbps() -> u32 {
+    us::voice_bitrate_kbps(&us::load_audio(&read()))
+}
+
 fn write(store: &UserStore) {
     if let Some(p) = path() {
         if let Some(dir) = p.parent() {
