@@ -16,9 +16,6 @@
 //! separator is `my-1 h-px bg-gryt-border`. The positioner sits 2px off the
 //! pointer rather than Menu's 8, because it anchors to the cursor.
 //!
-//! Move up, Move down and Delete are not here: they need a reorder and a
-//! delete emit this client does not send. The arithmetic for the first two
-//! is already in `sidebar::move_among_drawn`.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Window};
 use gryt_core::notification_prefs as np;
@@ -260,6 +257,25 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             t::TEXT,
             true,
             move |this, window, cx| this.open_new_folder(window, cx),
+            cx,
+        ));
+        items.push(rule());
+        for (id, label, up) in [("row-menu-up", "Move up", true), ("row-menu-down", "Move down", false)] {
+            let moved = open.item_id.clone();
+            let can = Client::sidebar_move(view, &open.item_id, up).is_some();
+            items.push(item(id, label.into(), t::TEXT, can, move |this, _, _| this.move_sidebar_item(&moved, up), cx));
+        }
+        items.push(rule());
+        let pending = crate::server_confirm::Pending::DeleteItem {
+            item_id: open.item_id.clone(),
+            channel: open.channel_id.clone().map(|id| (id, open.name.clone())),
+        };
+        items.push(item(
+            "row-menu-delete",
+            "Delete".into(),
+            t::DANGER,
+            true,
+            move |this, window, cx| this.open_server_confirm(pending.clone(), window, cx),
             cx,
         ));
     }
