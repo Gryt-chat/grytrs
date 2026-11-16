@@ -363,6 +363,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     ui::icon_button("profile-copy-id", ui::Tone::Ghost, ui::Size::XSmall)
                         .flex_none()
+                        .tooltip(ui::tip(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID }))
                         .child(icons::icon(if copied { icons::CHECK_REGULAR } else { icons::COPY_FILL }, 12.0, t::TEXT))
                         .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(ps::EPHEMERAL_DEVICE_ID.into()));

@@ -647,6 +647,7 @@ fn fingerprint(id: String, key_id: &str, cx: &mut Context<Client>) -> gpui::Stat
     let value = key_id.to_string();
     div()
         .id(gpui::SharedString::from(id))
+        .tooltip(ui::tip(us::CLICK_TO_COPY))
         .cursor_pointer()
         .font_family(t::FONT_MONO)
         .text_size(px(t::TEXT_XS))
@@ -727,6 +728,7 @@ fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context
         )
         .child(
             ui::icon_button(gpui::SharedString::from(format!("forget-{i}")), ui::Tone::Danger, ui::Size::XSmall)
+                .tooltip(ui::tip(us::FORGET_SERVER))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::DANGER_11))
                 .on_mouse_down(
                     MouseButton::Left,
