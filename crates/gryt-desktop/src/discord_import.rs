@@ -39,7 +39,7 @@ fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .mt(px(4.0))
         .text_size(px(22.0))
-        .font_family(t::FONT_BODY_EXTRABOLD)
+        .font_family(t::font_body_extrabold())
         .font_weight(gpui::FontWeight::EXTRA_BOLD)
         .child(text.into())
 }
@@ -52,7 +52,7 @@ fn rich(parts: &di::Rich) -> gpui::StyledText {
         let start = s.len();
         s.push_str(piece);
         if *is_bold {
-            bold.push((start..s.len(), t::FONT_BODY_BOLD.into()));
+            bold.push((start..s.len(), t::font_body_bold().into()));
         }
     }
     let weights = bold
@@ -89,7 +89,7 @@ fn steps(list: Vec<di::Rich>) -> gpui::Div {
                         .bg(rgb(t::ACCENT_3))
                         .text_color(rgb(t::ACCENT_11))
                         .text_size(px(13.0))
-                        .font_family(t::FONT_BODY_EXTRABOLD)
+                        .font_family(t::font_body_extrabold())
                         .child(format!("{}", i + 1)),
                 )
                 .child(div().flex_1().min_w_0().child(rich(parts)))
@@ -106,7 +106,7 @@ fn letter(name: &str, size: f32, text_px: f32) -> gpui::Div {
         .rounded(px(size / 2.0))
         .bg(rgb(t::NEUTRAL_5))
         .text_size(px(text_px))
-        .font_family(t::FONT_BODY_EXTRABOLD)
+        .font_family(t::font_body_extrabold())
         .text_color(rgb(t::NEUTRAL_11))
         .child(name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default())
 }
@@ -235,7 +235,7 @@ pub fn dialog(
                 .child(icons::icon(icons::UPLOAD_SIMPLE_REGULAR, 24.0, t::NEUTRAL_11))
                 .child(
                     gpui::StyledText::new(format!("{}{}{}", di::DROP_BOLD, di::DROP_OR, di::DROP_LINK))
-                        .with_font_family_overrides(vec![(0..di::DROP_BOLD.len(), t::FONT_BODY_BOLD.into())])
+                        .with_font_family_overrides(vec![(0..di::DROP_BOLD.len(), t::font_body_bold().into())])
                         .with_highlights(vec![(
                             di::DROP_BOLD.len() + di::DROP_OR.len()
                                 ..di::DROP_BOLD.len() + di::DROP_OR.len() + di::DROP_LINK.len(),
@@ -303,7 +303,7 @@ pub fn dialog(
                                     .child(
                                         div()
                                             .truncate()
-                                            .font_family(t::FONT_BODY_BOLD)
+                                            .font_family(t::font_body_bold())
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .child(dm.name.clone()),
                                     )
@@ -346,7 +346,7 @@ pub fn dialog(
                         .child(div().text_color(rgb(t::NEUTRAL_11)).child(label))
                         .child(
                             div()
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_right()
                                 .when(bad, |d| d.text_color(rgb(t::DANGER_11)))
@@ -436,7 +436,7 @@ fn heading(icon: &'static str, colour: u32, label: impl Into<gpui::SharedString>
         .child(
             div()
                 .flex_1()
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(label.into()),
         )
@@ -465,7 +465,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(t::NEUTRAL_11))
                             .child("From Discord"),
@@ -523,7 +523,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(letter(by, 32.0, 12.0))
                     .child(
                         div()
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(di::asked_title(by)),
                     ),
@@ -617,7 +617,7 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             }))
     };
     let section_title = |s: &'static str| {
-        div().text_size(px(13.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(s)
+        div().text_size(px(13.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(s)
     };
 
     let popup = popup("discord-receipt")

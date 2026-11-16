@@ -73,7 +73,7 @@ pub fn kind_picker(
                     .child(
                         div()
                             .text_size(px(13.5))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(t::NEUTRAL_12))
                             .child(label),
@@ -124,13 +124,13 @@ pub fn field_label(text: &str, optional: bool) -> AnyElement {
         .items_center()
         .gap_1()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::TEXT))
         .child(text.to_string())
         .children(optional.then(|| {
             div()
-                .font_family(t::FONT_BODY)
+                .font_family(t::font_body())
                 .font_weight(gpui::FontWeight::NORMAL)
                 .text_color(rgb(t::NEUTRAL_10))
                 .child("(optional)")
@@ -288,7 +288,7 @@ pub fn dialog(
                 .child(
                     div()
                         .text_size(px(t::TEXT_BASE))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("Create channel"),
                 )

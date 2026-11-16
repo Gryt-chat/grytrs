@@ -124,7 +124,7 @@ fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::D
                 .flex()
                 .justify_between()
                 .items_center()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(title))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(readout)),
         )
         .child(control)

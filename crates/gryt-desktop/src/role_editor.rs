@@ -234,7 +234,7 @@ fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
                     .child(
                         div()
                             .text_size(px(16.0))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .border_b_1()
                             .border_color(rgb(t::BORDER))
@@ -360,7 +360,7 @@ fn check_row(
         .gap_3()
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(
             div()
@@ -417,7 +417,7 @@ fn note(text: &str) -> AnyElement {
 fn bold(text: &str) -> AnyElement {
     div()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text.to_string())
         .into_any_element()

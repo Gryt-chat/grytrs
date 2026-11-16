@@ -91,7 +91,7 @@ pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             .bg(rgb(t::SURFACE_RAISED))
             .text_size(px(t::TEXT_XS))
-            .font_family(t::FONT_BODY_MEDIUM)
+            .font_family(t::font_body_medium())
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(rgb(t::TEXT))
             .child(t::initial(if view.server.is_empty() { &name } else { &view.server }))
@@ -151,7 +151,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(px(t::TEXT_SM))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_color(rgb(t::TEXT))
                             .child(crate::emoji::shortcodes(&title).into_owned()),
@@ -176,7 +176,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t::SUCCESS_11))
                             .child(gryt_core::call_clock::capsule_line(

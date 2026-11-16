@@ -100,7 +100,7 @@ pub fn handover(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(p::HANDOVER_ASK)
                 .child(
                     div()
-                        .font_family(t::FONT_MONO_SEMIBOLD)
+                        .font_family(t::font_mono_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_size(px(24.0))
                         .line_height(px(32.0))
@@ -182,7 +182,7 @@ pub fn this_device(view: &Shared, field: &Entity<crate::composer::Composer>, cx:
             .gap_1()
             .child(
                 div()
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(p::waiting_for(h.holder.as_deref(), h.seen_at.map(short_date).as_deref())),
             )
@@ -191,7 +191,7 @@ pub fn this_device(view: &Shared, field: &Entity<crate::composer::Composer>, cx:
                     before.len()..before.len() + h.code.len(),
                     gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::SEMIBOLD), ..Default::default() },
                 )])
-                .with_font_family_overrides(vec![(before.len()..before.len() + h.code.len(), t::FONT_MONO_SEMIBOLD.into())]),
+                .with_font_family_overrides(vec![(before.len()..before.len() + h.code.len(), t::font_mono_semibold().into())]),
             )
             .children(h.at.map(|at| div().text_color(rgb(t::MUTED)).child(p::takes_over(&short_date(at)))))
     });

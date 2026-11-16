@@ -78,7 +78,7 @@ fn popup(width: f32, title: SharedString) -> gpui::Div {
         .child(
             div()
                 .text_size(px(t::TEXT_LG))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(title),
         )
