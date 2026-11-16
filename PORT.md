@@ -2232,9 +2232,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       each is nudged by one to be its own key. The Theme page has Mode, with
       System following Windows, and Typefaces from Google, stored under
       `googleFontsEnabled`. Checked: Light recoloured the whole window,
-      survived a relaunch, and the title bar's text stayed readable. Not
-      done: the theme library, the editor and imports. Fonts and radii don't
-      change with a theme yet either.
+      survived a relaunch, and the title bar's text stayed readable. The
+      theme library is in too. Gryt's 47 presets sit in their ten
+      collections, with Yours after them once a theme has been imported.
+      The collection holding the theme in use starts open. Each row draws
+      `ThemePreview`, the server view at a fifth of its size in that theme's
+      own colours. Picking one stores `preset:<id>` under
+      `theme.custom.active`, or nothing for Gryt's own. The window takes it
+      at once. The pencil opens the theme in the generator, and an imported
+      one also has Copy link and Delete with Gryt's confirm. Checked:
+      Dracula recoloured the window and Gryt's own put it back. Not done:
+      the editor, Import a theme, and Delete, which needs an import to try
+      on. Fonts and radii don't change with a theme yet either.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under

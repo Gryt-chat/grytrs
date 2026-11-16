@@ -101,6 +101,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
                 .child(div().flex().flex_col().gap_2().children(radios)),
         )
+        .child(crate::user_settings::group(THEME_GROUP.0, THEME_GROUP.1).child(crate::theme_library::library(cx)))
         .child(crate::user_settings::group(GOOGLE_GROUP.0, GOOGLE_GROUP.1).child(
             div()
                 .id("theme-google-fonts")
