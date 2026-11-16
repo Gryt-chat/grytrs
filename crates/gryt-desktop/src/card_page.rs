@@ -256,6 +256,13 @@ pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             }
             cx.notify();
         }))
+        .on_pinch(cx.listener(|this, e: &gpui::PinchEvent, _, cx| {
+            // A pinch is Gryt's two-pointer zoom, about the point between the fingers.
+            let origin = FRAME.lock().expect("crop frame").map(|b| b.origin).unwrap_or_default();
+            let (x, y) = (f32::from(e.position.x - origin.x) as f64, f32::from(e.position.y - origin.y) as f64);
+            zoom_by(this, |z| z * (1.0 + e.delta as f64), x, y);
+            cx.notify();
+        }))
         .on_scroll_wheel(cx.listener(|this, e: &gpui::ScrollEvent, _, cx| {
             // Gryt's `deltaY` points the other way, and a browser gives 100px for a 3-line notch.
             let up = match e.delta {
