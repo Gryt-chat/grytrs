@@ -2036,7 +2036,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for the card page, the only place Gryt shows it. Built and tested, not
       run yet, since the local servers have no image worker to refuse a
       file.
-- [ ] `cardSettings`, `CardPresetTile`. The Core half is in.
+- [x] `cardSettings`, `CardPresetTile`. Blocked in part: video banners, with
+      video. The Core half is in.
       `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it
       reads a member's card style, checks it again, and turns it into the
       codes people share and back. `card_patterns_data.rs` holds the 306
@@ -2116,8 +2117,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       GIF still goes up as it is. If every server refuses the banner now,
       the card stays unsaved and the banner stays picked, as in Gryt.
       Checked on both dev servers with a grid picture zoomed to 2.5x and
-      dragged into its corner, and with a 10 MB GIF that both refused. Not
-      done: pinch to zoom. Video banners aren't drawn and can't be picked,
+      dragged into its corner, and with a 10 MB GIF that both refused. A
+      pinch zooms too, about the point between the fingers, through GPUI's
+      `on_pinch`. Checked with a synthetic pinch of 0.5 from the debug
+      socket: zoom went from 1 to 1.5. Video banners aren't drawn and can't be picked,
       since the port plays no video. The hint line about them is left out
       for that reason. Presets are in. Every Save keeps the card under Used
       before, below the preview, with the banner it had. The newest come
