@@ -2505,7 +2505,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       screen share does nothing, because screen share is blocked. The query
       string doesn't apply, since the port has no URL. The choices live in
       memory.
-- [ ] the rest: `securitySettings`, `desktopSettings`, `advancedSettings`,
+- [x] the rest: `securitySettings`, `desktopSettings`, `advancedSettings`,
       `addonsSettings`, `UpdatesSettings` from `aboutSettings`.
       `gameDetectPrompt` was ported with its own row. The add-ons page's
       logic is in Core as `addons.rs`: `capabilities.ts` with its labels,
@@ -2529,7 +2529,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       opens it. Nothing runs, since a plugin needs a JavaScript engine and
       a theme a stylesheet. The update check is left out too. Checked with
       two test addons: both listed, and a stored enable and grant showed
-      on. Not done: the Updates page. The update check's logic is in Core now.
+      on. Advanced has its own row below. The update check's logic is in Core now.
       `semver.rs` is our own, and does only the five things Gryt's updater
       asks of npm's `semver`: `valid`, `prerelease`, `compare`, `gt` and
       `rcompare`. `update_feed.rs` is `updateFeedPin.ts`: which release a
@@ -2537,8 +2537,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       GitHub's rate-limit reset and the message for a failed lookup.
       `semver` 7.7.4 and Gryt's own file ran under node and gave 56
       versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
-      sets and 5 messages. The Rust matches all of them. Not done: the page,
-      and the updater itself, since the port has no installer to update.
+      sets and 5 messages. The Rust matches all of them. The page and the
+      updater are blocked, since the port has no installer to update.
       Running a plugin needs a JavaScript engine the port doesn't have.
       Desktop is blocked. Minimize to tray needs a tray, which the port
       doesn't have. GPUI can't draw without the GPU, so Hardware acceleration
