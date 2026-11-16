@@ -26,6 +26,69 @@ pub struct Edit {
     pub saved: CardProfile,
     pub pane: Pane,
     pub copied_until: i64,
+    /// `From your avatar`: the swatches, once the picture has been read.
+    pub avatar: Vec<String>,
+    /// The uploaded picture being read on its own thread, until its swatches come back.
+    pub avatar_url: Option<String>,
+}
+
+/// An uploaded avatar is fetched and read on its own thread, keyed by its address.
+static AVATAR_READ: std::sync::Mutex<Option<(String, Vec<String>)>> = std::sync::Mutex::new(None);
+
+fn read_pixels(rgba: &[u8], width: usize, height: usize) -> Vec<String> {
+    ce::avatar_swatches(&gryt_core::banner_colours::analyse_banner(rgba, width, height))
+}
+
+/// `readBannerColours` on the avatar: drawn 64 wide, then read. An owl is drawn here, a picture
+/// is fetched first.
+fn read_avatar(c: &mut Client, cx: &mut Context<Client>) {
+    use gryt_core::owl_avatar::{face, Face};
+    let found = {
+        let st = c.shared.lock().expect("ui state");
+        my_row(&st).map(|row| {
+            let url = row.avatar.as_deref().and_then(|a| st.file_url(a, false));
+            (face(url, &row.name, row.worn.as_deref()), st.token.clone())
+        })
+    };
+    let Some((Some(face), token)) = found else { return };
+    let svg = match face {
+        Face::Designed { seed, worn } => match gryt_core::owl::decode_worn(Some(&worn)) {
+            Some(look) => gryt_core::owl::svg_with(&seed, 64, &look),
+            None => gryt_core::owl::svg(&seed, 64),
+        },
+        Face::Named(seed) => gryt_core::owl::svg(&seed, 64),
+        Face::Uploaded(url) => {
+            c.card_edit.avatar_url = Some(url.clone());
+            if AVATAR_READ.lock().expect("avatar read").as_ref().is_some_and(|(key, _)| *key == url) {
+                return;
+            }
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
+                let body = rt.and_then(|rt| rt.block_on(gryt_core::http::send("GET", &url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token.as_str()), None)).ok());
+                let Some(picture) = body.filter(|r| (200..300).contains(&r.status)).and_then(|r| image::load_from_memory(&r.body).ok()) else { return };
+                let height = ((picture.height() as f64 / picture.width().max(1) as f64) * 64.0).round().max(8.0) as u32;
+                let small = picture.resize_exact(64, height, image::imageops::FilterType::Triangle).to_rgba8();
+                let read = read_pixels(small.as_raw(), 64, height as usize);
+                *AVATAR_READ.lock().expect("avatar read") = Some((url, read));
+                crate::wake();
+            });
+            return;
+        }
+    };
+    let Ok(drawn) = cx.svg_renderer().render_single_frame(svg.as_bytes(), 1.0) else { return };
+    let size = drawn.size(0);
+    let Some(bgra) = drawn.as_bytes(0) else { return };
+    let mut rgba = bgra.to_vec();
+    for p in rgba.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        let a = p[3] as u32;
+        if a > 0 && a < 255 {
+            for v in &mut p[..3] {
+                *v = ((*v as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    c.card_edit.avatar = read_pixels(&rgba, size.width.0 as usize, size.height.0 as usize);
 }
 
 /// The card you have: your own row on the server on screen.
@@ -84,6 +147,15 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     let saved = my_row(&c.shared.lock().expect("ui state")).map(|r| r.profile).unwrap_or_default();
     c.card_edit = Edit { open: true, draft: saved.clone(), saved: saved.clone(), ..Edit::default() };
     fill_fields(c, &saved, window, cx);
+    read_avatar(c, cx);
+}
+
+/// A swatch from a picture, picked.
+pub fn use_colour(c: &mut Client, hex: &str, window: &mut Window, cx: &mut Context<Client>) {
+    let mut now = draft_now(c, cx);
+    now.card_style = ce::in_colour(&now.card_style, hex);
+    c.card_edit.draft = now.clone();
+    fill_fields(c, &now, window, cx);
 }
 
 pub fn save(c: &mut Client, cx: &mut Context<Client>) {
@@ -221,6 +293,37 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
         }
         colour = colour.child(row);
     }
+    let fetched = c.card_edit.avatar_url.as_ref().and_then(|url| AVATAR_READ.lock().expect("avatar read").as_ref().filter(|(key, _)| key == url).map(|(_, read)| read.clone()));
+    let swatches = fetched.unwrap_or_else(|| c.card_edit.avatar.clone());
+    let from_avatar = (!swatches.is_empty()).then(|| {
+        let chips = swatches.iter().map(|hex| {
+            let h = hex.clone();
+            div()
+                .id(gpui::SharedString::from(format!("card-avatar-{hex}")))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .py(px(4.0))
+                .pl(px(4.0))
+                .pr(px(10.0))
+                .rounded(px(t::RADIUS_CONTROL))
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .bg(rgb(t::SURFACE_RAISED))
+                .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(div().size(px(18.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(hex).unwrap_or_else(|| rgb(t::SURFACE))))
+                .child(hex.clone())
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                    use_colour(this, &h, window, cx);
+                    cx.notify();
+                }))
+        });
+        group(ce::FROM_AVATAR.0, ce::FROM_AVATAR.1).child(div().flex().flex_wrap().gap(px(6.0)).children(chips)).into_any_element()
+    });
     let choices = |list: &[(&'static str, &'static str)], on: &str, set: fn(&mut gryt_core::card_style::CardStyle, &str)| -> Vec<(String, bool, Pick)> {
         list.iter()
             .map(|(value, label)| {
@@ -248,8 +351,9 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
     let heights = choices(&ce::HEIGHTS, height_on, |s, v| s.banner_short = v == "short");
     let label = |list: &[(&str, &'static str)], on: &str| list.iter().find(|(v, _)| *v == on).map_or("", |(_, l)| *l).to_string();
     let edge = style.edge.unwrap_or(EDGE.2);
-    vec![
-        colour.into_any_element(),
+    let mut out = vec![colour.into_any_element()];
+    out.extend(from_avatar);
+    out.extend([
         group(ce::FILLS.0, ce::FILLS.1).child(select("card-fills", label(&ce::FILL_CHOICES, fills_on), fills, cx)).into_any_element(),
         group(ce::FADE.0, ce::FADE.1).child(select("card-fade", label(&ce::FADES, fade_on), fades, cx)).into_any_element(),
         group(ce::HEIGHT.0, ce::HEIGHT.1).child(select("card-height", label(&ce::HEIGHTS, height_on), heights, cx)).into_any_element(),
@@ -266,7 +370,8 @@ fn colour_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec<
                     .child(div().w(px(44.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{edge}px"))),
             )
             .into_any_element(),
-    ]
+    ]);
+    out
 }
 
 /// What the swatches and the tuning read: the card's colours with no pattern, and the ink and
