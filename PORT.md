@@ -2294,8 +2294,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       redrew above it. The port draws two animations, the splash runner
       and the spinner, and both have fixed timing in Gryt too, so neither
       follows a theme. The transitions that read `--gryt-dur-*` aren't
-      animated in the port at all. There's no colour picker, since GPUI has
-      none. The warning's tooltip names the check and its ratio. The radii
+      animated in the port at all. The swatch opens a picker now. Gryt's
+      is `<input type="color">`, which in Electron opens Chromium's own: a
+      saturation and value square over a hue strip. The port draws the
+      same two, both draggable, with the maths in `theme/picker.rs`. The
+      hue holds when you drag into grey. Checked: the strip at 0 and the
+      square's top right turned the accent #ff0000 across the window. The
+      swatch was opened from the debug socket, not by a click, and there's
+      no eyedropper. The warning's tooltip names the check and its ratio. The radii
       follow the theme now, read from its `--gryt-radius-*` variables. Gryt
       Rounded's 8px corners reached the channel pill, the avatars and the
       panels. A shape drawn with GPUI's own `rounded_full()` stays round,

@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod library;
 pub mod motion;
 pub mod oklch;
+pub mod picker;
 pub mod presets;
 pub mod saved;
 pub mod settings;
