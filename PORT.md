@@ -366,7 +366,7 @@ here, ahead of everything else, against the TSX.
       a presence in one place
 - [x] `NameTag` — and `nameTags.ts`, the other file that is byte for byte the
       same in client and mobile. On the member rows, the card and the message
-      header. No tooltip, because this client has none yet.
+      header. Its tooltip says what the number means, as Gryt's does.
 - [x] `GameIcon` — the 14px mark on the member list's activity line. The
       placeholder stripe is what shows, because the mirror serves AVIF: see
       `findings/avif-avatars.md`.
@@ -2027,7 +2027,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and not seen, with only two dev servers. Still not done: video
       avatars and the owl designer. Sync sends the
       name only, since the port has no designed owl to send with it. The
-      tooltip on the copy button isn't here, and What you're playing waits
+      copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
       on rich presence, which is blocked. The tab and the activity live in
       memory. `profile:media-refused` is handled as
       `registerServerSocketEvents` does. A refused avatar or banner shows
@@ -2280,7 +2280,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drew in its box, and a drawn curve's handle moved to 0.6, 1.3 and
       redrew above it. The port's own animations don't follow a theme's
       motion yet. There's no colour picker, since GPUI has
-      none, and the warning has no tooltip yet. Fonts and radii don't
+      none. The warning's tooltip names the check and its ratio. Fonts and radii don't
       change with a theme yet either.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
@@ -3185,8 +3185,8 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       trusted, the fingerprint and Forget. A click on a fingerprint copies
       it. Both buttons ask first, with Gryt's wording. Unblocking also
       retires the key it expected, unless another address still expects
-      it. The port has no tooltips, so "Click to copy" and "Forget this
-      server" aren't shown. Checked on the dev servers with the debug
+      it. "Click to copy" and "Forget this server" are tooltips, as in
+      Gryt. Checked on the dev servers with the debug
       socket's `identities`: a blocked 5099 was unblocked, kept the key
       5098 still uses, and joined on Retry. Forgetting 5099 dropped its
       pin, and the next launch pinned it again.
