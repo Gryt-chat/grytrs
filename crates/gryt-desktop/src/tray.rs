@@ -50,7 +50,7 @@ pub fn set_close_to_tray(on: bool) {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use std::ffi::c_void;
 
     pub const WM_NULL: u32 = 0;
