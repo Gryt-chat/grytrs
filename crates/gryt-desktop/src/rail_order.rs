@@ -43,11 +43,11 @@ impl Render for RailGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .size(px(t::AVATAR_SM))
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .overflow_hidden()
             .border_1()
             .border_color(rgb(t::BORDER))
             .opacity(0.85)
-            .child(gpui::img(self.image.clone()).size_full().rounded(px(t::RADIUS_MD)))
+            .child(gpui::img(self.image.clone()).size_full().rounded(px(t::radius_md())))
     }
 }

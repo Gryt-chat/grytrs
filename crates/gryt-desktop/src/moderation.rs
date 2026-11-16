@@ -343,7 +343,7 @@ fn chip(label: &str, border: u32, fill: u32, text: u32) -> AnyElement {
         .flex_none()
         .items_center()
         .gap(px(6.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .border_1()
         .border_color(rgb(border))
         .bg(rgb(fill))

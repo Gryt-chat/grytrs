@@ -110,7 +110,7 @@ fn row(
     .gap_3()
     .px_3()
     .py(px(10.0))
-    .rounded(px(t::RADIUS_LG))
+    .rounded(px(t::radius_lg()))
     // Named rather than dimmed for a screen reader, which has no opacity —
     // there is no screen reader here, so this is the dim half only.
     .when(hidden && !selected, |d| d.opacity(0.55))

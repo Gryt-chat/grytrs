@@ -34,8 +34,8 @@ pub enum Variant {
 pub fn bar(variant: Variant, width: f32, height: Option<f32>) -> AnyElement {
     let height = height.unwrap_or(16.0);
     let radius = match variant {
-        Variant::Text => t::RADIUS_SM,
-        Variant::Rounded => t::RADIUS_LG,
+        Variant::Text => t::radius_sm(),
+        Variant::Rounded => t::radius_lg(),
         Variant::Circular => height / 2.0,
     };
     div()
@@ -63,7 +63,7 @@ pub fn channels() -> AnyElement {
                 .gap_2()
                 .w_full()
                 .p_2()
-                .rounded(px(t::RADIUS_LG))
+                .rounded(px(t::radius_lg()))
                 .bg(rgb_neutral_3())
                 .border_1()
                 .border_color(crate::theme::rgb(t::NEUTRAL_4))
@@ -132,7 +132,7 @@ pub fn server_details() -> AnyElement {
                         .flex_none()
                         .w(px(120.0))
                         .h(px(24.0))
-                        .rounded(px(t::RADIUS_MD))
+                        .rounded(px(t::radius_md()))
                         .bg(rgba(WASH)),
                 )
                 .child(bar(Variant::Text, 80.0, Some(16.0))),
@@ -149,7 +149,7 @@ pub fn voice_view() -> AnyElement {
         .flex_col()
         .size_full()
         .p_3()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .bg(rgb_neutral_3())
         .child(
             div()
@@ -169,7 +169,7 @@ pub fn voice_view() -> AnyElement {
                         .gap_1()
                         .px_12()
                         .py_4()
-                        .rounded(px(t::RADIUS_LG))
+                        .rounded(px(t::radius_lg()))
                         .bg(rgb_neutral_3())
                         .border_1()
                         .border_color(crate::theme::rgb(t::NEUTRAL_4))
@@ -193,7 +193,7 @@ pub fn voice_view() -> AnyElement {
                             div()
                                 .w(px(120.0))
                                 .h(px(40.0))
-                                .rounded(px(t::RADIUS_MD))
+                                .rounded(px(t::radius_md()))
                                 .bg(rgba(WASH)),
                         ),
                 ),

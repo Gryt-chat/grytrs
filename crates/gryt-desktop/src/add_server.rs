@@ -245,7 +245,7 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
 }
 
 fn bar(w: f32, h: f32) -> gpui::Div {
-    div().w(px(w)).h(px(h)).rounded(px(t::RADIUS_SM)).bg(rgba(0xffffff17))
+    div().w(px(w)).h(px(h)).rounded(px(t::radius_sm())).bg(rgba(0xffffff17))
 }
 
 fn chip(icon: Option<&'static str>, text: &'static str, green: bool) -> gpui::Div {
@@ -255,7 +255,7 @@ fn chip(icon: Option<&'static str>, text: &'static str, green: bool) -> gpui::Di
         .flex_none()
         .items_center()
         .gap_1()
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .border_1()
         .border_color(rgb(border))
         .bg(rgb(fill))
@@ -303,7 +303,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
                 .flex()
                 .items_start()
                 .gap_3()
-                .child(gpui::img(picture).size(px(32.0)).flex_none().rounded(px(t::RADIUS_MD)))
+                .child(gpui::img(picture).size(px(32.0)).flex_none().rounded(px(t::radius_md())))
                 .child(
                     div()
                         .flex()
@@ -354,7 +354,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                 .cursor_pointer()
                 .items_center()
                 .gap_3()
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .p_3()
                 .border_1()
                 .border_color(rgb(t::ACCENT_9))
@@ -366,7 +366,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                         .items_center()
                         .justify_center()
                         .size(px(36.0))
-                        .rounded(px(t::RADIUS_MD))
+                        .rounded(px(t::radius_md()))
                         .bg(rgb(t::SURFACE))
                         .child(icons::icon(icons::USERS_THREE_FILL, 18.0, t::ACCENT_11)),
                 )
