@@ -2022,7 +2022,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and Remove cleared both again. With five or more servers the tabs
       become a select, as `SERVERS_BEFORE_DROPDOWN` has it. That one's built
       and not seen, with only two dev servers. Still not done: video
-      avatars and the owl designer. Sync sends the
+      avatars and the owl designer. The designer's Core half is in, as
+      `owl_designer.rs` with `encode_worn` in `owl.rs`: the panes, the
+      wardrobe of 20 looks, which cosmetics are new, Surprise me's roll,
+      the export file names, the share link and the words. Sync sends the
       name only, since the port has no designed owl to send with it. The
       copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
       on rich presence, which is blocked. The tab and the activity live in
