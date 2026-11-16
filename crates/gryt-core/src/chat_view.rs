@@ -2,6 +2,8 @@
 //! the offline line from `serverView`, and which glyph leads the header.
 
 pub const READ_ONLY_LINE: &str = "You can read here, but not post.";
+/// `renderThreadComposer`'s placeholder where the channel takes posts.
+pub const THREAD_PLACEHOLDER: &str = "Reply to thread\u{2026}";
 
 /// `connectionLine(...).long`.
 pub fn connection_line(reconnecting: bool, unreachable: bool, name: &str) -> Option<String> {
