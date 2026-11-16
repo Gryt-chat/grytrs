@@ -249,6 +249,15 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 cx,
             ))
         })
+        // The stored flag says dismissed, so the switch shows its opposite.
+        .child(crate::user_settings::toggle(
+            "mic-silent-warning",
+            gryt_core::mic_silence::SETTING_TITLE,
+            gryt_core::mic_silence::SETTING_TEXT,
+            !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed),
+            |_, on| crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, !on),
+            cx,
+        ))
         .child(rule())
         .child(section("Output"))
         .child(slider_setting(
