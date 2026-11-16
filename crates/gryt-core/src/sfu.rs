@@ -24,6 +24,7 @@ pub mod events {
     pub const ROOM_ERROR: &str = "room_error";
     pub const PEER_JOINED: &str = "peer_joined";
     pub const PEER_LEFT: &str = "peer_left";
+    pub const AUDIO_SENDERS: &str = "audio_senders";
 }
 
 /// `data` is a string holding JSON, which is why it is not `serde_json::Value`.
@@ -235,6 +236,26 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
     Err(Error::Closed)
 }
 
+/// `parseAudioSenders`: the SFU's sender ids to user ids. An id that isn't 1 to 10 digits, or a
+/// user that isn't a string of 1 to 256 characters, is dropped.
+pub fn parse_audio_senders(data: &str) -> std::collections::HashMap<u64, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(data) else {
+        return out;
+    };
+    let Some(senders) = parsed.get("senders").and_then(serde_json::Value::as_object) else {
+        return out;
+    };
+    for (id, user) in senders {
+        let digits = (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit());
+        let user = user.as_str().filter(|u| (1..=256).contains(&u.encode_utf16().count()));
+        if let (true, Some(user), Ok(id)) = (digits, user, id.parse::<u64>()) {
+            out.insert(id, user.to_string());
+        }
+    }
+    out
+}
+
 /// The live signalling socket. Dropping it tells the SFU we left.
 pub struct SfuLink {
     stream: tokio_tungstenite::WebSocketStream<
@@ -245,14 +266,29 @@ pub struct SfuLink {
 impl SfuLink {
     /// Reads and discards until the socket closes, answering the keep-alives
     /// that stop the SFU sweeping the session.
-    pub async fn keep_alive(mut self) {
+    pub async fn keep_alive(self) {
+        self.keep_alive_with(|_| {}).await;
+    }
+
+    /// `keep_alive`, handing on each `audio_senders` as it comes.
+    pub async fn keep_alive_with(mut self, mut on_senders: impl FnMut(std::collections::HashMap<u64, String>)) {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
         while let Some(Ok(msg)) = self.stream.next().await {
-            if let Message::Ping(p) = msg {
-                if self.stream.send(Message::Pong(p)).await.is_err() {
-                    return;
+            match msg {
+                Message::Ping(p) => {
+                    if self.stream.send(Message::Pong(p)).await.is_err() {
+                        return;
+                    }
                 }
+                Message::Text(text) => {
+                    if let Ok(env) = Envelope::decode(&text) {
+                        if env.event == events::AUDIO_SENDERS {
+                            on_senders(parse_audio_senders(&env.data));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -261,6 +297,19 @@ impl SfuLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_senders_keeps_what_parse_audio_senders_keeps() {
+        let got = parse_audio_senders(r#"{"senders":{"1":"u1","42":"u2","x":"u3","12345678901":"u4","7":"","8":5,"9":null}}"#);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[&1], "u1");
+        assert_eq!(got[&42], "u2");
+        assert!(parse_audio_senders("not json").is_empty());
+        assert!(parse_audio_senders(r#"{"senders":[]}"#).is_empty());
+        assert!(parse_audio_senders(r#"{"senders":{"1":"a"}}"#).contains_key(&1));
+        let long = "a".repeat(257);
+        assert!(parse_audio_senders(&format!(r#"{{"senders":{{"1":"{long}"}}}}"#)).is_empty());
+    }
 
     /// `data` is a string holding JSON. Nesting it instead parses as an empty
     /// object rather than failing, so this is pinned both ways.

@@ -907,6 +907,11 @@ pub struct Shared {
     /// element knows to re-measure rows an edit made taller or shorter.
     pub revision: u64,
     pub members: Vec<Row>,
+    /// The engine's round trip to each member through the SFU, by member id, for the tiles' badges.
+    pub peer_rtt: std::collections::HashMap<String, f32>,
+    /// The SFU's `audio_senders`: the engine's sender ids to user ids. Bumped `senders_seen` on each.
+    pub voice_senders: std::collections::HashMap<u64, String>,
+    pub senders_seen: u64,
     pub channels: Vec<ChannelRow>,
     pub open: Option<String>,
     pub messages: Vec<Message>,
@@ -955,6 +960,15 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// The engine's sender id for a member: the SFU's word, or their slot in the member list when
+    /// it has said nothing, which is how the synthetic feeder numbers them.
+    pub fn sender_of(&self, member_id: &str) -> Option<u32> {
+        if self.voice_senders.is_empty() {
+            return self.members.iter().position(|m| m.id == member_id).map(|ix| ix as u32 + 1);
+        }
+        self.voice_senders.iter().find(|(_, u)| u.as_str() == member_id).and_then(|(id, _)| u32::try_from(*id).ok())
+    }
+
     /// `useServerPermissions().can`.
     pub fn can(&self, permission: &str) -> bool {
         let held = self.permissions_known.then_some(self.permissions.as_slice());
@@ -1266,6 +1280,8 @@ struct Client {
     bitrate: i32,
     /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
     gains: std::collections::HashMap<u32, f32>,
+    /// The `senders_seen` the gains were last sent for.
+    senders_applied: u64,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -3096,8 +3112,6 @@ impl Client {
         let _ = window;
     }
 
-    /// Levels are keyed by position, because the synthetic feeder numbers its
-    /// senders 1..n while real member ids are opaque. Real voice replaces this.
     fn tick(&mut self) {
         // Gryt has one toaster for every server, so a background server's
         // toasts move to the one on screen.
@@ -3174,7 +3188,8 @@ impl Client {
                 st.call_bubbles.expire(now_ms());
             }
         }
-        let mut levels: Vec<f32> = Vec::new();
+        let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
+        let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
         while let Ok(line) = self.engine.rx.try_recv() {
             let r = match line {
                 voice::Line::Report(r) => r,
@@ -3193,15 +3208,25 @@ impl Client {
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
             call_stats::note_rtt(&r.rtt);
-            let n = r.levels.len() as u32;
-            levels = (1..=n)
-                .map(|i| r.levels.get(&i).copied().map(unit).unwrap_or(0.0))
-                .collect();
+            rtt = Some(r.rtt.clone());
+            levels = Some(r.levels.clone());
         }
         let mut shared = self.shared.lock().expect("ui state");
-        for (ix, row) in shared.members.iter_mut().enumerate() {
-            if let Some(target) = levels.get(ix) {
-                row.target = *target;
+        let senders: Vec<Option<u32>> = shared.members.iter().map(|m| shared.sender_of(&m.id)).collect();
+        if let Some(rtt) = rtt {
+            let by_member = shared.members.iter().zip(&senders).filter_map(|(m, id)| Some((m.id.clone(), *rtt.get(&(*id)?)?))).collect();
+            shared.peer_rtt = by_member;
+        }
+        if shared.senders_seen != self.senders_applied {
+            self.senders_applied = shared.senders_seen;
+            // `applyUserGains` again, since the ids it keys by have moved.
+            self.gains = shared.user_volumes.iter().filter_map(|(m, v)| Some((shared.sender_of(m)?, (*v).min(200) as f32 / 100.0))).collect();
+            let line = self.gains.iter().map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ");
+            self.engine.send(&format!("gains {line}"));
+        }
+        for (row, id) in shared.members.iter_mut().zip(senders) {
+            if let Some(levels) = &levels {
+                row.target = id.and_then(|id| levels.get(&id).copied()).map(unit).unwrap_or(0.0);
             }
             // `SpeakingHalo`'s own step: 0.45 up, 0.1 down. A flat 0.35
             // both ways made a syllable slower to show and the gap between
@@ -3458,28 +3483,18 @@ impl Client {
             } else {
                 st.user_volumes.insert(member_id.to_string(), percent.min(200));
             }
-            st.members.iter().position(|m| m.id == member_id)
+            st.sender_of(member_id)
         };
-        let Some(slot) = slot else { return };
-        self.gains.insert((slot + 1) as u32, percent.min(200) as f32 / 100.0);
+        let Some(id) = slot else { return };
+        self.gains.insert(id, percent.min(200) as f32 / 100.0);
         let line = self.gains.iter().map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ");
         self.engine.send(&format!("gains {line}"));
     }
 
     fn bump_gain(&mut self, member_id: &str) {
-        let slot = self
-            .shared
-            .lock()
-            .expect("ui state")
-            .members
-            .iter()
-            .position(|m| m.id == member_id);
-        let Some(slot) = slot else {
+        let Some(id) = self.shared.lock().expect("ui state").sender_of(member_id) else {
             return;
         };
-        // The engine numbers senders 1..n by slot, which is what the report
-        // levels are keyed by too.
-        let id = (slot + 1) as u32;
         let next = match self.gains.get(&id).copied().unwrap_or(1.0) {
             g if g >= 2.0 => 1.0,
             g => (g + 0.5).min(2.0),
@@ -8053,7 +8068,7 @@ impl Client {
         self.engine.send(&format!("output {gain}"));
     }
 
-    fn set_bitrate(&mut self, bitrate: i32) {
+    pub(crate) fn set_bitrate(&mut self, bitrate: i32) {
         self.bitrate = bitrate;
         self.engine.send(&format!("bitrate {bitrate}"));
     }
@@ -10308,8 +10323,16 @@ fn spawn_voice_joiner(
                         let _ = engine.send("sending 1".into());
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
-                        link.keep_alive().await;
-                        shared.lock().expect("ui state").status = "voice signalling closed".into();
+                        link.keep_alive_with(|senders| {
+                            let mut st = shared.lock().expect("ui state");
+                            st.voice_senders = senders;
+                            st.senders_seen += 1;
+                        })
+                        .await;
+                        let mut st = shared.lock().expect("ui state");
+                        st.status = "voice signalling closed".into();
+                        st.voice_senders.clear();
+                        st.senders_seen += 1;
                     }
                     Err(e) => {
                         let mut st = shared.lock().expect("ui state");
@@ -11585,6 +11608,7 @@ fn main() {
                 let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), false)));
                 println!("voice    {stored}");
                 engine.send(&stored);
+                engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
                 (engine, true)
             }
             Err(e) => {
@@ -11884,8 +11908,9 @@ fn main() {
                     push_to_talk: false,
                     audio_select_open: false,
                     output_gain: 1.0,
-                    bitrate: 48000,
+                    bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),
+                    senders_applied: 0,
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,

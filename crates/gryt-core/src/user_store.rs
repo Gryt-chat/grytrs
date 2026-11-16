@@ -33,7 +33,7 @@ pub fn audio_defaults() -> Map<String, Value> {
     let v = json!({
         "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 1, "noiseGateRelease": 200,
         "rnnoiseEnabled": true, "autoGainEnabled": false, "autoGainTargetDb": -20, "compressorEnabled": true,
-        "compressorAmount": 50, "voiceBitrateKbps": 192, "eSportsModeEnabled": false, "inputMode": "voice_activity",
+        "compressorAmount": 50, "voiceBitrateKbps": 510, "eSportsModeEnabled": false, "inputMode": "voice_activity",
         "pushToTalkKey": "", "muteHotkey": "", "deafenHotkey": "", "disconnectHotkey": "",
         "connectSoundEnabled": true, "disconnectSoundEnabled": true, "connectSoundVolume": 30, "disconnectSoundVolume": 30,
         "customConnectSoundFile": null, "customDisconnectSoundFile": null, "messageSoundEnabled": true, "messageSoundVolume": 60,
@@ -78,6 +78,11 @@ pub fn audio_effects(audio: &Map<String, Value>) -> crate::voice_effects::Audio 
     }
 }
 
+/// `voiceBitrateKbps` as the slider reads it. A stored value that isn't a number is the default.
+pub fn voice_bitrate_kbps(audio: &Map<String, Value>) -> u32 {
+    audio.get("voiceBitrateKbps").and_then(Value::as_f64).map_or(510, |v| v.max(0.0).round() as u32)
+}
+
 /// `setUserValue` for each of the engine's settings, under the keys Gryt saves them as.
 pub fn save_audio_effects(store: &mut UserStore, a: &crate::voice_effects::Audio) {
     store.set("micVolume", json!(a.volume));
@@ -102,5 +107,15 @@ mod tests {
         assert_eq!(audio_effects(&load_audio(&back)), a);
         assert_eq!(audio_effects(&load_audio(&UserStore::default())), crate::voice_effects::DEFAULTS);
         assert_eq!(UserStore::from_json("not json"), UserStore::default());
+    }
+
+    #[test]
+    fn voice_quality_starts_at_510_and_keeps_what_was_stored() {
+        let mut store = UserStore::default();
+        assert_eq!(voice_bitrate_kbps(&load_audio(&store)), 510);
+        store.set("voiceBitrateKbps", json!(96));
+        assert_eq!(voice_bitrate_kbps(&load_audio(&store)), 96);
+        store.set("voiceBitrateKbps", json!("fast"));
+        assert_eq!(voice_bitrate_kbps(&load_audio(&store)), 510);
     }
 }
