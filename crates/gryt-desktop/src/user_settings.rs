@@ -815,6 +815,38 @@ pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
     Some(crate::confirm_dialog::confirm(c))
 }
 
+/// `SecuritySettings` for a device with no account. The 24 words and the local history are
+/// blocked, on the seed identity and on MLS, so the page is the warning switch.
+fn security(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let on = !view.dm_key_warnings_off;
+    container()
+        .child(heading(us::SECURITY_TITLE))
+        .child(group(us::KEY_WARNINGS.0, us::KEY_WARNINGS.1).child(
+            div()
+                .id("key-warnings")
+                .flex()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .text_size(px(t::TEXT_SM))
+                .child(ui::switch("key-warnings-switch", on))
+                .child(us::KEY_WARNINGS_SWITCH)
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    for s in this.servers.iter() {
+                        s.shared.lock().expect("ui state").dm_key_warnings_off = on;
+                    }
+                    this.shared.lock().expect("ui state").dm_key_warnings_off = on;
+                    if on {
+                        crate::local_store::set_item(us::KEY_WARNINGS_OFF_KEY, "1".into());
+                    } else {
+                        crate::local_store::remove_item(us::KEY_WARNINGS_OFF_KEY);
+                    }
+                    cx.notify();
+                })),
+        ))
+        .into_any_element()
+}
+
 /// The page pane. A page that isn't ported names itself and says so rather
 /// than drawing a guess at it.
 fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
@@ -830,6 +862,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("sound-video", Some("voice")) => return crate::tile_picker::page(view, c, group, cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
+        ("account", Some("security")) => return security(view, cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
         ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
