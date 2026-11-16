@@ -160,6 +160,24 @@ pub const UPLOAD_BANNER: &str = "Upload a banner";
 pub const CHANGE_BANNER: &str = "Change banner";
 pub const REMOVE_BANNER: &str = "Remove banner";
 
+pub const WITH_A_GAME: &str = "With a game";
+pub const SHOW_YOUR_GAME: &str = "Show your game";
+
+/// `SAMPLE_GAME`: the preview's game when you aren't playing one, so the band can be seen.
+/// `started` is when the app started, as Gryt takes it when the module loads.
+pub fn sample_game(started: i64) -> crate::activity::RichActivity {
+    crate::activity::RichActivity {
+        kind: "playing".into(),
+        name: "Minecraft".into(),
+        app_id: Some("1402418491272986635".into()),
+        details: Some("Harbourtown SMP".into()),
+        state: Some("Survival".into()),
+        party: Some(crate::activity::Party { size: 2, max: Some(8) }),
+        started_at: Some(started - (23 * 60 + 41) * 1000),
+        ..Default::default()
+    }
+}
+
 /// `BannerCropDialog`.
 pub const CROP_TITLE: &str = "Frame your banner";
 pub const CROP_TEXT: &str = "Drag to move it, scroll or pinch to zoom. The box is exactly what your card shows.";
