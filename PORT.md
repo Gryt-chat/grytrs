@@ -453,8 +453,11 @@ here, ahead of everything else, against the TSX.
       height clamped 0 to 500. Clicking a folder shuts it, and the unread
       pills measure the drawn rows rather than the channel list, since a
       separator is a row too.
-      One gap: `folderRollup`, so a shut folder wears its children's unread
-      and mention state and shows how many it holds. The drag is in, for
+      `folderRollup` is in. A shut folder wears its channels' unread and
+      mentions as one badge and shows how many it holds. Holding the open
+      channel, its label, rule and caret take the accent. A muted channel
+      adds only to the count. Core's `folder_rollup` has its test. Checked
+      with Build log shut over Design. The drag is in, for
       whoever can manage channels. A row dropped on another row lands where
       that row was. Gryt moves the rows under the pointer as it goes. GPUI
       has no drag that does that, so the port moves on the drop. Dragged
