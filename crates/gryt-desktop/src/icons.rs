@@ -36,6 +36,11 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/camera-fill.svg", include_bytes!("../assets/icons/camera-fill.svg")),
     ("icons/caret-down-bold.svg", include_bytes!("../assets/icons/caret-down-bold.svg")),
     ("icons/caret-down-regular.svg", include_bytes!("../assets/icons/caret-down-regular.svg")),
+    ("icons/arrow-counter-clockwise-regular.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-regular.svg")),
+    ("icons/link-regular.svg", include_bytes!("../assets/icons/link-regular.svg")),
+    ("icons/arrows-clockwise-regular.svg", include_bytes!("../assets/icons/arrows-clockwise-regular.svg")),
+    ("icons/warning-regular.svg", include_bytes!("../assets/icons/warning-regular.svg")),
+    ("icons/pencil-simple-regular.svg", include_bytes!("../assets/icons/pencil-simple-regular.svg")),
     ("icons/caret-up-down.svg", include_bytes!("../assets/icons/caret-up-down.svg")),
     ("icons/caret-down-fill.svg", include_bytes!("../assets/icons/caret-down-fill.svg")),
     ("icons/caret-left-bold.svg", include_bytes!("../assets/icons/caret-left-bold.svg")),
@@ -202,6 +207,11 @@ pub const BUG_FILL: &str = "icons/bug-fill.svg";
 pub const CAMERA_FILL: &str = "icons/camera-fill.svg";
 pub const CARET_DOWN_BOLD: &str = "icons/caret-down-bold.svg";
 pub const CARET_DOWN_REGULAR: &str = "icons/caret-down-regular.svg";
+pub const ARROW_COUNTER_CLOCKWISE_REGULAR: &str = "icons/arrow-counter-clockwise-regular.svg";
+pub const LINK_REGULAR: &str = "icons/link-regular.svg";
+pub const ARROWS_CLOCKWISE_REGULAR: &str = "icons/arrows-clockwise-regular.svg";
+pub const WARNING_REGULAR: &str = "icons/warning-regular.svg";
+pub const PENCIL_SIMPLE_REGULAR: &str = "icons/pencil-simple-regular.svg";
 pub const CARET_UP_DOWN: &str = "icons/caret-up-down.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
 pub const CARET_LEFT_BOLD: &str = "icons/caret-left-bold.svg";
