@@ -65,6 +65,16 @@ fn design() {
     });
 }
 
+/// A `gryt://owl` link: the designer, straight away, on the look it carries. It's only worn on
+/// Use this owl.
+pub fn open_shared(tab: String, worn: &str) {
+    open(tab);
+    design();
+    if let Some(look) = od::look_from_worn(worn) {
+        with(|d| d.look = look);
+    }
+}
+
 fn wear(slot: &'static str, name: Option<&str>) {
     with(|d| {
         d.look = od::wear(&d.look, slot, name);
