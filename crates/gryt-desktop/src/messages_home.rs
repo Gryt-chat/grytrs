@@ -215,7 +215,7 @@ fn buttons(cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     // `kbd`: the shortcut, in a pill.
                     div()
-                        .rounded(px(t::RADIUS_FULL))
+                        .rounded(px(t::radius_full()))
                         .border_1()
                         .border_color(rgb(t::BORDER))
                         .bg(rgb(t::NEUTRAL_4))
@@ -339,7 +339,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
         .h(px(CARD_H))
         .w(px(CARD_W))
         .flex_none()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
         .px_3()
         .cursor_pointer()
@@ -383,7 +383,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
                 .items_center()
                 .justify_center()
                 .size(px(24.0))
-                .rounded(px(t::RADIUS_FULL))
+                .rounded(px(t::radius_full()))
                 .child(icons::icon(icons::DOTS_THREE_BOLD, 16.0, t::MUTED)),
         )
         .on_mouse_down(
@@ -418,7 +418,7 @@ fn voice_tile(
         .flex_col()
         .w(px(TILE_W))
         .gap_3()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
         .p_3()
         .child(
@@ -432,7 +432,7 @@ fn voice_tile(
                     div()
                         .flex_none()
                         .size(px(24.0))
-                        .rounded(px(t::RADIUS_MD * 0.75))
+                        .rounded(px(t::radius_md() * 0.75))
                         .bg(rgb(t::tile_colour(&server))),
                 )
                 .child(

@@ -108,7 +108,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
         .gap_2()
         .min_h(px(size.min_h()))
         .px(px(size.px()))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .text_size(px(size.text()))
         .line_height(px(size.line()))
         .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
@@ -159,7 +159,7 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
         .items_center()
         .justify_center()
         .size(px(side))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .text_color(rgb(text))
         .cursor_pointer();
     if let Some(fill) = fill {
@@ -256,7 +256,7 @@ pub fn toggle_group() -> Div {
         .items_center()
         .gap_1()
         .p_1()
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
@@ -274,7 +274,7 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .h(px(36.0))
         .min_w(px(36.0))
         .px(px(10.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .text_size(px(t::TEXT_SM))
         .font_family(t::FONT_BODY_MEDIUM)
         .font_weight(gpui::FontWeight::MEDIUM)
@@ -288,7 +288,7 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
 
 /// `Tabs.List`: a pill on `--gryt-surface-raised`, 4px of padding, the tabs 4px apart.
 pub fn tab_list() -> Div {
-    div().flex().items_center().gap_1().p_1().rounded(px(t::RADIUS_FULL)).bg(rgb(t::SURFACE_RAISED))
+    div().flex().items_center().gap_1().p_1().rounded(px(t::radius_full())).bg(rgb(t::SURFACE_RAISED))
 }
 
 /// `Tabs.Tab`: 32px, `6px 16px`, 14px medium. The chosen one sits on the accent indicator in `--gryt-on-accent`.
@@ -305,7 +305,7 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .min_h(px(32.0))
         .px_4()
         .py(px(6.0))
-        .rounded(px(t::RADIUS_FULL))
+        .rounded(px(t::radius_full()))
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
@@ -404,7 +404,7 @@ pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
 
 pub fn surface(elevated: bool) -> Div {
     div()
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .p_4()
@@ -423,7 +423,7 @@ pub fn avatar_frame(side: f32) -> Div {
         .justify_center()
         .overflow_hidden()
         .size(px(side))
-        .rounded(px(t::RADIUS_FULL))
+        .rounded(px(t::radius_full()))
         .bg(rgb(t::SURFACE_RAISED))
         // `ring-1` is a box-shadow outside the circle, so it takes no room from the picture.
         .shadow(vec![gpui::BoxShadow {
@@ -457,7 +457,7 @@ pub fn face(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc<gpui:
 pub fn avatar_for(name: &str, worn: Option<&str>, picture: Option<std::sync::Arc<gpui::Image>>, side: f32) -> Div {
     let frame = avatar_frame(side);
     match face(name, worn, picture) {
-        Some(image) => frame.child(gpui::img(image).size(px(side)).rounded(px(t::RADIUS_FULL))),
+        Some(image) => frame.child(gpui::img(image).size(px(side)).rounded(px(t::radius_full()))),
         None => frame.child(t::initial(name)),
     }
 }
@@ -470,7 +470,7 @@ pub fn owl_fill(name: &str) -> gpui::AnyElement {
 
 pub fn owl_fill_for(name: &str, worn: Option<&str>) -> gpui::AnyElement {
     match face(name, worn, None) {
-        Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).into_any_element(),
+        Some(image) => gpui::img(image).size_full().rounded(px(t::radius_full())).into_any_element(),
         None => div().child(t::initial(name)).into_any_element(),
     }
 }
@@ -498,7 +498,7 @@ pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
         .min_w(px(20.0))
         .px(px(6.0))
         .py(px(2.0))
-        .rounded(px(t::RADIUS_FULL))
+        .rounded(px(t::radius_full()))
         .bg(rgb(fill))
         // 0.65rem at a 16px root.
         .text_size(px(10.4))
@@ -524,7 +524,7 @@ impl gpui::Render for Tip {
             .max_w(px(320.0))
             .px(px(10.0))
             .py(px(6.0))
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::SURFACE_RAISED))

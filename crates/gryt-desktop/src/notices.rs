@@ -120,7 +120,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .px_3()
             .py_2()
             .mb_2()
-            .rounded(px(t::RADIUS_LG))
+            .rounded(px(t::radius_lg()))
             // `color-mix(in oklab, --gryt-warning-9 7%, transparent)`, and
             // 13% for the border. GPUI has no colour mixing, so these are the
             // same thing written as alpha over the page.
@@ -162,7 +162,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .justify_center()
                     .size(px(24.0))
-                    .rounded(px(t::RADIUS_CONTROL))
+                    .rounded(px(t::radius_control()))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::X_BOLD, 12.0, t::MUTED))

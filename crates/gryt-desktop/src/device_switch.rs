@@ -48,7 +48,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .items_center()
         .gap_4()
         .p_4()
-        .rounded(px(t::RADIUS_POPUP))
+        .rounded(px(t::radius_popup()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -85,7 +85,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .bg(rgb(t::NEUTRAL_3))
                 .child(
                     div()

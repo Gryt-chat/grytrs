@@ -122,7 +122,7 @@ fn popup(id: &'static str) -> gpui::Stateful<gpui::Div> {
         .max_h(px(784.0))
         .overflow_y_scroll()
         .p(px(20.0))
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -270,7 +270,7 @@ pub fn dialog(
             vec![
                 title(di::PICK_TITLE).into_any_element(),
                 hint(di::pick_hint(d.dms.len())).into_any_element(),
-                div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(query.clone()).into_any_element(),
+                div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(query.clone()).into_any_element(),
                 div()
                     .id("discord-dms")
                     .flex()
@@ -479,7 +479,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .gap_1()
                     .px_3()
                     .py(px(10.0))
-                    .rounded(px(t::RADIUS_MD))
+                    .rounded(px(t::radius_md()))
                     .bg(rgb(t::NEUTRAL_3))
                     .text_size(px(13.0))
                     .child(di::done_counts(*mine, *theirs, &peer))

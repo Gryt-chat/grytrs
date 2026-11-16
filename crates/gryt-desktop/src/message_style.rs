@@ -63,7 +63,7 @@ fn preview(style: Style, side: Side) -> AnyElement {
         .flex_col()
         .gap(px(if style == Style::Compact { 9.0 } else { 11.0 }))
         .p(px(12.0))
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_2))
         .children(rows.into_iter().map(|(colour, width, mine)| {
             let right = mine && side == Side::Right;
@@ -105,7 +105,7 @@ fn choice(id: String, checked: bool, label: &'static str, hint: &'static str, ar
         .gap(px(10.0))
         .p(px(10.0))
         .cursor_pointer()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .border_2()
         .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_5 }))
         .bg(rgb(t::NEUTRAL_3))

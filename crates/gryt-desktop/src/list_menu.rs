@@ -53,7 +53,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .flex_col()
                             .min_w(px(176.0))
                             .p_2()
-                            .rounded(px(t::RADIUS_POPUP))
+                            .rounded(px(t::radius_popup()))
                             .bg(rgb(t::SURFACE))
                             .border_1()
                             .border_color(rgb(t::BORDER))

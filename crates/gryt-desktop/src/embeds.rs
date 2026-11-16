@@ -75,7 +75,7 @@ fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .items_center()
         .justify_center()
         .size(px(24.0))
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .bg(rgba(0x0000008c))
         .cursor_pointer()
         .hover(|d| d.bg(rgba(0x000000cc)))
@@ -100,7 +100,7 @@ fn container() -> gpui::Div {
         .relative()
         .max_w(px(420.0))
         .overflow_hidden()
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
 }
 
 /// `ImageEmbed`: the picture itself, 350 tall at most, cropped to fill, on
@@ -120,7 +120,7 @@ pub fn image(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
                 .max_h(px(350.0))
                 .when(picture.is_none(), |d| d.h(px(160.0)))
                 .bg(rgb(t::NEUTRAL_3))
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .cursor_pointer()
                 .overflow_hidden()
                 .children(picture.map(|image| {
@@ -152,7 +152,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
                 .gap(px(10.0))
                 .px(px(14.0))
                 .py(px(12.0))
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_6))
                 .bg(rgb(t::NEUTRAL_2))
@@ -233,7 +233,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .w(px(400.0))
         .max_w_full()
         .p(px(20.0))
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))

@@ -135,7 +135,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex_col()
             .gap(px(10.0))
             .p(px(14.0))
-            .rounded(px(t::RADIUS_LG))
+            .rounded(px(t::radius_lg()))
             .bg(rgb(t::SURFACE))
             .border_1()
             .border_color(rgb(t::BORDER))

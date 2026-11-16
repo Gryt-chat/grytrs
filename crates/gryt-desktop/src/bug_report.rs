@@ -96,7 +96,7 @@ pub fn dialog(
         .w(px(512.0))
         .max_w_full()
         .p(px(20.0))
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -213,14 +213,14 @@ fn body(
                 .flex_col()
                 .gap_3()
                 .child(
-                    div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(field.clone()),
+                    div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field.clone()),
                 )
                 .child(attached)
                 .children(form.error.clone().filter(|(_, on)| *on == message).map(|(e, _)| {
                     div()
                         .px_4()
                         .py_3()
-                        .rounded(px(t::RADIUS_SURFACE))
+                        .rounded(px(t::radius_surface()))
                         .border_1()
                         .border_color(rgb(t::DANGER_6))
                         .bg(rgb(t::DANGER_3))
@@ -300,7 +300,7 @@ fn details(
         .flex_col()
         .px_3()
         .py_2()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
         .child(

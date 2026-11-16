@@ -347,7 +347,7 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(gpui::img(picture).flex_none().size(px(40.0)).rounded(px(t::RADIUS_MD)))
+                .child(gpui::img(picture).flex_none().size(px(40.0)).rounded(px(t::radius_md())))
                 .child(
                     div()
                         .flex()

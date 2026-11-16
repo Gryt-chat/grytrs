@@ -32,7 +32,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .w_full()
             .items_center()
             .gap_2()
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .px_2()
             .py_1()
             .cursor_pointer()

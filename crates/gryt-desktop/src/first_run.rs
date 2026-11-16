@@ -127,7 +127,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let bubble = div()
         .px_4()
         .py_3()
-        .rounded(px(t::RADIUS_XL))
+        .rounded(px(t::radius_xl()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
