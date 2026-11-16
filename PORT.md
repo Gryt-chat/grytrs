@@ -2294,7 +2294,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       italic inside a message keep their weight and slant under a theme's
       own face, as highlights merged over the line's own. Checked with a
       message of plain, bold and italic in Comic Sans MS, and with a table
-      and a heading above it. Headings don't take the display face yet.
+      and a heading above it. Headings stay in the body face. Gryt's
+      client never uses `--font-display`, and only the ui docs site sets
+      headings in it.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
