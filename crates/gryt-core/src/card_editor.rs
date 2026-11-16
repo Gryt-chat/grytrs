@@ -155,6 +155,23 @@ pub fn held_line(strength: i64) -> String {
     format!("Held at {strength}% so the small text on your card stays readable.")
 }
 
+pub const FROM_AVATAR: (&str, &str) = ("From your avatar", "Colour the card to match your picture.");
+
+/// `avatarSwatches`: the picture's palette, or its bottom edge when nothing in it stands apart.
+pub fn avatar_swatches(read: &crate::banner_colours::BannerColours) -> Vec<String> {
+    if read.palette.is_empty() { vec![read.bottom.clone()] } else { read.palette.clone() }
+}
+
+/// A swatch from a picture: a solid card in that colour, filling the whole card.
+pub fn in_colour(style: &CardStyle, hex: &str) -> CardStyle {
+    let mut next = style.clone();
+    next.fill = Fill::Solid;
+    next.c1 = Some(hex.into());
+    next.c2 = Some(hex.into());
+    next.colours_banner = false;
+    next
+}
+
 /// The link `CopyCardLink` copies.
 pub fn link(style: &CardStyle) -> String {
     let code = crate::card_style::encode(style);
@@ -180,6 +197,19 @@ mod tests {
         assert!(is_tunable("dots") && is_tunable("waves-1") && is_tunable("my-owl"));
         assert!(!is_tunable("gradient") && !is_tunable("none"));
         assert!(all.iter().all(|p| PATTERN_GROUPS.contains(&p.2)));
+    }
+
+    #[test]
+    fn a_picture_with_no_palette_offers_its_edge() {
+        use crate::banner_colours::BannerColours;
+        let flat = BannerColours { bottom: "#102030".into(), flat: true, palette: vec![] };
+        assert_eq!(avatar_swatches(&flat), vec!["#102030".to_string()]);
+        let busy = BannerColours { bottom: "#102030".into(), flat: false, palette: vec!["#ff0000".into(), "#00ff00".into()] };
+        assert_eq!(avatar_swatches(&busy), vec!["#ff0000".to_string(), "#00ff00".to_string()]);
+        let mut banner = CardStyle::default();
+        banner.colours_banner = true;
+        let next = in_colour(&banner, "#ff0000");
+        assert_eq!((next.fill, next.c1.as_deref(), next.c2.as_deref(), next.colours_banner), (Fill::Solid, Some("#ff0000"), Some("#ff0000"), false));
     }
 
     #[test]
