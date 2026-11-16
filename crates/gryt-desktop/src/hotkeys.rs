@@ -6,9 +6,12 @@ use gpui::{App, KeyBinding};
 use gryt_core::hotkeys as hk;
 use std::sync::Mutex;
 
-/// Mute, deafen and disconnect, as combos. Kept for the whole app rather than
+/// Mute, deafen, disconnect and push to talk, as combos. Kept for the whole app rather than
 /// per server, the way Gryt's settings are.
-static BINDINGS: Mutex<[String; 3]> = Mutex::new([String::new(), String::new(), String::new()]);
+static BINDINGS: Mutex<[String; 4]> = Mutex::new([String::new(), String::new(), String::new(), String::new()]);
+/// Push to talk's slot, after `hk::ACTIONS`.
+pub const PTT: usize = 3;
+static PTT_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Which action is waiting for a key, by its index in `hk::ACTIONS`.
 static LISTENING: Mutex<Option<usize>> = Mutex::new(None);
 
@@ -26,7 +29,7 @@ fn intern(keys: String) -> &'static str {
 }
 
 /// Where `useAudioSettings` keeps each one in the user store, in `hk::ACTIONS`' order.
-const STORE_KEYS: [&str; 3] = ["muteHotkey", "deafenHotkey", "disconnectHotkey"];
+const STORE_KEYS: [&str; 4] = ["muteHotkey", "deafenHotkey", "disconnectHotkey", gryt_core::push_to_talk::KEY_STORE];
 
 /// The stored combos, at launch.
 pub fn load() {
@@ -35,7 +38,24 @@ pub fn load() {
     for (slot, key) in held.iter_mut().zip(STORE_KEYS) {
         *slot = store.get(key, serde_json::json!("")).as_str().unwrap_or_default().to_string();
     }
-    crate::global_hotkeys::set_bindings(&*held);
+    drop(held);
+    register();
+}
+
+/// `registerHotkeys`, with the push to talk key only while that input mode is on.
+fn register() {
+    let mut combos = BINDINGS.lock().expect("hotkeys").to_vec();
+    combos[PTT] = gryt_core::push_to_talk::binding(PTT_MODE.load(std::sync::atomic::Ordering::Relaxed), &combos[PTT]);
+    crate::global_hotkeys::set_bindings(&combos);
+}
+
+/// True when the mode changed.
+pub fn set_ptt_mode(on: bool) -> bool {
+    if PTT_MODE.swap(on, std::sync::atomic::Ordering::Relaxed) == on {
+        return false;
+    }
+    register();
+    true
 }
 
 pub fn binding(i: usize) -> String {
@@ -61,7 +81,8 @@ pub fn apply(cx: &mut App) {
     }
     let set = BINDINGS.lock().expect("hotkeys").clone();
     let mut extra = Vec::new();
-    for (i, combo) in set.iter().enumerate() {
+    // Push to talk needs the release, which a window binding never sees.
+    for (i, combo) in set.iter().enumerate().take(PTT) {
         let Some(keys) = hk::gpui_keystroke(combo).map(intern) else { continue };
         extra.push(match i {
             0 => KeyBinding::new(keys, crate::ToggleMute, None),
@@ -74,12 +95,8 @@ pub fn apply(cx: &mut App) {
 
 pub fn set(i: usize, combo: String, cx: &mut App) {
     crate::user_store_file::set(STORE_KEYS[i], serde_json::json!(combo));
-    let all = {
-        let mut held = BINDINGS.lock().expect("hotkeys");
-        held[i] = combo;
-        held.clone()
-    };
-    crate::global_hotkeys::set_bindings(&all);
+    BINDINGS.lock().expect("hotkeys")[i] = combo;
+    register();
     apply(cx);
 }
 
@@ -88,6 +105,19 @@ pub fn set(i: usize, combo: String, cx: &mut App) {
 /// cancels.
 pub fn intercept(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
+        if crate::ptt_modal::open() && listening().is_none() {
+            let k = &event.keystroke;
+            if !k.key.eq_ignore_ascii_case("escape") {
+                let code = hk::code_for_key(&k.key);
+                let combo = hk::build_key_combo(code.as_deref(), k.modifiers.control, k.modifiers.shift, k.modifiers.alt, k.modifiers.platform);
+                if !combo.is_empty() {
+                    crate::ptt_modal::capture(combo);
+                }
+            }
+            cx.stop_propagation();
+            window.refresh();
+            return;
+        }
         let Some(i) = listening() else { return };
         let k = &event.keystroke;
         if k.key.eq_ignore_ascii_case("escape") {

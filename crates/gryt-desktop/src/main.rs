@@ -23,6 +23,10 @@ mod tray;
 mod global_hotkeys;
 mod global_store;
 mod watched_programs;
+mod ptt_modal;
+
+/// Whether the engine should be sending, for the joiner thread, which starts each call.
+static SEND_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
@@ -1342,6 +1346,8 @@ struct Client {
     rnnoise: bool,
     esports_mode: bool,
     push_to_talk: bool,
+    /// The push to talk key is down.
+    ptt_held: bool,
     audio_select_open: bool,
     /// Which of the Audio page's device selects is open.
     audio_device_open: Option<call_devices::Menu>,
@@ -1947,7 +1953,12 @@ impl Client {
                 }
                 R::Hotkey(rest) => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
-                    let index = |name: &str| gryt_core::hotkeys::ACTIONS.iter().position(|(a, _, _)| *a == name);
+                    let index = |name: &str| {
+                        if name == "ptt" {
+                            return Some(hotkeys::PTT);
+                        }
+                        gryt_core::hotkeys::ACTIONS.iter().position(|(a, _, _)| *a == name)
+                    };
                     match words.as_slice() {
                         ["listen", a] => hotkeys::listen(index(a)),
                         ["set", a, combo] => {
@@ -1960,6 +1971,19 @@ impl Client {
                                 hotkeys::set(i, String::new(), cx);
                             }
                         }
+                        ["mode", "ptt"] => self.push_to_talk = true,
+                        ["mode", "voice"] => self.push_to_talk = false,
+                        ["modal", "confirm"] => ptt_modal::confirm(cx),
+                        ["modal", "cancel"] => ptt_modal::cancel(self),
+                        ["modal", combo] => ptt_modal::capture(combo.to_string()),
+                        ["ptt"] => println!(
+                            "hotkey   ptt mode {} held {} key {:?} sending {} modal {}",
+                            self.push_to_talk_now(),
+                            self.ptt_held,
+                            hotkeys::binding(hotkeys::PTT),
+                            SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed),
+                            ptt_modal::open()
+                        ),
                         _ => println!("hotkey   usage: hotkey listen|clear <action> | hotkey set <action> <combo>"),
                     }
                 }
@@ -3890,11 +3914,36 @@ impl Client {
     /// What the background hook caught: an action pressed, or a mouse button for the action
     /// that's listening for its combo.
     fn sync_hotkeys(&mut self, cx: &mut Context<Self>) {
-        if let (Some(combo), Some(i)) = (global_hotkeys::take_caught(), hotkeys::listening()) {
-            hotkeys::listen(None);
-            hotkeys::set(i, combo, cx);
+        if hotkeys::set_ptt_mode(self.push_to_talk_now()) {
+            // Entering push to talk starts closed, and leaving it can't strand a held key.
+            self.ptt_held = false;
+            user_store_file::set(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::json!(gryt_core::push_to_talk::input_mode(self.push_to_talk)));
+            self.apply_sending();
+        }
+        match (global_hotkeys::take_caught(), hotkeys::listening()) {
+            (Some(combo), Some(i)) => {
+                hotkeys::listen(None);
+                hotkeys::set(i, combo, cx);
+            }
+            (Some(combo), None) if ptt_modal::open() => ptt_modal::capture(combo),
+            _ => {}
+        }
+        for action in global_hotkeys::take_released() {
+            if action == hotkeys::PTT && self.ptt_held {
+                self.ptt_held = false;
+                self.apply_sending();
+                cx.notify();
+            }
         }
         for action in global_hotkeys::take() {
+            if action == hotkeys::PTT {
+                if !self.ptt_held {
+                    self.ptt_held = true;
+                    self.apply_sending();
+                    cx.notify();
+                }
+                continue;
+            }
             println!("hotkeys  {}", gryt_core::hotkeys::ACTIONS.get(action).map_or("?", |a| a.0));
             let (muted, deafened) = {
                 let st = self.shared.lock().expect("ui state");
@@ -8795,8 +8844,16 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             st.muted = muted;
         }
-        self.engine.sending(!muted);
+        self.apply_sending();
         self.push_voice_state();
+    }
+
+    /// `usePushToTalkGate` for the engine, which has no graph: its mute is the gate.
+    fn apply_sending(&self) {
+        let muted = self.shared.lock().expect("ui state").muted;
+        let open = gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held);
+        SEND_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
+        self.engine.sending(open);
     }
 
     /// Deafen mutes the speakers by taking output gain to zero, and mutes the
@@ -8810,8 +8867,7 @@ impl Client {
             }
         }
         self.engine.send(if deafened { "output 0" } else { "output 1" });
-        let muted = self.shared.lock().expect("ui state").muted;
-        self.engine.sending(!muted);
+        self.apply_sending();
         self.push_voice_state();
     }
 
@@ -10875,6 +10931,7 @@ impl Render for Client {
             .children(user_settings::identity_confirm(&view, cx))
             .children(theme_library::delete_dialog(cx))
             .children(theme_import::dialog(self, cx))
+            .children(ptt_modal::dialog(self, cx))
             .children(theme_editor::panel(self, window, cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
@@ -11020,7 +11077,8 @@ fn spawn_voice_joiner(
                         shared.lock().expect("ui state").status =
                             format!("voice on {}", udp.addrs.join(", "));
                         let _ = engine.send(line);
-                        let _ = engine.send("sending 1".into());
+                        let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+                        let _ = engine.send(format!("sending {}", u8::from(open)));
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
                         let held = link.keep_alive_with(|senders| {
@@ -12715,7 +12773,8 @@ fn main() {
                     audio: user_store_file::audio(),
                     rnnoise: true,
                     esports_mode: false,
-                    push_to_talk: false,
+                    push_to_talk: gryt_core::push_to_talk::is_push_to_talk(user_store_file::read().get(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::Value::Null).as_str().map(serde_json::Value::from).as_ref()),
+                    ptt_held: false,
                     audio_select_open: false,
                     audio_device_open: None,
                     audio_devices_asked: false,

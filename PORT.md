@@ -2427,8 +2427,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       which needs the engine to hand over a spectrum, the toast's icon, and
       pushing the key itself. Noise
       reduction is a setting only, since the native helper has no
-      noise reduction. Push to talk is only a setting so far, and the mic
-      still sends. eSports doesn't switch to 10 ms frames. The engine's
+      noise reduction. Push to talk works now. The key is a fourth binding
+      on the background hook, and it only counts while push to talk is on.
+      Holding it opens the mic and letting go closes it. Mute wins over a
+      held key. Switching to push to talk starts closed. With no key bound,
+      Gryt's Bind push to talk dialog comes up and takes a key or the
+      middle or a side mouse button. Cancel goes back to voice activity.
+      The Hotkeys page shows the key's row first while the mode is on. The
+      mode and the key are stored as `inputMode` and `pushToTalkKey`. A
+      call used to start sending whatever the state was. It starts from
+      the gate now, so a muted join stays quiet too. Checked with F24 sent
+      into Windows during a call. Holding it opened the mic, letting go
+      closed it, and three presses in a row opened it once. With mute on, a
+      held key stayed closed, and F24 in voice activity did nothing. After
+      a restart the mode and key were back and the new call started
+      closed. Not checked: a real mouse button, or whether your own
+      speaking ring follows the key, as Gryt's does. eSports doesn't switch
+      to 10 ms frames. The engine's
       settings are stored now, in `%APPDATA%/gryt-rs/user-store.json`:
       volume, the gate and its release, auto gain and its target, and the
       compressor and its amount. They're loaded at launch and saved on
@@ -2436,8 +2451,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `user_store.rs` is that store and `loadAudioFromCache`. 8 rows from
       Gryt's own function match, a blank `micID` and a stored null among
       them. Gryt keeps one store per signed-in user, and the port has one
-      identity, so it has one file. The other audio settings, the presets'
-      eSports switch and the output volume aren't stored yet. Checked
+      identity, so it has one file. The presets' eSports switch, the output
+      volume and the other audio settings aren't stored yet. Checked
       across a relaunch. With the volume at 80, the gate at 12 and the
       compressor at 20, the next launch sent the engine
       `effects 80 12 200 0.8 0 -20 1 20 1`. The engine used to start on
