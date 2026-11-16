@@ -2144,8 +2144,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `phosphorIcons.ts` reads. Before, a card with the icon pattern drew
       nothing. The chooser searches by name, with the current icon first
       and 48 at a time. Checked on server A: coffee found coffee and
-      coffee-bean, and picking it strewed cups over the banner. Also not
-      done: the emoji chooser.
+      coffee-bean, and picking it strewed cups over the banner. Choose
+      emoji is in for the Unicode set. It opens the chat's emoji picker
+      under the button, with no Recently used group. A pick goes on the
+      card rather than on a message. Checked on server A: the default ✨
+      drew, and 🦉 strewed owls with the button reading Choose emoji · 🦉.
+      Also not done: this server's own emoji in the chooser, which Gryt
+      draws from their pictures.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
