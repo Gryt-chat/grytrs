@@ -12323,7 +12323,12 @@ fn main() {
                 let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
-                    .map(|k| if *k == "name" { card_field(cx, gryt_core::theme::editor::UNTITLED, gryt_core::theme::document::THEME_NAME_MAX) } else { card_field(cx, "#000000", 9) })
+                    .map(|k| match *k {
+                        "name" => card_field(cx, gryt_core::theme::editor::UNTITLED, gryt_core::theme::document::THEME_NAME_MAX),
+                        "load" => card_field(cx, "{ \u{2026}", 64 * 1024),
+                        k if k.starts_with("font:") => card_field(cx, gryt_core::theme::editor::FAMILY_PLACEHOLDER, 120),
+                        _ => card_field(cx, "#000000", 9),
+                    })
                     .collect();
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
