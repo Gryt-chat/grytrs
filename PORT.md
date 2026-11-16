@@ -2300,8 +2300,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       same two, both draggable, with the maths in `theme/picker.rs`. The
       hue holds when you drag into grey. Checked: the strip at 0 and the
       square's top right turned the accent #ff0000 across the window. The
-      swatch was opened from the debug socket, not by a click, and there's
-      no eyedropper. The warning's tooltip names the check and its ratio. The radii
+      swatch was opened from the debug socket, not by a click. The
+      eyedropper beside the strip is in now. Chromium's picks a colour from
+      anywhere on screen. The port captures the monitor under the pointer
+      with GDI, shows it frozen in a borderless window over that monitor,
+      and a click reads the pixel. Escape or a right click gives up.
+      Checked: a pick inside the port's window read #1a1d24, the same pixel
+      a capture of the window has there, and the accent took it. Cancel
+      closed the cover and picked nothing. Not checked: a real click,
+      Escape, and a second monitor at another scale. There's no loupe like
+      Chromium's. The warning's tooltip names the check and its ratio. The radii
       follow the theme now, read from its `--gryt-radius-*` variables. Gryt
       Rounded's 8px corners reached the channel pill, the avatars and the
       panels. A shape drawn with GPUI's own `rounded_full()` stays round,
