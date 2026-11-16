@@ -22,6 +22,7 @@ pub fn pattern_assets(style: &CardStyle, nickname: &str, worn: Option<&str>) -> 
     let mark = match id.as_str() {
         "gryt-faces" => Some(Mark { mono: false, ..gryt_mark().clone() }),
         "my-owl" => owl_mark(nickname, worn),
+        "icon" => crate::card_icons::mark(style.p_icon.as_deref().unwrap_or(crate::card_icons::DEFAULT_ICON)).or_else(|| crate::card_icons::mark(crate::card_icons::DEFAULT_ICON)),
         "emoji" => Some(match style.p_emoji.as_deref().unwrap_or(DEFAULT_EMOJI).strip_prefix("unicode:") {
             Some(text) => unicode_emoji_mark(text),
             None => fallback(),
@@ -91,7 +92,13 @@ mod tests {
         assert_eq!(picked.body, unicode_emoji_mark("🦉").body);
         let server = pattern_assets(&with("emoji", Some("srv:party")), "Echo", None).1.unwrap();
         assert_eq!(server.body, unicode_emoji_mark("✨").body, "a server emoji falls back to the default");
-        for none in ["dots", "icon", "none", "gradient", "nonsense"] {
+        let star = pattern_assets(&with("icon", None), "Echo", None).1.unwrap();
+        assert_eq!(star.body, crate::card_icons::mark("star").unwrap().body);
+        let coffee = CardStyle { p_icon: Some("coffee".into()), ..with("icon", None) };
+        assert_eq!(pattern_assets(&coffee, "Echo", None).1.unwrap().body, crate::card_icons::mark("coffee").unwrap().body);
+        let gone = CardStyle { p_icon: Some("not-an-icon".into()), ..with("icon", None) };
+        assert_eq!(pattern_assets(&gone, "Echo", None).1.unwrap().body, star.body, "a name this build lacks draws the star");
+        for none in ["dots", "none", "gradient", "nonsense"] {
             let (tile, mark) = pattern_assets(&with(none, None), "Echo", None);
             assert!(tile.is_none() && mark.is_none(), "{none}");
         }
