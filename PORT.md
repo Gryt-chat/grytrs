@@ -2241,9 +2241,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `theme.custom.active`, or nothing for Gryt's own. The window takes it
       at once. The pencil opens the theme in the generator, and an imported
       one also has Copy link and Delete with Gryt's confirm. Checked:
-      Dracula recoloured the window and Gryt's own put it back. Not done:
-      the editor, Import a theme, and Delete, which needs an import to try
-      on. Fonts and radii don't change with a theme yet either.
+      Dracula recoloured the window and Gryt's own put it back. Import a
+      theme is in too. It reads a generator link or its JSON with
+      `decode_gryt_theme` and fills the name from the link. Then it shows
+      Gryt's preview of buttons, a chip and two bubbles in the incoming
+      theme, with a Light switch. Save and use it keeps it under Yours and
+      puts it in use. The preview is drawn with `theme::scoped`, which swaps
+      the colour table while those elements are built. Checked: junk and bad
+      JSON each gave Gryt's message. A Nord link saved as Nord from a link
+      and survived a relaunch with Yours open. Delete through its confirm
+      put Gryt's own back. Copy link wasn't pressed. Not done: the editor.
+      Fonts and radii don't change with a theme yet either.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
