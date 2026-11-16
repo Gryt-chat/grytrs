@@ -135,9 +135,9 @@ fn row(
                             .whitespace_nowrap()
                             .text_size(px(15.0))
                             .font_family(if unread > 0 {
-                                t::FONT_BODY_SEMIBOLD
+                                t::font_body_semibold()
                             } else {
-                                t::FONT_BODY_MEDIUM
+                                t::font_body_medium()
                             })
                             .font_weight(if unread > 0 {
                                 gpui::FontWeight::BOLD

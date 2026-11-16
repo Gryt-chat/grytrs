@@ -435,7 +435,7 @@ fn muted_owned(text: String) -> gpui::Div {
 }
 
 fn medium(text: String) -> gpui::Div {
-    div().font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(text))
+    div().font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(text))
 }
 
 fn muted(text: &'static str) -> gpui::Div {
@@ -451,7 +451,7 @@ fn section(label: &'static str) -> gpui::Div {
     div()
         .text_size(px(t::TEXT_BASE))
         .line_height(px(24.0))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(rgb(t::MUTED))
         .child(ui::lift(label))

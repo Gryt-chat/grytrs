@@ -212,7 +212,7 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         .items_center()
                         .justify_between()
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(um::VOLUME))
-                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(format!("{volume}%"))),
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(format!("{volume}%"))),
                 )
                 .child(crate::display::slider("user-volume", volume, 0, 200, 1, move |this, v| this.set_user_volume(&who, v), cx)),
         );

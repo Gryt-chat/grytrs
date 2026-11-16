@@ -55,7 +55,7 @@ pub fn bar(window: &Window) -> AnyElement {
                 .right_0()
                 .flex()
                 .justify_center()
-                .font_family(t::FONT_MONO_SEMIBOLD)
+                .font_family(t::font_mono_semibold())
                 .text_size(px(12.0))
                 .text_color(rgba(NEUTRAL_A9))
                 .child("gryt.chat"),

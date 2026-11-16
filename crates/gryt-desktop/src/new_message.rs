@@ -153,7 +153,7 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
         .child(
             div()
                 .text_size(px(18.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(nm::title(mode)),
         )
@@ -422,7 +422,7 @@ fn row(
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(emoji::shortcodes(&c.nickname).to_string()),
         )

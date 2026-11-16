@@ -82,7 +82,7 @@ pub fn splash(view: &Shared) -> Option<AnyElement> {
                     .absolute()
                     .bottom(px(12.0))
                     .left(px(16.0))
-                    .font_family(t::FONT_MONO)
+                    .font_family(t::font_mono())
                     .text_size(px(t::TEXT_XS))
                     .text_color(rgb(t::MUTED))
                     .opacity(0.5)
@@ -121,7 +121,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(fr::WELCOME_FROM))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(fr::WELCOME_FROM))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(fr::WELCOME_ROLE)),
         );
     let bubble = div()

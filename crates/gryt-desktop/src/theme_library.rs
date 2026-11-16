@@ -263,7 +263,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::TEXT)).child(name.to_string()))
+                        .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::TEXT)).child(name.to_string()))
                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note.to_string()))
                         .children(source.map(|s| div().truncate().pt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::MUTED)).opacity(0.75).child(s.to_string()))),
                 )
@@ -306,7 +306,7 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(t::SURFACE_RAISED)))
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::TEXT))
                 .child(
@@ -317,10 +317,10 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
                         .items_center()
                         .gap_3()
                         .child(div().flex_none().child(name.to_string()))
-                        .child(div().truncate().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(t::MUTED)).child(note.to_string())),
+                        .child(div().truncate().text_size(px(t::TEXT_XS)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(t::MUTED)).child(note.to_string())),
                 )
                 .child(div().flex().flex_none().gap_1().children(accents.into_iter().take(4).map(|c| div().size(px(10.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(c))))
-                .child(div().flex_none().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(t::MUTED)).child(count.to_string()))
+                .child(div().flex_none().text_size(px(t::TEXT_XS)).font_family(t::font_body()).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(t::MUTED)).child(count.to_string()))
                 .child(caret)
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     let mut open = OPEN.lock().expect("theme collections");

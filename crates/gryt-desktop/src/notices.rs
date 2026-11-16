@@ -140,7 +140,7 @@ pub fn banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         div()
                             .id("notice-details")
                             .flex_none()
-                            .font_family(t::FONT_BODY_MEDIUM)
+                            .font_family(t::font_body_medium())
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(rgb(t::ACCENT_11))
                             // Underlined at rest, which is the interface rule
