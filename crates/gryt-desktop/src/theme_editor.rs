@@ -531,7 +531,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::MUTED))
                 .child(div().truncate().child(label.to_string()))
-                .children(warning.map(|_| div().flex_none().child(icons::icon(icons::WARNING_REGULAR, 13.0, t::WARNING_11)))),
+                .children(warning.map(|w| div().id(gpui::SharedString::from(format!("theme-warn-{key}"))).flex_none().tooltip(ui::tip(w.clone())).child(icons::icon(icons::WARNING_REGULAR, 13.0, t::WARNING_11)))),
         )
         .child(
             div()

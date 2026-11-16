@@ -89,6 +89,8 @@ pub enum Request {
     LeaveServer(String),
     Discovery,
     UserSettings(String),
+    /// A synthetic pointer move to window coordinates, for hover and tooltips.
+    Pointer(String),
     Hotkey(String),
     UserMenu(String),
     Mentions(String),
@@ -769,6 +771,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "create" => send(Request::Create(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
+        "pointer" => send(Request::Pointer(rest.trim().into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
         // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it

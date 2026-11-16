@@ -101,3 +101,6 @@ mod tests {
         assert!(tags.is_empty());
     }
 }
+
+/// What the number after a name means, as `NameTag`'s tooltip says.
+pub const TAG_TIP: &str = "Someone else here uses this name too. #1 joined first, #2 after them, and so on.";
