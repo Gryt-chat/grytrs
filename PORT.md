@@ -2122,9 +2122,19 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dragged into its corner, and with a 10 MB GIF that both refused. Not
       done: pinch to zoom. Video banners aren't drawn and can't be picked,
       since the port plays no video. The hint line about them is left out
-      for that reason. Also not done:
-      the icon and emoji choosers, presets, the Light and Dark preview
-      switch, and With a game.
+      for that reason. Presets are in. Every Save keeps the card under Used
+      before, below the preview, with the banner it had. The newest come
+      first and 12 are kept. They're in `card-presets.json` in the port's
+      data folder, with the banners as files in `card-presets/` next to it.
+      Gryt uses IndexedDB. Picking one puts its colours and its banner back
+      in the editor, and Save sends them as usual. The × forgets one. Gryt's
+      one-time move of the old `memberCardHistory` swatches is left out,
+      since the port never had them. Checked on both dev servers. Three
+      Saves kept three presets. The same card saved again with a banner
+      replaced its copy without one. Picking it brought the banner back.
+      The banner picture is also rounded at the card's top corners now.
+      Also not done: the icon and emoji choosers, the Light and Dark
+      preview switch, and With a game.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
