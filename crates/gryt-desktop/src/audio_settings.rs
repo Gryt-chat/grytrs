@@ -150,6 +150,10 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(mode("input-push-to-talk", "Push to talk", ptt, true, cx)),
         )))
         .child(rule())
+        .child(section("Devices"))
+        .child(device_block(c, crate::call_devices::Menu::Mic, cx))
+        .child(device_block(c, crate::call_devices::Menu::Speaker, cx))
+        .child(rule())
         .child(section("Input"))
         .child(slider_setting(
             "mic-volume",
@@ -247,6 +251,109 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             |c, v| c.set_output(v as f32 / 100.0),
             cx,
         ))
+        .into_any_element()
+}
+
+/// The Devices section's two blocks: the name with a refresh button, then the `Select`. The
+/// engine names its devices, so a name is the value.
+fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Client>) -> AnyElement {
+    use crate::call_devices::Menu;
+    use gryt_core::call_devices as cd;
+    let view = c.shared.lock().expect("ui state");
+    let (title, placeholder, id, options, current): (&str, &str, &'static str, Vec<(String, Option<String>)>, Option<String>) = match menu {
+        Menu::Mic => (
+            "Microphone",
+            "Select microphone device",
+            "audio-mic",
+            view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()))).collect(),
+            // Gryt stores the first device when none is; the port shows it and leaves the engine alone.
+            cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).map(str::to_string),
+        ),
+        Menu::Speaker => (
+            "Speaker",
+            "Select output device",
+            "audio-speaker",
+            cd::speaker_options(&view.speaker_devices),
+            Some(if view.speaker_name.is_empty() { cd::DEFAULT.to_string() } else { view.speaker_name.clone() }),
+        ),
+    };
+    drop(view);
+    let open = c.audio_device_open == Some(menu);
+    let trigger = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::RADIUS_FIELD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .child(match &current {
+            Some(name) => div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.clone()),
+            None => div().text_color(rgb(t::MUTED)).child(placeholder),
+        })
+        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.audio_device_open = if this.audio_device_open == Some(menu) { None } else { Some(menu) };
+            cx.notify();
+        }));
+    let list = open.then(|| {
+        div()
+            .absolute()
+            .top(px(48.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg()
+            .children(options.into_iter().enumerate().map(|(ix, (label, value))| {
+                let on = current.as_deref() == Some(label.as_str());
+                div()
+                    .id((id, ix))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                    .text_size(px(t::TEXT_SM))
+                    .line_height(px(20.0))
+                    .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+                    .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        match menu {
+                            Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
+                            Menu::Speaker => this.choose_speaker(value.clone()),
+                        }
+                        this.audio_device_open = None;
+                        cx.notify();
+                    }))
+            }))
+    });
+    let refresh = ui::icon_button(("audio-refresh", menu as usize), ui::Tone::Neutral, ui::Size::XSmall)
+        .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            this.engine.send("devices");
+            cx.notify();
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().flex().items_center().justify_between().child(medium(title.to_string())).child(refresh))
+        .child(div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(1))))
         .into_any_element()
 }
 

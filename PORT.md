@@ -2198,7 +2198,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       helper's line as `@gryt/voice` does. eSports and a path with no stage
       on are lean, with no limiter, and eSports gate smoothing is 0.3. 128
       rows from Gryt's own `transportEffects` and `effectValues` match.
-      Not done: the devices, the levels meter, the Raw and Processed line
+      The Devices section is in. Microphone and Speaker each have their
+      refresh button, and the engine's device list fills them when the page
+      opens. A pick does what it does in the call bar's menus. With no mic
+      stored, Gryt stores the first one. The port shows it without storing
+      it, so opening the page never moves anyone's mic.
+      Not done: the levels meter, the Raw and Processed line
       and its GATED or OPEN, Test microphone, the silent-microphone warning,
       and pushing the key itself. The helper reports the mic in dBFS, and
       Gryt's percentages come from its own analyser. Noise

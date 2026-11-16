@@ -1296,6 +1296,10 @@ struct Client {
     esports_mode: bool,
     push_to_talk: bool,
     audio_select_open: bool,
+    /// Which of the Audio page's device selects is open.
+    audio_device_open: Option<call_devices::Menu>,
+    /// Whether the open Audio page has asked the engine for its devices yet.
+    audio_devices_asked: bool,
     output_gain: f32,
     bitrate: i32,
     /// Per-sender volume by engine slot id. Anybody not in here plays at 1.
@@ -3273,6 +3277,19 @@ impl Client {
                 st.call_bubbles.expire(now_ms());
             }
         }
+        // The Audio page reads the devices once each time it opens, as `getDevices` on mount.
+        let on_audio = {
+            let mut st = self.shared.lock().expect("ui state");
+            let open = st.user_settings.as_deref().map(gryt_core::user_settings::resolve) == Some(("sound-video", Some("audio")));
+            if open && !self.audio_devices_asked {
+                (st.mic_name, st.speaker_name) = user_store_file::devices();
+            }
+            open
+        };
+        if on_audio && !self.audio_devices_asked {
+            self.engine.send("devices");
+        }
+        self.audio_devices_asked = on_audio;
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
         while let Ok(line) = self.engine.rx.try_recv() {
@@ -12173,6 +12190,8 @@ fn main() {
                     esports_mode: false,
                     push_to_talk: false,
                     audio_select_open: false,
+                    audio_device_open: None,
+                    audio_devices_asked: false,
                     output_gain: 1.0,
                     bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),
