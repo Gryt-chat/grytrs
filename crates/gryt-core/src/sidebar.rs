@@ -221,6 +221,49 @@ pub fn reorder_payload(
     out
 }
 
+/// One folder's share of `folderRollup`: what a shut folder wears for the channels inside it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rollup {
+    pub children: usize,
+    pub unread: usize,
+    pub mentions: usize,
+    pub holds_selected: bool,
+}
+
+/// `folderRollup`, over the items drawn. It reads `parentItemId` as given, and a muted channel
+/// adds nothing but its place in the count. The open channel's unread doesn't count.
+pub fn folder_rollup(
+    shown: &[Item],
+    selected: Option<&str>,
+    unread: &dyn Fn(&str) -> usize,
+    mentions: &dyn Fn(&str) -> usize,
+    muted: &dyn Fn(&str) -> bool,
+) -> Vec<(String, Rollup)> {
+    let mut out: Vec<(String, Rollup)> = Vec::new();
+    for item in shown {
+        let Some(parent) = item.parent_item_id.as_deref().filter(|p| !p.is_empty()) else { continue };
+        let at = match out.iter().position(|(id, _)| id == parent) {
+            Some(at) => at,
+            None => {
+                out.push((parent.to_string(), Rollup::default()));
+                out.len() - 1
+            }
+        };
+        let entry = &mut out[at].1;
+        entry.children += 1;
+        let channel = item.channel_id.as_deref().unwrap_or(&item.id);
+        let open = selected == Some(channel);
+        entry.holds_selected |= open;
+        if !muted(channel) {
+            if !open {
+                entry.unread += unread(channel);
+            }
+            entry.mentions += mentions(channel);
+        }
+    }
+    out
+}
+
 /// `restoreHiddenRows`: puts each hidden row back after the row it followed before the move,
 /// or at the start of its folder. The moved row is no anchor, so what followed it stays put.
 pub fn restore_hidden_rows(order: &[Item], before: &[Item], hidden: &[String], moved_id: &str) -> Vec<Item> {
@@ -500,6 +543,25 @@ pub fn palette_position(items: &[Item], index: usize) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shut_folder_wears_what_its_channels_hold() {
+        let items = [
+            item("f1", Kind::Folder, 0, None),
+            item("a", Kind::Channel, 1, Some("f1")),
+            item("b", Kind::Channel, 2, Some("f1")),
+            item("m", Kind::Channel, 3, Some("f1")),
+            item("top", Kind::Channel, 4, None),
+        ];
+        let unread = |c: &str| match c { "a" => 3, "b" => 2, "m" => 9, "top" => 1, _ => 0 };
+        let mentions = |c: &str| usize::from(c == "a" || c == "m");
+        let muted = |c: &str| c == "m";
+        let got = folder_rollup(&items, Some("b"), &unread, &mentions, &muted);
+        assert_eq!(got, vec![("f1".to_string(), Rollup { children: 3, unread: 3, mentions: 1, holds_selected: true })]);
+        let got = folder_rollup(&items, None, &unread, &mentions, &muted);
+        assert_eq!(got[0].1.unread, 5);
+        assert!(!got[0].1.holds_selected);
+    }
 
     #[test]
     fn a_palette_item_goes_after_the_last_one_as_stored() {
