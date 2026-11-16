@@ -197,32 +197,49 @@ pub const ICON_LG: f32 = 48.0;
 /// Each static TTF is its own family, so a run picks its face by family name; a
 /// weight alone finds nothing. The names are what GPUI registers, in full:
 /// `GRYT_FONT_NAMES=1` prints them. A name that misses falls back silently.
+static FACES: std::sync::RwLock<(Option<&'static str>, Option<&'static str>)> = std::sync::RwLock::new((None, None));
+
+/// The theme's body and mono faces, or None for the bundled ones. Leaked, since a family
+/// name is handed out as `&'static str` and a session only ever sees a handful.
+pub fn set_faces(body: Option<String>, mono: Option<String>) {
+    let leak = |f: Option<String>| f.map(|f| &*Box::leak(f.into_boxed_str()));
+    *FACES.write().expect("theme faces") = (leak(body), leak(mono));
+}
+
+fn body_or(bundled: &'static str) -> &'static str {
+    FACES.read().expect("theme faces").0.unwrap_or(bundled)
+}
+
+fn mono_or(bundled: &'static str) -> &'static str {
+    FACES.read().expect("theme faces").1.unwrap_or(bundled)
+}
+
 pub fn font_body() -> &'static str {
-    "AtkinsonHyperlegibleNext-Regular"
+    body_or("AtkinsonHyperlegibleNext-Regular")
 }
 pub fn font_body_medium() -> &'static str {
-    "AtkinsonHyperlegibleNext-Medium"
+    body_or("AtkinsonHyperlegibleNext-Medium")
 }
 pub fn font_body_semibold() -> &'static str {
-    "AtkinsonHyperlegibleNext-SemiBold"
+    body_or("AtkinsonHyperlegibleNext-SemiBold")
 }
 pub fn font_body_bold() -> &'static str {
-    "AtkinsonHyperlegibleNext-Bold"
+    body_or("AtkinsonHyperlegibleNext-Bold")
 }
 pub fn font_body_extrabold() -> &'static str {
-    "AtkinsonHyperlegibleNext-ExtraBold"
+    body_or("AtkinsonHyperlegibleNext-ExtraBold")
 }
 pub fn font_body_italic() -> &'static str {
-    "AtkinsonHyperlegibleNext-Italic"
+    body_or("AtkinsonHyperlegibleNext-Italic")
 }
 pub fn font_body_bold_italic() -> &'static str {
-    "AtkinsonHyperlegibleNext-BoldItalic"
+    body_or("AtkinsonHyperlegibleNext-BoldItalic")
 }
 pub fn font_mono() -> &'static str {
-    "AtkinsonHyperlegibleMono-Regular"
+    mono_or("AtkinsonHyperlegibleMono-Regular")
 }
 pub fn font_mono_semibold() -> &'static str {
-    "AtkinsonHyperlegibleMono-SemiBold"
+    mono_or("AtkinsonHyperlegibleMono-SemiBold")
 }
 
 /// The face for a weight and slant, since the weight alone cannot pick one.

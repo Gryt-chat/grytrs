@@ -16,6 +16,7 @@ mod call_bubbles;
 mod banner;
 mod card_presets;
 mod appearance;
+static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
 mod theme_import;
 mod theme_editor;
@@ -10373,6 +10374,9 @@ impl Client {
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         appearance::follow(window.appearance());
+        if !FONTS_KNOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            appearance::know_fonts(window.text_system().all_font_names());
+        }
         self.drain_debug(window, cx);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
