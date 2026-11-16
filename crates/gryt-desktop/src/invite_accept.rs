@@ -147,10 +147,10 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
                         .flex_col()
                         .items_center()
                         .gap_1()
-                        .child(div().text_size(px(t::TEXT_LG)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(name.clone()))
+                        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name.clone()))
                         .children(info.as_ref().and_then(|i| i.description.clone()).map(muted)),
                 )
-                .child(div().font_family(t::FONT_MONO).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(invite.host.clone()))
+                .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(invite.host.clone()))
                 .children(info.as_ref().and_then(|i| i.members.clone()).map(|m| {
                     div()
                         .flex()
@@ -238,7 +238,7 @@ pub fn leave(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let verb = id::leave_title_verb(leaving);
     let heading = div()
         .text_size(px(t::TEXT_BASE))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(ui::with_bold(&format!("{verb} "), &name, "", t::TEXT));
     let p = popup(448.0)

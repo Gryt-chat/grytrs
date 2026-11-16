@@ -51,7 +51,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(16.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(wh::HEADING),
                 )
@@ -159,7 +159,7 @@ fn card(
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .text_size(px(t::TEXT_XS))
-                                        .font_family(t::FONT_MONO)
+                                        .font_family(t::font_mono())
                                         .opacity(0.6)
                                         .child(url),
                                 ),
@@ -199,7 +199,7 @@ fn field(label: &str, value: &str, placeholder: &str, max_w: Option<f32>) -> Any
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .child(label.to_string()),
         )

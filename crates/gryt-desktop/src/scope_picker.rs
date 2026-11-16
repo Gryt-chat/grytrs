@@ -104,7 +104,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                     div()
                         .flex_none()
                         .w(px(150.0))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
                         .child("Permission"),
@@ -116,7 +116,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
                         .child(role.name.clone())

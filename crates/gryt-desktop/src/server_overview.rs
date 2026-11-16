@@ -183,7 +183,7 @@ fn section(label: &str) -> gpui::Div {
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::TEXT))
                 .child(label.to_string()),

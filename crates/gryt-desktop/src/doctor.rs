@@ -315,7 +315,7 @@ fn row(check: &Check, cx: &mut Context<Client>) -> AnyElement {
                         .flex_col()
                         .gap(px(2.0))
                         .mt_1()
-                        .font_family(t::FONT_MONO)
+                        .font_family(t::font_mono())
                         .text_size(px(t::TEXT_XS))
                         .children(check.addresses.iter().map(|a| {
                             let tail = match (a.ok, a.latency_ms, &a.error) {
@@ -403,7 +403,7 @@ pub fn dialog(view: &Shared, results: &Results, cx: &mut Context<Client>) -> Opt
                             .child(
                                 div()
                                     .text_size(px(18.0))
-                                    .font_family(t::FONT_BODY_BOLD)
+                                    .font_family(t::font_body_bold())
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .child("Check the connection"),
                             )

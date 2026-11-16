@@ -153,7 +153,7 @@ fn row(
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_MONO)
+                .font_family(t::font_mono())
                 .text_color(rgb(t::TEXT))
                 .child(format!(":{name}:")),
         )
@@ -200,7 +200,7 @@ pub fn pane(
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::TEXT))
                 .child(format!("Custom emojis ({})", list.len())),
@@ -285,7 +285,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(
             div()
                 .text_size(px(t::TEXT_LG))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(title),
         )

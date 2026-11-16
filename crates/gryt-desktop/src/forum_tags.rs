@@ -46,7 +46,7 @@ pub fn chip(tag: &Tag, active: bool) -> AnyElement {
         .border_color(rgb(border))
         .bg(rgb(fill))
         .text_size(px(11.5))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(ink))
         .child(
@@ -76,7 +76,7 @@ fn editable(owner: Owner, n: usize, tag: &Tag, cx: &mut Context<Client>) -> AnyE
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::TEXT))
         .child(tag.name.clone())

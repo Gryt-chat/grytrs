@@ -46,7 +46,7 @@ fn filter_button(n: usize, which: Filter, on: bool, count: usize, cx: &mut Conte
         .bg(rgb(if on { t::ACCENT_3 } else { t::SURFACE_RAISED }))
         .cursor_pointer()
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if on { t::ACCENT_11 } else { t::TEXT }))
         .child(which.label())
@@ -115,7 +115,7 @@ fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<C
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .text_size(px(14.5))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::NEUTRAL_12))
                         .child(
@@ -156,7 +156,7 @@ fn row(n: usize, topic: &Topic, palette: &[Tag], now_ms: i64, cx: &mut Context<C
                 .bg(rgb(fill))
                 .whitespace_nowrap()
                 .text_size(px(11.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(ink))
                 .child(icons::icon(glyph, 11.0, ink))
@@ -341,7 +341,7 @@ pub fn composer(
                 .child(
                     div()
                         .text_size(px(t::TEXT_BASE))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("New topic"),
                 )

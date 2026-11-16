@@ -40,7 +40,7 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 cx,
             )))
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
-            .child(div().text_color(rgb(t::MUTED)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(dbg::DIAGNOSTICS))
+            .child(div().text_color(rgb(t::MUTED)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(dbg::DIAGNOSTICS))
             .child(crate::user_settings::toggle("show-peer-latency", dbg::SHOW_PEER_LATENCY, dbg::SHOW_PEER_LATENCY_TEXT, SHOW_PEER_LATENCY.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_PEER_LATENCY, on), cx))
             .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx));
     }
@@ -50,7 +50,7 @@ pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
 fn section(title: &'static str, lines: Vec<AnyElement>) -> gpui::Div {
     div()
         .mb(px(8.0))
-        .child(div().text_color(rgb(t::SECONDARY_11)).font_family(t::FONT_MONO_SEMIBOLD).font_weight(gpui::FontWeight::BOLD).child(title))
+        .child(div().text_color(rgb(t::SECONDARY_11)).font_family(t::font_mono_semibold()).font_weight(gpui::FontWeight::BOLD).child(title))
         .child(div().ml(px(8.0)).text_size(px(11.0)).flex().flex_col().children(lines))
 }
 
@@ -93,7 +93,7 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
             .bg(rgb(0x1e2029))
             .shadow_md()
             .text_color(rgb(t::NEUTRAL_12))
-            .font_family(t::FONT_MONO)
+            .font_family(t::font_mono())
             .text_size(px(12.0))
             .child(
                 div()
@@ -111,7 +111,7 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
                             .items_center()
                             .gap(px(6.0))
                             .text_color(rgb(t::SUCCESS_11))
-                            .font_family(t::FONT_MONO_SEMIBOLD)
+                            .font_family(t::font_mono_semibold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(icons::icon(icons::MICROPHONE_FILL, 16.0, t::SUCCESS_11))
                             .child(dbg::MIC_TITLE),
@@ -132,7 +132,7 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
             .child(
                 div()
                     .mt(px(8.0))
-                    .child(div().text_color(rgb(t::SECONDARY_11)).font_family(t::FONT_MONO_SEMIBOLD).font_weight(gpui::FontWeight::BOLD).mb(px(4.0)).child("Level:"))
+                    .child(div().text_color(rgb(t::SECONDARY_11)).font_family(t::font_mono_semibold()).font_weight(gpui::FontWeight::BOLD).mb(px(4.0)).child("Level:"))
                     .child(div().w_full().h(px(8.0)).rounded(px(4.0)).overflow_hidden().bg(rgb(t::NEUTRAL_7)).child(div().h_full().w(gpui::relative((level.min(100.0) / 100.0) as f32)).bg(rgb(bar))))
                     .child(div().flex().justify_end().mt(px(2.0)).text_size(px(10.0)).text_color(rgb(t::NEUTRAL_9)).child(format!("{level:.1}%"))),
             )

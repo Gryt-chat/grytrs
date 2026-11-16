@@ -59,7 +59,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         div()
                             .mt(px(2.0))
                             .text_size(px(t::TEXT_SM))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(copy.title),
                     )

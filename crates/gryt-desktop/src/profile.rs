@@ -221,7 +221,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         .gap_6()
         .items_center()
         .pt_2()
-        .children(label.map(|l| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(l))))
+        .children(label.map(|l| div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(l))))
         .child(
             div()
                 .flex()
@@ -275,7 +275,7 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                     .gap_2()
                     .w_full()
                     .max_w(px(400.0))
-                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(ps::NICKNAME)))
+                    .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(ps::NICKNAME)))
                     .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(if all { ps::MAIN_IDENTITY.to_string() } else { ps::seen_on(&server_name(c, tab)) })))
                     .child(c.profile_name.clone()),
             ),
@@ -348,7 +348,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(ui::lift(ps::ACTIVITY)))
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(ps::ACTIVITY)))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::ACTIVITY_TEXT)))
                 .child(c.profile_activity.clone()),
         )
@@ -359,7 +359,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .justify_center()
                 .gap_1()
                 .pt_4()
-                .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_MONO).child(ps::EPHEMERAL_DEVICE_ID))
+                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_mono()).child(ps::EPHEMERAL_DEVICE_ID))
                 .child(
                     ui::icon_button("profile-copy-id", ui::Tone::Ghost, ui::Size::XSmall)
                         .flex_none()

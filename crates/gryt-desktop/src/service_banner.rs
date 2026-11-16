@@ -53,7 +53,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     ..Default::default()
                 },
             )])
-            .with_font_family_overrides(vec![(range.clone(), t::FONT_BODY_MEDIUM.into())]);
+            .with_font_family_overrides(vec![(range.clone(), t::font_body_medium().into())]);
         body = gpui::InteractiveText::new("status-link", styled)
             .on_click(vec![range], |_, _, cx| cx.open_url(ss::STATUS_PAGE))
             .into_any_element();
@@ -107,7 +107,7 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
         .rounded_full()
         .bg(rgb(t::ACCENT_3))
         .text_color(rgb(t::ACCENT_11))
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .text_size(px(11.52))
         .child(shown.version.clone());
     let close = div()
@@ -152,7 +152,7 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             div()
                 .id("update-action")
                 .cursor_pointer()
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::ACCENT_11))
                 .underline()
@@ -181,7 +181,7 @@ pub fn update_toast(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(div().min_w_0().font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(ut::TITLE))
+                    .child(div().min_w_0().font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ut::TITLE))
                     .child(div().flex().flex_none().items_center().gap_2().child(pill).child(close)),
             )
             .children(bar)
