@@ -128,33 +128,33 @@ pub const ON_UNREAD: u32 = 0x2a0c0a;
 
 // --- radii -------------------------------------------------------------
 pub fn radius_sm() -> f32 {
-    8.0
+    radius("sm", 8.0)
 }
 pub fn radius_md() -> f32 {
-    12.0
+    radius("md", 12.0)
 }
 pub fn radius_lg() -> f32 {
-    20.0
+    radius("lg", 20.0)
 }
 pub fn radius_xl() -> f32 {
-    28.0
+    radius("xl", 28.0)
 }
 /// `--gryt-radius-control: 999px`. Buttons are pills, which is the single
 /// biggest shape difference between this palette and a generic dark one.
 pub fn radius_control() -> f32 {
-    999.0
+    radius("control", 999.0)
 }
 pub fn radius_field() -> f32 {
-    12.0
+    radius("field", 12.0)
 }
 pub fn radius_surface() -> f32 {
-    20.0
+    radius("surface", 20.0)
 }
 pub fn radius_popup() -> f32 {
-    20.0
+    radius("popup", 20.0)
 }
 pub fn radius_full() -> f32 {
-    999.0
+    radius("full", 999.0)
 }
 
 /// Tailwind's spacing unit is 0.25rem at a 16px root, so `gap-4` is 16px.
@@ -323,6 +323,15 @@ mod tests {
     }
 
     #[test]
+    fn gryt_s_own_radii_are_the_shipped_ones() {
+        let t = table_for(Appearance::Dark);
+        let shipped = [("sm", 8.0), ("md", 12.0), ("lg", 20.0), ("xl", 28.0), ("control", 999.0), ("field", 12.0), ("surface", 20.0), ("popup", 20.0), ("full", 999.0)];
+        for (key, px) in shipped {
+            assert_eq!(t.radius.get(key), Some(&px), "{key}");
+        }
+    }
+
+    #[test]
     fn tokens_that_share_a_key_agree_in_light_too() {
         let vars = create_gryt_theme(&theme_to_options(gryt_theme(), Appearance::Light));
         for (i, (a, an)) in TOKENS.iter().enumerate() {
@@ -474,6 +483,18 @@ const ALPHA_TOKENS: &[(u32, &str)] = &[
 struct Table {
     rgb: std::collections::HashMap<u32, u32>,
     alpha: std::collections::HashMap<u32, u32>,
+    /// `--gryt-radius-<key>` in pixels.
+    radius: std::collections::HashMap<&'static str, f32>,
+}
+
+const RADIUS_KEYS: [&str; 9] = ["sm", "md", "lg", "xl", "control", "field", "surface", "popup", "full"];
+
+/// A theme's corner, by Gryt's key, or the shipped one when no theme says.
+fn radius(key: &str, shipped: f32) -> f32 {
+    if let Some(v) = SCOPED.with_borrow(|s| s.as_ref().map(|t| t.radius.get(key).copied())) {
+        return v.unwrap_or(shipped);
+    }
+    TABLE.read().expect("theme table").as_ref().and_then(|t| t.radius.get(key).copied()).unwrap_or(shipped)
 }
 
 static TABLE: std::sync::RwLock<Option<Table>> = std::sync::RwLock::new(None);
@@ -561,6 +582,11 @@ pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
 fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
     let mut t = Table::default();
     let var = |name: &str| vars.get(&format!("--gryt-{name}")).and_then(|v| parse(v));
+    for key in RADIUS_KEYS {
+        if let Some(px) = vars.get(&format!("--gryt-radius-{key}")).and_then(|v| v.trim().strip_suffix("px")?.parse::<f32>().ok()) {
+            t.radius.insert(key, px);
+        }
+    }
     for (key, name) in TOKENS {
         if let Some(v) = var(name) {
             t.rgb.entry(*key).or_insert(v >> 8);
