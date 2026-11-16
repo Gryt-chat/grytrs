@@ -2137,8 +2137,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       shows your own game, or Gryt's sample Minecraft one when you aren't
       playing. The label says Show your game while you are. The Light and
       Dark preview switch waits for a light theme, which the port doesn't
-      have yet. It comes with the appearance row. Also not done: the icon
-      and emoji choosers.
+      have yet. It comes with the appearance row. The icon pattern draws
+      now, and Choose icon is in. `card_icons.rs` holds every Phosphor
+      icon's regular weight, 1512 of them in 660 KB.
+      `scripts/card-icons.mjs` writes it from the same defs Gryt's
+      `phosphorIcons.ts` reads. Before, a card with the icon pattern drew
+      nothing. The chooser searches by name, with the current icon first
+      and 48 at a time. Checked on server A: coffee found coffee and
+      coffee-bean, and picking it strewed cups over the banner. Also not
+      done: the emoji chooser.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,

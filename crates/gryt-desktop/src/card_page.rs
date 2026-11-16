@@ -39,6 +39,8 @@ pub struct Edit {
     pub busy: bool,
     /// `With a game` unticked; the preview shows one by default.
     pub no_game: bool,
+    /// The icon chooser's popover.
+    pub icon_open: bool,
 }
 
 #[derive(Clone)]
@@ -703,6 +705,100 @@ fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) ->
         .into_any_element()
 }
 
+/// One cell of the icon chooser, drawn once in the text colour and kept.
+fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyElement {
+    static DRAWN: std::sync::Mutex<Option<std::collections::HashMap<&'static str, std::sync::Arc<gpui::RenderImage>>>> = std::sync::Mutex::new(None);
+    let drawn = {
+        let mut held = DRAWN.lock().expect("icon cells");
+        let held = held.get_or_insert_with(Default::default);
+        match held.get(name) {
+            Some(d) => Some(d.clone()),
+            None => {
+                let svg = gryt_core::card_icons::svg(name, 40, &format!("#{:06x}", t::TEXT));
+                let d = svg.and_then(|svg| cx.svg_renderer().render_single_frame(svg.as_bytes(), 1.0).ok());
+                if let Some(d) = &d {
+                    held.insert(name, d.clone());
+                }
+                d
+            }
+        }
+    };
+    div()
+        .id(gpui::SharedString::from(format!("card-icon-{name}")))
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(37.0))
+        .h(px(36.0))
+        .rounded(px(t::RADIUS_SM))
+        .border_2()
+        .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
+        .bg(rgb(t::SURFACE_RAISED))
+        .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
+        .cursor_pointer()
+        .children(drawn.map(|d| gpui::img(gpui::ImageSource::Render(d)).size(px(20.0))))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.card_edit.draft = draft_now(this, cx);
+            this.card_edit.draft.card_style.p_icon = Some(name.to_string());
+            this.card_edit.icon_open = false;
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+/// `Choose icon · star`, and under it the popover that searches every Phosphor icon.
+fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::card_icons as ci;
+    let button = ui::button("card-icon-choose", ui::Tone::Neutral, ui::Size::Small).child(ci::choose(picked)).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+            this.card_edit.icon_open = !this.card_edit.icon_open;
+            cx.notify();
+        }),
+    );
+    let popover = c.card_edit.icon_open.then(|| {
+        let current = picked.unwrap_or(ci::DEFAULT_ICON);
+        let found = ci::matches(&text_of(c, &c.card_icon_search, cx), current);
+        let footer = ci::footer(found.len());
+        let cells: Vec<_> = found.into_iter().map(|n| icon_cell(n, n == current, cx)).collect();
+        gpui::deferred(
+            gpui::anchored().snap_to_window_with_margin(px(8.0)).child(
+                div()
+                    .id("card-icon-popover")
+                    .mt_1()
+                    .flex()
+                    .flex_col()
+                    .w(px(352.0))
+                    .p_3()
+                    .rounded(px(t::RADIUS_POPUP))
+                    .bg(rgb(t::SURFACE))
+                    .border_1()
+                    .border_color(rgb(t::BORDER))
+                    .text_color(rgb(t::TEXT))
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.card_edit.icon_open = false;
+                        cx.notify();
+                    }))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(ci::TITLE))
+                    .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ci::TEXT))
+                    .child(
+                        div()
+                            .mt_3()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(field(&c.card_icon_search))
+                            .child(div().flex().flex_wrap().gap_1().children(cells))
+                            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(footer)),
+                    ),
+            ),
+        )
+        .with_priority(1)
+    });
+    div().flex().flex_col().items_start().child(button).children(popover).into_any_element()
+}
+
 /// The figure's caption: `With a game`, or `Show your game` while you're playing one.
 fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let playing = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
@@ -1106,6 +1202,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             .flex()
             .flex_col()
             .gap(px(10.0))
+            .when(current.0 == "icon", |d| d.child(icon_chooser(c, style.p_icon.as_deref(), cx)))
             .child(range("p-scale", "Size", (P_SCALE.0 as u32, P_SCALE.1 as u32, 1), style.p_scale as u32, "%", |c, v| c.card_edit.draft.card_style.p_scale = i64::from(v), cx))
             .child(range("p-rotate", "Rotation", (P_ROTATE.0 as u32, P_ROTATE.1 as u32, 1), style.p_rotate as u32, "\u{b0}", |c, v| c.card_edit.draft.card_style.p_rotate = i64::from(v), cx));
         if !scatter {
