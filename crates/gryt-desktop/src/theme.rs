@@ -462,6 +462,12 @@ static TABLE: std::sync::RwLock<Option<Table>> = std::sync::RwLock::new(None);
 
 thread_local! {
     static SCOPED: std::cell::RefCell<Option<std::rc::Rc<Table>>> = const { std::cell::RefCell::new(None) };
+    static SCOPED_LIGHT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// The appearance being drawn in: a scope's, or the window's.
+pub fn is_light() -> bool {
+    SCOPED_LIGHT.get().unwrap_or_else(|| !crate::appearance::is_dark())
 }
 
 fn mapped(hex: u32) -> u32 {
@@ -481,10 +487,12 @@ fn mapped_alpha(hex: u32) -> Option<u32> {
 
 /// `GrytProvider`: whatever `build` makes is drawn in `vars` rather than the theme in use.
 /// GPUI fixes an element's colours as it's built, so this only has to last that long.
-pub fn scoped<R>(vars: &std::collections::BTreeMap<String, String>, build: impl FnOnce() -> R) -> R {
+pub fn scoped<R>(vars: &std::collections::BTreeMap<String, String>, light: bool, build: impl FnOnce() -> R) -> R {
     let before = SCOPED.replace(Some(std::rc::Rc::new(self::build(vars))));
+    let was = SCOPED_LIGHT.replace(Some(light));
     let out = build();
     SCOPED.set(before);
+    SCOPED_LIGHT.set(was);
     out
 }
 
