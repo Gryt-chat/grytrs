@@ -43,6 +43,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/caret-up-fill.svg", include_bytes!("../assets/icons/caret-up-fill.svg")),
     ("icons/arrow-right-bold.svg", include_bytes!("../assets/icons/arrow-right-bold.svg")),
     ("icons/shuffle-bold.svg", include_bytes!("../assets/icons/shuffle-bold.svg")),
+    ("icons/squares-four-fill.svg", include_bytes!("../assets/icons/squares-four-fill.svg")),
     ("icons/chart-bar-fill.svg", include_bytes!("../assets/icons/chart-bar-fill.svg")),
     ("icons/chat-teardrop-dots-fill.svg", include_bytes!("../assets/icons/chat-teardrop-dots-fill.svg")),
     ("icons/chat-teardrop-text-fill.svg", include_bytes!("../assets/icons/chat-teardrop-text-fill.svg")),
@@ -207,6 +208,7 @@ pub const CARET_RIGHT_FILL: &str = "icons/caret-right-fill.svg";
 pub const CARET_UP_FILL: &str = "icons/caret-up-fill.svg";
 pub const ARROW_RIGHT_BOLD: &str = "icons/arrow-right-bold.svg";
 pub const SHUFFLE_BOLD: &str = "icons/shuffle-bold.svg";
+pub const SQUARES_FOUR_FILL: &str = "icons/squares-four-fill.svg";
 pub const CHART_BAR_FILL: &str = "icons/chart-bar-fill.svg";
 pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";

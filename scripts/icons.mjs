@@ -30,6 +30,7 @@ const WANTED = [
   "Phone:fill",
   "ArrowRight:bold",
   "Shuffle:bold",
+  "SquaresFour:fill",
   "PhoneCall:fill",
   "PhoneX:fill",
   "CornersIn:fill",
