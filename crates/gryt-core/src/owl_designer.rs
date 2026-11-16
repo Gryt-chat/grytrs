@@ -109,6 +109,13 @@ pub fn look_from_seed(seed: &str) -> Options {
     look
 }
 
+/// A worn code as a look to edit, every pane's slot present.
+pub fn look_from_worn(worn: &str) -> Option<Options> {
+    let mut look = owl::decode_worn(Some(worn))?;
+    bare(&mut look);
+    Some(look)
+}
+
 /// `startingLook` in the client: the last look worn, or violet by day with tufts.
 pub fn starting_look(wardrobe: &Wardrobe) -> Options {
     let last = wardrobe.entries.first().and_then(|e| owl::decode_worn(Some(&e.worn)));
