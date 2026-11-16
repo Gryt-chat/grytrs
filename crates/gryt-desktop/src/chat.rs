@@ -2624,10 +2624,10 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
 /// (GRYT-1674). Mono at 0.85em and weight 500 in `--gryt-neutral-10`, so the
 /// name still reads first.
 ///
-/// The real one carries a tooltip saying what the number means. There is no
-/// tooltip in this client yet, so the number stands on its own.
 pub fn name_tag(tag: &str, em: f32) -> AnyElement {
     div()
+        .id("name-tag")
+        .tooltip(crate::ui::tip(gryt_core::name_tags::TAG_TIP))
         .flex_none()
         .font_family(t::FONT_MONO)
         .text_size(px(em * 0.85))

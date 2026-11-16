@@ -28,6 +28,8 @@ pub const ACTIVITY_PLACEHOLDER: &str = "What are you up to?";
 pub const ACTIVITY_MAX: usize = 96;
 pub const COPY_ID: &str = "Copy User ID";
 /// `getDeviceId` when nothing can be stored, which is this port.
+pub const COPY_USER_ID: &str = "Copy User ID";
+pub const COPIED_TIP: &str = "Copied!";
 pub const EPHEMERAL_DEVICE_ID: &str = "device:ephemeral";
 
 /// `avatarHint`.
