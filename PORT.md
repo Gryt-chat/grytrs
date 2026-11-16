@@ -738,11 +738,23 @@ here, ahead of everything else, against the TSX.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
       `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
       the settings half and goes with them.
-- [ ] `MicMenu`, `HeadsetMenu` — blocked, but not on a browser API. Both
-      fill a `Select` from `enumerateDevices`. The voice engine here takes a
-      device *name* and matches it with `strstr` in `gv_device_start`, and
-      never lists what it found. One engine command away rather than a wall;
-      `findings/speaking-halo.md` has the detail.
+- [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
+      and the headset each sit in a pill with an arrow on their left, as
+      `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
+      above. The mic menu has the device select, a level bar, the muted
+      line, Noise suppression and Open audio settings. The speaker menu has
+      Default and every device. A mic that arrived since the last open is
+      marked new. The engine lists its devices now and takes a chosen mic
+      and speaker, from Gryt-chat/voice#139. The port sends `devices` each
+      time a menu opens. A pick sends `mic` or `speaker`, which moves a
+      running call. The pick is stored as `micID` and `outputDeviceID`, by
+      the device's name, since the engine has no browser device ids. The
+      engine reports the mic as silent while muted, where Gryt's bar still
+      moves. And Noise suppression is a setting only, since the engine has
+      no noise reduction. Checked in a call on server A: both menus drew,
+      the list showed every capture device, and picking another mic moved
+      the call without the engine restarting. Until voice#139 is merged and
+      built into `gryt-voice`, the menus stay empty.
 - [x] `DeviceSwitchModal` — not a device picker: the "you have been
       disconnected because you joined from another device" notice. A 450px
       dialog over the backdrop, the orange warning glyph, Got it and a ✕.

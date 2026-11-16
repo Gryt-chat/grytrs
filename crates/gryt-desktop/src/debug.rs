@@ -61,6 +61,7 @@ pub enum Request {
     Role(String),
     Moderation(String),
     ServerConfirm(String),
+    DeviceMenu(String),
     Bots(String),
     Hook(String),
     Invite(String),
@@ -620,6 +621,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "mod" => send(Request::Moderation(rest.trim().into())),
         // serverconfirm disconnect|kick|ban <member id> | reason <text> | phrase <text> | duration <i> | delete | yes | no
         "serverconfirm" => send(Request::ServerConfirm(rest.trim().into())),
+        // devicemenu mic|speaker | devicemenu select | devicemenu mic <name>|speaker <name>|speaker
+        "devicemenu" => send(Request::DeviceMenu(rest.trim().into())),
         // bots fill | bots empty | bots token | bots copy | bots busy on|off
         // | bots policy on|off: the bots tab without a real bot
         "bots" => send(Request::Bots(rest.trim().into())),
