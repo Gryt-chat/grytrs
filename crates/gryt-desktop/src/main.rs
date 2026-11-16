@@ -21,6 +21,8 @@ mod links;
 mod eyedropper;
 mod tray;
 mod global_hotkeys;
+mod global_store;
+mod watched_programs;
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
@@ -1306,6 +1308,7 @@ struct Client {
     add_note: gpui::Entity<composer::Composer>,
     profile_name: gpui::Entity<composer::Composer>,
     profile_activity: gpui::Entity<composer::Composer>,
+    watch_label: gpui::Entity<composer::Composer>,
     /// Saving on blur, which `onBlur={handleSave}` does there.
     _profile_blur: Vec<gpui::Subscription>,
     bug_message: gpui::Entity<composer::Composer>,
@@ -1807,6 +1810,7 @@ impl Client {
                         }
                         Some(("crop", verb)) => card_page::crop_verb(self, verb),
                         Some(("owl", verb)) => owl_designer::verb(self, verb.trim(), cx),
+                        Some(("watch", verb)) => watched_programs::verb(self, verb.trim(), window, cx),
                         Some(("pattern", id)) => {
                             self.card_edit.draft = card_page::draft_now(self, cx);
                             self.card_edit.draft.card_style.pattern = id.trim().to_string();
@@ -10454,6 +10458,7 @@ impl Render for Client {
         links::drain(self, window, cx);
         self.sync_tray(window, cx);
         self.sync_hotkeys(cx);
+        watched_programs::sync(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
@@ -12335,6 +12340,7 @@ fn main() {
     links::listen();
     tray::start();
     global_hotkeys::start();
+    watched_programs::start();
     hotkeys::load();
     if let Some(url) = &args.link {
         links::queue(url);
@@ -12518,6 +12524,11 @@ fn main() {
                 };
                 let profile_name = profile_field(gryt_core::profile_settings::NICKNAME_PLACEHOLDER, gryt_core::profile_settings::NICKNAME_MAX, "name", cx);
                 let profile_activity = profile_field(gryt_core::profile_settings::ACTIVITY_PLACEHOLDER, gryt_core::profile_settings::ACTIVITY_MAX, "activity", cx);
+                let watch_label = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::watched_programs::CALL_IT_PLACEHOLDER);
+                    f.max_utf16 = Some(gryt_core::watched_programs::LABEL_MAX);
+                    f
+                });
                 let approve_code = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), gryt_core::pairing::CODE_PLACEHOLDER)
                 });
@@ -12679,6 +12690,7 @@ fn main() {
                     add_note,
                     profile_name,
                     profile_activity,
+                    watch_label,
                     _profile_blur,
                     bug_message,
                     discord_query,

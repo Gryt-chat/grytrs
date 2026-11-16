@@ -1,5 +1,5 @@
 //! `ProfileSettings`: the name and the activity line, per server or for all
-//! of them. Avatars, the owl designer and "What you're playing" aren't here.
+//! of them, and "What you're playing", which has the programs you add but not Rich Presence yet.
 
 use crate::user_settings::container;
 use crate::{icons, theme as t, ui, Client};
@@ -17,6 +17,8 @@ static ACTIVITY: Mutex<String> = Mutex::new(String::new());
 /// a save) refills it the way `useEffect(() => setDraft(nickname))` does.
 static SYNCED: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
 static COPIED_UNTIL: Mutex<i64> = Mutex::new(0);
+/// The line servers were last told, which is `effectiveActivity` and not always the typed one.
+static SENT: Mutex<String> = Mutex::new(String::new());
 
 pub fn current_tab() -> String {
     tab()
@@ -73,9 +75,21 @@ pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
 pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     let draft = c.profile_activity.read(cx).text().to_string();
     let Some(next) = ps::activity_to_save(&draft, &ACTIVITY.lock().expect("activity")) else { return };
-    *ACTIVITY.lock().expect("activity") = next.clone();
+    *ACTIVITY.lock().expect("activity") = next;
+    push_activity(c);
+}
+
+/// Tells every server the line when it changed: a watched program running wins over the typed one.
+pub fn push_activity(c: &Client) {
+    let typed = ACTIVITY.lock().expect("activity").clone();
+    let line = gryt_core::watched_programs::effective_activity(None, &crate::watched_programs::playing(), &typed);
+    let mut sent = SENT.lock().expect("activity");
+    if *sent == line {
+        return;
+    }
+    *sent = line.clone();
     for s in &c.servers {
-        let _ = s.commands.send(Command::Activity(next.clone()));
+        let _ = s.commands.send(Command::Activity(line.clone()));
     }
 }
 
@@ -355,6 +369,14 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(ps::ACTIVITY)))
                 .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(ps::ACTIVITY_TEXT)))
                 .child(c.profile_activity.clone()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift(gryt_core::watched_programs::SECTION_TITLE)))
+                .child(crate::watched_programs::section(c, cx)),
         )
         .child(
             div()
