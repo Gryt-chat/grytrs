@@ -475,7 +475,7 @@ fn support(cx: &mut Context<Client>) -> AnyElement {
 
 /// `HotkeySettings`: each action's combo in a mono chip, with Edit and Clear.
 /// While one listens, the next key press is caught by `hotkeys::intercept`.
-fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
+fn hotkey_page(ptt: bool, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::hotkeys as hk;
     let listening = crate::hotkeys::listening();
     let mut page = container().child(heading(hk::TITLE)).child(
@@ -486,7 +486,9 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
             .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT)),
     );
-    for (i, (_, title, text)) in hk::ACTIONS.iter().enumerate() {
+    let ptt_row = ptt.then_some((crate::hotkeys::PTT, gryt_core::push_to_talk::ROW_TITLE, gryt_core::push_to_talk::ROW_TEXT));
+    let rows = ptt_row.into_iter().chain(hk::ACTIONS.iter().enumerate().map(|(i, (_, title, text))| (i, *title, *text)));
+    for (i, title, text) in rows {
         let combo = crate::hotkeys::binding(i);
         let on = listening == Some(i);
         let chip = div()
@@ -518,7 +520,7 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
                 }),
             ));
         }
-        page = page.child(group(*title, *text).child(div().flex().items_center().justify_between().gap_2().child(chip).child(buttons)));
+        page = page.child(group(title, text).child(div().flex().items_center().justify_between().gap_2().child(chip).child(buttons)));
     }
     page.into_any_element()
 }
@@ -879,7 +881,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
         ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
-        ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
+        ("behaviour", Some("hotkeys")) => return hotkey_page(c.push_to_talk_now(), cx),
         ("behaviour", Some("desktop")) => return desktop(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(cx),
