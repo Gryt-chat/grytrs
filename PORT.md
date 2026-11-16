@@ -2582,8 +2582,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sets and 5 messages. The Rust matches all of them. The page and the
       updater are blocked, since the port has no installer to update.
       Running a plugin needs a JavaScript engine the port doesn't have.
-      Desktop is blocked. Minimize to tray needs a tray, which the port
-      doesn't have. GPUI can't draw without the GPU, so Hardware acceleration
+      Desktop is blocked in part. The tray is in now, so Minimize to tray on
+      close can be its switch. GPUI can't draw without the GPU, so Hardware acceleration
       has nothing to turn off. Start with Windows only shows in a packaged
       Gryt, and the port has no installer. Updates is blocked for the same
       reason: there's no installer to update and no release to check against.
@@ -2697,9 +2697,24 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       card and an invite each opened from a second launch, an owl opened on
       a cold launch, junk was refused, and a link with nothing running and no
       server named exits with a message. Registering wasn't run.
-- [ ] `trayVoiceState`, `MobileServerView`. The port has no tray icon for
-      the first to update, and GPUI has none to offer, so it needs a tray of
-      its own first.
+- [x] `trayVoiceState`, `MobileServerView`. The tray is in, as `tray.rs`.
+      GPUI has none, so it's `Shell_NotifyIconW` on a thread of its own, with
+      a hidden window for its clicks, through a few `user32`, `shell32` and
+      `gdi32` calls rather than a crate. `tray.rs` in Core holds Gryt's rules
+      from `electron/main.ts`. The icon is Gryt's own `tray-idle`, `-live`,
+      `-muted` or `-deafened`. The tooltip reads "Gryt — muted — Bokhylla".
+      A left click shows or hides the window. The right-click menu has
+      Show/Hide Gryt, the voice section with Mute and Deafen while in a call,
+      and Quit. The update entries wait for an installer. Closing the window
+      hides it in the tray while `closeToTray` is on, the default, read from
+      `gryt-config.json` as Gryt does. The icon comes back after Explorer
+      restarts. Checked: Windows took the icon. Through a call it went idle,
+      live, muted, deafened, muted, live and idle, with mute and deafen run
+      through the menu's own command path. A `WM_CLOSE` hid the window and
+      left the process running, and Show brought it back. Not checked: a
+      real click on the icon or its menu, since that wants the mouse.
+      `MobileServerView` is the phone layout, picked for a coarse pointer,
+      which a desktop window with a mouse never takes.
 - [x] `FullscreenChrome` and the voice view's fullscreen. The corner button
       shows when the grid is at least 424px wide. It puts the window into
       fullscreen with the voice panel alone in it, as `requestFullscreen` on
