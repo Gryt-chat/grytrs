@@ -2263,8 +2263,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and the five radius sliders. Dragging the header moves it, and the
       spot is kept under `theme.editor.position`. Checked: a typed accent
       recoloured the window at once, Nord from Preset loaded with its name,
-      and Revert put Gryt's own back. Not done: Type, Motion, the contrast
-      report and Load one back. There's no colour picker, since GPUI has
+      and Revert put Gryt's own back. Type, the contrast report and Load
+      one back are in now. Each role picks from Gryt's listed faces or
+      Something else, with a Family name box and a line set in the face.
+      The report lists all thirteen checks with their ratios and AAA, and
+      Fix the text colours runs `repair_draft`. Load one back reads JSON or
+      a link and switches to the appearance it was made in. Checked: text
+      at #444444 failed 2 of 13, and the fix brought all 13 back. The Nord
+      link loaded. Comic Sans MS typed into Body drew the sample in it. Not
+      done: Motion. There's no colour picker, since GPUI has
       none, and the warning has no tooltip yet. Fonts and radii don't
       change with a theme yet either.
       The two sizes, the message style and its side are stored between

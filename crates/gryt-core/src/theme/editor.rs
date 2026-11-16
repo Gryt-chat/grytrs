@@ -68,6 +68,35 @@ pub const UNTITLED: &str = "Untitled theme";
 pub const OWN_HUES: &str = "Light has its own hues";
 pub const AUTO_LABELS: &str = "Pick label colours automatically";
 pub const OPEN_EDITOR: &str = "Open editor";
+pub const CONTRAST: &str = "Contrast";
+pub const FIX_TEXT: &str = "Fix the text colours";
+pub const LOAD_TITLE: &str = "Load one back";
+pub const LOAD_TEXT: &str = "Paste a theme\u{2019}s JSON, or a link somebody sent you.";
+pub const LOAD: &str = "Load";
+pub const SOMETHING_ELSE: &str = "Something else\u{2026}";
+pub const FAMILY: &str = "Family name";
+pub const FAMILY_PLACEHOLDER: &str = "Bodoni Moda";
+pub const SAMPLE: &str = "The quick brown fox \u{2014} 0123456789";
+pub const FETCH_BLOCKED: &str = "This one is fetched from Google, which is off on this machine. It will fall back until you turn it on.";
+
+/// The report's count: `2 of 23` failing, or `23 checks pass`.
+pub fn contrast_count(checks: &[ContrastCheck]) -> (String, bool) {
+    let failing = checks.iter().filter(|c| !c.advisory && c.level == Level::Fail).count();
+    if failing > 0 { (format!("{failing} of {}", checks.len()), true) } else { (format!("{} checks pass", checks.len()), false) }
+}
+
+/// What a row shows: an advisory failure reads as tight.
+pub fn shown_level(c: &ContrastCheck) -> Level {
+    if c.advisory && c.level == Level::Fail { Level::Tight } else { c.level }
+}
+
+/// A typed family's stack, with the tail its role falls back on. None for anything a CSS
+/// declaration shouldn't carry.
+pub fn family_stack(role: &str, family: &str) -> Option<String> {
+    let tail = if role == "mono" { "ui-monospace, Menlo, Consolas, monospace" } else { "ui-sans-serif, system-ui, sans-serif" };
+    let next = format!("\"{}\", {tail}", crate::js::trim(family));
+    (!crate::js::trim(family).is_empty() && super::document::is_font_stack(&next)).then_some(next)
+}
 pub const OPEN_EDITOR_TEXT: &str = "The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.";
 
 /// The line under the editor's top row.
@@ -392,5 +421,8 @@ mod tests {
         assert_eq!(radius_position("lg", 80.0), 48.0);
         assert_eq!(radius_value("full", 40.0), 999.0);
         assert_eq!(radius_value("sm", 24.0), 24.0);
+        assert_eq!(family_stack("mono", "Fira Code").as_deref(), Some("\"Fira Code\", ui-monospace, Menlo, Consolas, monospace"));
+        assert_eq!(family_stack("body", "  "), None);
+        assert_eq!(family_stack("body", "x; color: red"), None);
     }
 }

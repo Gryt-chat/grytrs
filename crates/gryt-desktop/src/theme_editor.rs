@@ -1,6 +1,5 @@
 //! `ThemeEditorPanel` and `ThemeEditor`: the theme being edited, floating over the running
-//! app and drawn on it as it changes. Type, motion, the contrast report and Load one back
-//! aren't here yet.
+//! app and drawn on it as it changes. Motion isn't here yet.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -19,10 +18,12 @@ const WIDTH: f32 = 380.0;
 const KEEP_VISIBLE: f32 = 96.0;
 
 /// The fields, in the order `Client::theme_fields` holds them.
-pub const FIELDS: [&str; 19] = [
+/// The first 19 follow the draft; the rest are Load one back and the three typed families.
+pub const FIELDS: [&str; 23] = [
     "name", "bg", "surface", "surfaceRaised", "surfaceHover", "border", "text", "muted", "accent", "accentLight", "onAccent", "secondary", "secondaryLight", "onSecondary",
-    "success", "danger", "dangerLight", "onDanger", "warning",
+    "success", "danger", "dangerLight", "onDanger", "warning", "load", "font:body", "font:display", "font:mono",
 ];
+const DRAFT_FIELDS: usize = 19;
 
 struct Editor {
     draft: GrytTheme,
@@ -34,9 +35,17 @@ struct Editor {
     at: (f32, f32),
     /// Where in the header it was grabbed, while it's being dragged.
     grab: Option<(f32, f32)>,
+    load_error: Option<&'static str>,
+    /// A typed family per role, kept while the select shows a listed one.
+    families: BTreeMap<&'static str, String>,
+    fresh: bool,
 }
 
 static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
+
+thread_local! {
+    static SCROLL: gpui::ScrollHandle = gpui::ScrollHandle::new();
+}
 
 fn with<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
     EDITOR.lock().expect("theme editor").as_mut().map(f)
@@ -66,7 +75,24 @@ fn read_position() -> (f32, f32) {
 pub fn open() {
     let from = crate::theme_library::saved().active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
     *EDITOR.lock().expect("theme editor") =
-        Some(Editor { auto_labels: auto(&from), draft: from.clone(), opened_with: from.clone(), seen: BTreeMap::new(), copied_until: 0, at: read_position(), grab: None });
+        Some(Editor {
+            auto_labels: auto(&from),
+            families: gryt_core::theme::fonts::FONT_ROLES
+                .iter()
+                .map(|(role, ..)| {
+                    let stack = gryt_core::theme::fonts::font_for(from.fonts.as_ref(), role);
+                    (*role, if gryt_core::theme::fonts::choice_for(&stack).is_none() { gryt_core::theme::fonts::primary_family(&stack) } else { String::new() })
+                })
+                .collect(),
+            draft: from.clone(),
+            opened_with: from.clone(),
+            seen: BTreeMap::new(),
+            copied_until: 0,
+            at: read_position(),
+            grab: None,
+            load_error: None,
+            fresh: true,
+        });
     crate::appearance::set_draft(Some(from));
 }
 
@@ -124,9 +150,29 @@ fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
 /// a value that changed from outside replaces what's in the box.
 fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let a = appearance();
+    if let Some(families) = with(|e| std::mem::take(&mut e.fresh).then(|| e.families.clone())).flatten() {
+        for (i, key) in FIELDS.iter().enumerate().skip(DRAFT_FIELDS) {
+            let text = key.strip_prefix("font:").and_then(|r| families.get(r)).cloned().unwrap_or_default();
+            with(|e| e.seen.insert(key, text.clone()));
+            c.theme_fields[i].update(cx, |f, cx| f.set_text(text, window, cx));
+        }
+    }
+    for (i, key) in FIELDS.iter().enumerate().skip(DRAFT_FIELDS) {
+        let Some(role) = key.strip_prefix("font:") else { continue };
+        let text = c.theme_fields[i].read(cx).text().to_string();
+        if with(|e| e.seen.get(key) != Some(&text)).unwrap_or(false) {
+            with(|e| {
+                e.seen.insert(key, text.clone());
+                e.families.insert(FONT_KEY[role_index(role)], text.clone());
+            });
+            if let Some(stack) = ed::family_stack(role, &text) {
+                set_font(role, stack);
+            }
+        }
+    }
     let Some((draft, seen)) = with(|e| (e.draft.clone(), e.seen.clone())) else { return };
     let mut typed = None;
-    for (key, field) in FIELDS.iter().zip(&c.theme_fields) {
+    for (key, field) in FIELDS.iter().zip(&c.theme_fields).take(DRAFT_FIELDS) {
         let text = field.read(cx).text().to_string();
         if seen.get(key).is_some_and(|s| *s != text) {
             typed = Some((*key, text));
@@ -149,13 +195,141 @@ fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
         None => {}
     }
     let draft = with(|e| e.draft.clone()).unwrap_or(draft);
-    for (key, field) in FIELDS.iter().zip(&c.theme_fields) {
+    for (key, field) in FIELDS.iter().zip(&c.theme_fields).take(DRAFT_FIELDS) {
         let value = value_of(&draft, a, key);
         if seen.get(key) != Some(&value) && typed_key != Some(*key) {
             with(|e| e.seen.insert(key, value.clone()));
             field.update(cx, |f, cx| f.set_text(value, window, cx));
         }
     }
+}
+
+const FONT_KEY: [&str; 3] = ["body", "display", "mono"];
+
+fn role_index(role: &str) -> usize {
+    FONT_KEY.iter().position(|r| *r == role).unwrap_or(0)
+}
+
+/// Fonts aren't per appearance, so this writes one block for both halves.
+fn set_font(role: &str, stack: String) {
+    commit(|d| {
+        d.fonts.get_or_insert_with(gryt_core::theme::document::default_fonts).insert(role.into(), stack);
+    });
+}
+
+/// `load`: a whole theme from JSON or a link, and the appearance it was made in.
+fn load(c: &Client, cx: &mut Context<Client>) {
+    let text = c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].read(cx).text().to_string();
+    match gryt_core::theme::share::import_theme(&text) {
+        Ok((theme, appearance)) => {
+            adopt(theme);
+            crate::appearance::set_mode(if appearance == Appearance::Light { "light" } else { "dark" });
+            with(|e| {
+                e.load_error = None;
+                e.fresh = true;
+                e.seen.remove("load");
+            });
+        }
+        Err(why) => {
+            with(|e| e.load_error = Some(why));
+        }
+    }
+}
+
+/// `FontField`: the listed faces and Something else, a box for the family once it's that,
+/// the face's note, and a line set in it.
+fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'static str, draft: &GrytTheme, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::theme::fonts::{choice_for, font_for, primary_family, FONT_CHOICES};
+    let stack = font_for(draft.fonts.as_ref(), role);
+    let listed = choice_for(&stack);
+    let mut options: Vec<(String, bool, crate::select::Pick)> = FONT_CHOICES
+        .iter()
+        .map(|choice| {
+            let label = if choice.remote { format!("{} \u{b7} fetched", choice.label) } else { choice.label.to_string() };
+            let stack = choice.stack.to_string();
+            (label, listed.is_some_and(|l| l.label == choice.label), std::rc::Rc::new(move |_: &mut Client| set_font(role, stack.clone())) as crate::select::Pick)
+        })
+        .collect();
+    options.push((
+        ed::SOMETHING_ELSE.into(),
+        listed.is_none(),
+        std::rc::Rc::new(move |_: &mut Client| {
+            if let Some(stack) = with(|e| e.families.get(role).cloned()).flatten().and_then(|f| ed::family_stack(role, &f)) {
+                set_font(role, stack);
+            }
+        }),
+    ));
+    let current = listed.map_or(ed::SOMETHING_ELSE.to_string(), |l| if l.remote { format!("{} \u{b7} fetched", l.label) } else { l.label.to_string() });
+    let id: &'static str = Box::leak(format!("theme-font-{role}").into_boxed_str());
+    let family = FIELDS.iter().position(|k| *k == format!("font:{role}")).map(|i| c.theme_fields[i].clone());
+    let blocked = listed.is_some_and(|l| l.remote) && !crate::appearance::GOOGLE_FONTS.load(std::sync::atomic::Ordering::Relaxed);
+    div()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(small_label(label))
+        .child(crate::select::select(id, current, options, cx))
+        .when(listed.is_none(), |d| d.child(small_label(ed::FAMILY)).children(family))
+        .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(listed.map_or(hint, |l| l.note)))
+        .when(blocked, |d| d.child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::WARNING_11)).child(ed::FETCH_BLOCKED)))
+        .child(div().truncate().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).font_family(gpui::SharedString::from(primary_family(&stack))).child(ed::SAMPLE))
+        .into_any_element()
+}
+
+/// `ContrastReport`: every check's ratio against its minimum, and the repair when any fail.
+fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> AnyElement {
+    let (count, failing) = ed::contrast_count(checks);
+    let rows = checks.iter().map(|c| {
+        let level = ed::shown_level(c);
+        let (glyph, tone) = match level {
+            ed::Level::Pass => (icons::CHECK_REGULAR, t::SUCCESS_11),
+            ed::Level::Tight => (icons::WARNING_REGULAR, t::WARNING_11),
+            ed::Level::Fail => (icons::X_REGULAR, t::DANGER_11),
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .text_size(px(t::TEXT_XS))
+            .child(div().flex().min_w(px(0.0)).items_center().gap(px(6.0)).child(icons::icon(glyph, 12.0, tone)).child(div().truncate().text_color(rgb(t::MUTED)).child(c.label.clone())))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_baseline()
+                    .text_size(px(11.0))
+                    .font_family(t::FONT_MONO)
+                    .text_color(rgb(t::MUTED))
+                    .child(div().text_color(rgb(if level == ed::Level::Pass { t::TEXT } else { tone })).child(format!("{:.1}", c.ratio)))
+                    .child(format!(" / {}", gryt_core::js::number_to_string(c.min)))
+                    .children((!c.advisory && c.ratio >= 7.0).then(|| div().pl(px(6.0)).text_size(px(10.0)).text_color(rgb(t::SUCCESS_11)).child("AAA"))),
+            )
+    });
+    div()
+        .min_w(px(0.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .pb_2()
+                .child(div().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::CONTRAST.to_uppercase()))
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(if failing { t::DANGER_11 } else { t::MUTED })).child(count)),
+        )
+        .child(div().flex().flex_col().gap_1().children(rows))
+        .when(failing, |d| {
+            d.child(div().pt_3().child(ui::button("theme-editor-fix", ui::Tone::Neutral, ui::Size::Small).child(ed::FIX_TEXT).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                if let Some(d) = with(|e| e.draft.clone()) {
+                    let fixed = ed::repair_draft(&d);
+                    commit(move |d| *d = fixed);
+                }
+                cx.refresh_windows();
+            }))))
+        })
+        .into_any_element()
 }
 
 /// `ColorField`: the label, a warning when a check blames this colour, the swatch and the hex.
@@ -337,7 +511,33 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, cx: &mut Context<Clien
                 .into_any_element()
         })
         .collect();
+    groups.insert(
+        groups.len(),
+        group("Type", gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
+    );
     groups.push(group("Radius", radius));
+    let checks = ed::contrast_checks(draft, &theme, a);
+    groups.push(contrast_report(&checks, cx));
+    let load_error = with(|e| e.load_error).flatten();
+    groups.push(
+        div()
+            .min_w(px(0.0))
+            .child(div().pb_2().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::LOAD_TITLE.to_uppercase()))
+            .child(div().pb_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ed::LOAD_TEXT))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).font_family(t::FONT_MONO).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
+                    .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        load(this, cx);
+                        cx.refresh_windows();
+                    })))),
+            )
+            .children(load_error.map(|why| div().pt_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::DANGER_11)).child(why)))
+            .into_any_element(),
+    );
     vec![
         top.into_any_element(),
         div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ed::editing_line(a, draft.light_hue.is_some())).into_any_element(),
@@ -473,7 +673,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .shadow_2xl()
         .occlude()
         .child(header)
-        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, cx)))
+        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, cx)))
         .child(footer);
     // While dragging, the whole window follows the pointer so a fast drag doesn't drop it.
     let catcher = dragging.then(|| {
@@ -516,12 +716,20 @@ pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Cl
         (Some("at"), Some(x), Some(y)) => {
             with(|e| e.at = (x.parse().unwrap_or(24.0), y.parse().unwrap_or(72.0)));
         }
-        (Some("set"), Some(key), Some(value)) => {
+        (Some("set"), Some(key), Some(_)) => {
             if let Some(i) = FIELDS.iter().position(|k| *k == key) {
-                let value = value.to_string();
+                let value = verb.splitn(3, ' ').nth(2).unwrap_or_default().to_string();
                 c.theme_fields[i].update(cx, |f, cx| f.set_text(value, window, cx));
             }
         }
+        (Some("load"), ..) => load(c, cx),
+        (Some("fix"), ..) => {
+            if let Some(d) = with(|e| e.draft.clone()) {
+                let fixed = ed::repair_draft(&d);
+                commit(move |d| *d = fixed);
+            }
+        }
+        (Some("scroll"), Some(y), _) => SCROLL.with(|s| s.set_offset(gpui::point(px(0.0), px(-y.parse::<f32>().unwrap_or(0.0))))),
         (Some("preset"), Some(id), _) => {
             if let Some(p) = gryt_core::theme::presets::preset(id) {
                 adopt(p.theme.clone());
