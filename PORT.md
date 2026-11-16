@@ -2253,8 +2253,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the colour table while those elements are built. Checked: junk and bad
       JSON each gave Gryt's message. A Nord link saved as Nord from a link
       and survived a relaunch with Yours open. Delete through its confirm
-      put Gryt's own back. Copy link wasn't pressed. Not done: the editor.
-      Fonts and radii don't change with a theme yet either.
+      put Gryt's own back. Copy link wasn't pressed. The theme editor is
+      in, in part. Open editor on the Theme page floats Gryt's panel over
+      the app, and the window draws the draft as it changes. The header has
+      Revert, Link and close, and the footer Not saved and Save as new
+      theme. The top row has Preset, Name, Generate and Dark or Light. Under
+      it are the editing line and the two checkboxes. Then every colour as
+      a swatch and a hex box with its contrast warning, the six scale strips
+      and the five radius sliders. Dragging the header moves it, and the
+      spot is kept under `theme.editor.position`. Checked: a typed accent
+      recoloured the window at once, Nord from Preset loaded with its name,
+      and Revert put Gryt's own back. Not done: Type, Motion, the contrast
+      report and Load one back. There's no colour picker, since GPUI has
+      none, and the warning has no tooltip yet. Fonts and radii don't
+      change with a theme yet either.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
