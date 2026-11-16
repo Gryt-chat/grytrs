@@ -85,7 +85,7 @@ pub fn mic(view: &Shared, c: &Client) -> Option<AnyElement> {
             .right(px(20.0))
             .w(px(320.0))
             .p(px(12.0))
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .border_1()
             .border_color(rgb(t::NEUTRAL_7))
             // `neutral-a3` behind a 12px blur there. GPUI has no backdrop blur, so this is that

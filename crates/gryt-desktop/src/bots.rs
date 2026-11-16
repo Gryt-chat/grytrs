@@ -160,7 +160,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                                 .items_center()
                                 .justify_center()
                                 .size(px(28.0))
-                                .rounded(px(t::RADIUS_CONTROL))
+                                .rounded(px(t::radius_control()))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                                 .child(icons::icon(icons::COPY_BOLD, 14.0, t::TEXT))
@@ -547,7 +547,7 @@ fn revoke(busy: bool, registration_id: String, cx: &mut Context<Client>) -> AnyE
         .items_center()
         .justify_center()
         .size(px(28.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 14.0, t::DANGER));
     if busy {
         return button.opacity(0.5).into_any_element();

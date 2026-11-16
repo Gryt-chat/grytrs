@@ -25,7 +25,7 @@ pub fn dialog(
         .flex_col()
         .gap_1()
         .child(div().text_size(px(t::TEXT_XS)).child(ru::FIELD_LABEL))
-        .child(div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(field.clone()))
+        .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field.clone()))
         .child(
             div()
                 .text_size(px(t::TEXT_XS))
@@ -68,7 +68,7 @@ pub fn dialog(
                     .w(px(512.0))
                     .max_w_full()
                     .p(px(20.0))
-                    .rounded(px(t::RADIUS_SURFACE))
+                    .rounded(px(t::radius_surface()))
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))

@@ -44,7 +44,7 @@ fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
     if m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:")) {
         let frame = crate::ui::avatar_frame(size);
         return match picture {
-            Some(image) => frame.child(gpui::img(image).size(px(size)).rounded(px(t::RADIUS_FULL))),
+            Some(image) => frame.child(gpui::img(image).size(px(size)).rounded(px(t::radius_full()))),
             None => frame.child(t::initial(&name)),
         }
         .into_any_element();
@@ -91,7 +91,7 @@ fn block(
                 .my(px(em * 0.5))
                 .max_w(px(420.0))
                 .cursor_pointer()
-                .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::RADIUS_MD)))
+                .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::radius_md())))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&src))
                 .into_any_element();
         }
@@ -124,7 +124,7 @@ fn block(
             .my(px(em * 0.5))
             .px(px(12.0))
             .py(px(10.0))
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .bg(rgb(t::NEUTRAL_2))
             .border_1()
             .border_color(rgb(t::NEUTRAL_5))
@@ -264,7 +264,7 @@ impl gpui::Element for Pills {
             for (x0, x1, y) in pill_rows(&stops, left) {
                 let (top, height) = pill_band(y, line_height, font);
                 let bounds = gpui::Bounds::new(gpui::point(px(x0 - 2.0), px(top)), gpui::size(px(x1 - x0 + 4.0), px(height)));
-                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(t::RADIUS_SM)));
+                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(t::radius_sm())));
             }
         }
         self.child.paint(window, cx);
@@ -430,7 +430,7 @@ fn grid_tile(
         .justify_center()
         .size(px(SQUARE))
         .overflow_hidden()
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
         .cursor_pointer()
         .children(picture.map(|image| {
@@ -492,7 +492,7 @@ pub(crate) fn file_card(
         .py(px(10.0))
         .min_w(px(220.0))
         .max_w(px(340.0))
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
         .border_color(rgb(t::NEUTRAL_5))
@@ -503,7 +503,7 @@ pub(crate) fn file_card(
                 .items_center()
                 .justify_center()
                 .size(px(40.0))
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .bg(rgb(t::NEUTRAL_4))
                 .child(icons::icon(file_glyph(&mime), 24.0, t::ACCENT_9)),
         )
@@ -535,7 +535,7 @@ pub(crate) fn file_card(
                 .items_center()
                 .justify_center()
                 .size(px(32.0))
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .bg(rgb(t::NEUTRAL_4))
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::ACCENT_4)))
@@ -591,7 +591,7 @@ fn single_image(
                 img(image)
                     .max_w(px(480.0))
                     .max_h(px(480.0))
-                    .rounded(px(t::RADIUS_MD)),
+                    .rounded(px(t::radius_md())),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -631,7 +631,7 @@ fn attachment_elements(
             div()
                 .px_2()
                 .py_1()
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
@@ -644,7 +644,7 @@ fn attachment_elements(
             div()
                 .px_2()
                 .py_1()
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .bg(rgb(t::NEUTRAL_3))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::DANGER_11))
@@ -785,7 +785,7 @@ fn action(
         .items_center()
         .justify_center()
         .p_1()
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .cursor_pointer()
         .text_color(rgb(colour))
         .hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12)))
@@ -823,7 +823,7 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
             .mt(px(4.0))
             .px(px(7.0))
             .py(px(3.0))
-            .rounded(px(t::RADIUS_SM))
+            .rounded(px(t::radius_sm()))
             .cursor_pointer()
             .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
             .text_size(px(12.5))
@@ -864,7 +864,7 @@ fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement
                 .px_2()
                 .py(px(3.0))
                 .min_h(px(28.0))
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .bg(rgb(if mine { t::ACCENT_3 } else { t::NEUTRAL_3 }))
                 .border_1()
                 .border_color(rgb(if mine { t::ACCENT_7 } else { t::NEUTRAL_5 }))
@@ -939,7 +939,7 @@ fn emoji_cell(
         .items_center()
         .justify_center()
         .size(px(44.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
         // `leading-none`: the 28px glyph in a 28px line, centred in the cell.
@@ -1069,7 +1069,7 @@ fn picker(
         .w(px(440.0))
         .h(px(520.0))
         .overflow_hidden()
-        .rounded(px(t::RADIUS_POPUP))
+        .rounded(px(t::radius_popup()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -1113,7 +1113,7 @@ fn picker(
                                 .items_center()
                                 .justify_center()
                                 .size(px(34.0))
-                                .rounded(px(t::RADIUS_CONTROL))
+                                .rounded(px(t::radius_control()))
                                 .when(on, |d| d.bg(rgb(t::ACCENT_3)))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
@@ -1679,7 +1679,7 @@ fn webhook_card(
             div()
                 .flex_none()
                 .size(px(40.0))
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .overflow_hidden()
                 .child(gpui::img(thumb).size_full().object_fit(gpui::ObjectFit::Cover)),
         );
@@ -1746,7 +1746,7 @@ fn webhook_card(
         .max_w(px(512.0))
         .min_w(px(0.0))
         .gap_2()
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::BG))
@@ -1787,7 +1787,7 @@ fn webhook_card(
                         .max_w_full()
                         .items_baseline()
                         .gap(px(6.0))
-                        .rounded(px(t::RADIUS_SM))
+                        .rounded(px(t::radius_sm()))
                         .bg(rgb(t::SURFACE_RAISED))
                         .px_2()
                         .py_1()
@@ -1815,7 +1815,7 @@ fn webhook_card(
                 .w_full()
                 .max_h(px(288.0))
                 .overflow_hidden()
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .child(gpui::img(picture).w_full()),
         );
     }
@@ -2013,7 +2013,7 @@ fn link_card(
                 .size(px(80.0))
                 .my(px(10.0))
                 .mr(px(14.0))
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .overflow_hidden()
                 .bg(rgb(t::NEUTRAL_3))
                 .child(
@@ -2045,7 +2045,7 @@ fn link_card(
             .id(("link-card", (ix * 8 + n) as u64))
             .max_w(px(420.0))
             .overflow_hidden()
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .flex()
             .bg(rgb(t::NEUTRAL_2))
             .border_1()
@@ -2109,13 +2109,13 @@ fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
         div()
             .w(gpui::relative(w))
             .h(px(h))
-            .rounded(px(t::RADIUS_SM))
+            .rounded(px(t::radius_sm()))
             .bg(rgba(0xffffff17))
     };
     div()
         .max_w(px(420.0))
         .overflow_hidden()
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .flex()
         .bg(rgb(t::NEUTRAL_2))
         .border_1()
@@ -2172,7 +2172,7 @@ fn menu_item(
         .gap_1()
         .px_3()
         .py_2()
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
         .text_size(px(t::TEXT_SM))
@@ -2361,7 +2361,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .flex_col()
                     .min_w(px(180.0))
                     .p_2()
-                    .rounded(px(t::RADIUS_POPUP))
+                    .rounded(px(t::radius_popup()))
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
@@ -2385,7 +2385,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .items_center()
                                     .justify_center()
                                     .size(px(36.0))
-                                    .rounded(px(t::RADIUS_SM))
+                                    .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                                     // `EmojiText`'s 22px is for the emoji it draws as pictures; a plain one is the menu's 14px.
@@ -2408,7 +2408,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                                     .items_center()
                                     .justify_center()
                                     .size(px(36.0))
-                                    .rounded(px(t::RADIUS_SM))
+                                    .rounded(px(t::radius_sm()))
                                     .cursor_pointer()
                                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                                     // A submenu trigger: Base UI adds the caret, and the 20px smiley shrinks to 16 beside it.
@@ -2536,7 +2536,7 @@ pub fn lightbox(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 Some(image) => img(image)
                     .max_w(px(1100.0))
                     .max_h(px(700.0))
-                    .rounded(px(t::RADIUS_SM))
+                    .rounded(px(t::radius_sm()))
                     .into_any_element(),
                 None => div()
                     .text_size(px(t::TEXT_SM))
@@ -2562,7 +2562,7 @@ fn rml_button(
         .items_center()
         .justify_center()
         .size(px(36.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .border_1()
         // --rml-border.
         .border_color(rgba(0xffffff33))
@@ -2591,7 +2591,7 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .pl_2()
         .pr(px(9.0))
         .py(px(3.0))
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .bg(rgb(t::NEUTRAL_3))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::NEUTRAL_12)))
@@ -2652,7 +2652,7 @@ fn bot_tag() -> AnyElement {
         // 0.16em 0.36em of a 9.92px font.
         .px(px(3.6))
         .py(px(1.6))
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .bg(rgb(t::NEUTRAL_6))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -3044,7 +3044,7 @@ fn row_inner(
         .when(bubbles, |d| {
             d.max_w(px(680.0))
                 .p(px(10.0))
-                .rounded(px(t::RADIUS_MD + 10.0))
+                .rounded(px(t::radius_md() + 10.0))
                 .bg(rgb(if held { bubble_lit } else { bubble_rest }))
                 .hover(move |d| d.bg(rgb(bubble_lit)))
         })
@@ -3052,7 +3052,7 @@ fn row_inner(
             d.max_w_full()
                 .my(px(-2.0))
                 .p_2()
-                .rounded(px(t::RADIUS_MD + 8.0))
+                .rounded(px(t::radius_md() + 8.0))
                 .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
                 .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
@@ -3256,7 +3256,7 @@ fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElemen
                             .gap(px(6.0))
                             .px(px(14.0))
                             .py(px(6.0))
-                            .rounded(px(t::RADIUS_FULL))
+                            .rounded(px(t::radius_full()))
                             .bg(rgb(t::NEUTRAL_3))
                             .border_1()
                             .border_color(rgb(t::NEUTRAL_6))
@@ -3324,7 +3324,7 @@ fn welcome(view: &Shared) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .size(px(44.0))
-                        .rounded(px(t::RADIUS_MD))
+                        .rounded(px(t::radius_md()))
                         .bg(rgb(t::ACCENT_3))
                         .border_1()
                         .border_color(rgb(t::NEUTRAL_7))
@@ -3510,7 +3510,7 @@ fn mention_suggestions(
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
-            .rounded(px(t::RADIUS_LG))
+            .rounded(px(t::radius_lg()))
             .bg(rgb(t::NEUTRAL_2))
             .border_1()
             .border_color(rgb(t::NEUTRAL_6))
@@ -3541,7 +3541,7 @@ fn mention_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::RADIUS_MD))
+                    .rounded(px(t::radius_md()))
                     .cursor_pointer()
                     .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
                     .text_size(px(MD_BODY))
@@ -3635,7 +3635,7 @@ fn emoji_suggestions(
             .p(px(4.0))
             .max_h(px(280.0))
             .overflow_y_scroll()
-            .rounded(px(t::RADIUS_LG))
+            .rounded(px(t::radius_lg()))
             .bg(rgb(t::NEUTRAL_2))
             .border_1()
             .border_color(rgb(t::NEUTRAL_6))
@@ -3651,7 +3651,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::RADIUS_MD))
+                    .rounded(px(t::radius_md()))
                     .cursor_pointer()
                     .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
                     .text_size(px(MD_BODY))
@@ -3683,7 +3683,7 @@ fn emoji_suggestions(
                             .flex_none()
                             .px(px(5.0))
                             .py(px(1.0))
-                            .rounded(px(t::RADIUS_SM))
+                            .rounded(px(t::radius_sm()))
                             .bg(rgb(t::NEUTRAL_3))
                             .text_size(px(10.0))
                             .text_color(rgb(t::NEUTRAL_9))
@@ -3707,7 +3707,7 @@ fn emoji_suggestions(
                     .gap(px(10.0))
                     .px(px(10.0))
                     .py(px(6.0))
-                    .rounded(px(t::RADIUS_MD))
+                    .rounded(px(t::radius_md()))
                     .cursor_pointer()
                     .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
                     .text_size(px(MD_BODY))
@@ -3787,7 +3787,7 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             .border_l_3()
             .border_color(rgb(rule))
             .bg(rgb(t::NEUTRAL_4))
-            .rounded_r(px(t::RADIUS_MD))
+            .rounded_r(px(t::radius_md()))
             .text_size(px(13.0))
             .child(
                 div()
@@ -3832,7 +3832,7 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                     .justify_center()
                     .px(px(6.0))
                     .py(px(2.0))
-                    .rounded(px(t::RADIUS_SM))
+                    .rounded(px(t::radius_sm()))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
                     .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
@@ -3882,7 +3882,7 @@ fn format_bar(
         .items_center()
         .gap(px(2.0))
         .p(px(4.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .bg(rgb(t::NEUTRAL_4))
         .border_1()
         .border_color(rgb(t::NEUTRAL_7))
@@ -3906,7 +3906,7 @@ fn format_bar(
                     .items_center()
                     .justify_center()
                     .size(px(30.0))
-                    .rounded(px(t::RADIUS_CONTROL))
+                    .rounded(px(t::radius_control()))
                     .when(on, |d| d.bg(rgba(0x9184ff33)))
                     .id(gpui::SharedString::from(format!("fmt-{}", format.label())))
                     .cursor_pointer()
@@ -3955,7 +3955,7 @@ fn card() -> gpui::Div {
         .min_w(px(0.0))
         .h_full()
         .p_3()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
 }
 

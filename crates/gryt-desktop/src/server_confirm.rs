@@ -33,7 +33,7 @@ fn labelled(label: &'static str, field: &Entity<Composer>) -> AnyElement {
         .flex_col()
         .gap_1()
         .child(div().text_size(px(t::TEXT_XS)).child(label))
-        .child(div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(field.clone()))
+        .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(field.clone()))
         .into_any_element()
 }
 
@@ -60,7 +60,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .justify_between()
         .h(px(36.0))
         .px_3()
-        .rounded(px(t::RADIUS_FIELD))
+        .rounded(px(t::radius_field()))
         .bg(rgb(t::SURFACE_RAISED))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -81,7 +81,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
             .flex()
             .flex_col()
             .p_1()
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .bg(rgb(t::SURFACE))
             .border_1()
             .border_color(rgb(t::BORDER))
@@ -94,7 +94,7 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
                     .justify_between()
                     .px_3()
                     .py_2()
-                    .rounded(px(t::RADIUS_SM))
+                    .rounded(px(t::radius_sm()))
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
                     .text_size(px(t::TEXT_SM))
@@ -196,7 +196,7 @@ pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option
                 .flex_col()
                 .gap_1()
                 .child(div().text_size(px(t::TEXT_XS)).child(ui::with_bold(&before, &bold, &after, t::TEXT)))
-                .child(div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(fields.ban_phrase.clone()))
+                .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(fields.ban_phrase.clone()))
                 .into_any_element();
             c.phrase = Some((field, gryt_core::confirm_phrase::phrase_matches(&typed, Some(name))));
             c

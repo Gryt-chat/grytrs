@@ -25,7 +25,7 @@ impl Render for Ghost {
         div()
             .px_3()
             .py(px(6.0))
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .bg(rgb(t::SURFACE_RAISED))
             .shadow_md()
             .text_size(px(t::TEXT_SM * 1.02))
@@ -59,7 +59,7 @@ pub fn wrap(row: AnyElement, item: &sb::Item, label: String, n: usize, cx: &mut 
             START_X.with(|s| s.set(f32::from(drag.start_x)));
             cx.new(|_| Ghost { label: drag.label })
         })
-        .drag_over::<Drag>(|style, _, _, _| style.bg(rgb(t::NEUTRAL_4)).rounded(px(t::RADIUS_MD)))
+        .drag_over::<Drag>(|style, _, _, _| style.bg(rgb(t::NEUTRAL_4)).rounded(px(t::radius_md())))
         .on_drop(cx.listener(move |this, drag: &Drag, window, cx| {
             let dx = f32::from(window.mouse_position().x) - START_X.with(|s| s.get());
             this.drop_sidebar_item(&drag.id, &target, dx);

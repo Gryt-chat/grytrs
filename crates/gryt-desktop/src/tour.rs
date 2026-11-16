@@ -113,7 +113,7 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
                     .top(px(c.top))
                     .w(px(c.width))
                     .h(px(c.height))
-                    .rounded(px(t::RADIUS_LG))
+                    .rounded(px(t::radius_lg()))
                     .border_2()
                     .border_color(rgb(t::ACCENT)),
             );
@@ -125,7 +125,7 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
             .top(px(card_top))
             .w(px(tr::CARD_WIDTH))
             .p_4()
-            .rounded(px(t::RADIUS_XL))
+            .rounded(px(t::radius_xl()))
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::SURFACE))
