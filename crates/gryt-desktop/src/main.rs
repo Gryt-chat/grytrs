@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod banner;
 mod call_devices;
 mod card_page;
 mod tile_picker;
@@ -1167,6 +1168,8 @@ pub struct Row {
     pub avatar: Option<String>,
     /// `avatarWorn`: the owl they designed, which wins over the picture.
     pub worn: Option<String>,
+    /// `bannerFileId`, and whether it plays rather than shows.
+    pub banner: Option<(String, bool)>,
     /// The line under their name, and the Rich Presence behind it.
     pub activity: Option<String>,
     pub game: Option<gryt_core::activity::RichActivity>,
@@ -1769,6 +1772,14 @@ impl Client {
                     other => match other.split_once(' ') {
                         Some(("tab", to)) => profile::set_tab(self, to.trim()),
                         Some(("card-colour", hex)) => card_page::use_colour(self, hex.trim(), window, cx),
+                        Some(("banner", path)) => {
+                            if path.trim() == "remove" {
+                                self.card_edit.banner = Some(None);
+                            } else {
+                                card_page::pick_banner(self, path.trim().into());
+                            }
+                        }
+                        Some(("card-banner", n)) => card_page::use_banner_swatch(self, n.trim().parse().unwrap_or(0), window, cx),
                         Some(("pronouns", text)) => {
                             let text = if text.trim() == "-" { String::new() } else { text.trim().to_string() };
                             self.card_pronouns.update(cx, |f, cx| f.set_text(text, window, cx));
@@ -3902,6 +3913,7 @@ impl Client {
             target: level,
             avatar: None,
             worn: None,
+            banner: None,
             activity: None,
             game: None,
             tier: String::new(),
@@ -6504,6 +6516,7 @@ impl Client {
                 target: 0.0,
                 avatar: None,
                 worn: None,
+                banner: None,
                 activity: (name == "Carlo").then(|| "Factorio".to_string()),
                 game: None,
                 // The fakes say nothing, which draws no chip.
@@ -11242,6 +11255,7 @@ fn spawn_session(
                                     target: 0.0,
                                     avatar: m.avatar_file_id,
                                     worn: m.avatar_worn,
+                                    banner: m.banner_file_id.map(|id| (id, m.banner_video)),
                                     activity: m.activity,
                                     game: m.rich_activity,
                                     tier: m.identity_tier.unwrap_or_default(),
