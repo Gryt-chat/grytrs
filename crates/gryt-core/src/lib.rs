@@ -90,6 +90,7 @@ pub mod mark_read;
 pub mod member_facts;
 pub mod member_groups;
 pub mod mentions;
+pub mod mic_silence;
 pub mod messages_home;
 pub mod moderation;
 pub mod owl;
