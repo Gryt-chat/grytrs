@@ -38,8 +38,7 @@ pub struct Role {
     pub permissions: Vec<String>,
 }
 
-/// `CELL_LABEL`, which is the tooltip on each cell. GPUI has no tooltip
-/// here, so this is what the cell would say.
+/// `CELL_LABEL`, the tooltip on each cell.
 pub fn cell_label(state: Cell) -> &'static str {
     match state {
         Cell::Inherit => "Inherits from the role",
@@ -162,6 +161,7 @@ pub fn matrix(state: &State, locked: bool, target: Target, cx: &mut Context<Clie
                                 .justify_center()
                                 .size(px(24.0))
                                 .rounded(px(4.0))
+                                .tooltip(crate::ui::tip(cell_label(cell)))
                                 .when(!disabled, |d| {
                                     d.cursor_pointer().hover(|s| s.bg(rgb(t::NEUTRAL_4)))
                                 })
