@@ -69,6 +69,7 @@ pub mod gallery;
 pub mod forum_tags;
 pub mod game_detect;
 pub mod watched_programs;
+pub mod push_to_talk;
 pub mod hidden;
 pub mod hosted_servers;
 pub mod http;

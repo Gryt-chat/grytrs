@@ -9,6 +9,7 @@ use gryt_core::hotkey_match::{Input, Matcher, Mods};
 
 static MATCHER: Mutex<Option<Matcher>> = Mutex::new(None);
 static FIRED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+static RELEASED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// A mouse button pressed while an action was listening for its combo, as `buildMouseCombo`.
 static CAUGHT: Mutex<Option<String>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -27,6 +28,11 @@ pub fn take() -> Vec<usize> {
     std::mem::take(&mut *FIRED.lock().expect("hotkeys"))
 }
 
+/// The actions let go of since last asked, which only push to talk acts on.
+pub fn take_released() -> Vec<usize> {
+    std::mem::take(&mut *RELEASED.lock().expect("hotkeys"))
+}
+
 pub fn take_caught() -> Option<String> {
     CAUGHT.lock().expect("hotkeys").take()
 }
@@ -34,7 +40,7 @@ pub fn take_caught() -> Option<String> {
 /// A hook event, matched. Keys aren't matched while an action listens, since the window
 /// takes that key as the new combo.
 fn seen(input: Input, down: bool, mods: Mods) {
-    let listening = crate::hotkeys::listening().is_some();
+    let listening = crate::hotkeys::listening().is_some() || crate::ptt_modal::open();
     if listening {
         if let (true, Input::Mouse(b)) = (down, input) {
             let mut parts: Vec<String> = [(mods.ctrl, "Ctrl"), (mods.shift, "Shift"), (mods.alt, "Alt"), (mods.meta, "Meta")]
@@ -55,8 +61,9 @@ fn seen(input: Input, down: bool, mods: Mods) {
             FIRED.lock().expect("hotkeys").push(action);
             crate::wake();
         }
-    } else {
-        matcher.release(input);
+    } else if let Some(action) = matcher.release(input) {
+        RELEASED.lock().expect("hotkeys").push(action);
+        crate::wake();
     }
 }
 
