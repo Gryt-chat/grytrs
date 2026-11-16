@@ -64,6 +64,11 @@ pub const NOTHING_MATCHES: &str = "Nothing matches. Try the name of the control,
 /// Where a saved tab points, as a destination and a page in it. A bare
 /// destination resolves, and so does a bare page name like "audio".
 pub const SECURITY_TITLE: &str = "Security";
+/// `DesktopSettings`. Start with Windows only shows in a packaged Gryt, and Hardware
+/// acceleration has nothing to turn off under GPUI, so the page is the tray switch.
+pub const DESKTOP_TITLE: &str = "Desktop";
+pub const CLOSE_TO_TRAY: &str = "Minimize to tray on close";
+pub const CLOSE_TO_TRAY_TEXT: &str = "Closing the window hides Gryt in the system tray instead of quitting it.";
 pub const KEY_WARNINGS: (&str, &str) = (
     "Message key warnings",
     "Warns when a server holds a message key this device didn't publish, which happens when you sign in on another device. Turn it off if your direct messages don't need to be private from the server.",

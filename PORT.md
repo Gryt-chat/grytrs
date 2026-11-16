@@ -2582,8 +2582,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sets and 5 messages. The Rust matches all of them. The page and the
       updater are blocked, since the port has no installer to update.
       Running a plugin needs a JavaScript engine the port doesn't have.
-      Desktop is blocked in part. The tray is in now, so Minimize to tray on
-      close can be its switch. GPUI can't draw without the GPU, so Hardware acceleration
+      Desktop is in, as far as it goes. It has Minimize to tray on close,
+      which writes `closeToTray` into `gryt-config.json`, and only shows
+      while the tray is up. Checked: on by default, and with it off a
+      `WM_CLOSE` quit the port instead of hiding it. GPUI can't draw without the GPU, so Hardware acceleration
       has nothing to turn off. Start with Windows only shows in a packaged
       Gryt, and the port has no installer. Updates is blocked for the same
       reason: there's no installer to update and no release to check against.

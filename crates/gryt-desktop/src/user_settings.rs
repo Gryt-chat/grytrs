@@ -334,6 +334,16 @@ pub(crate) fn toggle_with(id: &'static str, title: &'static str, description: &'
     )
 }
 
+/// `DesktopSettings`: the tray switch, while the tray is up.
+fn desktop(cx: &mut Context<Client>) -> AnyElement {
+    let page = container().child(plain_heading(us::DESKTOP_TITLE));
+    if !crate::tray::running() {
+        return page.into_any_element();
+    }
+    page.child(toggle("close-to-tray", us::CLOSE_TO_TRAY, us::CLOSE_TO_TRAY_TEXT, crate::tray::close_to_tray(), |_, on| crate::tray::set_close_to_tray(on), cx))
+        .into_any_element()
+}
+
 /// `ChatSettings`, with `SmileySettings` under the divider.
 fn chat(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let trusted = crate::embeds::trusted_list();
@@ -870,6 +880,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("about", Some("about")) => return about(cx),
         ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
+        ("behaviour", Some("desktop")) => return desktop(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(cx),
         ("servers", Some("adding-servers")) => {
