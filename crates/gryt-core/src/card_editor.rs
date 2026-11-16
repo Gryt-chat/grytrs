@@ -88,6 +88,73 @@ pub const FADES: [(&str, &str); 3] = [("bottom", "Bottom"), ("banner", "Whole ba
 pub const FILL_CHOICES: [(&str, &str); 2] = [("card", "The whole card"), ("banner", "The banner")];
 pub const HEIGHTS: [(&str, &str); 2] = [("tall", "Tall"), ("short", "Short")];
 
+pub const PATTERN_PANE: &str = "Pattern";
+pub const PATTERN: (&str, &str) = ("Pattern", "Drawn from the colour, so there's nothing to upload.");
+pub const PATTERN_COVERS: (&str, &str) = ("Pattern covers", "Just the banner, or the whole card behind everything.");
+pub const COVERS: [(&str, &str); 2] = [("banner", "The banner"), ("card", "The whole card")];
+pub const CUSTOMISE: (&str, &str) = ("Customise pattern", "Size, turn, strength and colour. The strength is turned down if it would make small text hard to read.");
+pub const SELECTED: &str = "Selected: ";
+pub const USE_CARDS_OWN: &str = "Use the card’s own";
+pub const SHUFFLE: &str = "Shuffle";
+pub const RESET: &str = "Reset";
+
+/// `PATTERN_GROUPS`, in the order Edit my card lists them.
+pub const PATTERN_GROUPS: [&str; 7] = ["Classic", "Gryt", "Lines", "Waves", "Grids", "Shapes", "Decorative"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternKind {
+    None,
+    Base,
+    Svg,
+    Scatter,
+    Tile,
+}
+
+/// `CARD_PATTERNS`: id, name, group and kind, the built-ins first and then every tile.
+pub fn patterns() -> Vec<(&'static str, &'static str, &'static str, PatternKind)> {
+    use PatternKind::*;
+    let mut all = vec![
+        ("none", "None", "Classic", None),
+        ("gradient", "Gradient", "Classic", Base),
+        ("dots", "Dots", "Classic", Svg),
+        ("contours", "Contours", "Classic", Svg),
+        ("weave", "Weave", "Classic", Svg),
+        ("dusk", "Dusk", "Classic", Base),
+        ("gryt-faces", "Gryt faces", "Gryt", Scatter),
+        ("my-owl", "My owl", "Gryt", Scatter),
+        ("icon", "An icon", "Gryt", Scatter),
+        ("emoji", "An emoji", "Gryt", Scatter),
+    ];
+    all.extend(crate::card_patterns_data::TILES.iter().map(|(id, name, group)| (*id, *name, *group, Tile)));
+    all
+}
+
+/// `cardPattern`: an id this build doesn't know reads as None.
+pub fn pattern(id: &str) -> (&'static str, &'static str, &'static str, PatternKind) {
+    patterns().into_iter().find(|p| p.0 == id).unwrap_or(("none", "None", "Classic", PatternKind::None))
+}
+
+/// `isTunable`: size, turn and strength only mean something for lines, tiles and marks.
+pub fn is_tunable(id: &str) -> bool {
+    matches!(pattern(id).3, PatternKind::Svg | PatternKind::Tile | PatternKind::Scatter)
+}
+
+pub fn fade_label(fade: &str) -> &'static str {
+    match fade {
+        "top" => "Fade to the top",
+        "bottom" => "Fade to the bottom",
+        "left" => "Fade to the left",
+        "right" => "Fade to the right",
+        "radial" => "Fade to the edges",
+        _ => "No fade",
+    }
+}
+
+/// `Held at N%`: the strength asked for is over what keeps small text readable.
+pub fn held_line(strength: i64) -> String {
+    format!("Held at {strength}% so the small text on your card stays readable.")
+}
+
 /// The link `CopyCardLink` copies.
 pub fn link(style: &CardStyle) -> String {
     let code = crate::card_style::encode(style);
@@ -102,6 +169,17 @@ mod tests {
     fn the_plain_card_is_sent_as_a_choice() {
         let card = CardProfile::default();
         assert_eq!(payload(&card), json!({ "cardStyle": { "plain": true }, "bio": null, "pronouns": null, "statusLine": null }));
+    }
+
+    #[test]
+    fn the_catalogue_reads_as_cardpattern() {
+        let all = patterns();
+        assert_eq!(all.len(), 10 + crate::card_patterns_data::TILES.len());
+        assert_eq!(pattern("contours").1, "Contours");
+        assert_eq!(pattern("nope").0, "none");
+        assert!(is_tunable("dots") && is_tunable("waves-1") && is_tunable("my-owl"));
+        assert!(!is_tunable("gradient") && !is_tunable("none"));
+        assert!(all.iter().all(|p| PATTERN_GROUPS.contains(&p.2)));
     }
 
     #[test]

@@ -78,7 +78,21 @@ fn css_paint(s: &str) -> Option<Paint> {
         Some(deg) => (deg, &parts[1..]),
         None => (180.0, &parts[..]),
     };
-    Some(Paint::Linear { angle, from: css_colour(stops.first()?)?, to: css_colour(stops.last()?)?, stops: (0.0, 1.0) })
+    let (from, at0) = stop(stops.first()?)?;
+    let (to, at1) = stop(stops.last()?)?;
+    Some(Paint::Linear { angle, from, to, stops: (at0.unwrap_or(0.0), at1.unwrap_or(1.0)) })
+}
+
+/// A gradient stop: its colour, and where it sits when a percentage follows it. A middle stop
+/// is left out, so a three-stop gradient is drawn from its ends.
+fn stop(s: &str) -> Option<(Rgba, Option<f32>)> {
+    let s = s.trim();
+    if let Some(colour) = css_colour(s) {
+        return Some((colour, None));
+    }
+    let (colour, at) = s.rsplit_once(' ')?;
+    let at = at.strip_suffix('%')?.parse::<f32>().ok()? / 100.0;
+    Some((css_colour(colour)?, Some(at)))
 }
 
 /// A CSS gradient as GPUI's shader needs it for a `w` by `h` box. The shader
@@ -97,7 +111,7 @@ fn css_gradient(angle: f32, from: Rgba, to: Rgba, stops: (f32, f32), w: f32, h: 
 }
 
 /// A box's `background` from a card variable, painted under its children.
-fn fill_layer(css: &str, radii: gpui::Corners<gpui::Pixels>) -> Option<AnyElement> {
+pub(crate) fn fill_layer(css: &str, radii: gpui::Corners<gpui::Pixels>) -> Option<AnyElement> {
     css_paint(css).map(|paint| paint_layer(paint, radii))
 }
 
@@ -117,7 +131,7 @@ fn paint_layer(paint: Paint, radii: gpui::Corners<gpui::Pixels>) -> AnyElement {
     .into_any_element()
 }
 
-fn owl_of(row: &crate::Row) -> String {
+pub(crate) fn owl_of(row: &crate::Row) -> String {
     gryt_core::owl::avatar_seed(&row.name).map(|s| gryt_core::owl::colour(&s)).unwrap_or_else(|| FALLBACK_OWL.into())
 }
 
