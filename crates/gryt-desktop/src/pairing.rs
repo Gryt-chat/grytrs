@@ -4,7 +4,8 @@
 
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Entity};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity};
+use crate::theme::{rgb};
 use gryt_core::identity_prompts::short_date;
 use gryt_core::pairing as p;
 

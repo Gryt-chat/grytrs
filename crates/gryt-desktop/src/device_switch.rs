@@ -16,7 +16,8 @@
 //! from `newDevice`, which the server never sends, and `message` is read off
 //! the event and then never drawn.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 
@@ -145,7 +146,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .flex()
             .items_center()
             .justify_center()
-            .bg(gpui::rgba(0x06070ab8))
+            .bg(crate::theme::rgba(0x06070ab8))
             .child(card)
             .into_any_element(),
     )

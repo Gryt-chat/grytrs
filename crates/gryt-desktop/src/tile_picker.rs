@@ -2,7 +2,8 @@
 //! Each swatch is drawn by the layout code the voice view runs, so the
 //! picture can't drift from what the panel does.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::bento_layout as bento;
 
 use crate::voice_layout::{compute_grid_layout, GRID_GAP, PIP_HEIGHT, PIP_INSET, PIP_WIDTH};

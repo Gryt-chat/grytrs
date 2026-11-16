@@ -1,7 +1,8 @@
 //! `serverOrder`: the rail's order as you dragged it, a list of normalised hosts
 //! in one JSON file, which `order_server_hosts` puts back at launch.
 
-use gpui::{div, prelude::*, px, rgb, Context, Window};
+use gpui::{div, prelude::*, px, Context, Window};
+use crate::theme::{rgb};
 
 use crate::theme as t;
 

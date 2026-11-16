@@ -2,7 +2,8 @@
 //! a 32rem popup with `p-5 gap-4`, over `bg-black/60`. It doesn't close on a
 //! click outside.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, App, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, MouseButton, MouseDownEvent, SharedString, Window};
+use crate::theme::{rgb, rgba};
 
 use crate::{theme as t, ui};
 

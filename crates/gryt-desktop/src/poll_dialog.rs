@@ -13,7 +13,8 @@
 //! `Switch` is drawn here rather than taken from `@gryt/ui`, because nothing
 //! else in this client has one yet.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{icons, theme as t, Client, Shared};
 
@@ -479,7 +480,7 @@ pub fn dialog(
             .items_center()
             .justify_center()
             // `Dialog.Backdrop`.
-            .bg(gpui::rgba(0x06070ab8))
+            .bg(crate::theme::rgba(0x06070ab8))
             .child(card)
             .into_any_element(),
     )

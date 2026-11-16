@@ -5,7 +5,8 @@
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::pairing::{self as p, HistoryProgress};
 use std::sync::{Arc, Mutex};
 

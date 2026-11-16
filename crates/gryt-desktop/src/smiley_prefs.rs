@@ -1,6 +1,7 @@
 //! `SmileySettings` and the two settings behind it, for the whole app.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::smileys as sm;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

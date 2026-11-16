@@ -11,7 +11,8 @@
 //! clock, so it is a still mark. And `ServerDetailsSkeleton` is the row
 //! below.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, ui, Client, Shared};
 

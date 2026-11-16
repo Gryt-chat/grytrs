@@ -2,7 +2,8 @@
 //! as the bug report's install id, which is this device's `localStorage`.
 
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::terms as tm;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;

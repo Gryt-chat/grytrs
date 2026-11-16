@@ -15,7 +15,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, Client, Shared};
 

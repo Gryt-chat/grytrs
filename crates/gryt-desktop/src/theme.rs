@@ -298,3 +298,14 @@ mod tests {
         assert_eq!(mix(0x102030, 0x302010, 0.5), 0x202020);
     }
 }
+
+/// `gpui::rgb`, through the theme in use. Every colour the app draws comes through here or
+/// `rgba`, so a theme can change it.
+pub fn rgb(hex: u32) -> gpui::Rgba {
+    gpui::rgb(hex)
+}
+
+/// `gpui::rgba`, through the theme in use.
+pub fn rgba(hex: u32) -> gpui::Rgba {
+    gpui::rgba(hex)
+}

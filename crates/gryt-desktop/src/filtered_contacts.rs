@@ -10,7 +10,8 @@
 //! row — the name at 14px over what they did and which server, at 12px in
 //! `--gryt-muted` — then Clear on its own.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::contact_filter::{self as filter, Item};
 

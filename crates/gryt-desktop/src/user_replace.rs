@@ -11,7 +11,8 @@
 //!
 //! One gap: the fields draw their text rather than taking the caret.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::user_replace as ur;
 

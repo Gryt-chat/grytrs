@@ -2,7 +2,8 @@
 //! pointer as it moves; GPUI drops onto a row, so the row lands where that row was. Dragged
 //! 24px or more to the right it joins the folder above, as `resolveDropParent` decides.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Pixels, Render, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Pixels, Render, Window};
+use crate::theme::{rgb};
 use gryt_core::sidebar as sb;
 
 use crate::{theme as t, Client, Shared};

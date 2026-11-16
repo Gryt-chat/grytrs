@@ -1,7 +1,8 @@
 //! `DisplaySettings`, `@gryt/ui`'s Slider, and the two sizes the chat reads.
 //! One value each for the app, like `useTheme`'s; they live in memory here.
 
-use gpui::{div, prelude::*, px, relative, rgb, AnyElement, Bounds, Context, MouseButton, Pixels};
+use gpui::{div, prelude::*, px, relative, AnyElement, Bounds, Context, MouseButton, Pixels};
+use crate::theme::{rgb};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;

@@ -3,7 +3,8 @@
 
 use crate::user_settings::{container, group};
 use crate::{icons, theme as t, ui, Client};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::developer_settings as ds;
 use gryt_core::fake_participants as fake;
 use gryt_core::fake_chat as fc;

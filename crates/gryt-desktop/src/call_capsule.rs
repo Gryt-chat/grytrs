@@ -16,7 +16,8 @@
 //! `GroupFace`, and a server channel draws the server's own icon — this is
 //! the third, because the DM directory has not been ported.
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{images, theme as t, ui, Client, Shared};
 

@@ -9,7 +9,8 @@
 //! the expiry text is worked out when the tab draws rather than on its own
 //! one-minute clock.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::invites as inv;
 use gryt_core::server_overview::JoinPolicy;

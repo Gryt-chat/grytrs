@@ -2,7 +2,8 @@
 //! `local_store` under Gryt's `theme.*` keys.
 
 use crate::{theme as t, Client};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::message_style::{self as ms, Side, Style};
 use std::sync::atomic::{AtomicU8, Ordering};
 

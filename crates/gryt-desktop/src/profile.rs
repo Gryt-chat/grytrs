@@ -3,7 +3,8 @@
 
 use crate::user_settings::container;
 use crate::{icons, theme as t, ui, Client};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::profile_settings as ps;
 use gryt_core::session::Command;
 use std::sync::Mutex;

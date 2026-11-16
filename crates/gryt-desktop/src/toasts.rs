@@ -10,7 +10,8 @@
 //! puts Undo inside one, and a line of text with no way back would be a
 //! different feature.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{theme as t, ui, Client, Shared};
 
