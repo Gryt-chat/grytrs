@@ -16,6 +16,7 @@ mod call_bubbles;
 mod banner;
 mod card_presets;
 mod appearance;
+mod owl_designer;
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
 mod theme_import;
@@ -1815,6 +1816,7 @@ impl Client {
                             }
                         }
                         Some(("crop", verb)) => card_page::crop_verb(self, verb),
+                        Some(("owl", verb)) => owl_designer::verb(self, verb.trim(), cx),
                         Some(("pattern", id)) => {
                             self.card_edit.draft = card_page::draft_now(self, cx);
                             self.card_edit.draft.card_style.pattern = id.trim().to_string();
@@ -10789,6 +10791,7 @@ impl Render for Client {
                 card_page::dialog(self, h, cx)
             })
             .children(card_page::crop_dialog(self, cx))
+            .children(owl_designer::dialog(self, cx))
             // Over the settings dialog it was opened from.
             .children(user_settings::identity_confirm(&view, cx))
             .children(theme_library::delete_dialog(cx))
