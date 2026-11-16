@@ -1,0 +1,400 @@
+{"failure":{"kind":"status","status":503,"retryAfter":"soon","retryAfterMs":-1},"attempt":8,"draw":0.9839932918548584,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":""},"attempt":6,"draw":0.6058554649353027,"now":1762800000000,"step":{"action":"retry","delayMs":69088},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":"Mon, 10 Nov 2025 18:40:35 GMT","retryAfterMs":0},"attempt":5,"draw":0.503262996673584,"now":1762800000000,"step":{"action":"give-up"},"hint":35000}
+{"failure":{"kind":"network"},"attempt":5,"draw":0.8292473554611206,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"-5","retryAfterMs":1500},"attempt":5,"draw":0.9203928709030151,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":null,"retryAfterMs":"5000"},"attempt":0,"draw":0.8014490902423859,"now":1762800000000,"step":{"action":"retry","delayMs":6002},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":" 0 ","retryAfterMs":30000},"attempt":0,"draw":0.5939702056348324,"now":1762800000000,"step":{"action":"retry","delayMs":5742},"hint":0}
+{"failure":{"kind":"status","status":502,"retryAfter":"-5","retryAfterMs":"5000"},"attempt":8,"draw":0.1173086166381836,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":null,"retryAfterMs":-1},"attempt":1,"draw":0.43484464287757874,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"21","retryAfterMs":30000},"attempt":3,"draw":0.6527484655380249,"now":1762800000000,"step":{"action":"give-up"},"hint":21000}
+{"failure":{"kind":"status","status":500,"retryAfter":"1","retryAfterMs":"5000"},"attempt":4,"draw":0.11389291286468506,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"status","status":403,"retryAfter":"Mon, 10 Nov 2025 18:41:41 GMT","retryAfterMs":-1},"attempt":1,"draw":0.27443578839302063,"now":1762800000000,"step":{"action":"refuse"},"hint":101000}
+{"failure":{"kind":"status","status":429,"retryAfter":" 6 ","retryAfterMs":"5000"},"attempt":7,"draw":0.9050241708755493,"now":1762800000000,"step":{"action":"give-up"},"hint":6000}
+{"failure":{"kind":"status","status":500,"retryAfter":"   "},"attempt":3,"draw":0.646539568901062,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"   ","retryAfterMs":1500},"attempt":6,"draw":0.33859896659851074,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":1500},"attempt":1,"draw":0.9914642870426178,"now":1762800000000,"step":{"action":"retry","delayMs":12479},"hint":1500}
+{"failure":{"kind":"status","status":504,"retryAfter":"","retryAfterMs":null},"attempt":6,"draw":0.8399937152862549,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT"},"attempt":6,"draw":0.1478515863418579,"now":1762800000000,"step":{"action":"retry","delayMs":62218},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":30000},"attempt":3,"draw":0.19695651531219482,"now":1762800000000,"step":{"action":"retry","delayMs":41970},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":0},"attempt":6,"draw":0.5047657489776611,"now":1762800000000,"step":{"action":"retry","delayMs":67571},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":"5000"},"attempt":4,"draw":0.31774961948394775,"now":1762800000000,"step":{"action":"retry","delayMs":64766},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":null,"retryAfterMs":0},"attempt":8,"draw":0.4271310567855835,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"34","retryAfterMs":0},"attempt":7,"draw":0.5426225662231445,"now":1762800000000,"step":{"action":"refuse"},"hint":34000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.8444427251815796,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":" 6 ","retryAfterMs":0},"attempt":7,"draw":0.09674251079559326,"now":1762800000000,"step":{"action":"give-up"},"hint":6000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":"5000"},"attempt":0,"draw":0.6221802532672882,"now":1762800000000,"step":{"action":"retry","delayMs":5778},"hint":1000}
+{"failure":{"kind":"status","status":504,"retryAfter":"Mon, 10 Nov 2025 18:40:25 GMT","retryAfterMs":1500},"attempt":3,"draw":0.6740213632583618,"now":1762800000000,"step":{"action":"give-up"},"hint":25000}
+{"failure":{"kind":"status","status":410,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":5,"draw":0.13832247257232666,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":1500},"attempt":1,"draw":0.5359490811824799,"now":1762800000000,"step":{"action":"retry","delayMs":11340},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"2025-11-10T18:40:24.026Z","retryAfterMs":30000},"attempt":7,"draw":0.5877774953842163,"now":1762800000000,"step":{"action":"refuse"},"hint":24026}
+{"failure":{"kind":"status","status":499,"retryAfter":"99999","retryAfterMs":-1},"attempt":0,"draw":0.6526741087436676,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.13223958015441895,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"-5","retryAfterMs":-1},"attempt":1,"draw":0.06685128808021545,"now":1762800000000,"step":{"action":"retry","delayMs":8134},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:13.936Z","retryAfterMs":90000},"attempt":8,"draw":0.2106419801712036,"now":1762800000000,"step":{"action":"give-up"},"hint":13936}
+{"failure":{"kind":"status","status":429,"retryAfter":"93"},"attempt":4,"draw":0.11386513710021973,"now":1762800000000,"step":{"action":"retry","delayMs":61708},"hint":93000}
+{"failure":{"kind":"status","status":404,"retryAfter":"2025-11-10T18:41:23.996Z","retryAfterMs":null},"attempt":0,"draw":0.09487205371260643,"now":1762800000000,"step":{"action":"refuse"},"hint":83996}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":0},"attempt":7,"draw":0.2732032537460327,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":30000},"attempt":4,"draw":0.6748417615890503,"now":1762800000000,"step":{"action":"retry","delayMs":70123},"hint":30000}
+{"failure":{"kind":"status","status":503,"retryAfter":"later please","retryAfterMs":"5000"},"attempt":5,"draw":0.32235050201416016,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:41:27.416Z"},"attempt":6,"draw":0.4695312976837158,"now":1762800000000,"step":{"action":"retry","delayMs":67043},"hint":87416}
+{"failure":{"kind":"status","status":410,"retryAfter":" 0 ","retryAfterMs":90000},"attempt":2,"draw":0.18287861347198486,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":503,"retryAfter":null},"attempt":9,"draw":0.24467206001281738,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":90000},"attempt":2,"draw":0.4074307680130005,"now":1762800000000,"step":{"action":"retry","delayMs":66111},"hint":90000}
+{"failure":{"kind":"status","status":502,"retryAfter":"-5"},"attempt":1,"draw":0.2638440728187561,"now":1762800000000,"step":{"action":"retry","delayMs":8528},"hint":null}
+{"failure":{"kind":"status","status":400,"retryAfter":"4"},"attempt":9,"draw":0.9716782569885254,"now":1762800000000,"step":{"action":"refuse"},"hint":4000}
+{"failure":{"kind":"status","status":500,"retryAfter":"0","retryAfterMs":90000},"attempt":0,"draw":0.950476199388504,"now":1762800000000,"step":{"action":"retry","delayMs":2475},"hint":0}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.49091362953186035,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"27","retryAfterMs":90000},"attempt":8,"draw":0.1759711503982544,"now":1762800000000,"step":{"action":"give-up"},"hint":27000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.20034247636795044,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":400,"retryAfter":"0","retryAfterMs":90000},"attempt":5,"draw":0.9853012561798096,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"network"},"attempt":2,"draw":0.03740084171295166,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.9276355803012848,"now":1762800000000,"step":{"action":"retry","delayMs":9855},"hint":null}
+{"failure":{"kind":"status","status":401,"retryAfter":"1.5","retryAfterMs":0},"attempt":1,"draw":0.8892838060855865,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"network"},"attempt":7,"draw":0.2616480588912964,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"   ","retryAfterMs":-1},"attempt":5,"draw":0.19690203666687012,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":null},"attempt":1,"draw":0.055457472801208496,"now":1762800000000,"step":{"action":"retry","delayMs":10139},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"99999"},"attempt":9,"draw":0.39107465744018555,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":0},"attempt":4,"draw":0.9712899923324585,"now":1762800000000,"step":{"action":"retry","delayMs":74569},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":null,"retryAfterMs":null},"attempt":2,"draw":0.1906576156616211,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":1500},"attempt":9,"draw":0.4645270109176636,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":1500},"attempt":5,"draw":0.4188331365585327,"now":1762800000000,"step":{"action":"retry","delayMs":66282},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":-1},"attempt":6,"draw":0.8082646131515503,"now":1762800000000,"step":{"action":"retry","delayMs":72124},"hint":99999000}
+{"failure":{"kind":"status","status":504,"retryAfter":"99999"},"attempt":3,"draw":0.7553703784942627,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":90000},"attempt":6,"draw":0.4461672306060791,"now":1762800000000,"step":{"action":"retry","delayMs":66693},"hint":90000}
+{"failure":{"kind":"status","status":418,"retryAfter":"   ","retryAfterMs":"5000"},"attempt":3,"draw":0.4094182252883911,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":"5000"},"attempt":6,"draw":0.11068153381347656,"now":1762800000000,"step":{"action":"retry","delayMs":61660},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"1.5","retryAfterMs":30000},"attempt":1,"draw":0.37058964371681213,"now":1762800000000,"step":{"action":"retry","delayMs":8741},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":null},"attempt":9,"draw":0.6429334878921509,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:41:25.297Z","retryAfterMs":null},"attempt":2,"draw":0.39559847116470337,"now":1762800000000,"step":{"action":"retry","delayMs":65934},"hint":85297}
+{"failure":{"kind":"status","status":418,"retryAfter":"111","retryAfterMs":90000},"attempt":1,"draw":0.8851431906223297,"now":1762800000000,"step":{"action":"refuse"},"hint":111000}
+{"failure":{"kind":"status","status":504,"retryAfter":"0","retryAfterMs":30000},"attempt":1,"draw":0.11517980694770813,"now":1762800000000,"step":{"action":"retry","delayMs":8230},"hint":0}
+{"failure":{"kind":"status","status":504,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":30000},"attempt":1,"draw":0.9564509689807892,"now":1762800000000,"step":{"action":"retry","delayMs":9913},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":" 4 ","retryAfterMs":1500},"attempt":3,"draw":0.8814061880111694,"now":1762800000000,"step":{"action":"retry","delayMs":48814},"hint":4000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":90000},"attempt":7,"draw":0.35920512676239014,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":30000},"attempt":2,"draw":0.326229453086853,"now":1762800000000,"step":{"action":"retry","delayMs":32447},"hint":30000}
+{"failure":{"kind":"status","status":403,"retryAfter":"1.5","retryAfterMs":"5000"},"attempt":8,"draw":0.5072095394134521,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":" 5 ","retryAfterMs":-1},"attempt":6,"draw":0.6050955057144165,"now":1762800000000,"step":{"action":"retry","delayMs":69076},"hint":5000}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":null},"attempt":3,"draw":0.5641955137252808,"now":1762800000000,"step":{"action":"retry","delayMs":68463},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":90000},"attempt":9,"draw":0.46345555782318115,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":0},"attempt":2,"draw":0.8159682750701904,"now":1762800000000,"step":{"action":"retry","delayMs":24080},"hint":0}
+{"failure":{"kind":"status","status":504,"retryAfter":null,"retryAfterMs":"5000"},"attempt":3,"draw":0.5737406015396118,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":null},"attempt":6,"draw":0.9149565696716309,"now":1762800000000,"step":{"action":"retry","delayMs":73724},"hint":1000}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.08406531810760498,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.7433652877807617,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":null,"retryAfterMs":1500},"attempt":2,"draw":0.054819345474243164,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please"},"attempt":9,"draw":0.2275012731552124,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":0},"attempt":8,"draw":0.006214618682861328,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":1500},"attempt":3,"draw":0.42641592025756836,"now":1762800000000,"step":{"action":"retry","delayMs":44264},"hint":1000}
+{"failure":{"kind":"status","status":410,"retryAfter":" 8 ","retryAfterMs":null},"attempt":3,"draw":0.01193702220916748,"now":1762800000000,"step":{"action":"refuse"},"hint":8000}
+{"failure":{"kind":"status","status":410,"retryAfter":"46"},"attempt":6,"draw":0.8350287675857544,"now":1762800000000,"step":{"action":"refuse"},"hint":46000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.29718685150146484,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":-1},"attempt":3,"draw":0.24257755279541016,"now":1762800000000,"step":{"action":"retry","delayMs":42426},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":"-5","retryAfterMs":1500},"attempt":6,"draw":0.9788291454315186,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":-1},"attempt":3,"draw":0.8006930351257324,"now":1762800000000,"step":{"action":"retry","delayMs":48007},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"1","retryAfterMs":30000},"attempt":3,"draw":0.9422945976257324,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":503,"retryAfter":"later please","retryAfterMs":90000},"attempt":0,"draw":0.9510836866684258,"now":1762800000000,"step":{"action":"retry","delayMs":2476},"hint":90000}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":"5000"},"attempt":3,"draw":0.1559431552886963,"now":1762800000000,"step":{"action":"retry","delayMs":41559},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":0},"attempt":8,"draw":0.06946563720703125,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"","retryAfterMs":"5000"},"attempt":0,"draw":0.4359126351773739,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":"5000"},"attempt":2,"draw":0.6798572540283203,"now":1762800000000,"step":{"action":"retry","delayMs":23399},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:17.114Z","retryAfterMs":0},"attempt":5,"draw":0.40493571758270264,"now":1762800000000,"step":{"action":"retry","delayMs":66074},"hint":17114}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:41:45 GMT","retryAfterMs":-1},"attempt":0,"draw":0.747996237128973,"now":1762800000000,"step":{"action":"retry","delayMs":71220},"hint":105000}
+{"failure":{"kind":"status","status":502,"retryAfter":" 3 ","retryAfterMs":30000},"attempt":8,"draw":0.3353322744369507,"now":1762800000000,"step":{"action":"give-up"},"hint":3000}
+{"failure":{"kind":"status","status":401,"retryAfter":"0","retryAfterMs":90000},"attempt":7,"draw":0.3126019239425659,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":404,"retryAfter":"-5","retryAfterMs":null},"attempt":3,"draw":0.9359467029571533,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":" 2 ","retryAfterMs":30000},"attempt":0,"draw":0.3197556994855404,"now":1762800000000,"step":{"action":"retry","delayMs":5400},"hint":2000}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.8201532363891602,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":" 3 ","retryAfterMs":90000},"attempt":5,"draw":0.8304872512817383,"now":1762800000000,"step":{"action":"retry","delayMs":72457},"hint":3000}
+{"failure":{"kind":"status","status":429,"retryAfter":" 8 ","retryAfterMs":0},"attempt":9,"draw":0.5628366470336914,"now":1762800000000,"step":{"action":"give-up"},"hint":8000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":null},"attempt":3,"draw":0.41656339168548584,"now":1762800000000,"step":{"action":"retry","delayMs":44166},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"35","retryAfterMs":90000},"attempt":0,"draw":0.25695255026221275,"now":1762800000000,"step":{"action":"retry","delayMs":37248},"hint":35000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":30000},"attempt":0,"draw":0.3633463680744171,"now":1762800000000,"step":{"action":"retry","delayMs":32725},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:40:24 GMT","retryAfterMs":null},"attempt":8,"draw":0.7725062370300293,"now":1762800000000,"step":{"action":"give-up"},"hint":24000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:39.476Z","retryAfterMs":null},"attempt":8,"draw":0.03473174571990967,"now":1762800000000,"step":{"action":"give-up"},"hint":39476}
+{"failure":{"kind":"status","status":404,"retryAfter":"","retryAfterMs":0},"attempt":8,"draw":0.36692917346954346,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"","retryAfterMs":90000},"attempt":0,"draw":0.2786467373371124,"now":1762800000000,"step":{"action":"refuse"},"hint":90000}
+{"failure":{"kind":"status","status":502,"retryAfter":"84","retryAfterMs":30000},"attempt":2,"draw":0.4217033386230469,"now":1762800000000,"step":{"action":"give-up"},"hint":84000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.04497659206390381,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":0,"draw":0.45143429934978485,"now":1762800000000,"step":{"action":"retry","delayMs":2226},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   "},"attempt":8,"draw":0.18136835098266602,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon"},"attempt":0,"draw":0.673307791352272,"now":1762800000000,"step":{"action":"retry","delayMs":5842},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":30000},"attempt":6,"draw":0.9145817756652832,"now":1762800000000,"step":{"action":"retry","delayMs":73719},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":-1},"attempt":1,"draw":0.32066014409065247,"now":1762800000000,"step":{"action":"retry","delayMs":10802},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:41:02.530Z","retryAfterMs":90000},"attempt":4,"draw":0.9862388372421265,"now":1762800000000,"step":{"action":"retry","delayMs":74794},"hint":62530}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.26540422439575195,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"   "},"attempt":4,"draw":0.5469748973846436,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":404,"retryAfter":"99999","retryAfterMs":0},"attempt":1,"draw":0.14361456036567688,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"status","status":504,"retryAfter":"-5","retryAfterMs":30000},"attempt":5,"draw":0.33553266525268555,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:39:46 GMT","retryAfterMs":-1},"attempt":2,"draw":0.495871901512146,"now":1762800000000,"step":{"action":"retry","delayMs":22479},"hint":0}
+{"failure":{"kind":"status","status":410,"retryAfter":null,"retryAfterMs":1500},"attempt":1,"draw":0.7770617306232452,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"network"},"attempt":7,"draw":0.6832170486450195,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":"later please","retryAfterMs":90000},"attempt":9,"draw":0.8906030654907227,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.5734672546386719,"now":1762800000000,"step":{"action":"retry","delayMs":9147},"hint":null}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.010945141315460205,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":1500},"attempt":5,"draw":0.41733360290527344,"now":1762800000000,"step":{"action":"retry","delayMs":66260},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.07241380214691162,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":"soon","retryAfterMs":null},"attempt":3,"draw":0.3365718126296997,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":""},"attempt":1,"draw":0.17637762427330017,"now":1762800000000,"step":{"action":"retry","delayMs":10441},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":-1},"attempt":6,"draw":0.7142109870910645,"now":1762800000000,"step":{"action":"retry","delayMs":70713},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":30000},"attempt":2,"draw":0.36366701126098633,"now":1762800000000,"step":{"action":"retry","delayMs":65455},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.6633734703063965,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"2025-11-10T18:40:38.755Z","retryAfterMs":30000},"attempt":8,"draw":0.43343114852905273,"now":1762800000000,"step":{"action":"refuse"},"hint":38755}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.8224954009056091,"now":1762800000000,"step":{"action":"retry","delayMs":9645},"hint":null}
+{"failure":{"kind":"status","status":400,"retryAfter":"21","retryAfterMs":"5000"},"attempt":7,"draw":0.4131598472595215,"now":1762800000000,"step":{"action":"refuse"},"hint":21000}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.036202311515808105,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":401,"retryAfter":null,"retryAfterMs":0},"attempt":5,"draw":0.6209969520568848,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":400,"retryAfter":"","retryAfterMs":90000},"attempt":8,"draw":0.5946066379547119,"now":1762800000000,"step":{"action":"refuse"},"hint":90000}
+{"failure":{"kind":"status","status":410,"retryAfter":"-5","retryAfterMs":0},"attempt":6,"draw":0.483043909072876,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":500,"retryAfter":"0"},"attempt":1,"draw":0.25522923469543457,"now":1762800000000,"step":{"action":"retry","delayMs":8510},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"12","retryAfterMs":"5000"},"attempt":2,"draw":0.4523439407348633,"now":1762800000000,"step":{"action":"retry","delayMs":22262},"hint":12000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:16.830Z","retryAfterMs":90000},"attempt":8,"draw":0.8276070356369019,"now":1762800000000,"step":{"action":"give-up"},"hint":16830}
+{"failure":{"kind":"status","status":502,"retryAfter":null},"attempt":5,"draw":0.18365144729614258,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"0"},"attempt":7,"draw":0.988328218460083,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.14192163944244385,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":418,"retryAfter":"later please","retryAfterMs":-1},"attempt":4,"draw":0.27275848388671875,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"50","retryAfterMs":0},"attempt":1,"draw":0.461534708738327,"now":1762800000000,"step":{"action":"retry","delayMs":55769},"hint":50000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:14.418Z","retryAfterMs":0},"attempt":7,"draw":0.6528178453445435,"now":1762800000000,"step":{"action":"give-up"},"hint":14418}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please"},"attempt":8,"draw":0.4263390302658081,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":90000},"attempt":7,"draw":0.791344165802002,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.5690321922302246,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.2124009132385254,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":400,"retryAfter":"soon","retryAfterMs":"5000"},"attempt":9,"draw":0.9957296848297119,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.5118604898452759,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"later please","retryAfterMs":30000},"attempt":3,"draw":0.6132923364639282,"now":1762800000000,"step":{"action":"refuse"},"hint":30000}
+{"failure":{"kind":"status","status":504,"retryAfter":"2025-11-10T18:40:57.445Z","retryAfterMs":30000},"attempt":2,"draw":0.8481561243534088,"now":1762800000000,"step":{"action":"give-up"},"hint":57445}
+{"failure":{"kind":"status","status":429,"retryAfter":" 5 ","retryAfterMs":1500},"attempt":6,"draw":0.566960334777832,"now":1762800000000,"step":{"action":"retry","delayMs":68504},"hint":5000}
+{"failure":{"kind":"status","status":410,"retryAfter":"2025-11-10T18:40:01.820Z"},"attempt":4,"draw":0.35992974042892456,"now":1762800000000,"step":{"action":"refuse"},"hint":1820}
+{"failure":{"kind":"status","status":500,"retryAfter":"1","retryAfterMs":1500},"attempt":8,"draw":0.6156361103057861,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"network"},"attempt":0,"draw":0.008868869859725237,"now":1762800000000,"step":{"action":"retry","delayMs":2004},"hint":null}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.9224430322647095,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":404,"retryAfter":"later please"},"attempt":1,"draw":0.8829969763755798,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":502,"retryAfter":"soon","retryAfterMs":30000},"attempt":6,"draw":0.7799890041351318,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":503,"retryAfter":"-5","retryAfterMs":"5000"},"attempt":1,"draw":0.6043126881122589,"now":1762800000000,"step":{"action":"retry","delayMs":9209},"hint":null}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.19347238540649414,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":null,"retryAfterMs":0},"attempt":7,"draw":0.4858177900314331,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":""},"attempt":8,"draw":0.6666126251220703,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":0},"attempt":3,"draw":0.1511763334274292,"now":1762800000000,"step":{"action":"retry","delayMs":41512},"hint":0}
+{"failure":{"kind":"status","status":504,"retryAfter":"99999","retryAfterMs":"5000"},"attempt":6,"draw":0.1352217197418213,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:27.014Z","retryAfterMs":-1},"attempt":8,"draw":0.9941539764404297,"now":1762800000000,"step":{"action":"give-up"},"hint":27014}
+{"failure":{"kind":"status","status":400,"retryAfter":" 3 ","retryAfterMs":1500},"attempt":2,"draw":0.4573678970336914,"now":1762800000000,"step":{"action":"refuse"},"hint":3000}
+{"failure":{"kind":"status","status":503,"retryAfter":"   ","retryAfterMs":30000},"attempt":9,"draw":0.9721269607543945,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":"5000"},"attempt":5,"draw":0.21528518199920654,"now":1762800000000,"step":{"action":"retry","delayMs":63229},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":null},"attempt":0,"draw":0.5316159091889858,"now":1762800000000,"step":{"action":"retry","delayMs":5665},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":null},"attempt":3,"draw":0.4878624677658081,"now":1762800000000,"step":{"action":"retry","delayMs":44879},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"1.5","retryAfterMs":1500},"attempt":2,"draw":0.5913370847702026,"now":1762800000000,"step":{"action":"give-up"},"hint":1500}
+{"failure":{"kind":"status","status":503,"retryAfter":"   ","retryAfterMs":30000},"attempt":0,"draw":0.17420664057135582,"now":1762800000000,"step":{"action":"retry","delayMs":2087},"hint":30000}
+{"failure":{"kind":"status","status":500,"retryAfter":"2025-11-10T18:40:33.946Z","retryAfterMs":30000},"attempt":0,"draw":0.21003666520118713,"now":1762800000000,"step":{"action":"retry","delayMs":2105},"hint":33946}
+{"failure":{"kind":"network"},"attempt":7,"draw":0.5685627460479736,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":2,"draw":0.34466463327407837,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":0},"attempt":9,"draw":0.9412667751312256,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":302,"retryAfter":"0"},"attempt":1,"draw":0.6283103823661804,"now":1762800000000,"step":{"action":"retry","delayMs":9257},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":90000},"attempt":9,"draw":0.12212896347045898,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"network"},"attempt":5,"draw":0.942821741104126,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":"1.5"},"attempt":2,"draw":0.8397804498672485,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"-5","retryAfterMs":0},"attempt":8,"draw":0.46639060974121094,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":400,"retryAfter":"","retryAfterMs":-1},"attempt":4,"draw":0.8301713466644287,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.5369374752044678,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please"},"attempt":9,"draw":0.6350537538528442,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":418,"retryAfter":"99999","retryAfterMs":1500},"attempt":1,"draw":0.6737910807132721,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":90000},"attempt":4,"draw":0.9691658020019531,"now":1762800000000,"step":{"action":"retry","delayMs":74537},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":null},"attempt":7,"draw":0.891097903251648,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.1895221471786499,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":502,"retryAfter":"1.5","retryAfterMs":30000},"attempt":8,"draw":0.5962932109832764,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":400,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":null},"attempt":7,"draw":0.15666818618774414,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":400,"retryAfter":null,"retryAfterMs":1500},"attempt":3,"draw":0.8443557620048523,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":0},"attempt":2,"draw":0.19933465123176575,"now":1762800000000,"step":{"action":"retry","delayMs":20997},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"66"},"attempt":1,"draw":0.9075161814689636,"now":1762800000000,"step":{"action":"retry","delayMs":73613},"hint":66000}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":90000},"attempt":3,"draw":0.9364889860153198,"now":1762800000000,"step":{"action":"retry","delayMs":74047},"hint":90000}
+{"failure":{"kind":"status","status":400,"retryAfter":"later please","retryAfterMs":"5000"},"attempt":3,"draw":0.28715062141418457,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":null,"retryAfterMs":null},"attempt":3,"draw":0.6131009459495544,"now":1762800000000,"step":{"action":"retry","delayMs":46131},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":null},"attempt":5,"draw":0.7932977676391602,"now":1762800000000,"step":{"action":"retry","delayMs":71899},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5"},"attempt":0,"draw":0.8340668082237244,"now":1762800000000,"step":{"action":"retry","delayMs":6043},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   "},"attempt":9,"draw":0.5793191194534302,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":0,"draw":0.782295286655426,"now":1762800000000,"step":{"action":"retry","delayMs":2391},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"Mon, 10 Nov 2025 18:40:11 GMT"},"attempt":7,"draw":0.7827603816986084,"now":1762800000000,"step":{"action":"refuse"},"hint":11000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:41:41 GMT","retryAfterMs":-1},"attempt":0,"draw":0.518506791908294,"now":1762800000000,"step":{"action":"retry","delayMs":67778},"hint":101000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":30000},"attempt":8,"draw":0.6520533561706543,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.36772429943084717,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"23","retryAfterMs":0},"attempt":0,"draw":0.889915257692337,"now":1762800000000,"step":{"action":"retry","delayMs":28117},"hint":23000}
+{"failure":{"kind":"status","status":502,"retryAfter":"2025-11-10T18:40:19.647Z","retryAfterMs":"5000"},"attempt":7,"draw":0.1825876235961914,"now":1762800000000,"step":{"action":"give-up"},"hint":19647}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":"5000"},"attempt":5,"draw":0.4774930477142334,"now":1762800000000,"step":{"action":"retry","delayMs":67162},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":30000},"attempt":7,"draw":0.691939115524292,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":1500},"attempt":1,"draw":0.3805711567401886,"now":1762800000000,"step":{"action":"retry","delayMs":10951},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":"5000"},"attempt":4,"draw":0.6724414825439453,"now":1762800000000,"step":{"action":"retry","delayMs":70087},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:42:18 GMT"},"attempt":5,"draw":0.8513959646224976,"now":1762800000000,"step":{"action":"retry","delayMs":72771},"hint":138000}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":null},"attempt":9,"draw":0.835045337677002,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":"5000"},"attempt":8,"draw":0.9533123970031738,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"0"},"attempt":4,"draw":0.7033575773239136,"now":1762800000000,"step":{"action":"retry","delayMs":70550},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT"},"attempt":4,"draw":0.9998147487640381,"now":1762800000000,"step":{"action":"retry","delayMs":74997},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"97","retryAfterMs":30000},"attempt":8,"draw":0.2999074459075928,"now":1762800000000,"step":{"action":"give-up"},"hint":97000}
+{"failure":{"kind":"status","status":410,"retryAfter":"1","retryAfterMs":30000},"attempt":3,"draw":0.18753981590270996,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":403,"retryAfter":"1.5","retryAfterMs":1500},"attempt":4,"draw":0.7864565849304199,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.9062521457672119,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":null,"retryAfterMs":-1},"attempt":7,"draw":0.4817925691604614,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":"0","retryAfterMs":"5000"},"attempt":7,"draw":0.527897834777832,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"74","retryAfterMs":0},"attempt":6,"draw":0.9465875625610352,"now":1762800000000,"step":{"action":"retry","delayMs":74199},"hint":74000}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.12853622436523438,"now":1762800000000,"step":{"action":"retry","delayMs":8257},"hint":null}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.7524383068084717,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:40:48 GMT","retryAfterMs":0},"attempt":0,"draw":0.38505819439888,"now":1762800000000,"step":{"action":"retry","delayMs":52621},"hint":48000}
+{"failure":{"kind":"status","status":500,"retryAfter":"99999","retryAfterMs":-1},"attempt":2,"draw":0.2322298288345337,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":0},"attempt":9,"draw":0.41629505157470703,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":502,"retryAfter":"3","retryAfterMs":90000},"attempt":6,"draw":0.1852705478668213,"now":1762800000000,"step":{"action":"give-up"},"hint":3000}
+{"failure":{"kind":"network"},"attempt":0,"draw":0.9980826824903488,"now":1762800000000,"step":{"action":"retry","delayMs":2499},"hint":null}
+{"failure":{"kind":"status","status":401,"retryAfter":"0","retryAfterMs":90000},"attempt":4,"draw":0.32455527782440186,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":499,"retryAfter":"","retryAfterMs":0},"attempt":6,"draw":0.18037962913513184,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":502,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":null},"attempt":3,"draw":0.4912114143371582,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999"},"attempt":7,"draw":0.7478811740875244,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.19815510511398315,"now":1762800000000,"step":{"action":"retry","delayMs":8396},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:41:58 GMT","retryAfterMs":30000},"attempt":8,"draw":0.3413902521133423,"now":1762800000000,"step":{"action":"give-up"},"hint":118000}
+{"failure":{"kind":"status","status":401,"retryAfter":"99999","retryAfterMs":30000},"attempt":2,"draw":0.13106441497802734,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.7133839130401611,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":null},"attempt":1,"draw":0.25277870893478394,"now":1762800000000,"step":{"action":"retry","delayMs":10632},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"-5","retryAfterMs":1500},"attempt":0,"draw":0.4672558605670929,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":0,"draw":0.27115216851234436,"now":1762800000000,"step":{"action":"retry","delayMs":5339},"hint":0}
+{"failure":{"kind":"status","status":504,"retryAfter":"2025-11-10T18:41:23.421Z","retryAfterMs":30000},"attempt":9,"draw":0.5163235664367676,"now":1762800000000,"step":{"action":"give-up"},"hint":83421}
+{"failure":{"kind":"status","status":502,"retryAfter":"","retryAfterMs":90000},"attempt":9,"draw":0.8377574682235718,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"status","status":410,"retryAfter":"-5","retryAfterMs":30000},"attempt":6,"draw":0.7016423940658569,"now":1762800000000,"step":{"action":"refuse"},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":null,"retryAfterMs":1500},"attempt":0,"draw":0.6948231719434261,"now":1762800000000,"step":{"action":"retry","delayMs":5869},"hint":1500}
+{"failure":{"kind":"status","status":410,"retryAfter":"1.5","retryAfterMs":0},"attempt":4,"draw":0.37621009349823,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":-1},"attempt":0,"draw":0.23657932877540588,"now":1762800000000,"step":{"action":"retry","delayMs":5296},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":30000},"attempt":5,"draw":0.5380792617797852,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"86","retryAfterMs":"5000"},"attempt":6,"draw":0.17050111293792725,"now":1762800000000,"step":{"action":"retry","delayMs":62558},"hint":86000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":4,"draw":0.48375964164733887,"now":1762800000000,"step":{"action":"retry","delayMs":67256},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":0},"attempt":7,"draw":0.2675607204437256,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":302,"retryAfter":"1","retryAfterMs":null},"attempt":2,"draw":0.09425270557403564,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":null},"attempt":9,"draw":0.11123871803283691,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":"5000"},"attempt":2,"draw":0.17004024982452393,"now":1762800000000,"step":{"action":"retry","delayMs":20850},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"later please","retryAfterMs":null},"attempt":2,"draw":0.2942999601364136,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"later please","retryAfterMs":-1},"attempt":6,"draw":0.602424144744873,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"0","retryAfterMs":30000},"attempt":0,"draw":0.7286143563687801,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":410,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":1,"draw":0.9812245666980743,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"network"},"attempt":2,"draw":0.8091272711753845,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":418,"retryAfter":"2025-11-10T18:41:18.635Z","retryAfterMs":1500},"attempt":6,"draw":0.417647123336792,"now":1762800000000,"step":{"action":"refuse"},"hint":78635}
+{"failure":{"kind":"status","status":504,"retryAfter":"2025-11-10T18:41:00.032Z","retryAfterMs":"5000"},"attempt":0,"draw":0.15200403332710266,"now":1762800000000,"step":{"action":"retry","delayMs":2076},"hint":60032}
+{"failure":{"kind":"network"},"attempt":1,"draw":0.7498370409011841,"now":1762800000000,"step":{"action":"retry","delayMs":9500},"hint":null}
+{"failure":{"kind":"status","status":499,"retryAfter":"103","retryAfterMs":null},"attempt":9,"draw":0.1888265609741211,"now":1762800000000,"step":{"action":"refuse"},"hint":103000}
+{"failure":{"kind":"status","status":404,"retryAfter":"later please","retryAfterMs":1500},"attempt":1,"draw":0.29508355259895325,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":410,"retryAfter":"2025-11-10T18:40:53.461Z","retryAfterMs":0},"attempt":7,"draw":0.590967059135437,"now":1762800000000,"step":{"action":"refuse"},"hint":53461}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.40448832511901855,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please"},"attempt":3,"draw":0.15283989906311035,"now":1762800000000,"step":{"action":"retry","delayMs":41528},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"-5","retryAfterMs":null},"attempt":1,"draw":0.7566334307193756,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":418,"retryAfter":" 1 ","retryAfterMs":null},"attempt":3,"draw":0.1544906497001648,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":null},"attempt":6,"draw":0.6440219879150391,"now":1762800000000,"step":{"action":"retry","delayMs":69660},"hint":1000}
+{"failure":{"kind":"status","status":401,"retryAfter":"99999","retryAfterMs":30000},"attempt":8,"draw":0.8566364049911499,"now":1762800000000,"step":{"action":"refuse"},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"   "},"attempt":0,"draw":0.07309453189373016,"now":1762800000000,"step":{"action":"retry","delayMs":5091},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":90000},"attempt":2,"draw":0.6223354637622833,"now":1762800000000,"step":{"action":"retry","delayMs":69335},"hint":99999000}
+{"failure":{"kind":"status","status":504,"retryAfter":"Mon, 10 Nov 2025 18:40:41 GMT","retryAfterMs":"5000"},"attempt":6,"draw":0.0820850133895874,"now":1762800000000,"step":{"action":"give-up"},"hint":41000}
+{"failure":{"kind":"status","status":503,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":9,"draw":0.004603147506713867,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":1500},"attempt":2,"draw":0.5161044597625732,"now":1762800000000,"step":{"action":"retry","delayMs":22581},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":30000},"attempt":3,"draw":0.17028212547302246,"now":1762800000000,"step":{"action":"retry","delayMs":41703},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":null},"attempt":0,"draw":0.03736338019371033,"now":1762800000000,"step":{"action":"retry","delayMs":5047},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"0"},"attempt":4,"draw":0.18810510635375977,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":"5000"},"attempt":1,"draw":0.4099896252155304,"now":1762800000000,"step":{"action":"retry","delayMs":11025},"hint":null}
+{"failure":{"kind":"status","status":302,"retryAfter":"33","retryAfterMs":null},"attempt":5,"draw":0.1769164800643921,"now":1762800000000,"step":{"action":"give-up"},"hint":33000}
+{"failure":{"kind":"status","status":401,"retryAfter":"73","retryAfterMs":-1},"attempt":5,"draw":0.17024660110473633,"now":1762800000000,"step":{"action":"refuse"},"hint":73000}
+{"failure":{"kind":"status","status":418,"retryAfter":"1"},"attempt":3,"draw":0.09778714179992676,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":410,"retryAfter":null,"retryAfterMs":-1},"attempt":0,"draw":0.09375432133674622,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":401,"retryAfter":null,"retryAfterMs":90000},"attempt":4,"draw":0.561312198638916,"now":1762800000000,"step":{"action":"refuse"},"hint":90000}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":0},"attempt":3,"draw":0.43137216567993164,"now":1762800000000,"step":{"action":"retry","delayMs":44314},"hint":0}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.1675928831100464,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"99999","retryAfterMs":"5000"},"attempt":2,"draw":0.10811543464660645,"now":1762800000000,"step":{"action":"retry","delayMs":61622},"hint":99999000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":0},"attempt":0,"draw":0.02759852632880211,"now":1762800000000,"step":{"action":"retry","delayMs":5034},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":30000},"attempt":7,"draw":0.6614265441894531,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":410,"retryAfter":"0","retryAfterMs":30000},"attempt":9,"draw":0.3966522216796875,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":null},"attempt":1,"draw":0.10548537969589233,"now":1762800000000,"step":{"action":"retry","delayMs":10264},"hint":0}
+{"failure":{"kind":"status","status":499,"retryAfter":"2025-11-10T18:41:23.577Z","retryAfterMs":1500},"attempt":6,"draw":0.4261730909347534,"now":1762800000000,"step":{"action":"refuse"},"hint":83577}
+{"failure":{"kind":"status","status":502,"retryAfter":" 4 ","retryAfterMs":30000},"attempt":7,"draw":0.5184558629989624,"now":1762800000000,"step":{"action":"give-up"},"hint":4000}
+{"failure":{"kind":"status","status":403,"retryAfter":"1.5","retryAfterMs":0},"attempt":4,"draw":0.6381871700286865,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"98","retryAfterMs":1500},"attempt":0,"draw":0.5132028162479401,"now":1762800000000,"step":{"action":"retry","delayMs":67698},"hint":98000}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":-1},"attempt":7,"draw":0.8978910446166992,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.884365439414978,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":-1},"attempt":6,"draw":0.022141337394714355,"now":1762800000000,"step":{"action":"retry","delayMs":60332},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"61","retryAfterMs":"5000"},"attempt":9,"draw":0.4848148822784424,"now":1762800000000,"step":{"action":"give-up"},"hint":61000}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":-1},"attempt":0,"draw":0.9383757375180721,"now":1762800000000,"step":{"action":"retry","delayMs":6173},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"   ","retryAfterMs":30000},"attempt":5,"draw":0.26005661487579346,"now":1762800000000,"step":{"action":"refuse"},"hint":30000}
+{"failure":{"kind":"network"},"attempt":5,"draw":0.09246158599853516,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":404,"retryAfter":"1.5","retryAfterMs":1500},"attempt":1,"draw":0.289144903421402,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":302,"retryAfter":"1","retryAfterMs":null},"attempt":0,"draw":0.01275375485420227,"now":1762800000000,"step":{"action":"retry","delayMs":2006},"hint":1000}
+{"failure":{"kind":"status","status":503,"retryAfter":null},"attempt":8,"draw":0.4172232151031494,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:41:01 GMT","retryAfterMs":null},"attempt":2,"draw":0.5182949304580688,"now":1762800000000,"step":{"action":"retry","delayMs":67774},"hint":61000}
+{"failure":{"kind":"status","status":429,"retryAfter":"73","retryAfterMs":1500},"attempt":9,"draw":0.5404372215270996,"now":1762800000000,"step":{"action":"give-up"},"hint":73000}
+{"failure":{"kind":"status","status":418,"retryAfter":null,"retryAfterMs":"5000"},"attempt":2,"draw":0.65138378739357,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"status","status":404,"retryAfter":"2025-11-10T18:40:57.373Z","retryAfterMs":30000},"attempt":2,"draw":0.1257946491241455,"now":1762800000000,"step":{"action":"refuse"},"hint":57373}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.32530492544174194,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":null},"attempt":9,"draw":0.04727482795715332,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":"5000"},"attempt":4,"draw":0.6522589921951294,"now":1762800000000,"step":{"action":"retry","delayMs":69784},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":"5000"},"attempt":4,"draw":0.3002195358276367,"now":1762800000000,"step":{"action":"retry","delayMs":64503},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"","retryAfterMs":0},"attempt":2,"draw":0.4667815566062927,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":401,"retryAfter":"1","retryAfterMs":"5000"},"attempt":4,"draw":0.890884280204773,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":504,"retryAfter":""},"attempt":6,"draw":0.3895617723464966,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":"2025-11-10T18:40:32.092Z"},"attempt":1,"draw":0.025651872158050537,"now":1762800000000,"step":{"action":"refuse"},"hint":32092}
+{"failure":{"kind":"status","status":503,"retryAfter":"   ","retryAfterMs":0},"attempt":4,"draw":0.6825908422470093,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5","retryAfterMs":-1},"attempt":1,"draw":0.104515939950943,"now":1762800000000,"step":{"action":"retry","delayMs":10261},"hint":null}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.18659663200378418,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":3,"draw":0.45204585790634155,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":"2025-11-10T18:40:25.088Z","retryAfterMs":null},"attempt":9,"draw":0.3525869846343994,"now":1762800000000,"step":{"action":"refuse"},"hint":25088}
+{"failure":{"kind":"status","status":499,"retryAfter":null,"retryAfterMs":90000},"attempt":8,"draw":0.3886986970901489,"now":1762800000000,"step":{"action":"refuse"},"hint":90000}
+{"failure":{"kind":"status","status":400,"retryAfter":"2025-11-10T18:40:27.860Z","retryAfterMs":0},"attempt":3,"draw":0.9466975927352905,"now":1762800000000,"step":{"action":"refuse"},"hint":27860}
+{"failure":{"kind":"status","status":502,"retryAfter":"Mon, 10 Nov 2025 18:40:55 GMT","retryAfterMs":90000},"attempt":1,"draw":0.45445969700813293,"now":1762800000000,"step":{"action":"retry","delayMs":8909},"hint":55000}
+{"failure":{"kind":"status","status":400,"retryAfter":"1"},"attempt":9,"draw":0.3512831926345825,"now":1762800000000,"step":{"action":"refuse"},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":1500},"attempt":5,"draw":0.15402662754058838,"now":1762800000000,"step":{"action":"retry","delayMs":62310},"hint":1500}
+{"failure":{"kind":"status","status":500,"retryAfter":"-5","retryAfterMs":1500},"attempt":6,"draw":0.639195442199707,"now":1762800000000,"step":{"action":"give-up"},"hint":1500}
+{"failure":{"kind":"network"},"attempt":7,"draw":0.5864579677581787,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":403,"retryAfter":"111"},"attempt":4,"draw":0.6071346998214722,"now":1762800000000,"step":{"action":"refuse"},"hint":111000}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.6486276388168335,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"99999","retryAfterMs":1500},"attempt":2,"draw":0.5587543547153473,"now":1762800000000,"step":{"action":"give-up"},"hint":99999000}
+{"failure":{"kind":"status","status":500,"retryAfter":"Mon, 10 Nov 2025 18:39:33 GMT"},"attempt":2,"draw":0.8648633360862732,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":null,"retryAfterMs":"5000"},"attempt":4,"draw":0.26807594299316406,"now":1762800000000,"step":{"action":"retry","delayMs":64021},"hint":null}
+{"failure":{"kind":"status","status":410,"retryAfter":"later please","retryAfterMs":1500},"attempt":0,"draw":0.24776270985603333,"now":1762800000000,"step":{"action":"refuse"},"hint":1500}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":0},"attempt":9,"draw":0.9811911582946777,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:41:24 GMT","retryAfterMs":90000},"attempt":4,"draw":0.44052648544311523,"now":1762800000000,"step":{"action":"retry","delayMs":66608},"hint":84000}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":4,"draw":0.928678035736084,"now":1762800000000,"step":{"action":"retry","delayMs":73930},"hint":0}
+{"failure":{"kind":"network"},"attempt":7,"draw":0.2043694257736206,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"later please","retryAfterMs":90000},"attempt":4,"draw":0.8468544483184814,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"network"},"attempt":0,"draw":0.4496452957391739,"now":1762800000000,"step":{"action":"retry","delayMs":2225},"hint":null}
+{"failure":{"kind":"status","status":400,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":30000},"attempt":2,"draw":0.6797468662261963,"now":1762800000000,"step":{"action":"refuse"},"hint":0}
+{"failure":{"kind":"status","status":410,"retryAfter":"Mon, 10 Nov 2025 18:40:14 GMT","retryAfterMs":"5000"},"attempt":9,"draw":0.9015896320343018,"now":1762800000000,"step":{"action":"refuse"},"hint":14000}
+{"failure":{"kind":"status","status":302,"retryAfter":"99999","retryAfterMs":-1},"attempt":1,"draw":0.29705360531806946,"now":1762800000000,"step":{"action":"retry","delayMs":8594},"hint":99999000}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.4081916809082031,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":404,"retryAfter":"soon"},"attempt":8,"draw":0.18161332607269287,"now":1762800000000,"step":{"action":"refuse"},"hint":null}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.3604174852371216,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":-1},"attempt":3,"draw":0.12976694107055664,"now":1762800000000,"step":{"action":"retry","delayMs":41298},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"0"},"attempt":8,"draw":0.9553635120391846,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.7749191522598267,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"Mon, 10 Nov 2025 18:40:48 GMT","retryAfterMs":"5000"},"attempt":7,"draw":0.4745364189147949,"now":1762800000000,"step":{"action":"give-up"},"hint":48000}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5"},"attempt":0,"draw":0.6366948452778161,"now":1762800000000,"step":{"action":"retry","delayMs":5796},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"","retryAfterMs":30000},"attempt":8,"draw":0.765084981918335,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":429,"retryAfter":""},"attempt":4,"draw":0.3624294400215149,"now":1762800000000,"step":{"action":"retry","delayMs":65436},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":" 8 "},"attempt":8,"draw":0.49597811698913574,"now":1762800000000,"step":{"action":"give-up"},"hint":8000}
+{"failure":{"kind":"status","status":429,"retryAfter":"33","retryAfterMs":30000},"attempt":4,"draw":0.07311928272247314,"now":1762800000000,"step":{"action":"retry","delayMs":61097},"hint":33000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:02.652Z","retryAfterMs":1500},"attempt":7,"draw":0.14155793190002441,"now":1762800000000,"step":{"action":"give-up"},"hint":2652}
+{"failure":{"kind":"status","status":502,"retryAfter":"soon"},"attempt":1,"draw":0.46571773290634155,"now":1762800000000,"step":{"action":"retry","delayMs":8931},"hint":null}
+{"failure":{"kind":"network"},"attempt":6,"draw":0.25431883335113525,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"","retryAfterMs":1500},"attempt":2,"draw":0.9479136765003204,"now":1762800000000,"step":{"action":"give-up"},"hint":1500}
+{"failure":{"kind":"status","status":503,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":-1},"attempt":9,"draw":0.6130422353744507,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:41:11.154Z","retryAfterMs":null},"attempt":0,"draw":0.5272005163133144,"now":1762800000000,"step":{"action":"retry","delayMs":67908},"hint":71154}
+{"failure":{"kind":"status","status":302,"retryAfter":null,"retryAfterMs":30000},"attempt":6,"draw":0.6997753381729126,"now":1762800000000,"step":{"action":"give-up"},"hint":30000}
+{"failure":{"kind":"status","status":302,"retryAfter":"1","retryAfterMs":-1},"attempt":3,"draw":0.9112701416015625,"now":1762800000000,"step":{"action":"give-up"},"hint":1000}
+{"failure":{"kind":"status","status":429,"retryAfter":"later please","retryAfterMs":"5000"},"attempt":1,"draw":0.047361403703689575,"now":1762800000000,"step":{"action":"retry","delayMs":10118},"hint":null}
+{"failure":{"kind":"network"},"attempt":4,"draw":0.03625291585922241,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":-1},"attempt":5,"draw":0.8581680059432983,"now":1762800000000,"step":{"action":"retry","delayMs":72873},"hint":0}
+{"failure":{"kind":"status","status":429,"retryAfter":"0","retryAfterMs":"5000"},"attempt":2,"draw":0.6780041754245758,"now":1762800000000,"step":{"action":"retry","delayMs":23390},"hint":0}
+{"failure":{"kind":"status","status":502,"retryAfter":"soon","retryAfterMs":null},"attempt":4,"draw":0.27473556995391846,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":503,"retryAfter":" 7 ","retryAfterMs":"5000"},"attempt":1,"draw":0.71994748711586,"now":1762800000000,"step":{"action":"retry","delayMs":9440},"hint":7000}
+{"failure":{"kind":"status","status":503,"retryAfter":"-5","retryAfterMs":0},"attempt":4,"draw":0.30524110794067383,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"network"},"attempt":8,"draw":0.16640996932983398,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.11393380165100098,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.27712440490722656,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":null},"attempt":7,"draw":0.6201541423797607,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"-5"},"attempt":0,"draw":0.2483798824250698,"now":1762800000000,"step":{"action":"retry","delayMs":5310},"hint":null}
+{"failure":{"kind":"status","status":500,"retryAfter":"1.5"},"attempt":5,"draw":0.8554725646972656,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":504,"retryAfter":"Mon, 10 Nov 2025 17:40:00 GMT","retryAfterMs":90000},"attempt":4,"draw":0.507080078125,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"status","status":502,"retryAfter":"soon","retryAfterMs":0},"attempt":3,"draw":0.3598899841308594,"now":1762800000000,"step":{"action":"give-up"},"hint":0}
+{"failure":{"kind":"network"},"attempt":9,"draw":0.792719841003418,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"   ","retryAfterMs":-1},"attempt":8,"draw":0.8144196271896362,"now":1762800000000,"step":{"action":"give-up"},"hint":null}
+{"failure":{"kind":"status","status":429,"retryAfter":"soon","retryAfterMs":90000},"attempt":5,"draw":0.5454858541488647,"now":1762800000000,"step":{"action":"retry","delayMs":68182},"hint":90000}
+{"failure":{"kind":"status","status":499,"retryAfter":"soon","retryAfterMs":90000},"attempt":2,"draw":0.7533745765686035,"now":1762800000000,"step":{"action":"refuse"},"hint":90000}
+{"failure":{"kind":"status","status":429,"retryAfter":"1.5","retryAfterMs":90000},"attempt":9,"draw":0.24092721939086914,"now":1762800000000,"step":{"action":"give-up"},"hint":90000}
+{"failure":{"kind":"status","status":429,"retryAfter":"2025-11-10T18:40:45.506Z","retryAfterMs":"5000"},"attempt":5,"draw":0.057942867279052734,"now":1762800000000,"step":{"action":"retry","delayMs":60869},"hint":45506}
+{"failure":{"kind":"status","status":429,"retryAfter":"1","retryAfterMs":"5000"},"attempt":3,"draw":0.5769351720809937,"now":1762800000000,"step":{"action":"retry","delayMs":45769},"hint":1000}

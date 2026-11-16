@@ -1,0 +1,20 @@
+"mic"	microphone-volume,test-microphone,show-microphone-debug-overlay,warn-me-when-my-microphone-goes-silent,input-mode,noise-reduction,auto-gain,target-level,compressor,compression-amount,voice-preset,push-to-talk-key,toggle-mute,toggle-deafen
+"notif"	desktop-notifications,notification-level,per-server,channels-and-folders-set-differently,unread-message-badge
+"theme"	theme,typefaces-from-google,appearance
+"push to talk"	push-to-talk-key,input-mode,hotkeys,esports-mode
+"updat"	updates
+"accnt"	
+"voice audio"	input-mode,esports-mode,noise-reduction
+"start windows"	start-with-windows
+"gpu"	hardware-acceleration
+"xyzzy"	
+"key"	message-key-warnings,hotkeys,push-to-talk-key,auth-server,security,noise-reduction,toggle-mute,toggle-deafen,disconnect,add-a-device,server-identities,input-mode
+"dark"	appearance,theme
+"language"	
+"camera"	flip-camera,keep-my-face-centered,mirror-preview
+"devices"	your-devices,message-history-on-this-device,add-a-device
+"privacy dm"	privacy
+"sound"	output-volume,desktop-notifications
+"hotkey mute"	toggle-mute,toggle-deafen
+"blocked"	server-identities
+"emoji"	standalone-emoji-size,smiley-conversion

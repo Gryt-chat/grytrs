@@ -1,0 +1,293 @@
+//! `notificationPrefs.ts`: how loud each server, folder and channel is, on
+//! this device. Local and never sent; most-specific wins, under a global
+//! level that can only quieten.
+
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Level {
+    #[default]
+    All,
+    Mentions,
+    None,
+}
+
+impl Level {
+    pub fn parse(s: &str) -> Option<Level> {
+        match s {
+            "all" => Some(Level::All),
+            "mentions" => Some(Level::Mentions),
+            "none" => Some(Level::None),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Level::All => "all",
+            Level::Mentions => "mentions",
+            Level::None => "none",
+        }
+    }
+
+    fn loudness(self) -> u8 {
+        match self {
+            Level::All => 2,
+            Level::Mentions => 1,
+            Level::None => 0,
+        }
+    }
+}
+
+/// `quieterOf`. The global ceiling is applied with this.
+pub fn quieter_of(a: Level, b: Level) -> Level {
+    if a.loudness() <= b.loudness() { a } else { b }
+}
+
+/// `globalOverrules`: whether the global level is what decides here.
+pub fn global_overrules(global: Level, resolved: Level) -> bool {
+    global.loudness() < resolved.loudness()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServerPrefs {
+    pub server: Option<Level>,
+    pub folders: BTreeMap<String, Level>,
+    pub channels: BTreeMap<String, Level>,
+}
+
+impl ServerPrefs {
+    fn is_empty(&self) -> bool {
+        self.server.is_none() && self.folders.is_empty() && self.channels.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Prefs {
+    pub global: Level,
+    pub servers: BTreeMap<String, ServerPrefs>,
+}
+
+/// Where a channel sits: its folder, and what the server says it's heard at
+/// until this person decides.
+#[derive(Debug, Clone, Default)]
+pub struct Placement {
+    pub channel_id: String,
+    pub parent: Option<String>,
+    pub default_level: Option<Level>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    Server,
+    Folder(String),
+    Channel(String),
+}
+
+impl Prefs {
+    /// `resolveInheritedLevel`: the folder or the server, quietened by the
+    /// channel's default. The default only ever quietens.
+    pub fn inherited(&self, host: &str, placement: Option<&Placement>) -> Level {
+        let scope = self.servers.get(host);
+        let mut level = scope.and_then(|s| s.server).unwrap_or_default();
+        if let Some(folder) = placement.and_then(|p| p.parent.as_ref()).and_then(|f| scope?.folders.get(f)) {
+            level = *folder;
+        }
+        match placement.and_then(|p| p.default_level) {
+            Some(preset) => quieter_of(level, preset),
+            None => level,
+        }
+    }
+
+    /// `resolveLevel`: this person's own answer for the channel, else inherited.
+    pub fn level(&self, host: &str, placement: Option<&Placement>) -> Level {
+        let own = placement.and_then(|p| self.servers.get(host)?.channels.get(&p.channel_id));
+        own.copied().unwrap_or_else(|| self.inherited(host, placement))
+    }
+
+    /// `resolveAnnounceLevel`: the level once the ceiling is applied.
+    pub fn announce_level(&self, host: &str, placement: Option<&Placement>) -> Level {
+        quieter_of(self.global, self.level(host, placement))
+    }
+
+    /// `isChannelMuted`: "Nothing", set or inherited. Not the ceiling, which
+    /// quietens everything for a different reason.
+    pub fn is_muted(&self, host: &str, placement: Option<&Placement>) -> bool {
+        self.level(host, placement) == Level::None
+    }
+
+    /// `getOwnLevel`: what a scope is set to outright.
+    pub fn own_level(&self, host: &str, scope: &Scope) -> Option<Level> {
+        let entry = self.servers.get(host)?;
+        match scope {
+            Scope::Server => entry.server,
+            Scope::Folder(id) => entry.folders.get(id).copied(),
+            Scope::Channel(id) => entry.channels.get(id).copied(),
+        }
+    }
+
+    /// `setNotificationLevel`. `None` clears it so it inherits again, which
+    /// isn't the same as "all": a cleared channel follows its folder.
+    pub fn set_level(&mut self, host: &str, scope: &Scope, level: Option<Level>) {
+        let entry = self.servers.entry(host.to_string()).or_default();
+        match scope {
+            Scope::Server => entry.server = level,
+            Scope::Folder(id) | Scope::Channel(id) => {
+                let bag = if matches!(scope, Scope::Folder(_)) { &mut entry.folders } else { &mut entry.channels };
+                match level {
+                    Some(l) => {
+                        bag.insert(id.clone(), l);
+                    }
+                    None => {
+                        bag.remove(id);
+                    }
+                }
+            }
+        }
+        if entry.is_empty() {
+            self.servers.remove(host);
+        }
+    }
+}
+
+pub const TITLE: &str = "Notifications";
+pub const LEVEL_TITLE: &str = "Notification level";
+pub const LEVEL_TEXT: &str = "Applies to every server. It can only quieten one, never make one louder \u{2014} a server you have already muted stays muted.";
+pub const GLOBAL_LEVELS: &[(&str, Level)] = &[("Everything", Level::All), ("Only mentions", Level::Mentions), ("Nothing", Level::None)];
+pub const PER_SERVER_TITLE: &str = "Per server";
+pub const PER_SERVER_TEXT: &str = "How loud each server is on its own. Set from the right-click menu too \u{2014} this is the same setting, in one place.";
+pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.";
+pub const OVERRIDES_TITLE: &str = "Channels and folders set differently";
+pub const OVERRIDES_TEXT: &str = "Everything you've changed from its server's level, in one place.";
+pub const NO_OVERRIDES: &str = "None yet. Right-click a channel or folder to set it differently from its server.";
+/// The select's options; `None` is Default.
+pub const CHOICES: &[(&str, Option<Level>)] = &[("Default", None), ("Everything", Some(Level::All)), ("Only mentions", Some(Level::Mentions)), ("Nothing", Some(Level::None))];
+
+pub fn choice_label(level: Option<Level>) -> &'static str {
+    CHOICES.iter().find(|(_, l)| *l == level).map(|(n, _)| *n).unwrap_or("Default")
+}
+
+/// `LEVEL_WORDS`, for "Default (only mentions)".
+pub fn level_words(level: Level) -> &'static str {
+    match level {
+        Level::All => "everything",
+        Level::Mentions => "only mentions",
+        Level::None => "nothing",
+    }
+}
+
+/// `NotificationLevelMenu`'s four choices, "Default" last and saying what it
+/// comes out as.
+pub fn menu_choices(inherited: Level) -> Vec<(String, Option<Level>)> {
+    vec![
+        ("Everything".into(), Some(Level::All)),
+        ("Only mentions".into(), Some(Level::Mentions)),
+        ("Nothing".into(), Some(Level::None)),
+        (format!("Default ({})", level_words(inherited)), None),
+    ]
+}
+
+/// What the menu says when the ceiling beats the scope's own level.
+pub fn menu_overruled(global: Level) -> &'static str {
+    if global == Level::None { "Everything is muted in settings" } else { "Settings limits this to mentions" }
+}
+
+/// `OVERRULED_BY`, under a server whose own level the ceiling beats.
+pub fn overruled_by(global: Level) -> &'static str {
+    if global == Level::None { "Muted by your global level" } else { "Limited to mentions by your global level" }
+}
+
+/// `hiddenMutedRows`: the item ids the sidebar leaves out while muted channels are hidden, and
+/// how many channels that is. Muted means "nothing"; `keep` holds channel ids drawn regardless.
+pub fn hidden_muted_rows(
+    prefs: &Prefs,
+    host: &str,
+    items: &[crate::sidebar::Item],
+    defaults: &[(String, Option<Level>)],
+    keep: &[String],
+) -> (std::collections::BTreeSet<String>, usize) {
+    use crate::sidebar::Kind;
+    let folders: std::collections::HashSet<&str> =
+        items.iter().filter(|i| i.kind == Kind::Folder).map(|i| i.id.as_str()).collect();
+    // A later entry wins, as a `Map` built from the list does.
+    let defaults: std::collections::HashMap<&str, Option<Level>> =
+        defaults.iter().map(|(id, level)| (id.as_str(), *level)).collect();
+    let mut rows = std::collections::BTreeSet::new();
+    let mut shown_in: std::collections::HashSet<String> = Default::default();
+    let mut hidden_in: Vec<String> = Vec::new();
+    let mut count = 0;
+    for item in items.iter().filter(|i| i.kind == Kind::Channel) {
+        let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+        // A parent that isn't a real folder is the top level, as the sidebar draws it.
+        let parent = item.parent_item_id.clone().filter(|p| folders.contains(p.as_str()));
+        let placement = Placement {
+            default_level: defaults.get(channel_id.as_str()).copied().flatten(),
+            channel_id: channel_id.clone(),
+            parent: parent.clone(),
+        };
+        let hide = prefs.level(host, Some(&placement)) == Level::None && !keep.contains(&channel_id);
+        if hide {
+            rows.insert(item.id.clone());
+            count += 1;
+        }
+        if let Some(parent) = parent {
+            if hide {
+                hidden_in.push(parent);
+            } else {
+                shown_in.insert(parent);
+            }
+        }
+    }
+    // Only a folder that had channels and lost them all. An empty one isn't muted.
+    for folder in hidden_in {
+        if !shown_in.contains(&folder) {
+            rows.insert(folder);
+        }
+    }
+    (rows, count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(channel: &str, parent: Option<&str>, default_level: Option<Level>) -> Placement {
+        Placement { channel_id: channel.into(), parent: parent.map(str::to_string), default_level }
+    }
+
+    #[test]
+    fn most_specific_wins_and_clearing_inherits() {
+        let mut p = Prefs::default();
+        p.set_level("h", &Scope::Server, Some(Level::Mentions));
+        p.set_level("h", &Scope::Folder("f".into()), Some(Level::None));
+        let c = at("c", Some("f"), None);
+        assert_eq!(p.level("h", Some(&c)), Level::None);
+        p.set_level("h", &Scope::Channel("c".into()), Some(Level::All));
+        assert_eq!(p.level("h", Some(&c)), Level::All);
+        p.set_level("h", &Scope::Channel("c".into()), None);
+        assert_eq!(p.level("h", Some(&c)), Level::None);
+        p.set_level("h", &Scope::Folder("f".into()), None);
+        p.set_level("h", &Scope::Server, None);
+        assert!(p.servers.is_empty());
+    }
+
+    #[test]
+    fn a_channel_default_only_quietens() {
+        let p = Prefs::default();
+        assert_eq!(p.level("h", Some(&at("c", None, Some(Level::Mentions)))), Level::Mentions);
+        let mut q = Prefs::default();
+        q.set_level("h", &Scope::Server, Some(Level::None));
+        assert_eq!(q.level("h", Some(&at("c", None, Some(Level::All)))), Level::None);
+    }
+
+    #[test]
+    fn the_ceiling_quietens_but_does_not_mute() {
+        let mut p = Prefs { global: Level::None, ..Default::default() };
+        assert_eq!(p.announce_level("h", None), Level::None);
+        assert!(!p.is_muted("h", None));
+        assert!(global_overrules(Level::Mentions, Level::All));
+        p.global = Level::All;
+        p.set_level("h", &Scope::Server, Some(Level::None));
+        assert!(p.is_muted("h", None));
+    }
+}

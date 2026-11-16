@@ -1,0 +1,4166 @@
+//! The message list and one message row: avatar, header, reply quote, the
+//! Markdown body, attachments, reactions and the action row.
+//!
+//! `gpui::list` rather than `uniform_list`, because a row's height depends on
+//! how long the message is, whether it quotes another one and how many
+//! reactions it has. `uniform_list` wants one height for every row and draws
+//! the wrong thing the moment that stops being true.
+
+use gpui::{
+    div, img, prelude::*, px, rgb, rgba, AnyElement, Context, InteractiveText, MouseButton,
+    StyledText, Window,
+};
+use gryt_core::protocol::Message;
+
+use crate::icons;
+use crate::images;
+use crate::previews;
+use crate::markdown::{self, Kind};
+
+/// `--chat-font-size`, which the slider moves and which defaults to 16. Every
+/// gap in a message is a multiple of it, so the rhythm follows the size rather
+/// than staying 8px at 10px text and at 24px text.
+const MD_BODY: f32 = 16.0;
+const MD_UNIT: f32 = MD_BODY;
+use crate::theme as t;
+use crate::{clock, Client, Panel, Shared};
+
+/// The reactions the picker offers. Gryt's own picker is the full Unicode set
+/// plus the server's custom emoji; this is the row people actually use.
+pub const EMOJI: &[&str] = &[
+    "👍", "👎", "❤️", "🔥", "🎉", "😂", "😮", "😢", "😡", "🙏", "👀", "🤔", "✅", "❌", "💯", "🚀",
+    "🙌", "👏", "💪", "🤝", "☕", "🍻", "🧠", "🐛", "⚡", "🌙", "⭐", "🦉", "🎧", "🎮", "💤", "📌",
+];
+
+/// `getSenderAvatarUrl`. The picture and the look come from the member list
+/// first, since a message carries the avatar its sender had then.
+fn avatar(m: &Message, view: &Shared, size: f32) -> AnyElement {
+    let member = m.sender_id.as_deref().and_then(|id| view.members.iter().find(|r| r.id == id));
+    let file = member.and_then(|r| r.avatar.clone()).or_else(|| m.sender_avatar_file_id.clone()).unwrap_or_default();
+    let picture = view.file_url(&file, true).and_then(|url| images::cache().get(&url));
+    let name = member.map(|r| r.name.clone()).or_else(|| m.sender_nickname.clone()).unwrap_or_default();
+    // A generated face is wrong for something that isn't a person.
+    if m.sender_id.as_deref().is_some_and(|id| id.starts_with("webhook:")) {
+        let frame = crate::ui::avatar_frame(size);
+        return match picture {
+            Some(image) => frame.child(gpui::img(image).size(px(size)).rounded(px(t::RADIUS_FULL))),
+            None => frame.child(t::initial(&name)),
+        }
+        .into_any_element();
+    }
+    crate::ui::avatar_for(&name, member.and_then(|r| r.worn.as_deref()), picture, size).into_any_element()
+}
+
+/// One Markdown block, at `MarkdownRenderer`'s own numbers.
+///
+/// `--chat-font-size` defaults to 16 and `--md-unit` follows it, so every gap
+/// here is a multiple of 16: a block takes `0.5` above and below, a paragraph
+/// after a paragraph takes `1.5`, and a heading takes `1.25`, `1` or `0.75`
+/// above with `0.25` below. Headings are ems of the body size.
+fn block(
+    ix: usize,
+    b: usize,
+    blk: &markdown::Block,
+    message: &str,
+    colour: u32,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    // `--chat-font-size`, which the headings and code are ems of.
+    let em = crate::display::chat_font();
+    let size = match blk.kind {
+        Kind::Heading(1) => em * 1.4,
+        Kind::Heading(2) => em * 1.2,
+        Kind::Heading(_) => em * 1.1,
+        Kind::Code => em * 0.85,
+        _ => em,
+    };
+    match blk.kind {
+        // `.markdown-message hr`: a 1px `--gryt-neutral-6` rule, a unit above and below.
+        Kind::Rule => {
+            return div().w_full().my(px(em)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
+        }
+        Kind::Table => return table(ix, b, blk, message, actions, em),
+        // `.markdown-image-wrap` at most 420px, the picture at most 300px tall at
+        // `--gryt-radius-md`, opening in the browser on a click.
+        Kind::Image => {
+            let src = blk.line.text.clone();
+            let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
+            return div()
+                .my(px(em * 0.5))
+                .max_w(px(420.0))
+                .cursor_pointer()
+                .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::RADIUS_MD)))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&src))
+                .into_any_element();
+        }
+        _ => {}
+    }
+    let heavy = match blk.kind {
+        Kind::Heading(1) | Kind::Heading(2) => Some(t::FONT_BODY_BOLD),
+        Kind::Heading(_) => Some(t::FONT_BODY_SEMIBOLD),
+        _ => None,
+    };
+    let body = line_element((ix * 64 + b) as u64, &blk.line, heavy, message, actions);
+    let _ = cx;
+
+    let mut row = div()
+        .text_size(px(size))
+        .text_color(rgb(colour))
+        // `.md-p` and the list items: `line-height: 1.5`.
+        .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)));
+    row = match blk.kind {
+        Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD),
+        Kind::Heading(_) => row.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD),
+        _ => row,
+    };
+
+    match blk.kind {
+        // `CodeBlockPre`: `--gryt-neutral-2` behind a `--gryt-neutral-5`
+        // border at `--gryt-radius-md`, `10px 12px`.
+        Kind::Code => div()
+            .w_full()
+            .my(px(em * 0.5))
+            .px(px(12.0))
+            .py(px(10.0))
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_5))
+            .font_family(t::FONT_MONO)
+            .child(row.child(body))
+            .into_any_element(),
+        // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
+        Kind::Quote => div()
+            .flex()
+            .my(px(em * 0.5))
+            .child(div().w(px(3.0)).flex_none().bg(rgb(t::ACCENT_9)))
+            .child(
+                div()
+                    .pl_3()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(row.text_color(rgb(t::NEUTRAL_11)).child(body)),
+            )
+            .into_any_element(),
+        // `padding-left: 20px` with a disc outside it.
+        Kind::Bullet => div()
+            .flex()
+            .pl(px(20.0))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(12.0))
+                    .ml(px(-12.0))
+                    .text_size(px(em))
+                    .text_color(rgb(t::NEUTRAL_12))
+                    .child("\u{2022}"),
+            )
+            .child(row.flex_1().min_w(px(0.0)).child(body))
+            .into_any_element(),
+        Kind::Heading(level) => row
+            .mt(px(em
+                * match level {
+                    1 => 1.25,
+                    2 => 1.0,
+                    _ => 0.75,
+                }))
+            .mb(px(em * 0.25))
+            .child(body)
+            .into_any_element(),
+        Kind::Body | Kind::Rule | Kind::Table | Kind::Image => row.child(body).into_any_element(),
+    }
+}
+
+/// `MarkdownRenderer`'s `table`, `th` and `td`: collapsed 1px `--gryt-neutral-6` borders,
+/// `4px 8px` cells at 0.9em, the header on `--gryt-neutral-3` at 600. Drawn as columns, so
+/// each is as wide as its widest cell. Cells don't wrap, which keeps the rows level.
+fn table(
+    ix: usize,
+    b: usize,
+    blk: &markdown::Block,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    em: f32,
+) -> AnyElement {
+    let width = blk.cells.first().map_or(0, Vec::len);
+    let mut grid = div()
+        .flex()
+        .my(px(em * 0.5))
+        .max_w_full()
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .text_size(px(em * 0.9))
+        .text_color(rgb(t::NEUTRAL_12));
+    for c in 0..width {
+        let mut column = div().flex().flex_col().flex_none().when(c > 0, |d| d.border_l_1().border_color(rgb(t::NEUTRAL_6)));
+        for (r, cells) in blk.cells.iter().enumerate() {
+            let head = r == 0;
+            let id = (1u64 << 40) + (((ix * 64 + b) as u64) << 16) + ((r as u64) << 8) + c as u64;
+            let empty = markdown::Line { text: "\u{a0}".into(), ..Default::default() };
+            let cell = cells.get(c).filter(|l| !l.text.is_empty()).unwrap_or(&empty);
+            column = column.child(
+                div()
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .whitespace_nowrap()
+                    .when(r > 0, |d| d.border_t_1().border_color(rgb(t::NEUTRAL_6)))
+                    .when(head, |d| d.bg(rgb(t::NEUTRAL_3)))
+                    .child(line_element(id, cell, head.then_some(t::FONT_BODY_SEMIBOLD), message, actions)),
+            );
+        }
+        grid = grid.child(column);
+    }
+    grid.into_any_element()
+}
+
+/// The mention pills' tints behind a line, as `pillStyle` has them: `--gryt-radius-sm`
+/// corners and 2px past each side. The text's layout lags no frame, since it's read in paint.
+struct Pills {
+    child: AnyElement,
+    layout: gpui::TextLayout,
+    pills: Vec<(std::ops::Range<usize>, gpui::Hsla)>,
+}
+
+impl IntoElement for Pills {
+    type Element = Self;
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for Pills {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut gpui::Window, cx: &mut gpui::App) -> (gpui::LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&gpui::GlobalElementId>, _: Option<&gpui::InspectorElementId>, _: gpui::Bounds<gpui::Pixels>, _: &mut (), _: &mut (), window: &mut gpui::Window, cx: &mut gpui::App) {
+        let layout = &self.layout;
+        let left = f32::from(layout.bounds().left());
+        let line_height = f32::from(layout.line_height());
+        for (range, tint) in &self.pills {
+            let Some(font) = layout.line_layout_for_index(range.start).map(|l| f32::from(l.font_size())) else { continue };
+            let text = layout.text();
+            let stops: Vec<(usize, f32, f32)> = (range.start..=range.end.min(text.len()))
+                .filter(|&i| text.is_char_boundary(i))
+                .filter_map(|i| layout.position_for_index(i).map(|p| (i, f32::from(p.x), f32::from(p.y))))
+                .collect();
+            for (x0, x1, y) in pill_rows(&stops, left) {
+                let (top, height) = pill_band(y, line_height, font);
+                let bounds = gpui::Bounds::new(gpui::point(px(x0 - 2.0), px(top)), gpui::size(px(x1 - x0 + 4.0), px(height)));
+                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(t::RADIUS_SM)));
+            }
+        }
+        self.child.paint(window, cx);
+    }
+}
+
+/// Where a pill sits on each row it covers, from its stops' positions in order. A row
+/// that wraps ends at its last stop and the next row starts at the text's left edge.
+fn pill_rows(stops: &[(usize, f32, f32)], left: f32) -> Vec<(f32, f32, f32)> {
+    let mut rows: Vec<(f32, f32, f32)> = Vec::new();
+    for &(_, x, y) in stops {
+        match rows.last_mut() {
+            Some(row) if row.2 == y => row.1 = x,
+            Some(_) => rows.push((left, x, y)),
+            None => rows.push((x, x, y)),
+        }
+    }
+    rows.retain(|(x0, x1, _)| x1 > x0);
+    rows
+}
+
+/// An inline span's background is Atkinson's ascender and descender, 1.047em, centred in
+/// the line box. The text is lifted by `TEXT_LIFT_EM`, and the line box with it, so that goes back.
+fn pill_band(row_top: f32, line_height: f32, font: f32) -> (f32, f32) {
+    let height = font * (796.0 + 251.0) / 1000.0;
+    (row_top + (line_height - height) / 2.0 + font * t::TEXT_LIFT_EM, height)
+}
+
+/// One line of Markdown as text, with its links clickable. `heavy` is the face a
+/// heading or a header cell puts on its plain runs, and on its italic ones in bold.
+fn line_element(
+    id: u64,
+    line: &markdown::Line,
+    heavy: Option<&'static str>,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+) -> AnyElement {
+    let face = |f: &'static str| match heavy {
+        Some(h) if f == t::FONT_BODY => h,
+        Some(_) if f == t::FONT_BODY_ITALIC => t::FONT_BODY_BOLD_ITALIC,
+        _ => f,
+    };
+    let text = StyledText::new(line.text.clone())
+        .with_highlights(line.highlights.clone())
+        .with_font_family_overrides(
+            line.faces
+                .iter()
+                .map(|(r, f)| (r.clone(), gpui::SharedString::from(face(f)))),
+        );
+    let layout = text.layout().clone();
+    let element = line_text(id, line, text, message, actions);
+    if line.pills.is_empty() {
+        element
+    } else {
+        Pills { child: element, layout, pills: line.pills.clone() }.into_any_element()
+    }
+}
+
+fn line_text(
+    id: u64,
+    line: &markdown::Line,
+    text: StyledText,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+) -> AnyElement {
+    if line.links.is_empty() {
+        crate::ui::lift(text).into_any_element()
+    } else {
+        let targets: Vec<String> = line.links.iter().map(|(_, href)| href.clone()).collect();
+        let actions = actions.clone();
+        let message = message.to_string();
+        crate::ui::lift(InteractiveText::new(("link", id), text)
+            .on_click(
+                line.links.iter().map(|(r, _)| r.clone()).collect(),
+                move |hit, window, cx| {
+                    let Some(url) = targets.get(hit) else { return };
+                    // `BlurredWord`'s toggle and `openChannelLink`. Both need
+                    // the whole client, so they go round through the action
+                    // channel and land on the next frame.
+                    if let Some(n) = url.strip_prefix("blur:") {
+                        let _ = actions.send(crate::debug::Request::Reveal {
+                            message: message.clone(),
+                            at: n.parse().unwrap_or(0),
+                        });
+                        window.refresh();
+                        return;
+                    }
+                    if let Some(gryt_core::mentions::Target::Channel { id, host }) =
+                        gryt_core::mentions::target(url)
+                    {
+                        // Another server's channel would mean switching
+                        // server too, which this port does not do from a
+                        // link yet.
+                        if host.is_none() {
+                            let _ = actions.send(crate::debug::Request::Open(id));
+                            window.refresh();
+                        }
+                        return;
+                    }
+                    cx.open_url(url);
+                },
+            ))
+            .into_any_element()
+    }
+}
+
+/// `FileCard.tsx`'s icon, by media type.
+fn file_glyph(mime: &str) -> &'static str {
+    if mime.starts_with("image/") {
+        icons::IMAGE_FILL
+    } else if mime.starts_with("audio/") {
+        icons::FILE_AUDIO_FILL
+    } else if mime.starts_with("video/") {
+        icons::FILE_VIDEO_FILL
+    } else if mime == "application/pdf" || mime.starts_with("text/") {
+        icons::FILE_TEXT_FILL
+    } else if ["zip", "tar", "rar", "gzip", "compress"]
+        .iter()
+        .any(|k| mime.contains(k))
+    {
+        icons::FILE_ZIP_FILL
+    } else if ["javascript", "json", "xml", "html", "css", "typescript"]
+        .iter()
+        .any(|k| mime.contains(k))
+    {
+        icons::CODE_BOLD
+    } else {
+        icons::FILE_FILL
+    }
+}
+
+/// `AttachmentGrid.tsx`: two or more pictures as 180px squares at a 4px gap,
+/// each cropped to fill, with the last one saying how many more there are
+/// past eight.
+const SQUARE: f32 = 180.0;
+const GRID_GAP: f32 = 4.0;
+const SHOWN: usize = 8;
+
+/// One tile of that grid: `--gryt-neutral-3` behind the picture, rounded to
+/// `--gryt-radius-md`, the whole square clickable.
+fn grid_tile(
+    ix: usize,
+    a: usize,
+    file: &gryt_core::protocol::Attachment,
+    more: usize,
+    gallery: &[String],
+    message: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let picture = view
+        .file_url(&file.file_id, file.has_thumbnail)
+        .and_then(|url| images::cache().get(&url));
+    let (gallery, at) = gallery_at(gallery, &file.file_id);
+    let menu_file = file.file_id.clone();
+    let menu_message = message.to_string();
+    div()
+        .id(("tile", (ix * 16 + a) as u64))
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(SQUARE))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::NEUTRAL_3))
+        .cursor_pointer()
+        .children(picture.map(|image| {
+            // `object-fit: cover` on a square.
+            img(image).size_full().into_any_element()
+        }))
+        .children((more > 0).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x000000b8))
+                .text_size(px(24.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(0xffffff))
+                .child(format!("+{more}"))
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.open_lightbox(gallery.clone(), at);
+                cx.notify();
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `.chat-file-card`: `10px 14px` on `--gryt-neutral-2` behind a
+/// `--gryt-neutral-5` border at `--gryt-radius-md`, between 220 and 340 wide,
+/// a 40px icon tile in `--gryt-accent-9` on `--gryt-neutral-4`, the name at
+/// 14px medium over the size at 12px muted, and a 32px download square.
+pub(crate) fn file_card(
+    ix: usize,
+    a: usize,
+    file: &gryt_core::protocol::Attachment,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let url = view.file_url(&file.file_id, false);
+    let size = file.human_size();
+    let mime = file.mime.clone().unwrap_or_default();
+    div()
+        .id(("file", (ix * 16 + a) as u64))
+        .flex()
+        .items_center()
+        .gap_3()
+        .px(px(14.0))
+        .py(px(10.0))
+        .min_w(px(220.0))
+        .max_w(px(340.0))
+        .rounded(px(t::RADIUS_MD))
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(40.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(t::NEUTRAL_4))
+                .child(icons::icon(file_glyph(&mime), 24.0, t::ACCENT_9)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(t::TEXT))
+                        .child(file.name().to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(size),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(32.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(t::NEUTRAL_4))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::ACCENT_4)))
+                .child(icons::icon(icons::DOWNLOAD_SIMPLE_FILL, 14.0, t::NEUTRAL_11)),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                if let Some(url) = &url {
+                    cx.open_url(url);
+                }
+            }),
+        )
+        .into_any_element()
+}
+
+/// `galleryOf`: what the lightbox pages through. Videos stay out until the port can play one.
+pub fn message_gallery(files: &[gryt_core::protocol::Attachment], has_host: bool) -> Vec<String> {
+    let ids: Vec<String> = files.iter().map(|f| f.file_id.clone()).collect();
+    gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().filter(|g| g.kind == "image").map(|g| g.file_id).collect()
+}
+
+/// The gallery and where this file sits in it. A file the gallery left out, a
+/// sealed one say, opens on its own.
+pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
+    match gallery.iter().position(|g| g == file_id) {
+        Some(at) => (gallery.to_vec(), at),
+        None => (vec![file_id.to_string()], 0),
+    }
+}
+
+/// `.chat-attachment-image-wrapper`: one picture, capped at 480 either way and
+/// rounded to `--gryt-radius-md`.
+fn single_image(
+    ix: usize,
+    file: &gryt_core::protocol::Attachment,
+    gallery: &[String],
+    message: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let image = view
+        .file_url(&file.file_id, file.has_thumbnail)
+        .and_then(|url| images::cache().get(&url))?;
+    let (gallery, at) = gallery_at(gallery, &file.file_id);
+    let menu_file = file.file_id.clone();
+    let menu_message = message.to_string();
+    Some(
+        div()
+            .id(("single", ix as u64))
+            .cursor_pointer()
+            .child(
+                img(image)
+                    .max_w(px(480.0))
+                    .max_h(px(480.0))
+                    .rounded(px(t::RADIUS_MD)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.open_lightbox(gallery.clone(), at);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                    this.open_menu(e.position, &menu_message, Some(menu_file.clone()));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
+/// What a message's files look like: one picture on its own, two or more as
+/// the grid, and anything that is not a picture as a card.
+fn attachment_elements(
+    ix: usize,
+    m: &Message,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Vec<AnyElement> {
+    // The right-click menu on a picture is about the message it is in.
+    let message = m.message_id.as_str();
+    let files = m.files();
+    let mut out: Vec<AnyElement> = Vec::new();
+
+    let waiting: Vec<_> = files.iter().filter(|f| f.processing).collect();
+    for f in waiting {
+        out.push(
+            div()
+                .px_2()
+                .py_1()
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::NEUTRAL_3))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(format!("{} is still being processed", f.name()))
+                .into_any_element(),
+        );
+    }
+    for f in files.iter().filter(|f| f.refused) {
+        out.push(
+            div()
+                .px_2()
+                .py_1()
+                .rounded(px(t::RADIUS_SM))
+                .bg(rgb(t::NEUTRAL_3))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::DANGER_11))
+                .child(format!("{} could not be processed", f.name()))
+                .into_any_element(),
+        );
+    }
+
+    let pictures: Vec<_> = files
+        .iter()
+        .filter(|f| f.is_image() && !f.processing && !f.refused)
+        .collect();
+    let gallery = message_gallery(files, !view.host.is_empty());
+    match pictures.len() {
+        0 => {}
+        1 => {
+            if let Some(el) = single_image(ix, pictures[0], &gallery, message, view, cx) {
+                out.push(el);
+            } else {
+                // Nothing decodable: a card says what it is rather than
+                // leaving a hole. See findings/avif-avatars.md.
+                out.push(file_card(ix, 0, pictures[0], view, cx));
+            }
+        }
+        _ => {
+            let shown = pictures.len().min(SHOWN);
+            let hidden = pictures.len() - shown;
+            out.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(GRID_GAP))
+                    .max_w(px(shown as f32 * SQUARE + (shown as f32 - 1.0) * GRID_GAP))
+                    .children(pictures.iter().take(shown).enumerate().map(|(a, f)| {
+                        let more = if a + 1 == shown { hidden } else { 0 };
+                        grid_tile(ix, a, f, more, &gallery, message, view, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
+    }
+
+    for (a, f) in files
+        .iter()
+        .filter(|f| !f.is_image() && !f.processing && !f.refused)
+        .enumerate()
+    {
+        out.push(file_card(ix, a + 8, f, view, cx));
+    }
+    out
+}
+
+/// The line above a reply, naming who is being answered and quoting the start
+/// of it. Nothing when the quoted message is not in the page on screen, which
+/// is honest: making one up would be worse.
+/// `getReplyPreview`: the quoted message's own words, cut to 100 characters
+/// with an ellipsis. No sender name — the real one shows the text alone — and
+/// mentions read as `@name` rather than as a link, which is what
+/// `toPlainNotificationText` does to them.
+fn reply_preview(
+    quoted: Option<&Message>,
+    channels: &[(String, String)],
+    max: usize,
+) -> String {
+    let Some(q) = quoted else {
+        return "Original message".to_string();
+    };
+    let name = |id: &str, host: Option<&str>| {
+        host.is_none()
+            .then(|| channels.iter().find(|(c, _)| c == id))
+            .flatten()
+            .map(|(_, n)| n.clone())
+    };
+    let text = gryt_core::mentions::plain_text(q.body(), &name);
+    if !text.is_empty() {
+        // Counted in characters, which is what `String.prototype.slice` does
+        // to a string of BMP text and what a cut has to respect here anyway.
+        let mut cut: String = text.chars().take(max).collect();
+        if cut.chars().count() < text.chars().count() {
+            cut.push_str("...");
+        }
+        // `ReplyPreviewText`: smileys drawn the way the message draws them.
+        return crate::emoji::shortcodes(&crate::smiley_prefs::convert(&cut)).into_owned();
+    }
+    // `getAttachmentPreview`: the file names, else the word.
+    let names: Vec<String> = q
+        .files()
+        .iter()
+        .filter_map(|f| f.original_name.clone())
+        .collect();
+    if names.is_empty() {
+        "Attachment".to_string()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// `MessageRow.tsx`'s reply line: a 2px `--gryt-accent-8` rule, 8px of
+/// indent, 2px under it, 12px italic at 0.6 opacity on one line.
+fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> Option<AnyElement> {
+    let id = m.reply_to.as_deref()?;
+    let quoted = page.iter().find(|q| q.message_id == id);
+    Some(
+        div()
+            .border_l_2()
+            .border_color(rgb(t::ACCENT_8))
+            .pl_2()
+            .mb(px(2.0))
+            .max_w_full()
+            .overflow_hidden()
+            .text_size(px(12.0))
+            .line_height(px(12.0 * 1.4))
+            .italic()
+            .font_family(t::FONT_BODY_ITALIC)
+            .opacity(0.6)
+            .text_color(rgb(t::NEUTRAL_12))
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .child(reply_preview(quoted, channels, 100))
+            .into_any_element(),
+    )
+}
+
+/// One small square button in the action row.
+/// `ChatView`'s header buttons and `MessageHoverToolbar`'s are the same shape:
+/// a Phosphor icon in a `p-1` hit area, muted until hovered.
+fn action(
+    id: impl Into<gpui::ElementId>,
+    glyph: &'static str,
+    colour: u32,
+    on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .p_1()
+        .rounded(px(t::RADIUS_SM))
+        .cursor_pointer()
+        .text_color(rgb(colour))
+        .hover(|d| d.bg(rgba(0xffffff14)).text_color(rgb(t::NEUTRAL_12)))
+        .child(icons::icon(glyph, 16.0, colour))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on_click(this, window, cx);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// The chips under a message, from `MessageRow.tsx`: `3px 8px` at a 28px
+/// minimum, 14px text, `--gryt-radius-md`, and a different fill and border
+/// when the reaction is yours. The row sits at gap 4.
+///
+/// The real client hangs these off the row's bottom edge with `translateY`
+/// and gives the row `marginBottom: 30` to make room. Here they are in the
+/// flow, because `gpui::list` measures a row's real height and a chip hanging
+/// outside it would overlap the next one.
+/// `MessageRow`'s thread line: nothing until somebody replies, then "N replies".
+/// Gryt tints it with the accent when the thread has news; the port has no
+/// per-thread unread count yet, so it's always `--gryt-neutral-11`.
+fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let count = view.thread_summaries.reply_count(&m.message_id).filter(|&n| n > 0)?;
+    let id = m.message_id.clone();
+    Some(
+        div()
+            .id(gpui::SharedString::from(format!("thread-{}", m.message_id)))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .mt(px(4.0))
+            .px(px(7.0))
+            .py(px(3.0))
+            .rounded(px(t::RADIUS_SM))
+            .cursor_pointer()
+            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+            .text_size(px(12.5))
+            .line_height(gpui::relative(1.5))
+            .self_start()
+            .font_family(t::FONT_BODY_BOLD)
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, t::NEUTRAL_11))
+            .child(gryt_core::thread_summaries::replies_label(count))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.open_thread(&id, None);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
+fn reaction_pills(m: &Message, me: &str, cx: &mut Context<Client>) -> AnyElement {
+    let id = m.message_id.clone();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .children(m.reactions().iter().enumerate().map(|(i, r)| {
+            let mine = r.users.iter().any(|u| u == me);
+            let src = r.src.clone();
+            let on = id.clone();
+            div()
+                .id(("react", (i + 1) as u64))
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .px_2()
+                .py(px(3.0))
+                .min_h(px(28.0))
+                .rounded(px(t::RADIUS_MD))
+                .bg(rgb(if mine { t::ACCENT_3 } else { t::NEUTRAL_3 }))
+                .border_1()
+                .border_color(rgb(if mine { t::ACCENT_7 } else { t::NEUTRAL_5 }))
+                .text_size(px(14.0))
+                .text_color(rgb(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 }))
+                .cursor_pointer()
+                .hover(move |d| {
+                    d.bg(rgb(if mine { t::ACCENT_4 } else { t::NEUTRAL_4 }))
+                        .border_color(rgb(if mine { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+                })
+                .child(div().child(src.clone()))
+                .child(div().child(r.amount.to_string()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.react(&on, &src);
+                        cx.notify();
+                    }),
+                )
+        }))
+        .into_any_element()
+}
+
+/// `EmojiPicker` in `@gryt/ui`, at its own numbers: a 440x520 popup surface,
+/// a 34px category rail down the left, eight 44px cells to a row, 28px
+/// glyphs, and a 56px footer that names whatever you point at.
+///
+/// The catalogue is `emoji.rs`, generated from the same `gemoji` dataset the
+/// TypeScript imports, so this offers the same 1870 in the same nine groups
+/// rather than a hand-picked few.
+/// A cell in the picker's grid: a glyph from the catalogue, or one of this
+/// server's own, which is a picture rather than a character.
+#[derive(Clone)]
+enum Cell {
+    Glyph(&'static crate::emoji::Emoji),
+    Custom(crate::custom_emoji::Custom),
+}
+
+impl Cell {
+    /// `pickedText`: `:name:` for this server's own, the character otherwise.
+    fn src(&self) -> String {
+        match self {
+            Cell::Glyph(e) => e.emoji.to_string(),
+            Cell::Custom(c) => format!(":{}:", c.name),
+        }
+    }
+}
+
+/// One cell in the picker's grid: 44px square at the pill radius, a 28px
+/// glyph, and the reaction it sends. A custom one is a 28px picture in the
+/// same box, `h-7 w-7 object-contain` there.
+fn emoji_cell(
+    n: usize,
+    item: &Cell,
+    message: &str,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let src = item.src();
+    let on = message.to_string();
+    let picture = match item {
+        Cell::Custom(c) => images::cache().get(&c.url),
+        Cell::Glyph(_) => None,
+    };
+    let glyph = match item {
+        Cell::Glyph(e) => Some(e.emoji),
+        Cell::Custom(_) => None,
+    };
+    div()
+        .id(("emoji", n as u64))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(44.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+        // `leading-none`: the 28px glyph in a 28px line, centred in the cell.
+        .children(glyph.map(|g| div().text_size(px(28.0)).line_height(px(28.0)).relative().top(px(-(28.0 * t::EMOJI_LIFT_EM).round())).child(g)))
+        .children(picture.map(|image| {
+            gpui::img(image)
+                .size(px(28.0))
+                .object_fit(gpui::ObjectFit::Contain)
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                this.react(&on, &src);
+                this.toggle_picker("", window, cx);
+                cx.notify();
+            }),
+        )
+}
+
+/// `EmojiPicker` in "above" mode: right-aligned to the message box, 6px above it when
+/// there's room or more room than below, else 6px under it, and kept 8px inside the window.
+pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let id = view.picking_for.clone()?;
+    let probe_id: String = id.chars().take(6).collect();
+    let anchor = crate::probe::bounds(&format!("msg-box:{probe_id}"))?;
+    let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
+    let above = top >= 520.0 || top >= view.real_height - bottom;
+    let at = if above { gpui::point(anchor.right(), anchor.top() - px(6.0)) } else { gpui::point(anchor.right(), anchor.bottom() + px(6.0)) };
+    Some(
+        gpui::anchored()
+            .position(at)
+            .anchor(if above { gpui::Anchor::BottomRight } else { gpui::Anchor::TopRight })
+            .snap_to_window_with_margin(px(8.0))
+            .child(picker(&id, view, search, scroll, cx))
+            .into_any_element(),
+    )
+}
+
+
+fn picker(
+    message_id: &str,
+    view: &Shared,
+    search: &gpui::Entity<crate::composer::Composer>,
+    scroll: &gpui::ScrollHandle,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let id = message_id.to_string();
+    let customs = crate::custom_emoji::cache().get(&view.http_base());
+    // `filterEmojiItems`: with a query the grid is the hits under one heading.
+    let query = search.read(cx).text().trim().to_string();
+    let searching = !query.is_empty();
+    let sections: Vec<(&str, &str, Vec<Cell>)> = if searching {
+        // This server's hits come first, because its group is the first one searched.
+        let hits = crate::custom_emoji::filter(&customs, &query)
+            .into_iter()
+            .cloned()
+            .map(Cell::Custom)
+            .chain(crate::emoji::search(&query, 0).into_iter().map(Cell::Glyph))
+            .collect();
+        vec![("Search results", icons::SPARKLE_BOLD, hits)]
+    } else {
+        // `availableGroups` drops an empty group, which keeps "This server" out until it has emoji.
+        let mut all = Vec::new();
+        if !customs.is_empty() {
+            all.push(("This server", icons::SPARKLE_BOLD, customs.iter().cloned().map(Cell::Custom).collect()));
+        }
+        // `getRecentReactions(16)`, keeping what this server or the emoji set still has.
+        let recent = crate::reactions::recent(&view.host, 16)
+            .iter()
+            .filter_map(|src| match customs.iter().find(|c| format!(":{}:", c.name) == *src) {
+                Some(c) => Some(Cell::Custom(c.clone())),
+                None => crate::emoji::GROUPS.iter().flat_map(|grp| grp.items.iter()).find(|e| e.emoji == *src).map(Cell::Glyph),
+            })
+            .collect();
+        all.push(("Recently used", icons::CLOCK_BOLD, recent));
+        all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon, g.items.iter().map(Cell::Glyph).collect())));
+        all
+    };
+    let count: usize = sections.iter().map(|s| s.2.len()).sum();
+    // Each section is a heading then its rows, so this is where each heading sits among the grid's children.
+    let mut starts = Vec::with_capacity(sections.len());
+    let mut at = 0;
+    for s in &sections {
+        starts.push(at);
+        at += 1 + s.2.len().div_ceil(8);
+    }
+    // The rail follows the scroll: the last section whose heading has reached the top.
+    let grid_top = scroll.bounds().top();
+    let active = starts
+        .iter()
+        .rposition(|&ix| scroll.bounds_for_item(ix).is_some_and(|b| b.top() <= grid_top + px(1.0)))
+        .unwrap_or(0);
+    let rail: Vec<(&'static str, usize)> = sections.iter().zip(&starts).map(|(s, &ix)| (s.1, ix)).collect();
+
+    div()
+        .flex()
+        .flex_col()
+        .w(px(440.0))
+        .h(px(520.0))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_POPUP))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        // The search field: `p-3` around a `h-10 pl-9 pr-3 text-[15px]`
+        // control on `--gryt-surface-raised` at `--gryt-radius-field`. The
+        // field is the composer's own text handling in `Role::Field`.
+        .child(
+            div()
+                .flex_none()
+                .p_3()
+                .border_b_1()
+                .border_color(rgb(t::BORDER))
+                .child(search.clone()),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h(px(0.0))
+                // The category rail.
+                .child(
+                    div()
+                        .id("emoji-rail")
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .gap(px(2.0))
+                        .px(px(6.0))
+                        .py_2()
+                        .border_r_1()
+                        .border_color(rgb(t::BORDER))
+                        .overflow_y_scroll()
+                        .children(rail.iter().enumerate().map(|(i, &(glyph, start))| {
+                            let on = i == active;
+                            let jump = scroll.clone();
+                            div()
+                                .id(("emoji-cat", i as u64))
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(34.0))
+                                .rounded(px(t::RADIUS_CONTROL))
+                                .when(on, |d| d.bg(rgb(t::ACCENT_3)))
+                                .cursor_pointer()
+                                .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                                .child(icons::icon(
+                                    glyph,
+                                    20.0,
+                                    if on { t::ACCENT_11 } else { t::MUTED },
+                                ))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    // Scrolls that section's heading to the top, as `scrollToGroup` does.
+                                    cx.listener(move |_, _, _, cx| {
+                                        if let Some(b) = jump.bounds_for_item(start) {
+                                            let content_top = jump.bounds().top() + jump.offset().y;
+                                            jump.set_offset(gpui::point(px(0.0), content_top - b.top()));
+                                        }
+                                        cx.notify();
+                                    }),
+                                )
+                        })),
+                )
+                // The grid, eight to a row.
+                .child(div().relative().flex().flex_1().min_w(px(0.0)).child(
+                    div()
+                        .id("emoji-grid")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .px_2()
+                        .overflow_y_scroll()
+                        .track_scroll(scroll)
+                        .children({
+                            let mut children: Vec<AnyElement> = Vec::new();
+                            let mut cell = 0;
+                            for (label, _, items) in &sections {
+                                children.push(
+                                    div()
+                                        .flex()
+                                        .flex_none()
+                                        .items_end()
+                                        .h_8()
+                                        .px_1()
+                                        .pb(px(6.0))
+                                        .text_size(px(t::TEXT_XS))
+                                        .line_height(px(16.0))
+                                        .font_family(t::FONT_BODY_BOLD)
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(rgb(t::MUTED))
+                                        .child(crate::ui::lift(label.to_uppercase()))
+                                        .into_any_element(),
+                                );
+                                for chunk in items.chunks(8) {
+                                    let row = div().flex().flex_none().h(px(44.0)).children(chunk.iter().map(|item| {
+                                        cell += 1;
+                                        emoji_cell(cell, item, &id, cx)
+                                    }));
+                                    children.push(row.into_any_element());
+                                }
+                            }
+                            if searching && count == 0 {
+                                // `emptyMessage`, in the same words.
+                                children.push(
+                                    div()
+                                        .flex()
+                                        .h_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .p_6()
+                                        .text_size(px(t::TEXT_SM))
+                                        .text_color(rgb(t::MUTED))
+                                        .child("No emoji found")
+                                        .into_any_element(),
+                                );
+                            }
+                            children
+                        }),
+                    ).children(crate::ui::scrollbar(scroll)),
+                ),
+        )
+        // "Names whatever you point at, or counts what is there."
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .h(px(56.0))
+                .px(px(14.0))
+                .border_t_1()
+                .border_color(rgb(t::BORDER))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(if searching {
+                            let n = count;
+                            format!("{n} result{}", if n == 1 { "" } else { "s" })
+                        } else {
+                            format!("{count} emoji")
+                        }),
+                ),
+        )
+        .into_any_element()
+}
+
+/// `BAR_BUTTON`: 36px square at radius 8, no fill until hovered, when it takes
+/// `--gryt-neutral-5`.
+fn bar_button(
+    id: impl Into<gpui::ElementId>,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let _ = cx;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(36.0))
+        .rounded(px(8.0))
+        .cursor_pointer()
+        .text_color(rgb(t::NEUTRAL_11))
+        .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+}
+
+/// A joined or left row, from `MessageRow.tsx`'s system branch: `flex gap-3
+/// items-baseline`, `3px 6px` with 4 above, a 13px glyph centred in a 51px
+/// column so it lines up with where an avatar would be, and the text at 14px
+/// in `--gryt-neutral-11` with the time beside it at 0.75 opacity.
+/// `COMPACT_TIME_WIDTH`: 8.5ch of Atkinson Hyperlegible Next at 11px,
+/// measured on app.gryt.chat in en-US.
+const COMPACT_TIME_W: f32 = 60.578125;
+
+/// The compact row's time: `toLocaleTimeString` with a two-digit hour and
+/// minute, in en-US like the rest of this port's times.
+fn compact_time(m: &Message, align_right: bool) -> AnyElement {
+    let text = m
+        .created_at_ms()
+        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
+        .map(|d| chrono::DateTime::<chrono::Local>::from(d).format("%I:%M %p").to_string())
+        .unwrap_or_default();
+    div()
+        .flex_none()
+        .w(px(COMPACT_TIME_W))
+        .when(!align_right, |d| d.text_right())
+        .text_size(px(11.0))
+        .text_color(rgb(t::NEUTRAL_9))
+        .child(text)
+        .into_any_element()
+}
+
+fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
+    // The server writes "X joined" and "X left"; the glyph follows the verb.
+    let left = m.body().contains(" left");
+    let glyph = if left { icons::DOOR_OPEN_BOLD } else { icons::SIGN_IN_BOLD };
+    // Compact: the time in the messages' column and the icon where their
+    // names start, so the line sits on the same grid.
+    if crate::message_style::style() == gryt_core::message_style::Style::Compact {
+        return div()
+            .id(ix)
+            .flex()
+            .items_baseline()
+            .gap(px(8.0))
+            .w_full()
+            .py(px(4.0))
+            .text_size(px(t::TEXT_SM))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(compact_time(m, false))
+            .child(div().flex_none().relative().top(px(2.0)).child(icons::icon(glyph, 13.0, t::NEUTRAL_9)))
+            .child(div().flex().flex_col().min_w(px(0.0)).children(text))
+            .into_any_element();
+    }
+    // `mt-1` as padding: a list item's root margin is lost to the next row.
+    let probe_id: String = m.message_id.chars().take(6).collect();
+    div()
+        .id(ix)
+        .relative()
+        .child(crate::probe::probe(format!("sys-row:{probe_id}")))
+        .flex()
+        .items_baseline()
+        .gap_3()
+        .w_full()
+        .px(px(6.0))
+        .pt(px(3.0 + 4.0))
+        .pb(px(3.0))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(51.0))
+                .child(icons::icon(
+                    if left {
+                        icons::DOOR_OPEN_BOLD
+                    } else {
+                        icons::SIGN_IN_BOLD
+                    },
+                    13.0,
+                    t::NEUTRAL_9,
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_2()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(div().flex().flex_col().min_w(px(0.0)).children(text))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .opacity(0.75)
+                        .child(clock(m)),
+                ),
+        )
+        .into_any_element()
+}
+
+/// `PollCard.tsx` and `.poll-*` in `style.css`: options to pick before you
+/// vote, bars after (GRYT-1732).
+///
+/// 460px wide on `--gryt-neutral-3` behind a `--gryt-neutral-6` border at 16,
+/// 14px of padding, gap 10. An option is 44px tall at radius 12 on
+/// `--gryt-neutral-2`, its border `--gryt-accent-9` when you picked it. The
+/// bar behind the text is `--gryt-neutral-5`, or `--gryt-accent-5` for a pick
+/// and for a winner.
+///
+/// Three gaps. Who picked an option is a tooltip there and this client has
+/// none, so a named poll's voters are not shown. The "ends in" line is
+/// computed per frame rather than on a thirty-second timer, which comes to
+/// the same thing while the window is drawing. And a poll this reader may not
+/// answer is decided by `add_reactions` and the role list: the role check is
+/// here, the per-channel permission is not, because nothing in this client
+/// reads channel overrides yet.
+fn poll_card(
+    ix: usize,
+    m: &Message,
+    first: bool,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::polls;
+    let poll = m.poll.as_ref()?;
+    let now = crate::now_ms();
+    let mine: Vec<usize> = poll.mine.clone().unwrap_or_default();
+    let ended = polls::ended(poll, now);
+    // `allowed_roles` against this reader's roles. One role per member here,
+    // by name, which is what the member list carries.
+    let role_ok = match poll.allowed_roles.as_deref() {
+        None => true,
+        Some(roles) => roles.iter().any(|r| *r == view.role),
+    };
+    let may_vote = !ended && role_ok && !view.me.is_empty();
+    let show_results = ended || !mine.is_empty() || !may_vote;
+    let top = poll.options.iter().map(|o| o.count).max().unwrap_or(0);
+
+    let conversation = m.conversation_id.clone();
+    let message = m.message_id.clone();
+
+    let mut card = div()
+        .flex()
+        .flex_col()
+        .w(px(460.0))
+        .max_w_full()
+        .gap(px(10.0))
+        .mt(px(if first { 0.0 } else { 4.0 }))
+        .p(px(14.0))
+        .rounded(px(16.0))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .bg(rgb(t::NEUTRAL_3))
+        .child(
+            div()
+                .text_size(px(16.0))
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(poll.question.clone()),
+        );
+
+    if !show_results {
+        card = card.child(
+            div()
+                .mt(px(-6.0))
+                .text_size(px(13.0))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(if poll.multi { "Pick one or more" } else { "Pick one" }),
+        );
+    }
+
+    card = card.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(poll.options.iter().enumerate().map(|(i, o)| {
+                let picked = mine.contains(&i);
+                let pct = polls::poll_percent(o.count, poll.voter_count);
+                let winner = ended && o.count > 0 && o.count == top;
+                let next = polls::next_picks(poll.multi, &mine, i);
+                let (conversation, message) = (conversation.clone(), message.clone());
+
+                let mut row = div()
+                    .id(("poll", (ix * 16 + i) as u64))
+                    .relative()
+                    .w_full()
+                    .min_h(px(44.0))
+                    // `.poll-option` sets it, so a right-aligned message doesn't move the options.
+                    .text_left()
+                    .rounded(px(12.0))
+                    .border_1()
+                    .border_color(rgb(if picked { t::ACCENT_9 } else { t::NEUTRAL_6 }))
+                    .bg(rgb(t::NEUTRAL_2))
+                    .text_color(rgb(t::NEUTRAL_12))
+                    .overflow_hidden();
+                if may_vote {
+                    row = row
+                        .cursor_pointer()
+                        .hover(|d| d.border_color(rgb(t::NEUTRAL_8)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                this.vote(&conversation, &message, next.clone());
+                                cx.notify();
+                            }),
+                        );
+                }
+                if show_results {
+                    row = row.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(gpui::relative(pct as f32 / 100.0))
+                            .bg(rgb(if picked || winner { t::ACCENT_5 } else { t::NEUTRAL_5 })),
+                    );
+                }
+
+                let mut inner = div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .min_h(px(42.0))
+                    .px(px(14.0))
+                    .text_size(px(15.0));
+                if show_results {
+                    if picked {
+                        inner = inner.child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .child(icons::icon(icons::CHECK_CIRCLE_FILL, 18.0, t::ACCENT_11)),
+                        );
+                    }
+                } else {
+                    // The unfilled control: a circle for one answer, a rounded
+                    // square for many.
+                    inner = inner.child(
+                        div()
+                            .flex_none()
+                            .size(px(18.0))
+                            .rounded(px(if poll.multi { 5.0 } else { 9.0 }))
+                            .border_2()
+                            .border_color(rgb(t::NEUTRAL_8)),
+                    );
+                }
+                let mut text = div().flex_1().min_w(px(0.0)).py_2().child(o.text.clone());
+                if winner {
+                    text = text
+                        .font_family(t::FONT_BODY_BOLD)
+                        .font_weight(gpui::FontWeight::BOLD);
+                }
+                inner = inner.child(text);
+                if show_results {
+                    inner = inner
+                        .child(
+                            div()
+                                .font_family(t::FONT_BODY_BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(format!("{pct}%")),
+                        )
+                        .child(
+                            div()
+                                .w(px(60.0))
+                                .text_right()
+                                .text_size(px(13.0))
+                                .text_color(rgb(t::NEUTRAL_11))
+                                .child(format!(
+                                    "{} vote{}",
+                                    o.count,
+                                    if o.count == 1 { "" } else { "s" }
+                                )),
+                        );
+                }
+                row.child(inner)
+            })),
+    );
+
+    let votes = format!(
+        "{} vote{}",
+        poll.voter_count,
+        if poll.voter_count == 1 { "" } else { "s" }
+    );
+    let mut line = if ended {
+        format!("Final results \u{b7} {votes}")
+    } else {
+        match polls::ends_in_text(poll.ends_at.as_deref(), now) {
+            Some(ends) => format!("{votes} \u{b7} {ends}"),
+            None => votes,
+        }
+    };
+    if poll.anonymous {
+        line.push_str(" \u{b7} anonymous");
+    }
+
+    let mut foot = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1()
+        .text_size(px(13.0))
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(line);
+
+    if !ended && !mine.is_empty() && may_vote {
+        let (conversation, message) = (conversation.clone(), message.clone());
+        foot = foot.child(div().child("\u{b7}")).child(
+            div()
+                .id(("poll-undo", ix as u64))
+                .text_color(rgb(t::ACCENT_11))
+                .cursor_pointer()
+                .hover(|d| d.underline())
+                .child("Take back vote")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.vote(&conversation, &message, Vec::new());
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+
+    card = card.child(div().flex().flex_col().children([foot.into_any_element()]).children(
+        poll.allowed_roles
+            .as_deref()
+            .filter(|r| !r.is_empty())
+            .map(|roles| {
+                div()
+                    .text_size(px(13.0))
+                    .text_color(rgb(t::NEUTRAL_11))
+                    .child(format!("Only {} can answer", polls::list_of(roles)))
+            }),
+    ));
+
+    Some(card.into_any_element())
+}
+
+/// `@gryt/ui`'s `WebhookCard`, drawn by `MessageCards`: what a webhook posted.
+///
+/// The app background inside a hairline box, so the row's hover stops at the
+/// border. `--gryt-radius-sm`, `px-3 py-2.5`, gap 2, 512px wide at most. The
+/// payload colour is one 8px dot beside the author or the title and never
+/// behind text, which is the whole point of the shape. Fields sit on
+/// `--gryt-surface-raised` at `px-2 py-1 text-xs`, a non-inline one taking a
+/// row of its own. The big picture is 1.91:1 and 288px tall at most.
+///
+/// Two gaps. `url` makes the whole card a link there; here the title is the
+/// click target, because a card-wide handler would eat the clicks on the
+/// author link and the picture. And the description is drawn through the same
+/// Markdown parser as a message, which is right, but a picture inside it
+/// cannot be inline in a GPUI text run, so a Markdown image in a card's
+/// description draws as its alt text.
+fn webhook_cards(
+    ix: usize,
+    m: &Message,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let cards = m.cards.as_ref()?;
+    if cards.is_empty() {
+        return None;
+    }
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .mt(px(4.0))
+            // A width of its own: a card-only message has no text to size it.
+            .w(px(512.0))
+            .max_w_full()
+            .children(
+                cards
+                    .iter()
+                    .enumerate()
+                    .map(|(n, card)| webhook_card(ix, n, card, &m.message_id, actions, view, cx)),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `#rrggbb` and nothing else, which is what `HEX_COLOR` allows.
+fn card_colour(colour: Option<&str>) -> Option<u32> {
+    let hex = colour?.strip_prefix('#')?;
+    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+}
+
+/// `openableUrl`: only http(s) becomes a link.
+fn openable(url: Option<&str>) -> Option<String> {
+    let url = url?.trim();
+    (url.starts_with("http://") || url.starts_with("https://"))
+        .then(|| url.to_string())
+}
+
+/// The 8px dot that carries the payload colour, which is the only place it
+/// goes.
+fn card_dot(colour: u32) -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(8.0))
+        .rounded(px(4.0))
+        .bg(rgb(colour))
+        .into_any_element()
+}
+
+fn webhook_card(
+    ix: usize,
+    n: usize,
+    card: &gryt_core::protocol::WebhookCard,
+    message: &str,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let colour = card_colour(card.color.as_deref()).unwrap_or(t::BORDER);
+    let card_url = card.title.as_ref().and_then(|_| openable(card.url.as_deref()));
+    let thumbnail = card
+        .thumbnail_file_id
+        .as_deref()
+        .and_then(|id| view.file_url(id, false))
+        .and_then(|url| images::cache().get(&url));
+    let picture = card
+        .image_file_id
+        .as_deref()
+        .and_then(|id| view.file_url(id, false))
+        .and_then(|url| images::cache().get(&url));
+
+    let mut head = div().flex().min_w(px(0.0)).gap_3();
+    if let Some(thumb) = thumbnail {
+        head = head.child(
+            div()
+                .flex_none()
+                .size(px(40.0))
+                .rounded(px(t::RADIUS_SM))
+                .overflow_hidden()
+                .child(gpui::img(thumb).size_full().object_fit(gpui::ObjectFit::Cover)),
+        );
+    }
+    let mut lines = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .justify_center()
+        .gap(px(2.0));
+    if let Some(author) = &card.author {
+        lines = lines.child(
+            div()
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .child(card_dot(colour))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(author.name.clone()),
+                ),
+        );
+    }
+    if let Some(title) = card.title.clone() {
+        let open = card_url.clone();
+        lines = lines.child(
+            div()
+                .id(("card-title", (ix * 8 + n) as u64))
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(if card_url.is_some() { t::ACCENT_11 } else { t::TEXT }))
+                .when(card_url.is_some(), |d| d.cursor_pointer())
+                .children(card.author.is_none().then(|| card_dot(colour)))
+                .child(div().min_w(px(0.0)).child(title))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, _, cx| {
+                        if let Some(url) = &open {
+                            cx.open_url(url);
+                        }
+                    }),
+                ),
+        );
+    }
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .max_w(px(512.0))
+        .min_w(px(0.0))
+        .gap_2()
+        .rounded(px(t::RADIUS_SM))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::BG))
+        .px_3()
+        .py(px(10.0))
+        .text_color(rgb(t::TEXT));
+
+    if card.author.is_some() || card.title.is_some() || card.thumbnail_file_id.is_some() {
+        body = body.child(head.child(lines));
+    }
+
+    if let Some(description) = card.description.clone() {
+        body = body.child(
+            div()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(24.0))
+                .children(
+                    markdown::parse(&description)
+                        .iter()
+                        .enumerate()
+                        .map(|(b, blk)| block(ix * 64 + n * 8, b, blk, message, t::NEUTRAL_12, actions, cx))
+                        .collect::<Vec<_>>(),
+                ),
+        );
+    }
+
+    if let Some(fields) = card.fields.as_ref().filter(|f| !f.is_empty()) {
+        body = body.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.0))
+                .children(fields.iter().map(|field| {
+                    div()
+                        .flex()
+                        .min_w(px(0.0))
+                        .max_w_full()
+                        .items_baseline()
+                        .gap(px(6.0))
+                        .rounded(px(t::RADIUS_SM))
+                        .bg(rgb(t::SURFACE_RAISED))
+                        .px_2()
+                        .py_1()
+                        .text_size(px(t::TEXT_XS))
+                        .when(!field.inline, |d| d.w_full())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(rgb(t::MUTED))
+                                .child(field.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .text_color(rgb(t::TEXT))
+                                .child(field.value.clone()),
+                        )
+                })),
+        );
+    }
+
+    if let Some(picture) = picture {
+        body = body.child(
+            div()
+                .w_full()
+                .max_h(px(288.0))
+                .overflow_hidden()
+                .rounded(px(t::RADIUS_SM))
+                .child(gpui::img(picture).w_full()),
+        );
+    }
+
+    let time = card.timestamp.as_deref().and_then(card_time);
+    if card.footer.is_some() || time.is_some() {
+        let text = match (card.footer.as_ref().map(|f| f.text.clone()), time) {
+            (Some(text), Some(time)) => format!("{text} \u{b7} {time}"),
+            (Some(text), None) => text,
+            (None, Some(time)) => time,
+            (None, None) => String::new(),
+        };
+        body = body.child(
+            div()
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(text),
+                ),
+        );
+    }
+
+    body.into_any_element()
+}
+
+/// `defaultTimestamp`: a medium date and a short time, or nothing when the
+/// string does not parse.
+fn card_time(iso: &str) -> Option<String> {
+    let ms = gryt_core::protocol::iso_to_ms(iso)?;
+    Some(crate::clock_at(ms))
+}
+
+/// `LinkPreviewCard.tsx` and `.link-embed-card` in `style.css`: a link drawn
+/// as a card, in the shape the page gave us rather than one fixed template.
+///
+/// `--gryt-neutral-2` behind a `--gryt-neutral-5` border at
+/// `--gryt-radius-md`, capped at 420px wide, with a 4px accent rule down the
+/// left in the site's own brand colour. The body is `10px 14px` at gap 4;
+/// a thumbnail is 80px square with `10px 14px 10px 0` of margin; a large
+/// image goes under both, 200px tall at most on `--gryt-neutral-3`.
+///
+/// Two things are not here. The site's logo is SVG path data in
+/// `@gryt/core`'s `logos.ts`, which this port has not vendored, so the line
+/// above the title is the brand colour and the name rather than the mark. And
+/// nothing dismisses a card: `DismissButton` hangs off a hover state that
+/// would have to be per-URL rather than per-row.
+/// `renderEmbed` with `AskFirst` around it: what one URL under a message
+/// draws, and whether the reader is asked first.
+///
+/// Only two of the twelve kinds are drawn. A link is the preview card, and a
+/// picture is the picture. The rest are iframes or a media element, so they
+/// fall through to the preview card — see `embeds.rs`.
+fn embed(
+    ix: usize,
+    n: usize,
+    url: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::embeds::{asks_first, embed_type, Embed};
+
+    if view.dismissed_embeds.contains(url) {
+        return None;
+    }
+    let kind = embed_type(url);
+    if kind != Embed::Image {
+        return link_card(ix, n, url, view, cx);
+    }
+    // `URL.host` keeps the port, and the dev servers are told apart by it.
+    let here = view.host.to_lowercase();
+    if let Some(provider) = asks_first(kind, url, &here) {
+        if !crate::embeds::asked(view, url, &provider) {
+            return Some(crate::embeds::consent(n, url, &provider, cx));
+        }
+    }
+    Some(crate::embeds::image(n, url, cx))
+}
+
+fn link_card(
+    ix: usize,
+    n: usize,
+    url: &str,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use gryt_core::links::{self, Layout};
+    let _ = cx;
+    let base = format!(
+        "{}://{}",
+        if view.secure { "https" } else { "http" },
+        view.host
+    );
+    let Some(data) = previews::cache().get(&base, &view.token, url) else {
+        // Refused is nothing to draw. Not yet asked is the skeleton.
+        if previews::cache().refused(url) {
+            return None;
+        }
+        return Some(card_skeleton(url, view));
+    };
+
+    let provider = links::provider_for(url);
+    let detail = links::provider_detail(url);
+    let failure = links::describe_failure(data.status);
+    let layout = links::layout(&data);
+
+    // Nothing came back and nothing can be said about why. A page that is
+    // merely quiet does not earn a card, unless we recognise the site.
+    if layout == Layout::Bare && failure.is_none() && provider.is_none() {
+        return None;
+    }
+
+    let accent = links::accent(url, data.theme_color.as_deref()).unwrap_or(t::ACCENT_9);
+    let title = data.title.clone().or_else(|| detail.clone());
+    let subtitle = links::card_subtitle(data.title.as_deref(), detail.as_deref());
+    let description = data.description.as_ref().map(|d| {
+        if d.chars().count() > 240 {
+            format!("{}\u{2026}", d.chars().take(240).collect::<String>())
+        } else {
+            d.clone()
+        }
+    });
+    // The server's own copy where it kept one, so the card's picture does not
+    // tell the linked site who is reading. `autoLoadEmbeds` and the trusted
+    // host list decide that there; here the remote URL is simply the
+    // fallback, which is what a server that kept no copy leaves.
+    let picture = data
+        .image_id
+        .as_deref()
+        .and_then(|id| view.preview_image_url(id))
+        .or_else(|| data.image.clone())
+        .and_then(|src| images::cache().get(&src));
+    let show_image = picture.is_some() && !matches!(layout, Layout::Text | Layout::Bare);
+
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap_1()
+        .px(px(14.0))
+        .py(px(if layout == Layout::Bare { 8.0 } else { 10.0 }))
+        .child(card_site(url, data.site_name.as_deref(), accent));
+
+    if let Some(title) = title.clone() {
+        body = body.child(
+            div()
+                .text_size(px(14.0))
+                .line_height(px(14.0 * 1.35))
+                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(t::ACCENT_11))
+                .child(title),
+        );
+    }
+    if let Some(subtitle) = subtitle {
+        body = body.child(card_detail(subtitle));
+    }
+    if let Some(description) = description.clone() {
+        body = body.child(
+            div()
+                .text_size(px(13.0))
+                .line_height(px(13.0 * 1.4))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(description),
+        );
+    }
+    if let Some(failure) = failure {
+        body = body.child(
+            div()
+                .text_size(px(12.5))
+                .italic()
+                .font_family(t::FONT_BODY_ITALIC)
+                .text_color(rgb(t::NEUTRAL_10))
+                .child(failure),
+        );
+    }
+    if title.is_none() && description.is_none() && failure.is_none() {
+        body = body.child(card_detail(links::hostname_of(url)));
+    }
+
+    let mut main = div().flex().items_start().gap_3().min_w(px(0.0)).child(body);
+    if layout == Layout::Thumbnail && show_image {
+        main = main.child(
+            div()
+                .flex_none()
+                .size(px(80.0))
+                .my(px(10.0))
+                .mr(px(14.0))
+                .rounded(px(t::RADIUS_SM))
+                .overflow_hidden()
+                .bg(rgb(t::NEUTRAL_3))
+                .child(
+                    gpui::img(picture.clone().expect("shown"))
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Cover),
+                ),
+        );
+    }
+
+    let mut inner = div().flex().flex_col().flex_1().min_w(px(0.0)).child(main);
+    if layout == Layout::Large && show_image {
+        inner = inner.child(
+            div()
+                .w_full()
+                .max_h(px(200.0))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(t::NEUTRAL_3))
+                .child(gpui::img(picture.expect("shown")).w_full()),
+        );
+    }
+
+    let open = url.to_string();
+    Some(
+        div()
+            .id(("link-card", (ix * 8 + n) as u64))
+            .max_w(px(420.0))
+            .overflow_hidden()
+            .rounded(px(t::RADIUS_MD))
+            .flex()
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_5))
+            .cursor_pointer()
+            .hover(|d| d.border_color(rgb(t::NEUTRAL_7)).bg(rgb(t::NEUTRAL_3)))
+            .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+            .child(inner)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| cx.open_url(&open)),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `.link-embed-card-detail`: 12.5px `--gryt-neutral-11` on one line.
+fn card_detail(text: String) -> gpui::Div {
+    div()
+        .text_size(px(12.5))
+        .text_color(rgb(t::NEUTRAL_11))
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .child(text)
+}
+
+/// `CardSite`: the line above the title. The real one draws the site's own
+/// mark from `logos.ts`; without that path data this is the brand colour on a
+/// link glyph, then the name.
+fn card_site(url: &str, site_name: Option<&str>, accent: u32) -> AnyElement {
+    let label = gryt_core::links::provider_for(url)
+        .map(|p| p.label.to_string())
+        .or_else(|| site_name.map(str::to_string))
+        .unwrap_or_else(|| gryt_core::links::hostname_of(url));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(icons::icon(icons::LINK_SIMPLE_BOLD, 15.0, accent))
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(rgb(t::NEUTRAL_9))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label),
+        )
+        .into_any_element()
+}
+
+/// `LinkPreviewSkeleton`: the card's shape while the server unfurls the page,
+/// with `@gryt/ui`'s `Skeleton` bars at 70%, 90% and 60%.
+fn card_skeleton(url: &str, view: &Shared) -> AnyElement {
+    let _ = view;
+    let accent = gryt_core::links::accent(url, None).unwrap_or(t::ACCENT_9);
+    // `@gryt/ui`'s own `Skeleton` wash rather than a surface colour: four
+    // points of luminance is invisible on a laptop at an angle.
+    let bar = |w: f32, h: f32| {
+        div()
+            .w(gpui::relative(w))
+            .h(px(h))
+            .rounded(px(t::RADIUS_SM))
+            .bg(rgba(0xffffff17))
+    };
+    div()
+        .max_w(px(420.0))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_MD))
+        .flex()
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .child(div().w(px(4.0)).flex_none().bg(rgb(accent)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1()
+                .px(px(14.0))
+                .py(px(10.0))
+                .child(card_site(url, None, accent))
+                .child(bar(0.7, 15.0))
+                .child(bar(0.9, 12.0))
+                .child(bar(0.6, 12.0)),
+        )
+        .into_any_element()
+}
+
+/// `MediaContextMenu.tsx`, over `@gryt/ui`'s `ContextMenu`: the right-click
+/// menu on a message, and on a picture inside one.
+///
+/// `Menu.Popup` is `min-w-44` at `--gryt-radius-popup` with `p-2`, on
+/// `--gryt-surface` behind a `--gryt-border` border; `MessageContextMenu`
+/// widens it to `min-w-45`. An item is `px-3 py-2 text-sm` at
+/// `--gryt-radius-md` with `gap-2`, and `--gryt-surface-raised` under the
+/// pointer. A separator is `my-1 h-px bg-gryt-border`. The positioner sits
+/// 2px off the pointer rather than Menu's 8, because it anchors to the
+/// cursor.
+///
+/// Two things it cannot do here. "Copy Image" wants image bytes on the
+/// clipboard and GPUI writes text only, so that row is left out rather than
+/// drawn dead. And the emoji submenu is a whole picker nested in the menu;
+/// the smiley opens this client's own picker instead.
+const MENU_ITEM_ICON: f32 = 14.0;
+
+fn menu_item(
+    id: &'static str,
+    glyph: &'static str,
+    label: String,
+    colour: u32,
+    on: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        // `gap-2` from `menuItem`, then `gap-1` inside its own flex row. The
+        // icon and the label are that inner row, so they sit 4px apart.
+        .gap_1()
+        .px_3()
+        .py_2()
+        .rounded(px(t::RADIUS_MD))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .text_color(rgb(colour))
+        .child(icons::icon(glyph, MENU_ITEM_ICON, colour))
+        .child(crate::ui::lift(label))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                on(this, window, cx);
+                this.close_menu();
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+fn menu_rule() -> AnyElement {
+    div()
+        .my_1()
+        .h(px(1.0))
+        .bg(rgb(t::BORDER))
+        .into_any_element()
+}
+
+pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let menu = view.menu.clone()?;
+    let m = view
+        .messages
+        .iter()
+        .find(|m| m.message_id == menu.message)
+        .cloned()?;
+    let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let may_moderate = view.may_here("manage_messages");
+    let can_react = view.may_here("add_reactions");
+    let pinned = m.is_pinned();
+    let url = menu.file.as_ref().and_then(|f| view.file_url(f, false));
+
+    let id = m.message_id.clone();
+    let body = m.body().to_string();
+    let (reply_id, edit_id, pin_id, delete_id, picker_id) =
+        (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+
+    let mut items: Vec<AnyElement> = Vec::new();
+
+    // Media first, the way `MediaItems` comes before the message actions.
+    if let Some(url) = url.clone() {
+        let save = url.clone();
+        items.push(menu_item(
+            "menu-save",
+            icons::CLOUD_ARROW_DOWN_FILL,
+            "Save As".into(),
+            t::TEXT,
+            move |_, _, cx| cx.open_url(&save),
+            cx,
+        ));
+        let copy = url.clone();
+        items.push(menu_item(
+            "menu-copy-link",
+            icons::COPY_FILL,
+            "Copy Link".into(),
+            t::TEXT,
+            move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+            },
+            cx,
+        ));
+        items.push(menu_rule());
+        items.push(menu_item(
+            "menu-open",
+            icons::ARROW_SQUARE_OUT_FILL,
+            "Open in Browser".into(),
+            t::TEXT,
+            move |_, _, cx| cx.open_url(&url),
+            cx,
+        ));
+        items.push(menu_rule());
+    }
+
+    if !body.is_empty() {
+        items.push(menu_item(
+            "menu-copy",
+            icons::COPY_FILL,
+            "Copy Message".into(),
+            t::TEXT,
+            move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(body.clone())),
+            cx,
+        ));
+    }
+    items.push(menu_item(
+        "menu-reply",
+        icons::ARROW_BEND_UP_LEFT_FILL,
+        "Reply".into(),
+        t::TEXT,
+        move |this, _, _| this.reply_to(&reply_id),
+        cx,
+    ));
+    // `onOpenThread` once it has one, else `onStartThread` where you may post.
+    let replies = view.thread_summaries.reply_count(&id);
+    if replies.is_some() || view.may_here("send_messages") {
+        let label = match replies {
+            Some(0) => "Open thread".to_string(),
+            Some(n) => format!("Open thread ({n})"),
+            None => "Start thread".to_string(),
+        };
+        let root = id.clone();
+        items.push(menu_item(
+            "menu-thread",
+            icons::CHATS_TEARDROP_FILL,
+            label.into(),
+            t::TEXT,
+            move |this, _, _| this.open_thread(&root, None),
+            cx,
+        ));
+    }
+    // `mayPin`: a server channel pins with `manage_messages`, the same as deleting anyone's.
+    if may_moderate {
+        items.push(menu_item(
+            "menu-pin",
+            if pinned { icons::PUSH_PIN_SLASH_FILL } else { icons::PUSH_PIN_FILL },
+            if pinned { "Unpin Message".into() } else { "Pin Message".into() },
+            t::TEXT,
+            move |this, _, _| this.pin(&pin_id, !pinned),
+            cx,
+        ));
+    }
+    if mine && !m.body().is_empty() && view.may_here("edit_own_messages") {
+        items.push(menu_item(
+            "menu-edit",
+            icons::PENCIL_SIMPLE_FILL,
+            "Edit Message".into(),
+            t::TEXT,
+            move |this, window, cx| this.start_edit(&edit_id, window, cx),
+            cx,
+        ));
+    }
+    if view.may_here("report_messages") {
+        let report_id = id.clone();
+        items.push(menu_item(
+            "menu-report",
+            icons::FLAG_FILL,
+            "Report".into(),
+            t::TEXT,
+            move |this, _, _| this.report_message(&report_id),
+            cx,
+        ));
+    }
+    if may_moderate || (mine && view.may_here("delete_own_messages")) {
+        items.push(menu_item(
+            "menu-delete",
+            icons::TRASH_SIMPLE_FILL,
+            "Delete Message".into(),
+            t::DANGER_11,
+            move |this, _, _| this.delete(&delete_id),
+            cx,
+        ));
+    }
+
+    Some(
+        div()
+            .id("menu-backdrop")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.close_menu();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.close_menu();
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    // `sideOffset: 2` from the pointer.
+                    .left(menu.at.x + px(2.0))
+                    .top(menu.at.y - px(crate::titlebar::HEIGHT) + px(2.0))
+                    .flex()
+                    .flex_col()
+                    .min_w(px(180.0))
+                    .p_2()
+                    .rounded(px(t::RADIUS_POPUP))
+                    .bg(rgb(t::SURFACE))
+                    .border_1()
+                    .border_color(rgb(t::BORDER))
+                    .text_color(rgb(t::TEXT))
+                    // `QuickReactions`: the same four as the hover bar, 36px
+                    // square at `--gryt-radius-sm`, then the picker. Only with `add_reactions`.
+                    .when(can_react, |d| d.child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .gap_1()
+                            .px_2()
+                            .py_1()
+                            .children(crate::reactions::frequent(&view.host, 4).into_iter().map(|src| {
+                                let on = id.clone();
+                                let src = src.to_string();
+                                div()
+                                    .id(gpui::SharedString::from(format!("menu-react-{src}")))
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(36.0))
+                                    .rounded(px(t::RADIUS_SM))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                                    // `EmojiText`'s 22px is for the emoji it draws as pictures; a plain one is the menu's 14px.
+                                    .text_size(px(t::TEXT_SM))
+                                    .child(src.clone())
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.react(&on, &src);
+                                            this.close_menu();
+                                            cx.notify();
+                                        }),
+                                    )
+                            }))
+                            .child(
+                                div()
+                                    .id("menu-picker")
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(36.0))
+                                    .rounded(px(t::RADIUS_SM))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                                    // A submenu trigger: Base UI adds the caret, and the 20px smiley shrinks to 16 beside it.
+                                    .gap_2()
+                                    .child(icons::icon(icons::SMILEY_WINK_FILL, 16.0, t::NEUTRAL_10))
+                                    .child(icons::icon(icons::CARET_RIGHT_BOLD, 12.0, t::MUTED))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            this.close_menu();
+                                            this.toggle_picker(&picker_id, window, cx);
+                                            cx.notify();
+                                        }),
+                                    ),
+                            ),
+                    )
+                    // `QuickReactions` ends with a separator of its own.
+                    .child(menu_rule()))
+                    .children(items),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `ImageLightbox.tsx` and `.rml.gryt-lightbox`: the picture over a
+/// `rgba(6, 7, 10, 0.94)` backdrop, a toolbar of 18px buttons at the top, and
+/// 24px carets either side when there is more than one.
+///
+/// The real one is `react-medium-lightbox` with Gryt's variables on it, so
+/// what is ported is those variables and the controls it is given: copy, save,
+/// close, previous, next.
+pub fn lightbox(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.lightbox.is_empty() {
+        return None;
+    }
+    let at = view.lightbox_at.min(view.lightbox.len() - 1);
+    let file = view.lightbox[at].clone();
+    let many = view.lightbox.len() > 1;
+    let url = view.file_url(&file, false);
+    let picture = url.clone().and_then(|u| images::cache().get(&u));
+
+    Some(
+        div()
+            .id("lightbox")
+            .absolute()
+            .inset_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            // --rml-backdrop.
+            .bg(rgba(0x06070af0))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.close_lightbox();
+                    cx.notify();
+                }),
+            )
+            .child(
+                // --rml-padding: 1rem top, clamp(1rem, 4vw, 3rem) either side.
+                div()
+                    .absolute()
+                    .top_4()
+                    .left_4()
+                    .right_4()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgba(0xffffff8c))
+                            .child(if many {
+                                format!("{} of {}", at + 1, view.lightbox.len())
+                            } else {
+                                String::new()
+                            }),
+                    )
+                    .children(url.map(|u| {
+                        rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, _, cx| {
+                                cx.open_url(&u);
+                                cx.stop_propagation();
+                            }),
+                        )
+                    }))
+                    .child(rml_button("lightbox-close", icons::X_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.close_lightbox();
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .children(many.then(|| {
+                div()
+                    .absolute()
+                    .left_4()
+                    .child(rml_button("lightbox-prev", icons::CARET_LEFT_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.step_lightbox(-1);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ))
+            }))
+            .children(many.then(|| {
+                div()
+                    .absolute()
+                    .right_4()
+                    .child(rml_button("lightbox-next", icons::CARET_RIGHT_BOLD, cx).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.step_lightbox(1);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ))
+            }))
+            .child(match picture {
+                Some(image) => img(image)
+                    .max_w(px(1100.0))
+                    .max_h(px(700.0))
+                    .rounded(px(t::RADIUS_SM))
+                    .into_any_element(),
+                None => div()
+                    .text_size(px(t::TEXT_SM))
+                    .text_color(rgba(0xffffff8c))
+                    .child("This picture could not be decoded.")
+                    .into_any_element(),
+            })
+            .into_any_element(),
+    )
+}
+
+/// `.rml-button`: a round, bordered control on the backdrop, 18px icon.
+fn rml_button(
+    id: &'static str,
+    glyph: &'static str,
+    cx: &mut Context<Client>,
+) -> gpui::Stateful<gpui::Div> {
+    let _ = cx;
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(36.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        // --rml-border.
+        .border_color(rgba(0xffffff33))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgba(0xffffff1a)))
+        .child(icons::icon(glyph, 18.0, 0xf2f2f5))
+}
+
+/// `CollapsibleText.tsx`: a message past twenty lines is clipped, with a
+/// toggle under it saying how many are hidden.
+///
+/// The real one measures the rendered height and fades the last line out with
+/// a gradient. Here the count is the line count, because `gpui::list` asks for
+/// a row's height before it is laid out and a measured fold would change that
+/// height after the fact.
+const COLLAPSED_MAX_LINES: usize = 20;
+
+fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(("fold", ix as u64))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(5.0))
+        .mt_1()
+        .pl_2()
+        .pr(px(9.0))
+        .py(px(3.0))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::NEUTRAL_3))
+        .cursor_pointer()
+        .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::NEUTRAL_12)))
+        .text_size(px(12.0))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(icons::icon(
+            if open { icons::CARET_UP_FILL } else { icons::CARET_DOWN_FILL },
+            10.0,
+            t::NEUTRAL_11,
+        ))
+        .child(if open {
+            "Show less".to_string()
+        } else {
+            format!(
+                "Show {hidden} more {}",
+                if hidden == 1 { "line" } else { "lines" }
+            )
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.toggle_fold(ix);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `NameTag.tsx`: the `#1` after a name somebody else here also uses
+/// (GRYT-1674). Mono at 0.85em and weight 500 in `--gryt-neutral-10`, so the
+/// name still reads first.
+///
+/// The real one carries a tooltip saying what the number means. There is no
+/// tooltip in this client yet, so the number stands on its own.
+pub fn name_tag(tag: &str, em: f32) -> AnyElement {
+    div()
+        .flex_none()
+        .font_family(t::FONT_MONO)
+        .text_size(px(em * 0.85))
+        .line_height(gpui::relative(1.5))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::NEUTRAL_10))
+        .child(tag.to_string())
+        .into_any_element()
+}
+
+/// `BotTag.tsx`: the mark that says a bot wrote this. `--gryt-neutral-6`
+/// behind a `--gryt-border` border at `--gryt-radius-sm`, 0.62rem at weight
+/// 700, uppercase. Derived by the server from the identity, so a person
+/// cannot spell their way into it and a bot cannot spell its way out.
+fn bot_tag() -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        // 0.16em 0.36em of a 9.92px font.
+        .px(px(3.6))
+        .py(px(1.6))
+        .rounded(px(t::RADIUS_SM))
+        .bg(rgb(t::NEUTRAL_6))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_size(px(9.92))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(rgb(t::TEXT))
+        .child("BOT")
+        .into_any_element()
+}
+
+/// `MessageRow.tsx`. The numbers are its: a 51px avatar with `mt-0.5`, a 12px
+/// gap to the column, 12px above a first-in-group row, 63px of indent on a
+/// continuation (the avatar plus the gap), 8px of padding on the hovered part
+/// with `calc(--gryt-radius-md + 8px)` of radius, and `--gryt-neutral-4` under
+/// the cursor.
+pub fn row(
+    ix: usize,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    row_of(&view.messages, ix, view, actions, cx)
+}
+
+/// The same row over a list that is not the channel's. `ThreadPanel` takes
+/// `renderMessage` from its caller there for the same reason: the row needs
+/// a dozen things the chat view already holds.
+pub fn row_of(
+    messages: &[Message],
+    ix: usize,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let Some(m) = messages.get(ix).cloned() else {
+        return div().into_any_element();
+    };
+    // `dayBreak`: the first message of each local day, the first loaded one
+    // included, gets a `DateSeparator` above it.
+    let day = m.created_at_ms().and_then(crate::local_day);
+    let prev_day = ix
+        .checked_sub(1)
+        .and_then(|p| messages.get(p))
+        .and_then(|p| p.created_at_ms())
+        .and_then(crate::local_day);
+    let divider = (day.is_some() && day != prev_day)
+        .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
+        .flatten();
+    let row = row_inner(messages, ix, m, view, actions, cx);
+    match divider {
+        Some(d) => div().flex().flex_col().w_full().child(d).child(row).into_any_element(),
+        None => row,
+    }
+}
+
+/// `DateSeparator`: `LabelledDivider` at `py-2`, a 1px `--gryt-border` rule
+/// either side of an `xs` muted label at weight 500.
+fn date_separator(label: &str) -> AnyElement {
+    let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::BORDER));
+    div()
+        .flex()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .relative()
+        .child(crate::probe::probe(format!("date-sep:{label}")))
+        .child(rule())
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(t::TEXT_XS))
+                .line_height(px(16.0))
+                .font_family(t::FONT_BODY_MEDIUM)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(t::MUTED))
+                .child(crate::ui::lift(label.to_string())),
+        )
+        .child(rule())
+        .into_any_element()
+}
+
+/// The sender's role colour, through `readableRoleColor` for the dark theme.
+fn role_colour(view: &Shared, sender: Option<&str>) -> Option<u32> {
+    let role = &view.members.iter().find(|r| Some(r.id.as_str()) == sender)?.role;
+    let hex = view.roles.iter().find(|r| &r.id == role)?.color.clone()?;
+    let rgb = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    Some(gryt_core::role_color::readable(rgb, true))
+}
+
+fn row_inner(
+    messages: &[Message],
+    ix: usize,
+    m: Message,
+    view: &Shared,
+    actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let first_in_group = !ix
+        .checked_sub(1)
+        .and_then(|p| messages.get(p))
+        .is_some_and(|prev| m.groups_with(prev) && m.reply_to.is_none());
+    let system = m.is_system_line();
+    let mine = m.sender_id.as_deref().is_some_and(|s| s == view.me);
+    let look = crate::message_style::style();
+    let (compact, bubbles) = (look == gryt_core::message_style::Style::Compact, look == gryt_core::message_style::Style::Bubbles);
+    let align_right = mine && !system && crate::message_style::side() == gryt_core::message_style::Side::Right;
+    let may_moderate = view.may_here("manage_messages");
+    let group = gpui::SharedString::from(format!("m{ix}"));
+    let held = view.hovering.as_deref() == Some(m.message_id.as_str());
+    // The tag is the member list's, so a sender who has left this server has
+    // none — which is right: there is nobody left to tell them apart from.
+    let sender_tag = m.sender_id.as_deref().and_then(|id| {
+        view.members
+            .iter()
+            .find(|r| r.id == id)
+            .and_then(|r| r.tag.clone())
+    });
+
+    let open = view.unfolded.contains(&m.message_id);
+    // One element per line either way. `remarkBreaks` is in the renderer's
+    // plugin list, so a newline is a hard break — and the fold counts lines,
+    // which it cannot do if the whole body is one element.
+    // `MarkdownRenderer` is handed the flagged ranges and puts its markers in
+    // before parsing, so a flagged word survives emphasis or a link around it.
+    // `blurProfanity`, on unless it's been turned off.
+    let flagged: Vec<(usize, usize)> = if !crate::prefs::get(&crate::prefs::BLUR_PROFANITY) {
+        Vec::new()
+    } else {
+        m.profanity_matches.as_deref().unwrap_or_default().iter().map(|r| (r.start, r.end)).collect()
+    };
+    let marked = crate::smiley_prefs::convert(&markdown::with_profanity(m.body(), &flagged));
+    // What `channelName` resolves against: the channels this reader can see.
+    // One that is not in the list draws as `#private-channel`.
+    let seen: Vec<(String, String)> = view
+        .channels
+        .iter()
+        .map(|c| (c.id.clone(), c.name.clone()))
+        .collect();
+    let server_base = view.http_base();
+    let ctx = markdown::Ctx {
+        me: &view.me,
+        channels: &seen,
+        suppress_everyone: crate::notify_prefs::suppress_everyone(&view.host),
+        revealed: view.revealed.get(&m.message_id).map(Vec::as_slice).unwrap_or(&[]),
+        server_base: &server_base,
+        members: &view.members,
+    };
+    // `drawsMessageText`: a fallback line is the summary the server wrote for
+    // a client that cannot draw the cards, so a client that can draws the
+    // cards instead. (The poll and system cases join it in their own rows.)
+    let draws_text = !m.text_fallback && m.poll.is_none() && !m.body().trim().is_empty();
+    let lines: Vec<AnyElement> = if !draws_text {
+        Vec::new()
+    } else if crate::emoji::is_emoji_only(m.body()) {
+        // `.emoji-only`: the whole message at the standalone emoji size.
+        let size = crate::display::emoji_size();
+        vec![div()
+            .text_size(px(size))
+            .line_height(px(size * 1.25))
+            .child(crate::emoji::shortcodes(m.body().trim()).into_owned())
+            .into_any_element()]
+    } else if markdown::is_plain(&marked) {
+        marked
+            .lines()
+            .map(|line| {
+                div()
+                    .text_size(px(crate::display::chat_font()))
+                    .line_height(gpui::relative(1.5))
+                    .text_color(rgb(if system { t::NEUTRAL_11 } else { t::NEUTRAL_12 }))
+                    .child(crate::ui::lift(line.to_string()))
+                    .into_any_element()
+            })
+            .collect()
+    } else {
+        markdown::parse_with(&marked, &ctx)
+            .iter()
+            .enumerate()
+            .map(|(b, blk)| block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, cx))
+            .collect()
+    };
+    // A system line has its own row: no avatar, no name, no toolbar. Its
+    // text is Markdown like any message's, so a mention draws as a pill.
+    if system {
+        return system_row(ix, &m, lines);
+    }
+    let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
+    let body: Vec<AnyElement> = if open || hidden == 0 {
+        lines
+    } else {
+        lines.into_iter().take(COLLAPSED_MAX_LINES).collect()
+    };
+    // `.message-body > :first-child { margin-top: 0 }`: a poll with nothing above it.
+    let poll_first = body.is_empty() && m.files().is_empty();
+
+    let id_reply = m.message_id.clone();
+    let id_edit = m.message_id.clone();
+    let id_delete = m.message_id.clone();
+    let id_pin = m.message_id.clone();
+    let id_react = m.message_id.clone();
+    let id_picker = m.message_id.clone();
+    let pinned = m.is_pinned();
+    let attachments = m.attachment_count();
+    let edited = m.was_edited();
+
+    // `MessageHoverToolbar` in `ChatMessage.tsx`: `--gryt-neutral-3` behind a
+    // `--gryt-neutral-6` border at radius 12, `3px 5px`, gap 2, with a drop
+    // shadow. Reactions first, then a 1px divider, then reply and the rest -
+    // the Teams order, which GRYT-1722 settled.
+    let mut toolbar = div()
+        .absolute()
+        .top(px(-18.0))
+        .right(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .px(px(5.0))
+        .py(px(3.0))
+        .rounded(px(12.0))
+        .bg(rgb(t::NEUTRAL_3))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .shadow_lg()
+        .when(!held, |d| {
+            d.invisible().group_hover(group.clone(), |s| s.visible())
+        })
+        .children(crate::reactions::frequent(&view.host, 4).into_iter().enumerate().map(|(i, src)| {
+            let src = src.to_string();
+            let on = id_react.clone();
+            bar_button(("quick", i as u64), cx)
+                // 21px, from the GRYT-1722 drafts.
+                .child(div().text_size(px(21.0)).child(src.clone()))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.react(&on, &src);
+                        cx.notify();
+                    }),
+                )
+        }))
+        .child({
+            let on = id_picker.clone();
+            bar_button("open-picker", cx)
+                .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.toggle_picker(&on, window, cx);
+                        cx.notify();
+                    }),
+                )
+        })
+        .child(
+            div()
+                .w(px(1.0))
+                .h(px(22.0))
+                .mx(px(4.0))
+                .bg(rgb(t::NEUTRAL_6)),
+        )
+        .child({
+            let on = id_reply.clone();
+            bar_button("reply", cx)
+                .child(icons::icon(
+                    icons::ARROW_BEND_UP_LEFT_BOLD,
+                    20.0,
+                    t::NEUTRAL_11,
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.reply_to(&on);
+                        cx.notify();
+                    }),
+                )
+        });
+    if mine {
+        let on = id_edit.clone();
+        toolbar = toolbar.child(
+            bar_button("edit", cx)
+                .child(icons::icon(icons::PENCIL_SIMPLE_BOLD, 20.0, t::NEUTRAL_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.start_edit(&on, window, cx);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    if may_moderate {
+        let on = id_pin.clone();
+        toolbar = toolbar.child(
+            bar_button("pin", cx)
+                .child(icons::icon(
+                    icons::PUSH_PIN_FILL,
+                    20.0,
+                    if pinned { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.pin(&on, !pinned);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    if mine || may_moderate {
+        let on = id_delete.clone();
+        toolbar = toolbar.child(
+            bar_button("delete", cx)
+                .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 20.0, t::DANGER_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.delete(&on);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+
+    let name_line = first_in_group.then(|| {
+            div()
+                .flex()
+                .when(align_right, |d| d.justify_end())
+                .items_baseline()
+                .gap_2()
+                .mb(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .line_height(px(20.0))
+                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                        // Role colour first, then the accent for your own and
+                        // `neutral-12` for everyone else.
+                        .text_color(rgb(role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine {
+                            t::ACCENT_11
+                        } else {
+                            t::NEUTRAL_12
+                        })))
+                        .child(crate::ui::lift(if system {
+                            "system".to_string()
+                        } else {
+                            m.who().to_string()
+                        })),
+                )
+                .children(sender_tag.map(|tag| name_tag(&tag, MD_BODY)))
+                .children(m.sender_is_bot.then(bot_tag))
+                // `MessageTimestamp`: 12px `neutral-11`, the AA-readable step.
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .line_height(px(18.0))
+                        .text_color(rgb(t::NEUTRAL_11))
+                        .child(crate::ui::lift(clock(&m))),
+                )
+                .children(edited.then(|| {
+                    div()
+                        .text_size(px(10.0))
+                        .line_height(gpui::relative(1.5))
+                        .text_color(rgb(t::NEUTRAL_8))
+                        .child(crate::ui::lift("(edited)"))
+                }))
+        });
+    // `MessageContent`: the hover box wraps the content only, not the avatar
+    // or the name, and hugs it. 8px of padding and -8px of margin, so the text
+    // stays put and the highlight reaches into the gap. A bubble is 10px in,
+    // at most 85% of the row or 680px, in accent-4 for yours and neutral-4
+    // for everyone else's, a step up while it's hovered.
+    let (bubble_rest, bubble_lit) = if mine { (t::ACCENT_4, t::ACCENT_5) } else { (t::NEUTRAL_4, t::NEUTRAL_5) };
+    // `restingBg`: a message that names the reader rests on accent-a3 until it's hovered.
+    let roles: Vec<String> = (!view.role.is_empty()).then(|| view.role.clone()).into_iter().collect();
+    let mentioned = gryt_core::mentions::mentions_viewer(
+        m.body(),
+        m.text_fallback,
+        m.sender_id.as_deref(),
+        Some(view.me.as_str()),
+        Some((crate::notify_prefs::suppress_everyone(&view.host), roles.as_slice())),
+    );
+    let probe_id: String = m.message_id.chars().take(6).collect();
+    let inner = div()
+        .relative()
+        .child(crate::probe::probe(format!("msg-box:{probe_id}")))
+        .flex()
+        .flex_col()
+        .when(align_right && !bubbles, |d| d.text_right().items_end())
+        .when(bubbles, |d| {
+            d.max_w(px(680.0))
+                .p(px(10.0))
+                .rounded(px(t::RADIUS_MD + 10.0))
+                .bg(rgb(if held { bubble_lit } else { bubble_rest }))
+                .hover(move |d| d.bg(rgb(bubble_lit)))
+        })
+        .when(!bubbles, |d| {
+            d.max_w_full()
+                .my(px(-2.0))
+                .p_2()
+                .rounded(px(t::RADIUS_MD + 8.0))
+                .when(mentioned && !held, |d| d.bg(rgba(0x968aff24)))
+                .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
+                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+        })
+        .child(toolbar)
+        .children(reply_quote(&m, messages, &seen))
+        .children(body)
+        // A row around it, because the toggle is `inline-flex` and the column
+        // it sits in would otherwise stretch it the full width.
+        .children((hidden > 0).then(|| {
+            div().flex().child(fold_toggle(ix, hidden, open, cx))
+        }))
+        .children((attachments > 0 && m.files().is_empty()).then(|| {
+            // A server that does not enrich sends ids only, so the count is
+            // all there is to say.
+            div()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::SECONDARY_11))
+                .child(format!(
+                    "{attachments} {}",
+                    if attachments == 1 { "file" } else { "files" }
+                ))
+        }))
+        .children((!m.files().is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .py(px(2.0))
+                .children(attachment_elements(ix, &m, view, cx))
+        }))
+        // `PollCard`, which sits where the text would be.
+        .children(poll_card(ix, &m, poll_first, view, cx))
+        // `MessageCards`: what a webhook posted, before the link cards.
+        .children(webhook_cards(ix, &m, actions, view, cx))
+        // `LinkEmbed` mounts one per link, under the text and the
+        // attachments. Four, because that is where a wall of cards starts
+        // being worse than the message.
+        .children({
+            let cards: Vec<AnyElement> = gryt_core::links::extract_urls(m.body())
+                .iter()
+                .take(4)
+                .enumerate()
+                .filter_map(|(n, url)| embed(ix, n, url, view, cx))
+                .collect();
+            (!cards.is_empty()).then(|| {
+                div().flex().flex_col().gap_1().py(px(2.0)).children(cards)
+            })
+        })
+        .children((!m.reactions().is_empty()).then(|| reaction_pills(&m, &view.me, cx)))
+        // Inside the message's own box, as `MessageRow` has it.
+        .children(thread_button(&m, view, cx));
+    // The outer half stretches across the row and lines the box up on its
+    // side, so the bubble's 85% is of the row rather than of the bubble.
+    let content = div()
+        .flex()
+        .flex_col()
+        .self_stretch()
+        // Gryt's bubble sits -6px out and 6px back in, which GPUI would take
+        // out of the text's width, so a bubble just has neither.
+        .when(!bubbles, |d| d.mx(px(-8.0)))
+        .when(align_right, |d| d.items_end())
+        .when(!align_right, |d| d.items_start())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .when(align_right, |d| d.items_end())
+                .when(bubbles, |d| d.max_w(gpui::relative(0.85)))
+                .when(!bubbles, |d| d.max_w_full())
+                .child(inner),
+        );
+
+    let name_colour = role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine { t::ACCENT_11 } else { t::NEUTRAL_12 });
+    let has_text = !m.body().trim().is_empty();
+    // One element, drawn by whichever layout is on.
+    let mut content = Some(content);
+    // The column beside the avatar, or the whole row on a continuation.
+    // Bubbles hug their text, so the column lines them up on their side.
+    let column = div()
+        .flex()
+        .flex_col()
+        .when(bubbles && align_right, |d| d.items_end())
+        .when(bubbles && !align_right, |d| d.items_start())
+        .flex_1()
+        .min_w(px(0.0))
+        .children(name_line.filter(|_| !compact))
+        .children(if compact { None } else { content.take() });
+
+    // Compact: time in a column so times scan down one line, then the name,
+    // then the message, on the text's baseline or the top when there's none.
+    let compact_row = compact.then(|| {
+        div()
+            .flex()
+            .w_full()
+            .gap(px(8.0))
+            .when(align_right, |d| d.flex_row_reverse())
+            .mt(px(if first_in_group { 6.0 } else { 0.0 }))
+            .when(has_text, |d| d.items_baseline())
+            .when(!has_text, |d| d.items_start())
+            .child(compact_time(&m, align_right))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(t::TEXT_SM))
+                    .font_family(t::FONT_BODY_BOLD)
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(name_colour))
+                    .child(m.who().to_string()),
+            )
+            .children(m.sender_is_bot.then(bot_tag))
+            .child(div().flex().flex_col().flex_1().min_w(px(0.0)).children(content.take()))
+    });
+
+    // The first of a group has the avatar, on your side when yours sit on the
+    // right, and no avatar for your own bubbles. A continuation indents by
+    // the avatar plus the gap, the 63 the TSX writes down.
+    let cozy_row = (!compact).then(|| {
+        if first_in_group {
+            div()
+                .flex()
+                .gap_3()
+                .items_start()
+                .w_full()
+                .when(align_right, |d| d.flex_row_reverse())
+                .when(!(bubbles && align_right), |d| d.child(avatar(&m, view, 51.0)))
+                .child(column)
+        } else {
+            div()
+                .flex()
+                .w_full()
+                .when(align_right, |d| d.pr(px(if bubbles { 0.0 } else { 63.0 })))
+                .when(!align_right, |d| d.pl(px(63.0)))
+                .child(column)
+        }
+    });
+
+    let hovered = div().flex().flex_col().w_full().children(cozy_row).children(compact_row);
+
+    let menu_for = m.message_id.clone();
+    div()
+        .id(ix)
+        .group(group)
+        .relative()
+        .child(crate::probe::probe(format!("msg-row:{probe_id}")))
+        .flex()
+        .flex_col()
+        .w_full()
+        .pr(px(14.0))
+        // Padding, not margin: `list` measures an item without its root's margin,
+        // so a margin here pushed the row 12px into the one after it.
+        .pt(px(match (compact, first_in_group, bubbles) {
+            (true, ..) => 0.0,
+            (false, true, true) => 14.0,
+            (false, true, false) => 12.0,
+            (false, false, true) => 4.0,
+            (false, false, false) => 0.0,
+        }))
+        .child(hovered)
+        // `ContextMenu.Trigger` around the row. A picture inside stops the
+        // event first and adds its own half, the way `media && e.stopPropagation()`
+        // does there.
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                this.open_menu(e.position, &menu_for, None);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `ChatView.tsx`'s "Jump to present": a pill floating over the last messages
+/// on a zero-height anchor, so it does not push them up. `rounded-full border
+/// px-3.5 py-1.5 text-xs shadow-lg` on `--gryt-neutral-3`, with the count in
+/// `--gryt-accent-11` at weight 600 and a `\u{b7}` between.
+///
+/// There is no "New messages" line in the list. This port had one; the real
+/// client marks unread with this pill and the channel row's badge instead.
+fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if new_below == 0 {
+        return None;
+    }
+    Some(
+        div()
+            .relative()
+            .h(px(0.0))
+            .child(
+                div()
+                    .id("jump-to-present")
+                    .absolute()
+                    .bottom(px(8.0))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .px(px(14.0))
+                            .py(px(6.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .bg(rgb(t::NEUTRAL_3))
+                            .border_1()
+                            .border_color(rgb(t::NEUTRAL_6))
+                            .shadow_lg()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .cursor_pointer()
+                            .child(
+                                div()
+                                    .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t::ACCENT_11))
+                                    .child(format!(
+                                        "{} new",
+                                        if new_below > 99 {
+                                            "99+".to_string()
+                                        } else {
+                                            new_below.to_string()
+                                        }
+                                    )),
+                            )
+                            .child(div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}"))
+                            .child(div().child("Jump to present"))
+                            .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.jump_to_present();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `WelcomeMessage` in `ChatMessage.tsx`: an 11px tinted square with the
+/// channel's glyph, a 30px bold line, the muted line under it, then a rule and
+/// a small monospace note.
+fn welcome(view: &Shared) -> AnyElement {
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let name = channel
+        .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
+        .unwrap_or_else(|| "channel".to_string());
+    let voice = channel.is_some_and(|c| c.kind == "voice");
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .max_w(px(576.0))
+        .px_6()
+        .py(px(48.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_6()
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(44.0))
+                        .rounded(px(t::RADIUS_MD))
+                        .bg(rgb(t::ACCENT_3))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_7))
+                        .child(icons::icon(
+                            if voice {
+                                icons::SPEAKER_HIGH_FILL
+                            } else {
+                                icons::CHAT_TEARDROP_TEXT_FILL
+                            },
+                            22.0,
+                            t::ACCENT_9,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(0.0))
+                        .child(
+                            div()
+                                .text_size(px(30.0))
+                                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(t::NEUTRAL_12))
+                                .child(format!(
+                                    "{}{name} is open.",
+                                    if voice { "" } else { "#" }
+                                )),
+                        )
+                        .child(
+                            div()
+                                .mt_2()
+                                .text_size(px(t::TEXT_LG))
+                                .text_color(rgb(t::MUTED))
+                                .child("There\u{2019}s nothing to catch up on. Start wherever you like."),
+                        ),
+                ),
+        )
+        .child(div().mt_6().h(px(1.0)).w_full().bg(rgb(t::NEUTRAL_6)))
+        .child(
+            div()
+                .mt_4()
+                .ml(px(64.0))
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .font_family(t::FONT_MONO)
+                .child("The first message begins the history."),
+        )
+        .into_any_element()
+}
+
+/// `ChatView.tsx`'s header: `flex min-w-0 items-center gap-2`, 16px of margin
+/// under it, 12px of padding above that, and a 1px `--gryt-neutral-6` rule.
+/// The title is `text-lg font-bold` in `--gryt-neutral-12`.
+fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let title = channel
+        .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
+        .unwrap_or_else(|| "Pick a channel".to_string());
+    let glyph = gryt_core::chat_view::header_glyph(
+        channel.is_some_and(|c| c.layout.as_deref() == Some("forum")),
+        channel.is_some_and(|c| c.automated),
+        channel.is_some_and(|c| c.kind == "voice"),
+    );
+    let description = channel.map(|c| c.description.clone()).unwrap_or_default();
+    div()
+        .flex()
+        .min_w(px(0.0))
+        .items_center()
+        .gap_2()
+        .mb_4()
+        .pb_3()
+        .border_b_1()
+        .border_color(rgb(t::NEUTRAL_6))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(16.0))
+                .text_color(rgb(t::NEUTRAL_11))
+                .child(icons::icon(
+                    match glyph {
+                        gryt_core::chat_view::Glyph::Forum => icons::CHATS_TEARDROP_FILL,
+                        gryt_core::chat_view::Glyph::Automated => icons::ROBOT_FILL,
+                        gryt_core::chat_view::Glyph::Voice => icons::SPEAKER_HIGH_FILL,
+                        gryt_core::chat_view::Glyph::Chat => icons::CHAT_TEARDROP_TEXT_FILL,
+                    },
+                    18.0,
+                    t::NEUTRAL_11,
+                )),
+        )
+        .child(
+            div()
+                .flex_none()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(px(t::TEXT_LG))
+                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(t::NEUTRAL_12))
+                .child(crate::ui::lift(title)),
+        )
+        // `ChannelDescription`, which takes the room the title used to.
+        .children(crate::create_channel::beside_the_name(&description))
+        .child(div().flex_1().min_w(px(0.0)))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                // Search, then `PinsButton`, then More, as `ChatView` orders them.
+                .child(action(
+                    "search-panel",
+                    icons::MAGNIFYING_GLASS_BOLD,
+                    if view.panel == Panel::Search { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Search),
+                    cx,
+                ))
+                .child(action(
+                    "pins-panel",
+                    icons::PINNED_MESSAGES,
+                    if view.panel == Panel::Pins { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Pins),
+                    cx,
+                ))
+                // The channel's More menu isn't ported. Until it is, More opens
+                // the port's voice settings panel, which had its own gear here.
+                .child(action(
+                    "settings-panel",
+                    icons::DOTS_THREE_BOLD,
+                    if view.panel == Panel::Settings { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| this.open_panel(Panel::Settings),
+                    cx,
+                )),
+        )
+        .into_any_element()
+}
+
+/// `MentionAutocomplete.tsx`: the `@` and `#` lists over the composer.
+///
+/// The same card as the shortcode list \u2014 `--gryt-neutral-2` behind a
+/// `--gryt-neutral-6` border at `--gryt-radius-lg`, 4px of padding, 280px
+/// tall at most \u2014 with a `6px 10px` row at `--gryt-radius-md` and
+/// `--gryt-neutral-4` under the highlighted one. The 24px disc in front is
+/// `--gryt-accent-5` under `--gryt-accent-11`, carrying the avatar where
+/// there is one and the first letter where there is not.
+///
+/// Two gaps. A role never appears, because this client reads one role per
+/// member off the member list rather than a role registry, so there is
+/// nothing to offer that is not already a member or a channel. And a member
+/// with no avatar gets the letter rather than their generated face, which is
+/// the same `fallbackAvatarUrl` gap the rest of this port has.
+fn mention_suggestions(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    view: &Shared,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let (hits, at, sigil, query) = {
+        let c = composer.read(cx);
+        let (sigil, query) = match c.mention_query() {
+            Some((sigil, query, _)) => (sigil, query),
+            None => return None,
+        };
+        (c.mentions(), c.highlighted(), sigil, query)
+    };
+    if hits.is_empty() {
+        return None;
+    }
+    let composer = composer.clone();
+    let title = if sigil == '#' { "Channels" } else { "Members" };
+
+    Some(
+        div()
+            .id("mention-autocomplete")
+            .absolute()
+            .bottom_full()
+            .left_0()
+            .right_0()
+            .mb(px(4.0))
+            .p(px(4.0))
+            .max_h(px(280.0))
+            .overflow_y_scroll()
+            .rounded(px(t::RADIUS_LG))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_6))
+            .shadow_lg()
+            // The heading shows before anything is typed, and goes once the
+            // list is a set of hits rather than the whole thing.
+            .children(query.is_empty().then(|| {
+                div()
+                    .pt_1()
+                    .px(px(10.0))
+                    .pb(px(2.0))
+                    .text_size(px(11.0))
+                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(t::NEUTRAL_9))
+                    .child(title.to_uppercase())
+            }))
+            .children(hits.iter().enumerate().map(|(ix, hit)| {
+                let composer = composer.clone();
+                let picture = (hit.kind == crate::mention_bar::Kind::Member)
+                    .then(|| view.avatar_url(&hit.id))
+                    .flatten()
+                    .and_then(|url| images::cache().get(&url));
+                div()
+                    .id(("mention-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .rounded(px(12.0))
+                            .overflow_hidden()
+                            .bg(rgb(t::ACCENT_5))
+                            .text_size(px(12.0))
+                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(t::ACCENT_11))
+                            .child(match picture {
+                                Some(image) => gpui::img(image)
+                                    .size_full()
+                                    .object_fit(gpui::ObjectFit::Cover)
+                                    .into_any_element(),
+                                None => hit.glyph().into_any_element(),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(2.0))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(hit.label())
+                            .children(hit.tag.as_deref().map(|tag| name_tag(tag, MD_BODY))),
+                    )
+                    .children(hit.hint.clone().map(|hint| {
+                        div()
+                            .flex_none()
+                            .text_size(px(12.0))
+                            .text_color(rgb(t::NEUTRAL_9))
+                            .child(hint)
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_mention(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
+/// `EmojiAutocomplete.tsx`: the shortcode list over the composer.
+/// `--gryt-neutral-2` behind a `--gryt-neutral-6` border at
+/// `--gryt-radius-lg`, 4px of padding, 280px tall at most, with a row of
+/// `6px 10px` at `--gryt-radius-md` and `--gryt-neutral-4` under the
+/// highlighted one.
+///
+/// Two things are not here. Custom and server emoji, which are images at
+/// `/api/emojis/img/:id` and need the emoji protocol first, so no row carries
+/// the "custom" chip. And the recents list the real one shows for an empty
+/// query, which has nothing to read recents from yet. `emojiQueryAt` refuses
+/// a name under two characters, so the composer never asks for that list.
+fn emoji_suggestions(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let (customs, hits, at) = {
+        let c = composer.read(cx);
+        (c.custom_suggestions(), c.suggestions(), c.highlighted())
+    };
+    if customs.is_empty() && hits.is_empty() {
+        return None;
+    }
+    let offset = customs.len();
+    let composer = composer.clone();
+    Some(
+        div()
+            .id("emoji-autocomplete")
+            .absolute()
+            .bottom_full()
+            .left_0()
+            .right_0()
+            .mb(px(4.0))
+            .p(px(4.0))
+            .max_h(px(280.0))
+            .overflow_y_scroll()
+            .rounded(px(t::RADIUS_LG))
+            .bg(rgb(t::NEUTRAL_2))
+            .border_1()
+            .border_color(rgb(t::NEUTRAL_6))
+            .shadow_lg()
+            // This server's own, with the chip that says so.
+            .children(customs.iter().enumerate().map(|(ix, hit)| {
+                let composer = composer.clone();
+                let picture = images::cache().get(&hit.url);
+                div()
+                    .id(("custom-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .children(picture.map(|image| {
+                                gpui::img(image)
+                                    .size(px(24.0))
+                                    .object_fit(gpui::ObjectFit::Contain)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(format!(":{}:", hit.name)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(t::RADIUS_SM))
+                            .bg(rgb(t::NEUTRAL_3))
+                            .text_size(px(10.0))
+                            .text_color(rgb(t::NEUTRAL_9))
+                            .child("custom"),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .children(hits.iter().enumerate().map(|(ix, hit)| {
+                let ix = ix + offset;
+                let composer = composer.clone();
+                div()
+                    .id(("emoji-hit", ix as u64))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .cursor_pointer()
+                    .when(ix == at, |d| d.bg(rgb(t::NEUTRAL_4)))
+                    .text_size(px(MD_BODY))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.0))
+                            .text_size(px(20.0))
+                            .child(hit.emoji),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(format!(":{}:", hit.name)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.pick_suggestion(ix, window, cx));
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
+/// `ChatEditorBar.tsx`: what is being replied to, or that a message is being
+/// edited. `6px 12px` on `--gryt-neutral-4` behind a 3px left rule \u2014
+/// `--gryt-accent-9` for a reply, `--gryt-warning-9` for an edit \u2014 square on
+/// that side and `--gryt-radius-md` on the other, with 4px under it.
+///
+/// Both are cancelled with Escape, which the composer binds, and with the
+/// ghost button on the right.
+fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (rule, lead, who, tail) = if view.editing.is_some() {
+        (
+            t::WARNING_9,
+            "Editing message",
+            None,
+            Some("press Escape to cancel".to_string()),
+        )
+    } else if let Some(m) = &view.replying_to {
+        let channels: Vec<(String, String)> = view
+            .channels
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        (
+            t::ACCENT_9,
+            "Replying to",
+            Some(m.who().to_string()),
+            // `getReplyPreview(replyingTo, 80)`: eighty here, where the row
+            // above a message gets a hundred.
+            Some(reply_preview(Some(m), &channels, 80)),
+        )
+    } else {
+        return None;
+    };
+
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py(px(6.0))
+            .mb(px(4.0))
+            .border_l_3()
+            .border_color(rgb(rule))
+            .bg(rgb(t::NEUTRAL_4))
+            .rounded_r(px(t::RADIUS_MD))
+            .text_size(px(13.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(t::TEXT_SM))
+                            .text_color(rgb(t::MUTED))
+                            .child(lead),
+                    )
+                    .children(who.map(|who| {
+                        div()
+                            .flex_none()
+                            .text_size(px(t::TEXT_SM))
+                            .font_family(t::FONT_BODY_BOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(who)
+                    }))
+                    .children(tail.map(|tail| {
+                        div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::MUTED))
+                            .child(tail)
+                    })),
+            )
+            .child(
+                div()
+                    .id("cancel-composing")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                    .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.cancel_composing();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element(),
+    )
+}
+
+/// `ComposerFormatBar`: shows while text is selected, at the box's top left
+/// so it never jumps around.
+///
+/// `--gryt-neutral-4` behind a `--gryt-neutral-7` border at the pill radius,
+/// 4px of padding, gap 2, with a drop shadow. A button is 30px square, its
+/// glyph `--gryt-neutral-11`, and `--gryt-accent-a4` under `--gryt-accent-11`
+/// when the selection already carries that format. Groups sit 4px apart
+/// behind a `--gryt-neutral-6` rule.
+///
+/// Two gaps. There is no link field: the real bar opens one over itself to
+/// type the address into, and this inserts `https://` as a placeholder with
+/// the caret on it. And the bar does not animate in, because a GPUI window
+/// that is not drawing has no animation clock.
+fn format_bar(
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    use crate::format_bar::{self, Format};
+    let (text, selection) = {
+        let c = composer.read(cx);
+        (c.text().to_string(), c.selection())
+    };
+    if selection.is_empty() {
+        return None;
+    }
+
+    let mut bar = div()
+        .absolute()
+        .bottom(px(8.0))
+        .left_0()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(4.0))
+        .rounded(px(t::RADIUS_CONTROL))
+        .bg(rgb(t::NEUTRAL_4))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_7))
+        .shadow_lg();
+
+    for (g, group) in format_bar::GROUPS.iter().enumerate() {
+        let mut row = div().flex().gap(px(2.0));
+        if g > 0 {
+            row = row
+                .ml_1()
+                .pl(px(6.0))
+                .border_l_1()
+                .border_color(rgb(t::NEUTRAL_6));
+        }
+        for format in group.iter().copied() {
+            let on = format_bar::active(&text, selection.clone(), format);
+            let composer = composer.clone();
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(30.0))
+                    .rounded(px(t::RADIUS_CONTROL))
+                    .when(on, |d| d.bg(rgba(0x9184ff33)))
+                    .id(gpui::SharedString::from(format!("fmt-{}", format.label())))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::NEUTRAL_5)))
+                    .child(icons::icon(
+                        format.icon(),
+                        16.0,
+                        if on { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    ))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| {
+                            composer.update(cx, |c, cx| c.format(format, window, cx));
+                            cx.notify();
+                        }),
+                    ),
+            );
+        }
+        bar = bar.child(row);
+    }
+
+    Some(
+        // `.chat-editor-format-anchor`: a zero-sized box at the top left, so
+        // the bar above it sits in one place rather than following the caret.
+        // It's inside `.chat-editor-wrapper`, which starts after the attach button, past its 1px border.
+        div()
+            .absolute()
+            .top(px(1.0))
+            .left(px(crate::composer::PLUS_SIZE + crate::composer::PLUS_GAP + 1.0))
+            .w(px(0.0))
+            .h(px(0.0))
+            .child(bar)
+            .into_any_element(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+/// `ChatView`'s root: a `--gryt-neutral-3` card at `--gryt-radius-lg`, with
+/// the `flex min-w-0 grow flex-col p-3` column inside.
+fn card() -> gpui::Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .p_3()
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::NEUTRAL_3))
+}
+
+/// ChatView's `muteLine`, over the composer while a server mute holds.
+fn mute_line(view: &Shared) -> Option<AnyElement> {
+    let now = crate::now_ms();
+    let mute = view.text_mutes.mute_for(&view.host, now as f64)?;
+    let at = mute.until.map(|u| crate::mute_lifts_at(u as i64, now));
+    Some(
+        div()
+            .mb(px(6.0))
+            .flex()
+            .items_start()
+            .gap(px(6.0))
+            .px_1()
+            .text_size(px(t::TEXT_XS))
+            .line_height(px(t::TEXT_XS * 1.375))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::PROHIBIT_FILL, 13.0, t::NEUTRAL_11)))
+            .child(gryt_core::text_mute::mute_line(at.as_deref()))
+            .into_any_element(),
+    )
+}
+
+/// `placeholderFor`, pushed into the composer when it changes.
+fn set_placeholder(
+    view: &Shared,
+    channel: Option<&crate::ChannelRow>,
+    composer: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) {
+    let name = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+    let offline = gryt_core::chat_view::connection_line(false, view.failed, &name);
+    // A mute is on top of the channel's answer, and server-wide.
+    let may_send = view.may_here("send_messages") && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
+    let may_read = view.may_here("read_messages");
+    let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
+    let state = gryt_core::chat_view::Placeholder {
+        offline_line: offline.as_deref(),
+        voice_text_hidden: false,
+        may_read,
+        may_send,
+        wait_seconds: view.rate_limited_until.map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32),
+        channel_name: channel_name.as_deref(),
+        dm: false,
+        in_clear: false,
+    };
+    let text = gryt_core::chat_view::placeholder_for(&state);
+    let disabled = gryt_core::chat_view::editor_disabled(&state, false);
+    let current = composer.read(cx);
+    if current.placeholder() != text.as_str() || current.disabled() != disabled {
+        composer.update(cx, |c, cx| {
+            c.set_placeholder(text);
+            c.set_disabled(disabled);
+            cx.notify();
+        });
+    }
+}
+
+pub fn pane(
+    view: &Shared,
+    composer: &gpui::Entity<crate::composer::Composer>,
+    topic_title: &gpui::Entity<crate::composer::Composer>,
+    topic_body: &gpui::Entity<crate::composer::Composer>,
+    list: gpui::ListState,
+    new_below: u64,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let empty = view.messages.is_empty();
+    // A forum channel lists topics where a chat channel has a stream.
+    let channel = view
+        .channels
+        .iter()
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+    let forum = channel.is_some_and(|c| c.layout.as_deref() == Some("forum"));
+    let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
+    if forum {
+        let may_post = view.may_here("send_messages");
+        return card()
+            .children(crate::notices::banner(view, cx))
+            .child(header(view, cx))
+            .children(crate::server_notice::panel(view, cx))
+            .child(crate::forum::view(view, &palette, crate::now_ms(), may_post, cx))
+            .children(crate::forum::composer(view, &palette, topic_title, topic_body, cx))
+            .into_any_element();
+    }
+    set_placeholder(view, channel, composer, cx);
+    card()
+        // `SecurityNoticeBanner`: Gryt talking about the server, so it sits
+        // above the server's own view.
+        .children(crate::notices::banner(view, cx))
+        .child(header(view, cx))
+        .children(crate::server_notice::panel(view, cx))
+        .child(if !view.exhausted && !empty {
+            div()
+                .id("older")
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(26.0))
+                .cursor_pointer()
+                // `ChatView.tsx` draws this as `text-xs text-gryt-muted` in
+                // a `py-2` row, with its own copy.
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(if view.loading_older {
+                            "Loading older messages..."
+                        } else {
+                            "Load older messages"
+                        }),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.load_older();
+                        cx.notify();
+                    }),
+                )
+                .into_any_element()
+        } else {
+            div().h(px(0.0)).into_any_element()
+        })
+        .child(if empty {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .pb_4()
+                .child(welcome(view))
+                .into_any_element()
+        } else {
+            gpui::list(
+                list,
+                cx.processor(|this, ix: usize, _window, cx| {
+                    let view = this.shared.lock().expect("ui state").clone();
+                    let actions = this.actions.clone();
+                    row(ix, &view, &actions, cx)
+                }),
+            )
+            .flex_1()
+            .into_any_element()
+        })
+        .children(jump_to_present(new_below, cx))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                // `.chat-scroll-container` ends 12px above the composer.
+                .pt_3()
+                .children(composing_banner(view, cx))
+                .children(mute_line(view))
+                // `TypingIndicator`: above the composer, and no height at all while nobody types.
+                // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
+                .children(view.typing_line().map(|label| {
+                    let first = view.typing.first().map(|(id, name)| {
+                        let worn = view.members.iter().find(|m| &m.id == id).and_then(|m| m.worn.clone());
+                        crate::ui::avatar_for(name, worn.as_deref(), None, 16.0).flex_none()
+                    });
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .pt(px(2.0))
+                        .px(px(12.0))
+                        .pb(px(4.0))
+                        .children(first)
+                        .child(div().text_size(px(13.0)).text_color(rgb(t::NEUTRAL_11)).child(label))
+                }))
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(crate::probe::probe("composer"))
+                        .child(composer.clone())
+                        .children(emoji_suggestions(composer, cx))
+                        // One list at a time: a `#` or an `@` at the caret
+                        // closes the shortcode one, which is what
+                        // `updateQueries` does by asking in that order.
+                        .children(mention_suggestions(composer, view, cx))
+                        // `ComposerFormatBar` anchors to the box's top left,
+                        // so it goes in the same relative wrapper.
+                        .children(format_bar(composer, cx)),
+                ),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod gallery_tests {
+    use super::{gallery_at, message_gallery};
+
+    #[test]
+    fn the_lightbox_pages_through_the_message_pictures_only() {
+        let files: Vec<gryt_core::protocol::Attachment> = serde_json::from_value(serde_json::json!([
+            {"fileId": "a", "mime": "image/png"},
+            {"fileId": "notes", "mime": "text/plain"},
+            {"fileId": "clip", "mime": "video/mp4"},
+            {"fileId": "b", "mime": "image/webp"},
+            {"fileId": "busy", "mime": "image/png", "processing": true},
+            {"fileId": "c", "mime": "image/jpeg"},
+        ]))
+        .unwrap();
+        let gallery = message_gallery(&files, true);
+        assert_eq!(gallery, ["a", "b", "c"]);
+        assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "b".into(), "c".into()], 1));
+        // Left out of the gallery, so it opens on its own.
+        assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
+        assert!(message_gallery(&files, false).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pill_tests {
+    use super::{pill_band, pill_rows};
+
+    #[test]
+    fn a_pill_on_one_row_spans_its_text() {
+        let stops = [(0, 40.0, 100.0), (1, 48.0, 100.0), (2, 61.0, 100.0)];
+        assert_eq!(pill_rows(&stops, 10.0), vec![(40.0, 61.0, 100.0)]);
+    }
+
+    #[test]
+    fn a_wrapped_pill_starts_its_second_row_at_the_left_edge() {
+        // The wrap's own index reports the end of the first row, as GPUI's layout does.
+        let stops = [(0, 300.0, 100.0), (1, 312.0, 100.0), (2, 330.0, 100.0), (3, 9.0, 122.0), (4, 20.0, 122.0)];
+        assert_eq!(pill_rows(&stops, 0.0), vec![(300.0, 330.0, 100.0), (0.0, 20.0, 122.0)]);
+        assert!(pill_rows(&[(0, 5.0, 1.0)], 0.0).is_empty(), "nothing to cover");
+    }
+
+    #[test]
+    fn the_band_is_the_content_area_centred_in_the_line_box() {
+        let (top, height) = pill_band(0.0, 22.0, 16.0);
+        assert!((height - 16.752).abs() < 1e-3);
+        assert!((top - ((22.0 - 16.752) / 2.0 + 1.2)).abs() < 1e-3);
+    }
+}

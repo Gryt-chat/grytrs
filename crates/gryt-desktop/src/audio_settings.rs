@@ -1,0 +1,286 @@
+//! `audioSettings.tsx`: the voice preset, the input mode, then the input,
+//! voice processing and output sections. Devices and the level meter aren't here.
+
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gryt_core::voice_preset::{self as vp, PresetInputs, Switches, VoicePreset};
+
+use crate::user_settings::{container, group, toggle_with};
+use crate::{icons, theme as t, ui, Client};
+
+/// `PRESETS`: the label in the select and the line under the title.
+fn labels(p: VoicePreset) -> (&'static str, &'static str) {
+    match p {
+        VoicePreset::Quality => ("Best quality \u{b7} about 36 ms", "Noise reduction and the compressor are on. Together they add about 36 ms before your voice is sent."),
+        VoicePreset::LowLatency => ("Low latency \u{b7} no processing", "Noise reduction, auto gain and the compressor off, the gate at 0 and volume at 100%, so your microphone skips processing entirely. With voice activity your mic is always open; push to talk below keeps it closed until you hold the key."),
+        VoicePreset::Esports => ("eSports \u{b7} lowest", "Everything off, push to talk, and your voice sent in 10 ms pieces. The lowest delay Gryt has."),
+        VoicePreset::Custom => ("Custom", "Your own mix of the switches below. Pick a preset to set them all at once."),
+    }
+}
+
+const INPUT_MODE_TEXT: &str = "Voice activity transmits whenever you speak above the noise gate. Push to talk only transmits while you hold a key, and hides the gate below.";
+
+impl Client {
+    /// eSports takes the input mode over, so push to talk is on while it is.
+    fn push_to_talk_now(&self) -> bool {
+        self.esports_mode || self.push_to_talk
+    }
+
+    fn preset_now(&self) -> VoicePreset {
+        vp::preset_of(&PresetInputs {
+            switches: Switches { rnnoise: self.rnnoise, auto_gain: self.audio.auto_gain, compressor: self.audio.compressor },
+            esports: self.esports_mode,
+            noise_gate: self.audio.noise_gate,
+            mic_volume: self.audio.volume,
+            push_to_talk: self.push_to_talk_now(),
+        })
+    }
+
+    /// `choosePreset`: Custom is a state, not a choice, and leaving eSports puts the input mode back.
+    fn choose_preset(&mut self, next: VoicePreset) {
+        if next == VoicePreset::Custom || next == self.preset_now() {
+            return;
+        }
+        if next == VoicePreset::Esports {
+            self.esports_mode = true;
+            self.apply_audio();
+            return;
+        }
+        self.esports_mode = false;
+        let s = if next == VoicePreset::Quality { vp::QUALITY } else { vp::LOW_LATENCY };
+        self.rnnoise = s.rnnoise;
+        self.set_effect(4, if s.auto_gain { 1.0 } else { 0.0 });
+        self.set_effect(6, if s.compressor { 1.0 } else { 0.0 });
+        if next == VoicePreset::LowLatency {
+            self.set_effect(1, vp::LOW_LATENCY_GATE);
+            self.set_effect(0, vp::LOW_LATENCY_VOLUME);
+        }
+    }
+}
+
+/// `Select`: a 44px field with the value and an up-down caret, and the list under it while open.
+fn preset_select(c: &Client, current: VoicePreset, cx: &mut Context<Client>) -> AnyElement {
+    let open = c.audio_select_open;
+    let trigger = div()
+        .id("voice-preset")
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::RADIUS_FIELD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .child(ui::lift(labels(current).0))
+        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            this.audio_select_open = !this.audio_select_open;
+            cx.notify();
+        }));
+    // Custom is listed only while it's what you have.
+    let options = [VoicePreset::Quality, VoicePreset::LowLatency, VoicePreset::Esports, VoicePreset::Custom]
+        .into_iter()
+        .filter(|p| *p != VoicePreset::Custom || current == VoicePreset::Custom);
+    let list = open.then(|| {
+        div()
+            .absolute()
+            .top(px(48.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg()
+            .children(options.map(|p| {
+                let on = p == current;
+                div()
+                    .id(("voice-preset-option", p as usize))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                    .text_size(px(t::TEXT_SM))
+                    .line_height(px(20.0))
+                    .child(ui::lift(labels(p).0))
+                    .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.choose_preset(p);
+                        this.audio_select_open = false;
+                        cx.notify();
+                    }))
+            }))
+    });
+    div().relative().child(trigger).children(list).into_any_element()
+}
+
+pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    let preset = c.preset_now();
+    let ptt = c.push_to_talk_now();
+    let a = c.audio;
+    let vp_max = gryt_core::voice_effects::MAX_VOLUME_PERCENT as u32;
+    let mode = |id: &'static str, label: &'static str, on: bool, to_ptt: bool, cx: &mut Context<Client>| {
+        ui::tab(id, label, on).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            // eSports holds push to talk, so choosing voice activity leaves it.
+            if !to_ptt && this.esports_mode {
+                this.esports_mode = false;
+                this.apply_audio();
+            }
+            this.push_to_talk = to_ptt;
+            cx.notify();
+        }))
+    };
+    container()
+        .child(crate::user_settings::plain_heading("Audio"))
+        .child(group("Voice preset", labels(preset).1).child(preset_select(c, preset, cx)))
+        .child(rule())
+        .child(group("Input mode", INPUT_MODE_TEXT).child(div().flex().child(
+            ui::tab_list()
+                .child(mode("input-voice-activity", "Voice activity", !ptt, false, cx))
+                .child(mode("input-push-to-talk", "Push to talk", ptt, true, cx)),
+        )))
+        .child(rule())
+        .child(section("Input"))
+        .child(slider_setting(
+            "mic-volume",
+            format!("Microphone volume: {}%", a.volume.round()),
+            "Your microphone input level (100% = unchanged, 200% = 2x boost). At 100%, with no processing and no gate, your microphone skips processing entirely.",
+            (a.volume.round() as u32, 0, vp_max, 1),
+            |c, v| c.set_effect(0, v as f64),
+            cx,
+        ))
+        // Push to talk hides the gate, since nothing opens it then.
+        // The gate is its own block in Gryt, at body size rather than a setting group's.
+        .when(!ptt, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .text_size(px(t::TEXT_BASE))
+                    .line_height(px(24.0))
+                    .child(medium(format!("Noise gate: {}%", a.noise_gate.round())))
+                    .child(muted("Audio below this level will be muted. The indicator shows your raw microphone input level."))
+                    .child(crate::display::slider("noise-gate", a.noise_gate.round() as u32, 0, 100, 1, |c, v| c.set_effect(1, v as f64), cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .mt_2()
+                            .child(medium(format!("Release: {} ms", a.noise_gate_release_ms.round())))
+                            .child(muted("How long the gate stays open after your voice drops below the threshold."))
+                            .child(crate::display::slider("gate-release", a.noise_gate_release_ms.round() as u32, 0, 1000, 10, |c, v| c.set_effect(2, v as f64), cx)),
+                    ),
+            )
+        })
+        .child(rule())
+        .child(section("Voice Processing"))
+        .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(ui::lift(
+            "While any of these is on, a limiter also runs to catch loud peaks. It adds about 10 ms.",
+        )))
+        .child(toggle_with(
+            "noise-reduction",
+            "Noise reduction",
+            "Removes background noise before your voice is sent. Runs in an AudioWorklet off the main thread, and adds about 20 ms.",
+            c.rnnoise,
+            c.rnnoise.then_some("RNNoise is active \u{2014} background noise will be filtered"),
+            |c, on| c.rnnoise = on,
+            cx,
+        ))
+        .child(toggle_with(
+            "auto-gain",
+            "Auto gain",
+            "Brings your microphone to a target volume. Quiet speech is boosted, loud speech is reduced. No delay of its own.",
+            a.auto_gain,
+            a.auto_gain.then_some("Auto gain is active \u{2014} your voice will be normalized to the target level"),
+            |c, on| c.set_effect(4, if on { 1.0 } else { 0.0 }),
+            cx,
+        ))
+        // The slider is in whole dB from -30 to -5, carried 30 up because it counts from zero.
+        .when(a.auto_gain, |d| {
+            d.child(slider_setting(
+                "agc-target",
+                format!("Target level: {} dB", a.auto_gain_target_db.round()),
+                "The volume your voice is brought to. Lower is quieter, higher is louder.",
+                ((a.auto_gain_target_db.round() + 30.0) as u32, 0, 25, 1),
+                |c, v| c.set_effect(5, v as f64 - 30.0),
+                cx,
+            ))
+        })
+        .child(toggle_with(
+            "compressor",
+            "Compressor",
+            "Narrows the gap between your quietest and loudest, so your level stays steadier. Runs after auto gain, and adds about 6 ms.",
+            a.compressor,
+            a.compressor.then_some("Compressor is active \u{2014} dynamic peaks will be tamed"),
+            |c, on| c.set_effect(6, if on { 1.0 } else { 0.0 }),
+            cx,
+        ))
+        .when(a.compressor, |d| {
+            d.child(slider_setting(
+                "compressor-amount",
+                format!("Compression amount: {}%", a.compressor_amount.round()),
+                "How aggressively to compress. Low = subtle leveling, high = heavy squash.",
+                (a.compressor_amount.round() as u32, 0, 100, 1),
+                |c, v| c.set_effect(7, v as f64),
+                cx,
+            ))
+        })
+        .child(rule())
+        .child(section("Output"))
+        .child(slider_setting(
+            "output-volume",
+            format!("Output volume: {}%", (c.output_gain * 100.0).round()),
+            "Volume of all incoming audio (100% = unchanged, 200% = 2x boost)",
+            ((c.output_gain * 100.0).round() as u32, 0, vp_max, 1),
+            |c, v| c.set_output(v as f32 / 100.0),
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn medium(text: String) -> gpui::Div {
+    div().font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(text))
+}
+
+fn muted(text: &'static str) -> gpui::Div {
+    div().text_color(rgb(t::MUTED)).child(ui::lift(text))
+}
+
+fn rule() -> gpui::Div {
+    div().h(px(1.0)).w_full().bg(rgb(t::BORDER))
+}
+
+/// `font-bold text-gryt-muted` on its own: a section's name, 16px on a 24px line.
+fn section(label: &'static str) -> gpui::Div {
+    div()
+        .text_size(px(t::TEXT_BASE))
+        .line_height(px(24.0))
+        .font_family(t::FONT_BODY_BOLD)
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(rgb(t::MUTED))
+        .child(ui::lift(label))
+}
+
+/// `SliderSetting`: the group with the value in its title, then the slider.
+fn slider_setting(
+    id: &'static str,
+    title: String,
+    description: &'static str,
+    (value, min, max, step): (u32, u32, u32, u32),
+    set: impl Fn(&mut Client, u32) + Clone + 'static,
+    cx: &mut Context<Client>,
+) -> gpui::Div {
+    group(title, description).child(crate::display::slider(id, value, min, max, step, set, cx))
+}

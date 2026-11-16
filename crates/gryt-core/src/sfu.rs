@@ -1,0 +1,338 @@
+//! The SFU's own signalling, which is not the Gryt server's.
+//!
+//! Raw WebSocket, no Socket.IO, and a flat envelope whose `data` is a **JSON
+//! string rather than nested JSON**:
+//!
+//! ```json
+//! {"event":"client_join","data":"{\"room_id\":\"voice\",...}"}
+//! ```
+//!
+//! Getting that wrong parses as an empty object rather than failing, so the
+//! encode and decode here both go through `Envelope` and nothing hand-rolls it.
+//!
+//! What this is for: `room_joined` carries the audio transport offer, and its
+//! `udp` part is exactly what `gryt-voice` wants on its `start` line.
+
+use serde::{Deserialize, Serialize};
+
+pub mod events {
+    pub const CLIENT_JOIN: &str = "client_join";
+    pub const KEEP_ALIVE: &str = "keep_alive";
+    pub const STILL_HERE: &str = "still_here";
+
+    pub const ROOM_JOINED: &str = "room_joined";
+    pub const ROOM_ERROR: &str = "room_error";
+    pub const PEER_JOINED: &str = "peer_joined";
+    pub const PEER_LEFT: &str = "peer_left";
+}
+
+/// `data` is a string holding JSON, which is why it is not `serde_json::Value`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Envelope {
+    pub event: String,
+    #[serde(default)]
+    pub data: String,
+}
+
+impl Envelope {
+    pub fn new(event: &str, data: &impl Serialize) -> Result<Self, serde_json::Error> {
+        Ok(Self { event: event.to_string(), data: serde_json::to_string(data)? })
+    }
+
+    pub fn bare(event: &str) -> Self {
+        Self { event: event.to_string(), data: String::new() }
+    }
+
+    pub fn encode(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self)
+    }
+
+    pub fn decode(frame: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(frame)
+    }
+
+    /// The inner JSON, parsed. Empty `data` is absent rather than an error:
+    /// the SFU sends a bare string on some events a client can ignore.
+    pub fn payload<T: for<'de> Deserialize<'de>>(&self) -> Option<T> {
+        if self.data.trim().is_empty() {
+            return None;
+        }
+        serde_json::from_str(&self.data).ok()
+    }
+}
+
+/// The whole `client_join` payload. The Gryt server builds this and hands it
+/// over as `join_token`, so a client forwards it rather than assembling one:
+/// `server_password` is the server's own SFU token and a client never knows it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ClientJoin {
+    #[serde(default)]
+    pub room_id: String,
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default)]
+    pub server_password: String,
+    #[serde(default)]
+    pub user_token: String,
+    #[serde(default)]
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct RoomJoined {
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub call_alone_timeout_seconds: i64,
+    #[serde(default)]
+    pub max_ingest_kbps: i64,
+    /// Absent when the own voice transport is off, which older SFUs and any
+    /// SFU without AUDIO_UDP_PORT both are.
+    #[serde(default)]
+    pub audio_transport: Option<AudioTransport>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AudioTransport {
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(rename = "certHash", default)]
+    pub cert_hash: String,
+    #[serde(default)]
+    pub ticket: String,
+    /// The plain UDP half, present only when AUDIO_UDP_PORT is set. This is
+    /// the part the native engine uses; the rest is WebTransport.
+    #[serde(default)]
+    pub udp: Option<AudioUdp>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct AudioUdp {
+    #[serde(default)]
+    pub addrs: Vec<String>,
+    #[serde(default)]
+    pub session: u32,
+    /// Base64, handed to the helper's `start` line as-is.
+    #[serde(default)]
+    pub key: String,
+}
+
+impl AudioUdp {
+    /// The helper's start line: `start <session> <key> <period> <addr>...`.
+    /// Period is frames, not milliseconds: 960 is 20ms at 48kHz, and passing
+    /// 20 asks WASAPI for 0.4ms and takes the engine down.
+    pub fn start_line(&self, period_frames: u32) -> String {
+        format!(
+            "start {} {} {} {}",
+            self.session,
+            self.key,
+            period_frames,
+            self.addrs.join(" ")
+        )
+    }
+}
+
+/// 20ms at 48kHz. The engine's own default and what the client should ask for.
+pub const PERIOD_FRAMES: u32 = 960;
+
+pub fn url(sfu_host: &str, secure: bool) -> String {
+    let scheme = if secure { "wss" } else { "ws" };
+    format!("{scheme}://{sfu_host}/")
+}
+
+/// The grant's `sfu_url` already carries a scheme, so it is used as given
+/// rather than rebuilt. An operator who published `ws://host:5005` means it.
+pub fn url_from_grant(sfu_url: &str) -> String {
+    if sfu_url.starts_with("ws://") || sfu_url.starts_with("wss://") {
+        sfu_url.to_string()
+    } else if sfu_url.starts_with("https://") {
+        sfu_url.replacen("https://", "wss://", 1)
+    } else if sfu_url.starts_with("http://") {
+        sfu_url.replacen("http://", "ws://", 1)
+    } else {
+        format!("ws://{sfu_url}")
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Connect(String),
+    Socket(String),
+    /// The SFU answered `room_error`, or refused in words.
+    Refused(String),
+    /// Joined, but the SFU offers no plain UDP. That is an SFU without
+    /// AUDIO_UDP_PORT, and the native engine has nothing to connect to.
+    NoUdpOffer,
+    Closed,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Connect(e) => write!(f, "could not reach the SFU: {e}"),
+            Self::Socket(e) => write!(f, "SFU socket: {e}"),
+            Self::Refused(w) => write!(f, "SFU refused the join: {w}"),
+            Self::NoUdpOffer => write!(
+                f,
+                "the SFU joined us but offers no UDP, so it has no AUDIO_UDP_PORT set"
+            ),
+            Self::Closed => write!(f, "the SFU closed the connection"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Connects to the SFU, joins the room, and returns the UDP offer. Holds the
+/// socket open by returning it: the SFU drops a session whose signalling has
+/// gone, so the caller keeps this alive for as long as it wants voice.
+pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuLink), Error> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let url = url_from_grant(&grant.sfu_url);
+    let (mut stream, _) = tokio_tungstenite::connect_async(&url)
+        .await
+        .map_err(|e| Error::Connect(format!("{url}: {e}")))?;
+
+    // Forwarded as given. Rebuilding it would drop server_password, and the
+    // SFU would refuse a join it has no way to attribute to a server.
+    let frame = Envelope::new(events::CLIENT_JOIN, &grant.join_token)
+        .and_then(|e| e.encode())
+        .map_err(|e| Error::Socket(e.to_string()))?;
+    stream
+        .send(Message::Text(frame.into()))
+        .await
+        .map_err(|e| Error::Socket(e.to_string()))?;
+
+    while let Some(msg) = stream.next().await {
+        let msg = msg.map_err(|e| Error::Socket(e.to_string()))?;
+        let Message::Text(text) = msg else {
+            continue;
+        };
+        let Ok(env) = Envelope::decode(&text) else {
+            continue;
+        };
+        match env.event.as_str() {
+            events::ROOM_JOINED => {
+                let joined: RoomJoined = env.payload().unwrap_or_default();
+                let udp = joined
+                    .audio_transport
+                    .and_then(|t| t.udp)
+                    .ok_or(Error::NoUdpOffer)?;
+                return Ok((udp, SfuLink { stream }));
+            }
+            events::ROOM_ERROR => {
+                return Err(Error::Refused(if env.data.is_empty() {
+                    "no reason given".into()
+                } else {
+                    env.data
+                }))
+            }
+            _ => {}
+        }
+    }
+    Err(Error::Closed)
+}
+
+/// The live signalling socket. Dropping it tells the SFU we left.
+pub struct SfuLink {
+    stream: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+}
+
+impl SfuLink {
+    /// Reads and discards until the socket closes, answering the keep-alives
+    /// that stop the SFU sweeping the session.
+    pub async fn keep_alive(mut self) {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        while let Some(Ok(msg)) = self.stream.next().await {
+            if let Message::Ping(p) = msg {
+                if self.stream.send(Message::Pong(p)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `data` is a string holding JSON. Nesting it instead parses as an empty
+    /// object rather than failing, so this is pinned both ways.
+    #[test]
+    fn the_envelope_carries_json_as_a_string() {
+        let join = ClientJoin {
+            room_id: "voice".into(),
+            server_id: "s1".into(),
+            server_password: String::new(),
+            user_token: "tok".into(),
+            user_id: "key:abc".into(),
+        };
+        let frame = Envelope::new(events::CLIENT_JOIN, &join).unwrap().encode().unwrap();
+        let _ = &join;
+        assert!(frame.starts_with(r#"{"event":"client_join","data":"{"#));
+        // The inner JSON is escaped, which is what proves it is a string.
+        assert!(frame.contains(r#"\"room_id\":\"voice\""#));
+
+        let back = Envelope::decode(&frame).unwrap();
+        assert_eq!(back.event, "client_join");
+        let inner: serde_json::Value = back.payload().unwrap();
+        assert_eq!(inner["room_id"], "voice");
+    }
+
+    #[test]
+    fn room_joined_with_a_udp_offer() {
+        let data = r#"{"message":"ok","call_alone_timeout_seconds":300,"max_ingest_kbps":2000,"audio_transport":{"urls":["https://sfu:5005/audio"],"certHash":"abc","ticket":"t","udp":{"addrs":["10.0.0.1:3478","10.0.0.2:3478"],"session":7,"key":"AAAA"}}}"#;
+        let env = Envelope { event: events::ROOM_JOINED.into(), data: data.into() };
+        let joined: RoomJoined = env.payload().unwrap();
+        assert_eq!(joined.call_alone_timeout_seconds, 300);
+        let udp = joined.audio_transport.unwrap().udp.unwrap();
+        assert_eq!(udp.session, 7);
+        assert_eq!(udp.addrs.len(), 2);
+        assert_eq!(
+            udp.start_line(PERIOD_FRAMES),
+            "start 7 AAAA 960 10.0.0.1:3478 10.0.0.2:3478"
+        );
+    }
+
+    /// An SFU without AUDIO_UDP_PORT sends the transport with no `udp`, and
+    /// an older one sends no transport at all. Neither is an error.
+    #[test]
+    fn room_joined_without_the_udp_half() {
+        let no_udp = r#"{"message":"ok","audio_transport":{"urls":[],"certHash":"","ticket":"t"}}"#;
+        let joined: RoomJoined = Envelope { event: "room_joined".into(), data: no_udp.into() }
+            .payload()
+            .unwrap();
+        assert!(joined.audio_transport.unwrap().udp.is_none());
+
+        let none = r#"{"message":"ok"}"#;
+        let joined: RoomJoined = Envelope { event: "room_joined".into(), data: none.into() }
+            .payload()
+            .unwrap();
+        assert!(joined.audio_transport.is_none());
+    }
+
+    /// The server connection gets a plain string on room_joined where a client
+    /// gets an object. Reading it as an object must not panic.
+    #[test]
+    fn a_bare_string_payload_is_absent_rather_than_a_crash() {
+        let env = Envelope { event: "room_joined".into(), data: "joined".into() };
+        assert!(env.payload::<RoomJoined>().is_none());
+
+        let empty = Envelope::bare("keep_alive");
+        assert!(empty.payload::<RoomJoined>().is_none());
+        assert_eq!(empty.encode().unwrap(), r#"{"event":"keep_alive","data":""}"#);
+    }
+
+    #[test]
+    fn period_is_frames_not_milliseconds() {
+        let udp = AudioUdp { addrs: vec!["h:1".into()], session: 1, key: "k".into() };
+        assert!(udp.start_line(PERIOD_FRAMES).contains(" 960 "));
+        assert_eq!(PERIOD_FRAMES, 960, "20ms at 48kHz");
+    }
+}
