@@ -2280,8 +2280,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       drew in its box, and a drawn curve's handle moved to 0.6, 1.3 and
       redrew above it. The port's own animations don't follow a theme's
       motion yet. There's no colour picker, since GPUI has
-      none. The warning's tooltip names the check and its ratio. Fonts and radii don't
-      change with a theme yet either.
+      none. The warning's tooltip names the check and its ratio. The radii
+      follow the theme now, read from its `--gryt-radius-*` variables. Gryt
+      Rounded's 8px corners reached the channel pill, the avatars and the
+      panels. A shape drawn with GPUI's own `rounded_full()` stays round,
+      the composer among them. Fonts don't change with a theme yet.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
