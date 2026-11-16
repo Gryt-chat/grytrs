@@ -28,6 +28,7 @@ const WANTED = [
   "CornersOut:fill",
   "Heart:fill",
   "Phone:fill",
+  "ArrowRight:bold",
   "PhoneCall:fill",
   "PhoneX:fill",
   "CornersIn:fill",
