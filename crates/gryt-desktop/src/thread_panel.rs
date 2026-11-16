@@ -1,10 +1,7 @@
 //! `ThreadPanel`: one message's replies, beside the conversation or over it.
 //!
-//! The rows and the reply box are the channel's own — `row_of` and the
-//! composer — for the reason the TSX gives when it takes `renderMessage` and
-//! `renderComposer` from its caller: a reply should carry a file, name
-//! somebody and pick an emoji, and the limits should be the ones the channel
-//! already enforces rather than a second copy of them.
+//! The rows are the channel's own `row_of`. The reply box is a composer of the
+//! thread's own, so its draft and its sends stay out of the channel's.
 
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
 
