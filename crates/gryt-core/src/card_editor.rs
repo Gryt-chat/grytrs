@@ -155,6 +155,60 @@ pub fn held_line(strength: i64) -> String {
     format!("Held at {strength}% so the small text on your card stays readable.")
 }
 
+pub const BANNER: &str = "Banner";
+pub const UPLOAD_BANNER: &str = "Upload a banner";
+pub const CHANGE_BANNER: &str = "Change banner";
+pub const REMOVE_BANNER: &str = "Remove banner";
+
+/// The Banner group's line: every server you're on, or only the ones that let you upload.
+pub fn banner_text(hosts: usize, connected: usize) -> String {
+    if hosts == connected {
+        "A picture across the top of your card. Everywhere else your pattern shows instead.".into()
+    } else {
+        format!("A picture across the top of your card, on the {hosts} of your servers that let you upload. The others show your pattern.")
+    }
+}
+
+/// `mayUpload`: `upload_banner_image`, or the avatar's where a server has no banner permission
+/// of its own. A server that hasn't said what you hold is left out.
+pub fn may_upload_banner(catalogue: &[String], permissions: Option<&[String]>) -> bool {
+    let Some(held) = permissions else { return false };
+    if held.iter().any(|p| p == "upload_banner_image") {
+        return true;
+    }
+    !catalogue.iter().any(|p| p == "upload_banner_image") && held.iter().any(|p| p == "upload_avatar_image")
+}
+
+/// `sendBanner`'s error: a server with no banner route, or what it said.
+pub fn banner_error(status: u16, body: &[u8]) -> String {
+    if status == 404 {
+        return "this server can't take a banner yet".into();
+    }
+    let text = String::from_utf8_lossy(body).trim().to_string();
+    if text.is_empty() { format!("HTTP {status}") } else { text }
+}
+
+pub fn banner_failed(uploading: bool, why: &str) -> String {
+    format!("Couldn't {} the banner: {why}", if uploading { "upload" } else { "remove" })
+}
+
+pub fn saved_but_refused(failed: usize) -> String {
+    format!("Card saved, but {failed} server{} refused the banner", if failed > 1 { "s" } else { "" })
+}
+
+pub const FROM_BANNER: (&str, &str) = ("From your banner", "Colour the card to match the picture. The first is where the banner meets the card.");
+pub const BOTTOM_EDGE: &str = "Bottom edge";
+pub const PATTERN_SITS: (&str, &str) = ("Pattern sits", "Over your banner picture, or behind it so the picture covers it.");
+pub const SITS: [(&str, &str); 2] = [("behind", "Behind the banner"), ("front", "In front of the banner")];
+
+/// A banner swatch: the bottom edge, then the palette. A flat bottom edge needs only the short
+/// fade, and anything else is faded all the way down.
+pub fn banner_swatches(read: &crate::banner_colours::BannerColours) -> Vec<(String, Fade)> {
+    let mut out = vec![(read.bottom.clone(), if read.flat { Fade::Bottom } else { Fade::Banner })];
+    out.extend(read.palette.iter().map(|hex| (hex.clone(), Fade::Banner)));
+    out
+}
+
 pub const FROM_AVATAR: (&str, &str) = ("From your avatar", "Colour the card to match your picture.");
 
 /// `avatarSwatches`: the picture's palette, or its bottom edge when nothing in it stands apart.
@@ -197,6 +251,28 @@ mod tests {
         assert!(is_tunable("dots") && is_tunable("waves-1") && is_tunable("my-owl"));
         assert!(!is_tunable("gradient") && !is_tunable("none"));
         assert!(all.iter().all(|p| PATTERN_GROUPS.contains(&p.2)));
+    }
+
+    #[test]
+    fn the_banner_goes_where_you_may_upload() {
+        let s = |v: &[&str]| v.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        assert!(!may_upload_banner(&s(&["upload_banner_image"]), None));
+        assert!(may_upload_banner(&s(&["upload_banner_image"]), Some(&s(&["upload_banner_image"]))));
+        assert!(!may_upload_banner(&s(&["upload_banner_image", "upload_avatar_image"]), Some(&s(&["upload_avatar_image"]))));
+        assert!(may_upload_banner(&s(&["upload_avatar_image"]), Some(&s(&["upload_avatar_image"]))));
+        assert_eq!(banner_error(404, b"x"), "this server can't take a banner yet");
+        assert_eq!(banner_error(413, b""), "HTTP 413");
+        assert_eq!(saved_but_refused(1), "Card saved, but 1 server refused the banner");
+        assert_eq!(banner_text(2, 3), "A picture across the top of your card, on the 2 of your servers that let you upload. The others show your pattern.");
+    }
+
+    #[test]
+    fn a_flat_banner_edge_keeps_the_short_fade() {
+        use crate::banner_colours::BannerColours;
+        let flat = BannerColours { bottom: "#102030".into(), flat: true, palette: vec!["#ff0000".into()] };
+        assert_eq!(banner_swatches(&flat), vec![("#102030".to_string(), Fade::Bottom), ("#ff0000".to_string(), Fade::Banner)]);
+        let busy = BannerColours { flat: false, ..flat };
+        assert_eq!(banner_swatches(&busy)[0].1, Fade::Banner);
     }
 
     #[test]

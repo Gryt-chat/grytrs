@@ -106,16 +106,12 @@ pub fn svg_from_url(url: &str) -> Option<String> {
 /// it's nested at 100% here to do the same. `fade` is a card coloured whole's `data-fade`,
 /// whose `--fade` mask goes in as an SVG mask.
 pub fn banner_svg(svg: &str, w: f64, h: f64, scale: f64, fade: Option<&str>) -> String {
-    let stops: &[(&str, &str)] = match fade {
-        None | Some("none") => &[],
-        Some("full") => &[("0", "0.9"), ("0.55", "0.45"), ("1", "0")],
-        Some(_) => &[("0.45", "1"), ("1", "0")],
-    };
+    let stops = fade_stops(fade);
     let open = format!("<svg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}' viewBox='0 0 {} {}'>", n(w * scale), n(h * scale), n(w), n(h));
     if stops.is_empty() {
         return format!("{open}{svg}</svg>");
     }
-    let stops: String = stops.iter().map(|(at, a)| format!("<stop offset='{at}' stop-color='white' stop-opacity='{a}'/>")).collect();
+    let stops: String = stops.iter().map(|(at, a)| format!("<stop offset='{}' stop-color='white' stop-opacity='{}'/>", n(*at), n(*a))).collect();
     format!(
         "{open}<defs><linearGradient id='gryt-fade' x1='0' y1='0' x2='0' y2='1'>{stops}</linearGradient>\
          <mask id='gryt-fade-mask'><rect width='100%' height='100%' fill='url(#gryt-fade)'/></mask></defs>\
@@ -316,6 +312,30 @@ fn strew(mark: &Mark, d: &Draw) -> String {
     wrap(&format!("{tone}{clip}{symbol}"), &format!("<g opacity='{}'{paint}>{uses}</g>", n(d.alpha)), d.fade)
 }
 
+/// `--fade` on a card coloured whole: where each stop sits and how much shows there.
+fn fade_stops(fade: Option<&str>) -> &'static [(f64, f64)] {
+    match fade {
+        None | Some("none") => &[],
+        Some("full") => &[(0.0, 0.9), (0.55, 0.45), (1.0, 0.0)],
+        Some(_) => &[(0.45, 1.0), (1.0, 0.0)],
+    }
+}
+
+/// How much of the banner shows `y` of the way down, for a picture that takes the mask in its pixels.
+pub fn fade_alpha(fade: Option<&str>, y: f64) -> f64 {
+    let stops = fade_stops(fade);
+    let Some(first) = stops.first() else { return 1.0 };
+    if y <= first.0 {
+        return first.1;
+    }
+    for w in stops.windows(2) {
+        if y <= w[1].0 {
+            return w[0].1 + (w[1].1 - w[0].1) * (y - w[0].0) / (w[1].0 - w[0].0);
+        }
+    }
+    stops.last().map_or(1.0, |s| s.1)
+}
+
 /// `patternLayers`, with CSS variables standing in for the card's colours.
 pub fn pattern_layers(id: &str, d: &Draw, owl: &str, accent: &str, surface: &str) -> Layers {
     let id = crate::card_style::pattern_id(&serde_json::json!(id));
@@ -335,6 +355,17 @@ pub fn pattern_layers(id: &str, d: &Draw, owl: &str, accent: &str, surface: &str
 #[cfg(test)]
 mod sized_tests {
     use super::*;
+
+    #[test]
+    fn the_fade_reads_as_numbers_too() {
+        assert_eq!(fade_alpha(None, 0.9), 1.0);
+        assert_eq!(fade_alpha(Some("none"), 0.9), 1.0);
+        assert_eq!(fade_alpha(Some("bottom"), 0.3), 1.0);
+        assert!((fade_alpha(Some("bottom"), 0.725) - 0.5).abs() < 1e-9);
+        assert_eq!(fade_alpha(Some("bottom"), 1.0), 0.0);
+        assert_eq!(fade_alpha(Some("full"), 0.0), 0.9);
+        assert!((fade_alpha(Some("full"), 0.275) - 0.675).abs() < 1e-9);
+    }
 
     #[test]
     fn a_pattern_comes_back_out_of_its_url_and_takes_a_size() {

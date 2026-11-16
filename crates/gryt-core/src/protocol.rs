@@ -417,6 +417,11 @@ pub struct Member {
     /// The owl they designed, as a worn code. It wins over the picture.
     #[serde(rename = "avatarWorn", alias = "avatar_worn", default)]
     pub avatar_worn: Option<String>,
+    /// Their banner, where this server shows it to you.
+    #[serde(rename = "bannerFileId", default)]
+    pub banner_file_id: Option<String>,
+    #[serde(rename = "bannerVideo", default)]
+    pub banner_video: bool,
     /// When they joined. Absent on an older server, which is what decides the
     /// order of the `#1`, `#2` tags on a shared name.
     #[serde(rename = "createdAt", alias = "created_at", default)]
