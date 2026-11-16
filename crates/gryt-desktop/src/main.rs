@@ -1777,6 +1777,8 @@ impl Client {
                     "card close" => self.card_edit.open = false,
                     "card save" => card_page::save(self, cx),
                     "card game" => self.card_edit.no_game = !self.card_edit.no_game,
+                    "card light" => self.card_edit.stage = Some(true),
+                    "card dark" => self.card_edit.stage = Some(false),
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
                     "theme gryt" => theme_library::use_theme(None),
                     "import open" => theme_import::open(self, window, cx),

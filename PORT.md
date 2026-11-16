@@ -2135,9 +2135,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The banner picture is also rounded at the card's top corners now.
       With a game is in too, ticked by default as in Gryt. The preview
       shows your own game, or Gryt's sample Minecraft one when you aren't
-      playing. The label says Show your game while you are. The Light and
-      Dark preview switch waits for a light theme, which the port doesn't
-      have yet. It comes with the appearance row. The icon pattern draws
+      playing. The label says Show your game while you are. Light app and
+      Dark app are in now. The preview is drawn in the theme in use at that
+      appearance through `theme::scoped`. It starts on the window's. A card
+      takes its own light or dark variables from the same place, so cards
+      in a light window are light too. Checked: Light app drew the card on
+      the light surface with the window dark, and Dark app put it back. The icon pattern draws
       now, and Choose icon is in. `card_icons.rs` holds every Phosphor
       icon's regular weight, 1512 of them in 660 KB.
       `scripts/card-icons.mjs` writes it from the same defs Gryt's
