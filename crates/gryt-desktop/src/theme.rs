@@ -206,6 +206,11 @@ pub fn set_faces(body: Option<String>, mono: Option<String>) {
     *FACES.write().expect("theme faces") = (leak(body), leak(mono));
 }
 
+/// Whether the body draws in a theme's own face, whose weights a family name can't pick.
+pub fn body_themed() -> bool {
+    FACES.read().expect("theme faces").0.is_some()
+}
+
 fn body_or(bundled: &'static str) -> &'static str {
     FACES.read().expect("theme faces").0.unwrap_or(bundled)
 }
