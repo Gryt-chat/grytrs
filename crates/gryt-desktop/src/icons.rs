@@ -49,6 +49,13 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/caret-up-fill.svg", include_bytes!("../assets/icons/caret-up-fill.svg")),
     ("icons/arrow-right-bold.svg", include_bytes!("../assets/icons/arrow-right-bold.svg")),
     ("icons/shuffle-bold.svg", include_bytes!("../assets/icons/shuffle-bold.svg")),
+    ("icons/eyes-fill.svg", include_bytes!("../assets/icons/eyes-fill.svg")),
+    ("icons/eyeglasses-fill.svg", include_bytes!("../assets/icons/eyeglasses-fill.svg")),
+    ("icons/baseball-cap-fill.svg", include_bytes!("../assets/icons/baseball-cap-fill.svg")),
+    ("icons/hoodie-fill.svg", include_bytes!("../assets/icons/hoodie-fill.svg")),
+    ("icons/download-simple-bold.svg", include_bytes!("../assets/icons/download-simple-bold.svg")),
+    ("icons/trash-fill.svg", include_bytes!("../assets/icons/trash-fill.svg")),
+    ("icons/bowtie.svg", include_bytes!("../assets/icons/bowtie.svg")),
     ("icons/squares-four-fill.svg", include_bytes!("../assets/icons/squares-four-fill.svg")),
     ("icons/chart-bar-fill.svg", include_bytes!("../assets/icons/chart-bar-fill.svg")),
     ("icons/chat-teardrop-dots-fill.svg", include_bytes!("../assets/icons/chat-teardrop-dots-fill.svg")),
@@ -444,3 +451,11 @@ pub fn icon(path: &'static str, size: f32, colour: u32) -> AnyElement {
         .text_color(crate::theme::rgb(colour))
         .into_any_element()
 }
+pub const EYES_FILL: &str = "icons/eyes-fill.svg";
+pub const EYEGLASSES_FILL: &str = "icons/eyeglasses-fill.svg";
+pub const BASEBALL_CAP_FILL: &str = "icons/baseball-cap-fill.svg";
+pub const HOODIE_FILL: &str = "icons/hoodie-fill.svg";
+pub const DOWNLOAD_SIMPLE_BOLD: &str = "icons/download-simple-bold.svg";
+pub const TRASH_FILL: &str = "icons/trash-fill.svg";
+/// `BowtieIcon`, which Gryt draws itself since Phosphor has no tie.
+pub const BOWTIE: &str = "icons/bowtie.svg";
