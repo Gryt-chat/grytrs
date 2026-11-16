@@ -820,6 +820,7 @@ pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
 fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
     match (active, page) {
         ("chat-notifications", Some("chat")) => return chat(view, cx),
+        ("appearance", Some("theme")) => return crate::appearance::page(cx),
         ("appearance", Some("display")) => return crate::display::page(cx),
         ("appearance", Some("messages")) => return crate::message_style::page(cx),
         ("developer", _) => return crate::developer::page(cx),

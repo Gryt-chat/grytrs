@@ -27,11 +27,19 @@ pub fn set_item(key: &str, value: String) {
     }
 }
 
-/// `useTheme` as stored. The port draws its own colours still, so only the
-/// message style, its side and the two sizes are read back into anything.
+/// `localStorage.getItem`.
+pub fn get_item(key: &str) -> Option<String> {
+    read().remove(key)
+}
+
+/// `useTheme` as stored, with the system dark.
 pub fn theme() -> ThemeSettings {
+    theme_with(true)
+}
+
+pub fn theme_with(system_dark: bool) -> ThemeSettings {
     let all = read();
-    ThemeSettings::load(&|k| all.get(k).cloned(), true)
+    ThemeSettings::load(&|k| all.get(k).cloned(), system_dark)
 }
 
 /// Writes one setting the way the setter that clamps it says to.

@@ -8,7 +8,7 @@ pub static AUTO_LOAD_EMBEDS: AtomicBool = AtomicBool::new(false);
 pub static MIC_SILENT_DISMISSED: AtomicBool = AtomicBool::new(false);
 
 /// Each switch, its key, and Gryt's default for it.
-fn switches() -> [(&'static AtomicBool, &'static str, bool); 7] {
+fn switches() -> [(&'static AtomicBool, &'static str, bool); 8] {
     [
         (&BLUR_PROFANITY, "blurProfanity", true),
         (&AUTO_LOAD_EMBEDS, "autoLoadEmbeds", false),
@@ -17,6 +17,7 @@ fn switches() -> [(&'static AtomicBool, &'static str, bool); 7] {
         (&crate::debug_overlay::SHOW_PEER_LATENCY, "showPeerLatency", true),
         (&crate::add_server::OFFICIAL_HIDDEN, "officialServerHidden", false),
         (&MIC_SILENT_DISMISSED, "micSilentWarningDismissed", false),
+        (&crate::appearance::GOOGLE_FONTS, "googleFontsEnabled", false),
     ]
 }
 
@@ -29,6 +30,7 @@ pub fn load() {
     let theme = crate::local_store::theme();
     crate::message_style::load(&theme);
     crate::display::load(&theme);
+    crate::appearance::refresh();
 }
 
 /// Every switch by its key, as it stands now.
