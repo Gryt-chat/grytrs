@@ -3610,7 +3610,8 @@ impl Client {
             global: self.shared.lock().expect("ui state").contact_prefs.global,
             servers: Default::default(),
         };
-        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, ..Default::default() }));
+        let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
+        let shared = Arc::new(Mutex::new(Shared { status: "starting".into(), contact_prefs, dm_key_warnings_off, ..Default::default() }));
         let (tx, rx) = unbounded_channel();
         spawn_session(
             host.clone(),
@@ -4314,7 +4315,8 @@ impl Client {
         }
         if self.servers.is_empty() {
             // Gryt's screen for no server at all isn't ported; an empty state stands in.
-            let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), ..Default::default() }));
+            let dm_key_warnings_off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
+            let shared = Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off, ..Default::default() }));
             let (tx, _) = unbounded_channel();
             self.active = 0;
             self.shared = shared.clone();
@@ -6913,6 +6915,7 @@ impl Client {
             }
             toasts::Action::SilenceKeyWarnings => {
                 st.dm_key_warnings_off = true;
+                local_store::set_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY, "1".into());
             }
             toasts::Action::YourDevices => {
                 st.user_settings = Some("security".into());
@@ -12245,6 +12248,7 @@ fn main() {
     let mut servers: Vec<Server> = Vec::new();
     for (ix, host) in args.hosts.iter().enumerate() {
         let shared = Arc::new(Mutex::new(Shared {
+            dm_key_warnings_off: local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1"),
             status: "starting".into(),
             ..Default::default()
         }));
