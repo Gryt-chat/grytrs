@@ -170,6 +170,8 @@ pub fn choose_emoji(picked: Option<&str>) -> String {
 }
 
 pub const WITH_A_GAME: &str = "With a game";
+pub const LIGHT_APP: &str = "Light app";
+pub const DARK_APP: &str = "Dark app";
 pub const SHOW_YOUR_GAME: &str = "Show your game";
 
 /// `SAMPLE_GAME`: the preview's game when you aren't playing one, so the band can be seen.

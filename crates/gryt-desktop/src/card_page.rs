@@ -42,6 +42,8 @@ pub struct Edit {
     pub no_game: bool,
     /// The icon chooser's popover.
     pub icon_open: bool,
+    /// `stage`: the preview on Light app or Dark app. None follows the window.
+    pub stage: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -803,12 +805,20 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
 /// The figure's caption: `With a game`, or `Show your game` while you're playing one.
 fn with_a_game(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let playing = my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.game.is_some());
+    let light = stage_light(c);
+    let stage = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Client>| {
+        ui::toggle(id, label, light == on, false).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.card_edit.stage = Some(on);
+            cx.notify();
+        }))
+    };
     div()
         .flex()
         .flex_wrap()
         .items_center()
-        .justify_end()
+        .justify_between()
         .gap_3()
+        .child(ui::toggle_group().child(stage("card-stage-light", ce::LIGHT_APP, true, cx)).child(stage("card-stage-dark", ce::DARK_APP, false, cx)))
         .child(
             div()
                 .id("card-with-game")
@@ -850,6 +860,17 @@ fn used_before(cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(div().flex().flex_wrap().gap_2().children(tiles))
             .into_any_element(),
     )
+}
+
+fn stage_light(c: &Client) -> bool {
+    c.card_edit.stage.unwrap_or_else(|| !crate::appearance::is_dark())
+}
+
+/// `preview(stage)`: the card on the app's background, in the theme in use at that appearance.
+fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    let light = stage_light(c);
+    let inner = t::scoped(&crate::appearance::vars(light), light, || div().p_4().rounded(px(t::RADIUS_LG - 1.0)).bg(rgb(t::BG)).children(preview(c, cx)).into_any_element());
+    div().flex_none().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).child(inner).into_any_element()
 }
 
 /// The card as it'd be drawn now.
@@ -1044,10 +1065,11 @@ fn paint(view: &Shared, style: &gryt_core::card_style::CardStyle) -> Option<Pain
     let mut plain = style.clone();
     plain.pattern = "none".into();
     plain.p_fade = "none";
-    let card = card_vars(&plain, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile: None, mark: None });
+    let appearance = if t::is_light() { Appearance::Light } else { Appearance::Dark };
+    let card = card_vars(&plain, &owl, &VarsOptions { appearance, seed, tile: None, mark: None });
     let base = view.http_base();
     let (tile, mark) = gryt_core::card_marks::pattern_assets_with(style, &row.name, row.worn.as_deref(), &|id| crate::custom_emoji::data_url(&base, id));
-    let drawn = card_vars(style, &owl, &VarsOptions { appearance: Appearance::Dark, seed, tile, mark: mark.as_ref() });
+    let drawn = card_vars(style, &owl, &VarsOptions { appearance, seed, tile, mark: mark.as_ref() });
     let var = |k: &str| card.vars.get(k).cloned();
     Some(Paint {
         ground: var("--fc-bg").or_else(|| var("--base")).unwrap_or_else(|| owl.clone()),
@@ -1349,7 +1371,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex_wrap()
                 .items_start()
                 .gap_6()
-                .child(div().flex_none().p_4().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::BG)).children(preview(c, cx)))
+                .child(staged(c, cx))
                 .child(
                     div()
                         .flex()
@@ -1489,7 +1511,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
         .child(with_a_game(c, cx))
-        .child(div().p_4().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::BG)).children(preview(c, cx)))
+        .child(staged(c, cx))
         .children(used_before(cx));
     Some(
         div()
