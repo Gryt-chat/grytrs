@@ -375,6 +375,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
             for s in &this.servers {
                 let _ = s.commands.send(gryt_core::session::Command::ProfileUpdate(payload.clone()));
             }
+            crate::card_presets::save(&card.card_style, Some(banner.as_ref().map(|b| (b.bytes.as_slice(), b.mime))));
             this.card_edit.saved = card;
             toast(this, if errors.is_empty() { ce::SAVED.to_string() } else { ce::saved_but_refused(errors.len()) }, toasts::Tone::Good);
             cx.notify();
@@ -567,6 +568,7 @@ pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     for s in &c.servers {
         let _ = s.commands.send(gryt_core::session::Command::ProfileUpdate(payload.clone()));
     }
+    crate::card_presets::save(&card.card_style, None);
     c.card_edit.saved = card.clone();
     c.card_edit.draft = card;
     let mut st = c.shared.lock().expect("ui state");
@@ -606,6 +608,121 @@ fn paste(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
             toasts::push(&mut st, toasts::line("card", ce::NO_CARD_COPIED, toasts::Tone::Bad, crate::now_ms()));
         }
     }
+}
+
+/// `pickPreset`: its style, and its banner. A preset from before banners were kept leaves the
+/// banner as it is.
+pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Context<Client>) {
+    let Some(preset) = crate::card_presets::list().into_iter().find(|p| p.id == id) else { return };
+    let mut now = draft_now(c, cx);
+    now.card_style = preset.style;
+    c.card_edit.draft = now.clone();
+    fill_fields(c, &now, window, cx);
+    match preset.banner {
+        Some(Some(b)) => {
+            let picture = crate::card_presets::bytes(&b).and_then(|bytes| image::load_from_memory(&bytes).ok().map(|p| (bytes, p.into_rgba8())));
+            if let Some((bytes, picture)) = picture {
+                let mime = crate::avatar_change::mime_of(&bytes).unwrap_or("image/png");
+                hold(c, bytes, mime, picture);
+            }
+        }
+        Some(None) => {
+            let shown = match &c.card_edit.banner {
+                Some(pending) => pending.is_some(),
+                None => my_row(&c.shared.lock().expect("ui state")).is_some_and(|r| r.banner.is_some()),
+            };
+            if shown {
+                c.card_edit.banner = Some(None);
+            }
+        }
+        None => {}
+    }
+}
+
+/// `CardPresetTile`: the card's colours, with its banner across the top half.
+fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) -> AnyElement {
+    let swatch = gryt_core::card_builtins::style_swatch(&p.style).css();
+    let banner = p.banner.clone().flatten().and_then(|b| crate::card_presets::picture(&b));
+    let (pick, forget) = (p.id.clone(), p.id.clone());
+    div()
+        .id(gpui::SharedString::from(format!("card-preset-{}", p.id)))
+        .group("card-preset")
+        .relative()
+        .child(
+            div()
+                .id(gpui::SharedString::from(format!("card-preset-pick-{}", p.id)))
+                .relative()
+                .w(px(56.0))
+                .h(px(36.0))
+                .overflow_hidden()
+                .rounded(px(t::RADIUS_MD))
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .hover(|s| s.border_color(rgb(t::ACCENT)))
+                .cursor_pointer()
+                .bg(rgb(t::ACCENT))
+                .children(crate::member_card::fill_layer(&swatch, gpui::Corners::all(px(t::RADIUS_MD - 1.0))))
+                .children(banner.map(|(key, picture)| {
+                    gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&key, &picture, 108, 34, None))).absolute().top_0().left_0().w_full().h(px(17.0)).rounded_t(px(t::RADIUS_MD - 1.0))
+                }))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                    pick_preset(this, &pick, window, cx);
+                    cx.notify();
+                })),
+        )
+        .child(
+            div()
+                .id(gpui::SharedString::from(format!("card-preset-forget-{}", p.id)))
+                .absolute()
+                .top(px(-6.0))
+                .right(px(-6.0))
+                .size(px(16.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .bg(rgb(t::SURFACE_RAISED))
+                .text_size(px(10.0))
+                .line_height(px(10.0))
+                .text_color(rgb(t::MUTED))
+                .hover(|s| s.text_color(rgb(t::TEXT)))
+                .cursor_pointer()
+                .invisible()
+                .group_hover("card-preset", |s| s.visible())
+                .child("×")
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    crate::card_presets::forget(&forget);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
+fn used_before(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let presets = crate::card_presets::list();
+    if presets.is_empty() {
+        return None;
+    }
+    let tiles: Vec<_> = presets.iter().map(|p| preset_tile(p, cx)).collect();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(10.4))
+                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(t::MUTED))
+                    .child(gryt_core::card_presets::USED_BEFORE.to_uppercase()),
+            )
+            .child(div().flex().flex_wrap().gap_2().children(tiles))
+            .into_any_element(),
+    )
 }
 
 /// The card as it'd be drawn now.
@@ -1222,7 +1339,8 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .border_l_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
-        .child(div().p_4().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::BG)).children(preview(c, cx)));
+        .child(div().p_4().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::BG)).children(preview(c, cx)))
+        .children(used_before(cx));
     Some(
         div()
             .id("card-editor")
