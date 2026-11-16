@@ -2236,9 +2236,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       engine's level after the effects on that scale, where Gryt measures it
       with an analyser, so the two can read a little differently. Test
       microphone plays your voice back through the engine. All of it comes
-      from Gryt-chat/voice#139's monitor mode. Not here: the spectrum box,
-      which needs the engine to hand over a spectrum, the silent-microphone
-      warning, and pushing the key itself. Noise
+      from Gryt-chat/voice#139's monitor mode. The silent-mic warning is in
+      too. If the mic gives exact silence for eight seconds in a call,
+      Gryt's toast comes up once per visit, with Open settings and Don't
+      show again. It listens before the effects and the mute. The Audio page's switch turns it back on,
+      stored as `micSilentWarningDismissed`. Checked on Steam's silent mic:
+      the toast came 8 seconds into the call. Not here: the spectrum box,
+      which needs the engine to hand over a spectrum, the toast's icon, and
+      pushing the key itself. Noise
       reduction is a setting only, since the native helper has no
       noise reduction. Push to talk is only a setting so far, and the mic
       still sends. eSports doesn't switch to 10 ms frames. The engine's
