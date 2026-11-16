@@ -284,7 +284,7 @@ pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .p_4()
         .w(px(640.0))
         .max_w_full()
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))
@@ -292,7 +292,7 @@ pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().text_size(px(t::TEXT_LG)).child(ce::CROP_TITLE))
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::CROP_TEXT))
-        .child(div().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).overflow_hidden().child(frame))
+        .child(div().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).overflow_hidden().child(frame))
         .child(div().flex().items_center().gap_3().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::ZOOM).child(div().flex_1().child(slider)))
         .child(
             div()
@@ -549,7 +549,7 @@ fn colour_chip(id: String, hex: &str, label: String) -> gpui::Stateful<gpui::Div
         .py(px(4.0))
         .pl(px(4.0))
         .pr(px(10.0))
-        .rounded(px(t::RADIUS_CONTROL))
+        .rounded(px(t::radius_control()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
@@ -669,15 +669,15 @@ fn preset_tile(p: &gryt_core::card_presets::Preset, cx: &mut Context<Client>) ->
                 .w(px(56.0))
                 .h(px(36.0))
                 .overflow_hidden()
-                .rounded(px(t::RADIUS_MD))
+                .rounded(px(t::radius_md()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
                 .hover(|s| s.border_color(rgb(t::ACCENT)))
                 .cursor_pointer()
                 .bg(rgb(t::ACCENT))
-                .children(crate::member_card::fill_layer(&swatch, gpui::Corners::all(px(t::RADIUS_MD - 1.0))))
+                .children(crate::member_card::fill_layer(&swatch, gpui::Corners::all(px(t::radius_md() - 1.0))))
                 .children(banner.map(|(key, picture)| {
-                    gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&key, &picture, 108, 34, None))).absolute().top_0().left_0().w_full().h(px(17.0)).rounded_t(px(t::RADIUS_MD - 1.0))
+                    gpui::img(gpui::ImageSource::Render(crate::banner::drawn(&key, &picture, 108, 34, None))).absolute().top_0().left_0().w_full().h(px(17.0)).rounded_t(px(t::radius_md() - 1.0))
                 }))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                     pick_preset(this, &pick, window, cx);
@@ -740,7 +740,7 @@ fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyE
         .justify_center()
         .w(px(37.0))
         .h(px(36.0))
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .border_2()
         .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
         .bg(rgb(t::SURFACE_RAISED))
@@ -780,7 +780,7 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
                     .flex_col()
                     .w(px(352.0))
                     .p_3()
-                    .rounded(px(t::RADIUS_POPUP))
+                    .rounded(px(t::radius_popup()))
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))
@@ -876,8 +876,8 @@ fn stage_light(c: &Client) -> bool {
 /// `preview(stage)`: the card on the app's background, in the theme in use at that appearance.
 fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let light = stage_light(c);
-    let inner = t::scoped(&crate::appearance::vars(light), light, || div().p_4().rounded(px(t::RADIUS_LG - 1.0)).bg(rgb(t::BG)).children(preview(c, cx)).into_any_element());
-    div().flex_none().rounded(px(t::RADIUS_LG)).border_1().border_color(rgb(t::BORDER)).child(inner).into_any_element()
+    let inner = t::scoped(&crate::appearance::vars(light), light, || div().p_4().rounded(px(t::radius_lg() - 1.0)).bg(rgb(t::BG)).children(preview(c, cx)).into_any_element());
+    div().flex_none().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).child(inner).into_any_element()
 }
 
 /// The card as it'd be drawn now.
@@ -914,12 +914,12 @@ fn group(title: &str, description: &str) -> gpui::Div {
 }
 
 fn field(f: &gpui::Entity<crate::composer::Composer>) -> AnyElement {
-    div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(f.clone()).into_any_element()
+    div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(f.clone()).into_any_element()
 }
 
 fn swatch(hex: Option<&str>) -> AnyElement {
     let fill = hex.and_then(crate::member_card::css_colour).unwrap_or_else(|| rgb(t::SURFACE));
-    div().flex_none().w(px(44.0)).h(px(32.0)).rounded(px(t::RADIUS_SM)).border_1().border_color(rgb(t::BORDER)).p(px(2.0)).child(div().size_full().rounded(px(3.0)).bg(fill)).into_any_element()
+    div().flex_none().w(px(44.0)).h(px(32.0)).rounded(px(t::radius_sm())).border_1().border_color(rgb(t::BORDER)).p(px(2.0)).child(div().size_full().rounded(px(3.0)).bg(fill)).into_any_element()
 }
 
 fn pick(f: impl Fn(&mut Client) + 'static) -> Pick {
@@ -1106,7 +1106,7 @@ fn swatch_of(id: &str, kind: ce::PatternKind, p: &Paint, style: &gryt_core::card
     let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&s, &p.name, p.worn.as_deref(), &|id| crate::custom_emoji::data_url(&p.base, id));
     let draw = cp::Draw { ink: p.ink.clone(), alpha: p.alpha.max(0.35), scale: if scatter { 0.45 } else { 0.8 }, rotate: 0.0, fade: "none", seed: p.seed, stroke: None, tile, mark: mark.as_ref() };
     let layers = cp::pattern_layers(id, &draw, &p.owl, &p.ink, &p.surface);
-    let r = px(t::RADIUS_SM);
+    let r = px(t::radius_sm());
     let base = crate::member_card::fill_layer(layers.base.as_deref().unwrap_or(&p.ground), gpui::Corners::all(r));
     let image = layers.image.and_then(|url| {
         let key = format!("{id}|{}|{}|{}|{}|{}|{}", p.ink, p.alpha, p.owl, p.surface, p.seed, s.p_icon.as_deref().unwrap_or(""));
@@ -1158,7 +1158,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
         .gap_3()
         .max_h(px(320.0))
         .overflow_y_scroll()
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .p(px(10.0))
@@ -1182,7 +1182,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 div()
                     .id(gpui::SharedString::from(format!("pattern-{group}-{i}")))
                     .p(px(2.0))
-                    .rounded(px(t::RADIUS_SM + 2.0))
+                    .rounded(px(t::radius_sm() + 2.0))
                     .border_2()
                     .border_color(if picked { rgb(t::TEXT) } else { gpui::transparent_black().into() })
                     .cursor_pointer()
@@ -1538,7 +1538,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                     .max_w_full()
                     .h(px(736.0_f32.min(window_h - 32.0)))
                     .overflow_hidden()
-                    .rounded(px(t::RADIUS_SURFACE))
+                    .rounded(px(t::radius_surface()))
                     .bg(rgb(t::SURFACE))
                     .border_1()
                     .border_color(rgb(t::BORDER))

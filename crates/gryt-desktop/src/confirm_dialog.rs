@@ -70,7 +70,7 @@ fn popup(width: f32, title: SharedString) -> gpui::Div {
         .w(px(width))
         .max_w_full()
         .p(px(20.0))
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))

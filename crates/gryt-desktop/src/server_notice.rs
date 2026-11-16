@@ -28,7 +28,7 @@ pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .pl(px(16.0 + 2.0))
             .pr_4()
             .py_3()
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::WARNING_3))

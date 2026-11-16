@@ -243,7 +243,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
         .items_center()
         .gap_3()
         .p_2()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .border_1()
         .border_color(rgb(if active { t::ACCENT } else { t::BORDER }))
         .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
@@ -256,7 +256,7 @@ fn row(id: String, name: &str, note: &str, source: Option<&str>, theme: &GrytThe
                 .items_center()
                 .gap_3()
                 .cursor_pointer()
-                .child(div().flex_none().overflow_hidden().rounded(px(t::RADIUS_MD)).border_1().border_color(rgb(t::BORDER)).child(preview(theme, light, lib::PREVIEW_WIDTH as f32)))
+                .child(div().flex_none().overflow_hidden().rounded(px(t::radius_md())).border_1().border_color(rgb(t::BORDER)).child(preview(theme, light, lib::PREVIEW_WIDTH as f32)))
                 .child(
                     div()
                         .flex()
@@ -302,7 +302,7 @@ fn collection(name: &str, note: &str, accents: Vec<Rgba>, rows: Vec<AnyElement>,
                 .gap_3()
                 .px_3()
                 .py(px(10.0))
-                .rounded(px(t::RADIUS_LG))
+                .rounded(px(t::radius_lg()))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(t::SURFACE_RAISED)))
                 .text_size(px(t::TEXT_SM))
@@ -374,7 +374,7 @@ pub fn library(cx: &mut Context<Client>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::RADIUS_SURFACE)).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
+        .child(div().flex().flex_col().gap_1().p_1().rounded(px(t::radius_surface())).border_1().border_color(rgb(t::BORDER)).bg(rgb(t::SURFACE)).children(groups))
         .child(
             div().flex().flex_wrap().items_center().gap_3().pt_1().child(
                 ui::button("theme-import", ui::Tone::Primary, ui::Size::Small).child(lib::IMPORT).on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {

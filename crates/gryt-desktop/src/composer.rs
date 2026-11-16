@@ -1392,7 +1392,7 @@ impl Element for Line {
         for p in &prepaint.pills {
             let (x0, x1) = (line.x_for_index(p.start), line.x_for_index(p.end));
             let pill = Bounds::new(point(bounds.origin.x + x0 - px(2.0), bounds.origin.y - lift), gpui::size(x1 - x0 + px(4.0), window.line_height()));
-            window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::RADIUS_SM)));
+            window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::radius_sm())));
         }
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
@@ -1466,7 +1466,7 @@ impl Render for Composer {
                 .when(!self.bare, |d| {
                     d.pl(px(if plain { 16.0 } else { 10.0 }))
                         .pr(px(if plain { 16.0 } else { 12.0 }))
-                        .rounded(px(t::RADIUS_FIELD))
+                        .rounded(px(t::radius_field()))
                         .bg(rgb(t::SURFACE_RAISED))
                         .border_1()
                         .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
@@ -1496,7 +1496,7 @@ impl Render for Composer {
                     .items_center()
                     .justify_center()
                     .size(px(PLUS_SIZE))
-                    .rounded(px(t::RADIUS_FULL))
+                    .rounded(px(t::radius_full()))
                     .border_1()
                     .border_color(rgb(t::NEUTRAL_6))
                     .bg(rgb(t::NEUTRAL_3))
@@ -1564,7 +1564,7 @@ impl Render for Composer {
                             .my(px(4.0))
                             // Last in the row when there's no send button: 4px in from the border.
                             .when(empty, |d| d.mr(px(4.0)))
-                            .rounded(px(t::RADIUS_FULL))
+                            .rounded(px(t::radius_full()))
                             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                             .child(crate::icons::icon(
                                 crate::icons::SMILEY_WINK_FILL,
@@ -1584,7 +1584,7 @@ impl Render for Composer {
                             .my(px(4.0))
                             .mr(px(4.0))
                             .ml(px(2.0))
-                            .rounded(px(t::RADIUS_FULL))
+                            .rounded(px(t::radius_full()))
                             .bg(rgb(t::ACCENT_9))
                             .when(live, |d| d.cursor_pointer())
                             .child(crate::icons::icon(
