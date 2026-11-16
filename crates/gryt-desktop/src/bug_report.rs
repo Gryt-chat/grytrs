@@ -2,7 +2,8 @@
 //! screen. The report it posts goes to `packages/reports`, not to a server.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::bug_report as br;
 use std::sync::OnceLock;
 use std::time::Instant;

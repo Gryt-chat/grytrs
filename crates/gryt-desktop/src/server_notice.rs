@@ -2,7 +2,8 @@
 //! under the channel header, since it's the server talking rather than Gryt.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::server_notice as sn;
 
 pub fn panel(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {

@@ -2,7 +2,8 @@
 //! The ban's "Revoke the invite they joined with" isn't here, since the port doesn't ask
 //! `server:member:invite`.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::member_facts::BAN_DURATIONS;
 use gryt_core::server_confirm as sc;
 

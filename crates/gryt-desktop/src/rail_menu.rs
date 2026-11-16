@@ -4,7 +4,8 @@
 //! "I've used this server before" needs a signed-in account, so it never shows here, as in
 //! Gryt without one. Settings, invites and Doctor switch to the server first.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Pixels, Point};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
+use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
 use crate::sidebar_menu::{check_item, group_label, item_in, level_menu, rule};

@@ -23,7 +23,8 @@
 //! a resize handle. The 3px threshold is GPUI's own rather than
 //! `DRAG_THRESHOLD_PX`, since the drag does not begin until it passes one.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Render, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
+use crate::theme::{rgb};
 
 use crate::{theme as t, Client, Shared};
 

@@ -143,7 +143,7 @@ pub fn with_profanity(text: &str, matches: &[(usize, usize)]) -> String {
 }
 
 fn rgba(hex: u32, alpha: f32) -> Hsla {
-    let mut c: Hsla = gpui::rgb(hex).into();
+    let mut c: Hsla = crate::theme::rgb(hex).into();
     c.a = alpha;
     c
 }

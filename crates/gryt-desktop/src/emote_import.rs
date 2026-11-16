@@ -4,7 +4,8 @@
 //! The listing and every file go through the Gryt server's own proxy routes,
 //! which is what the sources in `@gryt/core` build the paths for.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::emoji_files::NameCheck;
 use gryt_core::emote_import::{self as core, Emote};

@@ -9,7 +9,8 @@
 //! player is a blocked row of its own. And the tooltips on the icon buttons
 //! aren't drawn, because GPUI here has none.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::reports::{self as rp, MessageAction, UserAction};
 

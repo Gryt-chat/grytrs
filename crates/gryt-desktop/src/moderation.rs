@@ -8,7 +8,8 @@
 //! One gap. Unban has no command in this POC, so that button says so
 //! rather than looking as if it took.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::{actor, moderation as md, protocol};
 

@@ -3,7 +3,8 @@
 //!
 //! Saving is the caller's, so one debounce in the dialog covers both there.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::permission_labels::label_for;
 use gryt_core::scope::{self, Cell, Rule};

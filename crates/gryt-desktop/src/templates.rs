@@ -7,7 +7,8 @@
 //!
 //! One gap: the name field draws its text rather than taking the caret.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::templates as tp;
 

@@ -3,7 +3,8 @@
 //! member list.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::server_plugins as sp;
 
 /// The port runs no client plugins, so nothing is ever installed here.

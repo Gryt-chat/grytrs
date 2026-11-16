@@ -4,7 +4,8 @@
 //! by `gryt_core::lan_discovery`.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::lan_discovery::{self as ld, Found, LanServer};
 use std::collections::HashSet;
 use std::net::{Ipv4Addr, UdpSocket};

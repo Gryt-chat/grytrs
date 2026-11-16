@@ -21,7 +21,8 @@
 //! `-webkit-line-clamp`, which GPUI has no equivalent for; the text wraps and
 //! the tile clips it.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use crate::{emoji, icons, images, previews, theme as t, Client, Shared};
 

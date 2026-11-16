@@ -16,7 +16,8 @@
 //! Which tabs exist is `server_settings.rs` in Core. Every page inside them
 //! is its own row; this draws the shell, the rail and an empty page.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::server_settings as ss;
 

@@ -17,7 +17,8 @@
 //! pointer rather than Menu's 8, because it anchors to the cursor.
 //!
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
+use crate::theme::{rgb};
 use gryt_core::notification_prefs as np;
 
 use crate::{emoji, icons, theme as t, Client, Shared};
