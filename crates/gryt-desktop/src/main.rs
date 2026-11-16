@@ -3343,12 +3343,17 @@ impl Client {
                     st.hovering = (!id.is_empty()).then_some(id);
                 }
                 R::Pointer(at) => {
-                    let mut n = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
-                    if let (Some(x), Some(y)) = (n.next(), n.next()) {
-                        let event = gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() };
+                    let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok()).collect();
+                    // `x y` moves the pointer; `x y delta` pinches there.
+                    let input = match n[..] {
+                        [x, y, delta] => Some(gpui::PlatformInput::Pinch(gpui::PinchEvent { position: gpui::point(px(x), px(y)), delta, ..Default::default() })),
+                        [x, y] => Some(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() })),
+                        _ => None,
+                    };
+                    if let Some(input) = input {
                         // After this update, since the event lands back in this view.
                         window.defer(cx, move |window, cx| {
-                            window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                            window.dispatch_event(input, cx);
                         });
                     }
                 }
