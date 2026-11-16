@@ -36,6 +36,7 @@ const WANTED = [
   "Hoodie:fill",
   "DownloadSimple:bold",
   "Trash:fill",
+  "Eyedropper:bold",
   "SquaresFour:fill",
   "PhoneCall:fill",
   "PhoneX:fill",
