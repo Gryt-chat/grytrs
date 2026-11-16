@@ -64,6 +64,8 @@ enum Part {
 static PICK: Mutex<Option<Pick>> = Mutex::new(None);
 static PICK_AREAS: Mutex<[Option<gpui::Bounds<gpui::Pixels>>; 2]> = Mutex::new([None, None]);
 const SQUARE_W: f32 = 224.0;
+/// The strip shares its row with the eyedropper, as Chromium's chooser has it.
+const STRIP_W: f32 = SQUARE_W - 36.0;
 const SQUARE_H: f32 = 160.0;
 const GRAPH_H: f32 = 132.0;
 const PAD: f64 = 0.45;
@@ -182,6 +184,17 @@ fn set_value(d: &mut GrytTheme, a: Appearance, key: &str, value: String) {
 /// a value that changed from outside replaces what's in the box.
 fn sync(c: &Client, window: &mut Window, cx: &mut Context<Client>) {
     let a = appearance();
+    if let Some(hex) = crate::eyedropper::take() {
+        let key = with_pick(|p| {
+            if let Some(hsv) = hex_to_hsv(&hex) {
+                p.hsv = hsv;
+            }
+            p.key
+        });
+        if let Some(key) = key {
+            commit(move |d| set_value(d, a, key, hex));
+        }
+    }
     if let Some(families) = with(|e| std::mem::take(&mut e.fresh).then(|| e.families.clone())).flatten() {
         for (i, key) in FIELDS.iter().enumerate().skip(DRAFT_FIELDS) {
             let text = key.strip_prefix("font:").and_then(|r| families.get(r)).cloned().unwrap_or_default();
@@ -618,12 +631,12 @@ fn picker_popup(value: &str) -> Option<AnyElement> {
     let strip = div()
         .id("theme-pick-strip")
         .relative()
-        .w(px(SQUARE_W))
+        .w(px(STRIP_W))
         .h(px(12.0))
         .cursor_pointer()
         .child(div().flex().size_full().rounded_full().overflow_hidden().children(pieces))
         .child(area(Part::Strip).absolute().inset_0())
-        .child(ring(div().absolute().top(px(-2.0)).size(px(16.0))).left(px(h as f32 / 360.0 * SQUARE_W - 8.0)).bg(colour_of(&hsv_to_hex(Hsv { h, s: 1.0, v: 1.0 }))))
+        .child(ring(div().absolute().top(px(-2.0)).size(px(16.0))).left(px(h as f32 / 360.0 * STRIP_W - 8.0)).bg(colour_of(&hsv_to_hex(Hsv { h, s: 1.0, v: 1.0 }))))
         .on_mouse_down(MouseButton::Left, |e: &gpui::MouseDownEvent, window, _| {
             with_pick(|p| p.drag = Some(Part::Strip));
             pick_from(Part::Strip, e.position);
@@ -646,7 +659,31 @@ fn picker_popup(value: &str) -> Option<AnyElement> {
                     .shadow_lg()
                     .occlude()
                     .child(square)
-                    .child(strip)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("theme-pick-eyedropper")
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(28.0))
+                                    .rounded(px(t::radius_sm()))
+                                    .cursor_pointer()
+                                    .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                                    .tooltip(ui::tip(ed::EYEDROPPER))
+                                    .child(icons::icon(icons::EYEDROPPER_BOLD, 16.0, t::TEXT))
+                                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                        cx.stop_propagation();
+                                        crate::eyedropper::start(window.scale_factor(), cx);
+                                    }),
+                            )
+                            .child(strip),
+                    )
                     .on_mouse_move(|e: &gpui::MouseMoveEvent, window, _| {
                         let Some(part) = with_pick(|p| p.drag).flatten() else { return };
                         if e.pressed_button != Some(MouseButton::Left) {
@@ -1083,6 +1120,11 @@ pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Cl
         }
         (Some("pick-square"), Some(x), Some(y)) => pick_at(Part::Square, x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0)),
         (Some("pick-strip"), Some(x), None) => pick_at(Part::Strip, x.parse().unwrap_or(0.0), 0.0),
+        (Some("eyedropper"), None, None) => {
+            crate::eyedropper::start(window.scale_factor(), cx);
+        }
+        (Some("eyedropper"), Some("cancel"), None) => crate::eyedropper::cancel(cx),
+        (Some("eyedropper"), Some(x), Some(y)) => crate::eyedropper::pick_at(x.parse().unwrap_or(0), y.parse().unwrap_or(0), cx),
         (Some("close"), ..) => close(),
         (Some("save"), ..) => save(cx),
         (Some("revert"), ..) => revert(),

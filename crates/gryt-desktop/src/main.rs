@@ -18,6 +18,7 @@ mod card_presets;
 mod appearance;
 mod owl_designer;
 mod links;
+mod eyedropper;
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
 mod theme_import;
