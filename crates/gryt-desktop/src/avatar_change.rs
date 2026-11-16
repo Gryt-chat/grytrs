@@ -76,15 +76,24 @@ fn fit(bytes: Vec<u8>, limit: u64) -> (Vec<u8>, &'static str) {
     (best.unwrap_or(bytes), "image/jpeg")
 }
 
+/// Whether each server the tab covers takes a picture.
+pub fn permitted(c: &Client, tab: &str) -> Vec<bool> {
+    targets(c, tab).iter().map(|t| t.permitted).collect()
+}
+
+pub fn say_bad(c: &Client, text: &str) {
+    say(c, text, toasts::Tone::Bad);
+}
+
 fn say(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     let mut st = c.shared.lock().expect("ui state");
     toasts::push(&mut st, toasts::line("avatar", text, tone, crate::now_ms()));
     crate::wake();
 }
 
-/// After a server took the change: clear a designed owl, and have the list sent again.
-fn tell(t: &Target) {
-    let _ = t.commands.send(Command::AvatarWorn(None));
+/// After a server took the change: the designed owl, or null to clear one, and the list again.
+fn tell(t: &Target, worn: Option<&str>) {
+    let _ = t.commands.send(Command::AvatarWorn(worn.map(String::from)));
     let _ = t.commands.send(Command::AvatarUpdated);
     let _ = t.commands.send(Command::FetchMembers);
 }
@@ -112,7 +121,26 @@ pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
         c.say_not_ported("A video avatar");
         return;
     }
-    start(c, tab, move || Ok(bytes));
+    start(c, tab, None, move || Ok(bytes));
+}
+
+/// `handleUseOwl`: the owl's PNG to the servers that take a picture, and the worn code alone
+/// to those that don't, since every client draws it from the code.
+pub fn upload_owl(c: &Client, tab: &str, png: Vec<u8>, worn: String) {
+    if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
+        return;
+    }
+    let all = targets(c, tab);
+    for t in all.iter().filter(|t| !t.permitted) {
+        let _ = t.commands.send(Command::AvatarWorn(Some(worn.clone())));
+        let _ = t.commands.send(Command::FetchMembers);
+    }
+    if !all.iter().any(|t| t.permitted) {
+        crate::local_store::set_item(gryt_core::owl_designer::STORED_WORN_KEY, worn);
+        say(c, gryt_core::owl_designer::SAVED_FOR_LATER, toasts::Tone::Plain);
+        return;
+    }
+    start(c, tab, Some(worn), move || Ok(png));
 }
 
 /// `handleSyncFromServer`: that server's own picture, fetched and put on every server. Names stay.
@@ -129,7 +157,11 @@ pub fn copy_everywhere(c: &Client, host: &str) {
         say(c, ps::NOTHING_TO_COPY, toasts::Tone::Bad);
         return;
     };
-    start(c, "all", move || {
+    let worn = c.servers.iter().find(|s| s.host == host).and_then(|s| {
+        let st = s.shared.lock().expect("ui state");
+        st.worn_of(&st.me).map(String::from)
+    });
+    start(c, "all", worn, move || {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
         let r = rt.block_on(gryt_core::http::send("GET", &url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token.as_str()), None)).map_err(|e| e.to_string())?;
         if !(200..300).contains(&r.status) {
@@ -153,7 +185,7 @@ fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
 
 /// The upload itself, on its own thread: `fetch` gives the picture, then each server the tab
 /// covers that takes one gets it.
-fn start(c: &Client, tab: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
+fn start(c: &Client, tab: &str, worn: Option<String>, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
     let all = targets(c, tab);
     let permitted: Vec<Target> = all.iter().filter(|t| t.permitted).map(|t| Target { commands: t.commands.clone(), host: t.host.clone(), base: t.base.clone(), token: t.token.clone(), permitted: true, limit: t.limit }).collect();
     if permitted.is_empty() {
@@ -190,7 +222,7 @@ fn start(c: &Client, tab: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String> 
                 Ok(r) if (200..300).contains(&r.status) => {
                     let answer: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
                     processing |= answer.get("processing").and_then(serde_json::Value::as_bool) == Some(true);
-                    tell(t);
+                    tell(t, worn.as_deref());
                 }
                 Ok(r) => {
                     eprintln!("avatar   {} refused: {}", t.host, ps::upload_error(&r.body, r.status));
@@ -203,6 +235,12 @@ fn start(c: &Client, tab: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String> 
             }
         }
         UPLOADING.store(false, Ordering::Relaxed);
+        if failed < permitted.len() {
+            match &worn {
+                Some(w) => crate::local_store::set_item(gryt_core::owl_designer::STORED_WORN_KEY, w.clone()),
+                None => crate::local_store::remove_item(gryt_core::owl_designer::STORED_WORN_KEY),
+            }
+        }
         let (text, tone) = if failed > 0 {
             (ps::upload_failed(failed, permitted.len()), toasts::Tone::Bad)
         } else if processing {
@@ -231,7 +269,7 @@ pub fn remove(c: &Client, tab: &str) {
         for t in &all {
             let url = format!("{}/api/uploads/avatar", t.base);
             match rt.block_on(gryt_core::http::send("DELETE", &url, 64 * 1024, (!t.token.is_empty()).then_some(t.token.as_str()), None)) {
-                Ok(r) if (200..300).contains(&r.status) => tell(t),
+                Ok(r) if (200..300).contains(&r.status) => tell(t, None),
                 Ok(r) => {
                     eprintln!("avatar   {} kept it: {}", t.host, ps::upload_error(&r.body, r.status));
                     failed += 1;

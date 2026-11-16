@@ -79,11 +79,13 @@ pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     }
 }
 
-/// "Sync to all servers": the name to every server. Gryt sends the designed
-/// owl with it, which this port has none of, so it's the name alone.
+/// "Sync to all servers": the name and the designed owl to every server, the owl sent even
+/// when there's none, so a server holding a dropped look lets it go.
 fn sync_all(c: &Client) {
+    let worn = crate::local_store::get_item(gryt_core::owl_designer::STORED_WORN_KEY).filter(|w| !w.is_empty());
     for s in &c.servers {
-        let _ = s.commands.send(Command::Nickname(c.session.nickname.clone()));
+        let payload = serde_json::json!({ "nickname": c.session.nickname, "avatarWorn": worn });
+        let _ = s.commands.send(Command::ProfileUpdate(payload));
     }
 }
 
@@ -248,8 +250,10 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
                                 .shadow_sm()
                                 .child(icons::icon(icons::CAMERA_FILL, 14.0, t::ON_ACCENT)),
                         )
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                            crate::avatar_change::choose(this, current_tab(), cx);
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                            if !crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed) {
+                                crate::owl_designer::open(current_tab());
+                            }
                             cx.notify();
                         })),
                 )
