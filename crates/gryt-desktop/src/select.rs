@@ -1,0 +1,83 @@
+//! `@gryt/ui`'s `Select` for the pages that only need a value and a list: the trigger with its
+//! caret, and the list drawn over whatever follows. One open at a time, by id.
+
+use std::rc::Rc;
+use std::sync::Mutex;
+
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+
+use crate::{icons, theme as t, Client};
+
+static OPEN: Mutex<Option<&'static str>> = Mutex::new(None);
+
+pub type Pick = Rc<dyn Fn(&mut Client)>;
+
+pub fn close() {
+    *OPEN.lock().expect("select") = None;
+}
+
+/// `current` is the picked option's label. Each option is its label, whether it's the picked
+/// one, and what picking it does.
+pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
+    let open = *OPEN.lock().expect("select") == Some(id);
+    let trigger = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::RADIUS_FIELD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
+        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(current.into()))
+        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            let mut held = OPEN.lock().expect("select");
+            *held = if *held == Some(id) { None } else { Some(id) };
+            drop(held);
+            cx.notify();
+        }));
+    let list = open.then(|| {
+        div()
+            .absolute()
+            .top(px(48.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg()
+            .children(options.into_iter().enumerate().map(|(ix, (label, on, pick))| {
+                div()
+                    .id((id, ix))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                    .text_size(px(t::TEXT_SM))
+                    .line_height(px(20.0))
+                    .child(label)
+                    .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        close();
+                        pick(this);
+                        cx.notify();
+                    }))
+            }))
+    });
+    div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(2))).into_any_element()
+}

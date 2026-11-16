@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod call_devices;
+mod card_page;
 mod tile_picker;
 mod server_menu;
 mod account_menu;
@@ -107,6 +108,7 @@ mod last_view;
 mod rail_order;
 mod reactions;
 mod reports;
+mod select;
 mod server_confirm;
 mod sidebar_drag;
 mod role_grid;
@@ -1245,6 +1247,13 @@ struct Client {
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
     thread_composer: gpui::Entity<composer::Composer>,
+    /// Edit my card: the draft and the dialog, and its five fields.
+    pub(crate) card_edit: card_page::Edit,
+    card_pronouns: gpui::Entity<composer::Composer>,
+    card_bio: gpui::Entity<composer::Composer>,
+    card_status: gpui::Entity<composer::Composer>,
+    card_c1: gpui::Entity<composer::Composer>,
+    card_c2: gpui::Entity<composer::Composer>,
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
@@ -1748,9 +1757,17 @@ impl Client {
                     "save name" => profile::save_name(self, cx),
                     "save activity" => profile::save_activity(self, cx),
                     "copy" => avatar_change::copy_everywhere(self, &profile::current_tab()),
+                    "card" => card_page::open(self, window, cx),
+                    "card about" => self.card_edit.pane = card_page::Pane::About,
+                    "card close" => self.card_edit.open = false,
+                    "card save" => card_page::save(self, cx),
                     "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
                     other => match other.split_once(' ') {
                         Some(("tab", to)) => profile::set_tab(self, to.trim()),
+                        Some(("pronouns", text)) => {
+                            let text = if text.trim() == "-" { String::new() } else { text.trim().to_string() };
+                            self.card_pronouns.update(cx, |f, cx| f.set_text(text, window, cx));
+                        }
                         Some(("name", text)) => self.profile_name.update(cx, |f, cx| f.set_text(text.to_string(), window, cx)),
                         Some(("activity", text)) => self.profile_activity.update(cx, |f, cx| f.set_text(text.to_string(), window, cx)),
                         _ => println!("profile  usage: tab <host|all> | name <text> | activity <text> | save name|activity"),
@@ -10657,6 +10674,11 @@ impl Render for Client {
                 user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx)
             })
             // Over the settings dialog it was opened from.
+            .children({
+                let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
+                card_page::dialog(self, h, cx)
+            })
+            // Over the settings dialog it was opened from.
             .children(user_settings::identity_confirm(&view, cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
@@ -12191,6 +12213,18 @@ fn main() {
             |window, cx| {
                 let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
                 let thread_composer = cx.new(|cx| composer::Composer::thread(cx, target.clone()));
+                let card_field = |cx: &mut App, placeholder: &'static str, max: usize| {
+                    cx.new(|cx| {
+                        let mut f = composer::Composer::field(cx, target.clone(), placeholder);
+                        f.max_utf16 = Some(max);
+                        f
+                    })
+                };
+                let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
+                let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER, gryt_core::card_style::BIO_MAX);
+                let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
+                let card_c1 = card_field(cx, "#7c5cff", 7);
+                let card_c2 = card_field(cx, "#ff7a59", 7);
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
@@ -12378,6 +12412,12 @@ fn main() {
                     card_menu_focus: cx.focus_handle(),
                     composer,
                     thread_composer,
+                    card_edit: card_page::Edit::default(),
+                    card_pronouns,
+                    card_bio,
+                    card_status,
+                    card_c1,
+                    card_c2,
                     emoji_search,
                     emoji_name,
                     emoji_names,
