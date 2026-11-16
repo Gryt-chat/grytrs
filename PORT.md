@@ -3665,8 +3665,13 @@ Still open from that pass:
 - [ ] Rows higher up the message list are still about 2px off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
-- [ ] The hover toolbar shows wherever the real pointer is over the port's
-  window, so a capture can carry it.
+- [x] The hover toolbar showed wherever the real pointer was over the port's
+  window, so a capture could carry it. `compare.sh` now moves the pointer
+  off the window through the debug socket first, and GPUI drops the hover.
+  Looking at it turned up a real gap too. The bar sat 18px into the
+  message at `right: 8px`, so on a short message it ran off the left. It
+  follows `hoverBarPlacement` now: 4px above the highlight's far end, or
+  at its start when the message is narrower than the bar.
 
 ## How to work on it
 
