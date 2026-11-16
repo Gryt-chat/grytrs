@@ -2974,6 +2974,12 @@ replaced. Listed so the shape of a full Rust Gryt is written down.
       through `ThemeSettings`' setters, so the keys and clamps are Gryt's.
       Checked across a relaunch with bubbles on the right, a 20px chat font
       and 40px emoji.
+- [x] Leaving a call closes the SFU link now. It used to stay open until
+      the SFU dropped it. The one task that joins calls waited on it, so a
+      join on another server sat at Connecting. A grant for another call
+      replaces the old link too. Checked on the dev servers: a join on A, a
+      leave, a join on Bokhylla and a join back on A each got their own
+      engine session.
 - [ ] Nobody has heard sound through the port yet. Levels stayed at
       -120 dBFS here, because Windows' default recording device is Steam
       Streaming Microphone, which is silent. Every headset was unplugged.
