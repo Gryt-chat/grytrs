@@ -8704,6 +8704,7 @@ fn sidebar_row(
     muted: &[String],
     in_voice: &Option<String>,
     collapsed: &[String],
+    rollup: &[(String, gryt_core::sidebar::Rollup)],
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     use gryt_core::sidebar::Kind;
@@ -8758,6 +8759,11 @@ fn sidebar_row(
             // Read in rather than looked up: an entity cannot be read
             // while it is being updated, and render is inside one.
             let collapsed = collapsed.iter().any(|c| *c == id);
+            // `folderRollup`, only while shut: open, every child draws its own state.
+            let inside = rollup.iter().find(|(f, _)| *f == id).map(|(_, r)| r.clone()).unwrap_or_default();
+            let holds_selected = collapsed && inside.holds_selected;
+            let (waiting, named) = if collapsed { (inside.unread, inside.mentions) } else { (0, 0) };
+            let indicator = gryt_core::unread::indicator(waiting, named);
             let (menu_item_id, menu_label) = (row.item.id.clone(), label.clone());
             div()
                 .id(("folder", n as u64))
@@ -8772,10 +8778,11 @@ fn sidebar_row(
                 .text_size(px(t::TEXT_XS))
                 .font_family(t::FONT_BODY_SEMIBOLD)
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                // `folderTone`: muted until the pointer is over it. Nothing
-                // fills with accent any more.
-                .text_color(rgb(t::MUTED))
-                .hover(|d| d.text_color(rgb(t::TEXT)))
+                // `folderTone`: accent holding the open channel, the text colour with something
+                // waiting, and otherwise muted until the pointer is over it.
+                .when(holds_selected, |d| d.text_color(rgb(t::ACCENT)))
+                .when(!holds_selected && indicator.is_some(), |d| d.text_color(rgb(t::TEXT)))
+                .when(!holds_selected && indicator.is_none(), |d| d.text_color(rgb(t::MUTED)).hover(|d| d.text_color(rgb(t::TEXT))))
                 .child(
                     div()
                         .min_w(px(0.0))
@@ -8790,8 +8797,10 @@ fn sidebar_row(
                         .h(px(1.0))
                         .min_w(px(8.0))
                         .flex_1()
-                        .bg(rgb(t::BORDER)),
+                        .bg(if holds_selected { gpui::rgba((t::ACCENT << 8) | 0x73) } else { rgb(t::BORDER).into() }),
                 )
+                .children((collapsed && inside.children > 0).then(|| div().flex_none().opacity(0.7).child(inside.children.to_string())))
+                .children(indicator.map(|(count, named)| div().flex_none().child(ui::badge(count, named))))
                 .child(icons::icon(
                     if collapsed {
                         icons::CARET_RIGHT_FILL
@@ -8799,7 +8808,7 @@ fn sidebar_row(
                         icons::CARET_DOWN_FILL
                     },
                     10.0,
-                    t::MUTED,
+                    if holds_selected { t::ACCENT } else { t::MUTED },
                 ))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -8945,6 +8954,13 @@ fn sidebar(
         Some((gone, _)) => items.into_iter().filter(|i| !gone.contains(&i.id)).collect(),
         None => items,
     };
+    let rollup = gryt_core::sidebar::folder_rollup(
+        &items,
+        view.open.as_deref(),
+        &|c| view.unread.get(c).copied().unwrap_or(0),
+        &|c| view.mentions.get(c).copied().unwrap_or(0),
+        &|c| notify_prefs::muted(view, c),
+    );
     let rows: Vec<gryt_core::sidebar::Row> = if from_channels {
         items.into_iter().map(|item| gryt_core::sidebar::Row { item, depth: 0 }).collect()
     } else {
@@ -9096,7 +9112,7 @@ fn sidebar(
                 .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx);
+                    let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
                     if !(may_drag && !from_channels) {
                         return drawn;
                     }
