@@ -13,6 +13,9 @@ pub struct Report {
     pub buffered: HashMap<u32, f32>,
     pub speaking: Vec<u32>,
     pub rtt: HashMap<u32, f32>,
+    /// `w=`, the mic before the effects and the mute, and `g=`, the gate's 0-100 level.
+    pub raw_db: Option<f32>,
+    pub gate_level: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,6 +74,8 @@ pub fn parse(line: &str) -> Option<Line> {
             Some(("b", v)) => r.buffered = pairs(v),
             Some(("s", v)) => r.speaking = ids(v),
             Some(("t", v)) => r.rtt = pairs(v),
+            Some(("w", v)) => r.raw_db = v.parse().ok(),
+            Some(("g", v)) => r.gate_level = v.parse().ok(),
             _ => {}
         }
     }
