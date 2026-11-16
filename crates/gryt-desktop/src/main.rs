@@ -1327,6 +1327,9 @@ struct Client {
     /// The voice AFK watch, while in a call, and its timeout from `afkTimeoutMinutes`.
     voice_afk: Option<gryt_core::voice_afk::VoiceAfk>,
     pub(crate) afk_minutes: u32,
+    /// `useSustainedRawSilence` while in a call, and whether this visit has warned already.
+    silence: Option<gryt_core::mic_silence::SilenceWatch>,
+    warned_silent: bool,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -3328,8 +3331,16 @@ impl Client {
         // The voice AFK watch runs only while in a call, and joining counts as activity.
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
         match (in_call, self.voice_afk.is_some()) {
-            (true, false) => self.voice_afk = Some(gryt_core::voice_afk::VoiceAfk::joined(now_ms())),
-            (false, true) => self.voice_afk = None,
+            (true, false) => {
+                self.voice_afk = Some(gryt_core::voice_afk::VoiceAfk::joined(now_ms()));
+                self.silence = Some(gryt_core::mic_silence::SilenceWatch::default());
+            }
+            (false, true) => {
+                self.voice_afk = None;
+                self.silence = None;
+                self.warned_silent = false;
+                toasts::dismiss(&mut self.shared.lock().expect("ui state"), gryt_core::mic_silence::TOAST_ID);
+            }
             _ => {}
         }
         let minutes = self.afk_minutes;
@@ -3422,6 +3433,24 @@ impl Client {
             }
             if r.mic_speaking {
                 self.voice_activity();
+            }
+            if let (Some(watch), Some(raw)) = (self.silence.as_mut(), r.raw_db) {
+                use gryt_core::mic_silence as ms;
+                match watch.tick(now_ms(), ms::has_signal(raw)) {
+                    Some(true) if !self.warned_silent && !crate::prefs::MIC_SILENT_DISMISSED.load(std::sync::atomic::Ordering::Relaxed) => {
+                        // Once per visit: a headset that gates its own noise floor sends silence between sentences.
+                        self.warned_silent = true;
+                        let mut st = self.shared.lock().expect("ui state");
+                        let mut toast = toasts::line(ms::TOAST_ID, ms::TOAST_TEXT, toasts::Tone::Plain, now_ms());
+                        toast.until = now_ms() + ms::TOAST_MS;
+                        toast.stacked = true;
+                        toast.action = Some((ms::OPEN_SETTINGS.into(), toasts::Action::SoundSettings));
+                        toast.second = Some((ms::DONT_SHOW_AGAIN.into(), toasts::Action::SilenceMicWarning));
+                        toasts::push(&mut st, toast);
+                    }
+                    Some(false) => toasts::dismiss(&mut self.shared.lock().expect("ui state"), ms::TOAST_ID),
+                    _ => {}
+                }
             }
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
@@ -4046,6 +4075,7 @@ impl Client {
                     tone: toasts::Tone::Bad,
                     stacked: false,
                     close: false,
+                    second: None,
                 },
             );
         }
@@ -4698,6 +4728,7 @@ impl Client {
                 // 350px of warning needs the room.
                 stacked: true,
                 close: false,
+                second: None,
             },
         );
     }
@@ -6761,6 +6792,7 @@ impl Client {
                 tone: toasts::Tone::Plain,
                 stacked: false,
                 close: false,
+                second: None,
             },
         );
     }
@@ -6780,6 +6812,12 @@ impl Client {
             }
             toasts::Action::YourDevices => {
                 st.user_settings = Some("security".into());
+            }
+            toasts::Action::SoundSettings => {
+                st.user_settings = Some("sound-video".into());
+            }
+            toasts::Action::SilenceMicWarning => {
+                crate::prefs::set(&crate::prefs::MIC_SILENT_DISMISSED, true);
             }
         }
         toasts::dismiss(&mut st, id);
@@ -11868,6 +11906,7 @@ fn spawn_session(
                                         tone: toasts::Tone::Plain,
                                         stacked: false,
                                         close: false,
+                                        second: None,
                                     },
                                 );
                             }
@@ -12394,6 +12433,8 @@ fn main() {
                     folder_move_asked: 0,
                     voice_afk: None,
                     afk_minutes: user_store_file::afk_minutes(),
+                    silence: None,
+                    warned_silent: false,
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
