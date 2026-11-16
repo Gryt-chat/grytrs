@@ -10,6 +10,15 @@ pub const NICKNAME_PLACEHOLDER: &str = "Enter a nickname";
 pub const NICKNAME_MAX: usize = 20;
 pub const MAIN_IDENTITY: &str = "This is your main identity. It follows the first server in your sidebar, and servers you join get it. Use Sync to apply it to servers you're already on.";
 pub const SYNC: &str = "Sync to all servers";
+pub const USE_EVERYWHERE: &str = "Use this avatar everywhere";
+pub const COPYING: &str = "Copying...";
+pub const NAME_STAYS: &str = "Your name on each server stays as it is.";
+pub const NOTHING_TO_COPY: &str = "Nothing to copy: this server has no avatar of its own yet.";
+pub const WHICH_SERVER: &str = "Which server";
+
+pub fn copy_failed(why: &str) -> String {
+    format!("Could not copy that avatar: {why}")
+}
 pub const SYNCING: &str = "Syncing...";
 pub const REMOVE_AVATAR: &str = "Remove avatar";
 pub const ACTIVITY: &str = "What you are doing";
