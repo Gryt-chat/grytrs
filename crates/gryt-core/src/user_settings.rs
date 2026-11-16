@@ -63,6 +63,15 @@ pub const NOTHING_MATCHES: &str = "Nothing matches. Try the name of the control,
 
 /// Where a saved tab points, as a destination and a page in it. A bare
 /// destination resolves, and so does a bare page name like "audio".
+pub const SECURITY_TITLE: &str = "Security";
+pub const KEY_WARNINGS: (&str, &str) = (
+    "Message key warnings",
+    "Warns when a server holds a message key this device didn't publish, which happens when you sign in on another device. Turn it off if your direct messages don't need to be private from the server.",
+);
+pub const KEY_WARNINGS_SWITCH: &str = "Warn me about message keys";
+/// `WARNINGS_OFF_KEY`: per device, like the key the warning is about.
+pub const KEY_WARNINGS_OFF_KEY: &str = "gryt_dm_key_warnings_off";
+
 pub fn resolve(tab: &str) -> (&'static str, Option<&'static str>) {
     let mut parts = tab.split('/');
     let first = parts.next().unwrap_or("");

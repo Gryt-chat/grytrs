@@ -2511,7 +2511,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       logic is in Core as `addons.rs`: `capabilities.ts` with its labels,
       risks and grants, and the manifest checks and release-tag reading
       from Electron's `addonManager.ts`. 67 rows from Gryt's own files match.
-      Not done: the pages. The update check's logic is in Core now.
+      Security has its page now, for a device with no account. Message key
+      warnings is the switch, stored under `gryt_dm_key_warnings_off` as
+      Gryt does. The toast's Don't warn me writes it too, so it lasts past a
+      restart. Blocked on the page: the 24 words, on the seed identity, and
+      the history line, on MLS. Persist server access tokens is left out,
+      since the port keeps tokens in memory and signs in again each launch.
+      The passkeys need an account. Checked: with the key stored, a
+      relaunch showed the switch off. Not done: the other pages. The update check's logic is in Core now.
       `semver.rs` is our own, and does only the five things Gryt's updater
       asks of npm's `semver`: `valid`, `prerelease`, `compare`, `gt` and
       `rcompare`. `update_feed.rs` is `updateFeedPin.ts`: which release a
