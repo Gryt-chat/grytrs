@@ -516,6 +516,18 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
     read_avatar(c, cx);
 }
 
+/// `showShared`: a card style from a link, shown in the editor and only kept on Save.
+pub fn show_shared(c: &mut Client, text: &str, window: &mut Window, cx: &mut Context<Client>) -> bool {
+    let Some(style) = gryt_core::card_style::decode(text) else { return false };
+    if !c.card_edit.open {
+        open(c, window, cx);
+    }
+    c.card_edit.draft.card_style = style;
+    let draft = c.card_edit.draft.clone();
+    fill_fields(c, &draft, window, cx);
+    true
+}
+
 /// Your banner on the server on screen, read for its colours once it has come.
 fn banner_colours(c: &Client) -> Option<gryt_core::banner_colours::BannerColours> {
     let st = c.shared.lock().expect("ui state");

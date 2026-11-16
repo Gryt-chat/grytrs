@@ -2035,8 +2035,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       as a PNG, and both stored `----aw----acabab`. The 1024px PNG, WebP,
       JPEG and SVG all wrote, and the link came out as
       `ui.gryt.chat/avatars?name=Sivert&worn=…`. The tiles don't spring on
-      hover, and the preview swaps rather than cross-fading. The port takes
-      no `gryt://` links yet, so a shared owl can't open the designer. The
+      hover, and the preview swaps rather than cross-fading. A
+      `gryt://owl` link opens the designer on its look, as below. The
       copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
       on rich presence, which is blocked. The tab and the activity live in
       memory. `profile:media-refused` is handled as
@@ -2673,6 +2673,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       It isn't checked side by side yet. The button width, the hover colour
       and the glyphs are guesses at what Electron draws. The 0.5px letter
       spacing isn't there, since GPUI has none.
+- [x] `gryt://` links, from `handleDeepLink` and `parseLookLink` in Gryt's
+      `electron/main.ts`. `deep_link.rs` in Core reads them by the same
+      rules: an invite needs a host, a card or owl only passes plain, short
+      values, and anything else is the sign-in coming back. `links.rs` opens
+      them. An invite opens the join dialog, an owl opens the designer on its
+      look, a card opens the editor with its style unsaved, and a sign-in
+      says it isn't ported. A link on the command line is opened once the
+      window is up. A later launch with a link hands it to the port already
+      running over loopback port 47801, then exits, which is Electron's
+      `second-instance`. It isn't a single-instance lock, so a second port
+      can still run as the Echo member. Windows only sends links here after
+      `--register-protocol`. Gryt registers on every launch, and doing that
+      here would take `gryt://` from an installed Gryt. Checked: an owl, a
+      card and an invite each opened from a second launch, an owl opened on
+      a cold launch, junk was refused, and a link with nothing running and no
+      server named exits with a message. Registering wasn't run.
 - [ ] `trayVoiceState`, `MobileServerView`. The port has no tray icon for
       the first to update, and GPUI has none to offer, so it needs a tray of
       its own first.
