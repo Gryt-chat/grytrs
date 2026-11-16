@@ -390,8 +390,11 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let surface = if whole { colour_of("--fc-mid", t::SURFACE) } else { rgb(t::SURFACE) };
     let r = px(t::RADIUS_SURFACE - 1.0);
     let card_fill = if whole { var("--fc-bg").and_then(|c| fill_layer(c, gpui::Corners::all(r))) } else { None };
-    let banner_fill = if whole { None } else { fill_layer(var("--base").unwrap_or(&owl), gpui::Corners { top_left: r, top_right: r, ..Default::default() }) };
-    let short = style.banner_short || style.pattern == "none" || style.fill == Fill::Owl && style.pattern.is_empty();
+    let banner_picture = row.banner.as_ref().filter(|(_, video)| !video).and_then(|(id, _)| {
+        crate::banner::picture(id, || view.file_url(id, false).map(|u| (u, view.token.clone()))).map(|p| (id.clone(), p))
+    });
+    let banner_fill = if whole || banner_picture.is_some() { None } else { fill_layer(var("--base").unwrap_or(&owl), gpui::Corners { top_left: r, top_right: r, ..Default::default() }) };
+    let short = style.banner_short || row.banner.is_none() && (style.pattern == "none" || style.fill == Fill::Owl && style.pattern.is_empty());
     let fade_none = vars.attrs.get("data-fade").map(String::as_str) == Some("none");
     let over_fade = !whole && !fade_none;
 
@@ -477,7 +480,13 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     // Inside the card's 1px border. A card coloured whole fades it out, unless it covers the whole card.
     let cover_card = vars.attrs.get("data-cover").map(String::as_str) == Some("card");
     let fade = whole.then(|| vars.attrs.get("data-fade").map(String::as_str).unwrap_or("bottom"));
-    let pattern = if cover_card { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
+    // A picture covers the pattern, unless the pattern sits in front of it.
+    let front = vars.attrs.get("data-player").map(String::as_str) == Some("front");
+    let pattern = if cover_card || banner_picture.is_some() && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
+    let picture_layer = banner_picture.map(|(id, p)| {
+        let drawn = crate::banner::drawn(&id, &p, (318.0 * scale).round() as u32, (banner_h * scale).round() as u32, fade);
+        gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full()
+    });
     let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
     let banner = div()
         .relative()
@@ -485,6 +494,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .rounded_t(px(t::RADIUS_SURFACE - 1.0))
         .overflow_hidden()
         .children(banner_fill)
+        .children(picture_layer)
         .children(pattern)
         .child(over);
 
