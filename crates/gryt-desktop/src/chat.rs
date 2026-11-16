@@ -79,7 +79,7 @@ fn block(
     match blk.kind {
         // `.markdown-message hr`: a 1px `--gryt-neutral-6` rule, a unit above and below.
         Kind::Rule => {
-            return div().w_full().my(px(em)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
+            return div().w_full().h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element();
         }
         Kind::Table => return table(ix, b, blk, message, actions, em),
         // `.markdown-image-wrap` at most 420px, the picture at most 300px tall at
@@ -88,7 +88,6 @@ fn block(
             let src = blk.line.text.clone();
             let Some(image) = images::cache().get(&src) else { return div().into_any_element() };
             return div()
-                .my(px(em * 0.5))
                 .max_w(px(420.0))
                 .cursor_pointer()
                 .child(img(image).max_w(px(420.0)).max_h(px(300.0)).rounded(px(t::radius_md())))
@@ -109,7 +108,9 @@ fn block(
         .text_size(px(size))
         .text_color(rgb(colour))
         // `.md-p` and the list items: `line-height: 1.5`.
-        .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)));
+        .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)))
+        // `.markdown-message :is(h1, h2, h3)`: `line-height: 1.3`.
+        .when(matches!(blk.kind, Kind::Heading(_)), |d| d.line_height(gpui::relative(1.3)));
     row = match blk.kind {
         Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD),
         Kind::Heading(_) => row.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD),
@@ -121,7 +122,6 @@ fn block(
         // border at `--gryt-radius-md`, `10px 12px`.
         Kind::Code => div()
             .w_full()
-            .my(px(em * 0.5))
             .px(px(12.0))
             .py(px(10.0))
             .rounded(px(t::radius_md()))
@@ -134,7 +134,6 @@ fn block(
         // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
         Kind::Quote => div()
             .flex()
-            .my(px(em * 0.5))
             .child(div().w(px(3.0)).flex_none().bg(rgb(t::ACCENT_9)))
             .child(
                 div()
@@ -159,16 +158,7 @@ fn block(
             )
             .child(row.flex_1().min_w(px(0.0)).child(body))
             .into_any_element(),
-        Kind::Heading(level) => row
-            .mt(px(em
-                * match level {
-                    1 => 1.25,
-                    2 => 1.0,
-                    _ => 0.75,
-                }))
-            .mb(px(em * 0.25))
-            .child(body)
-            .into_any_element(),
+        Kind::Heading(_) => row.child(body).into_any_element(),
         Kind::Body | Kind::Rule | Kind::Table | Kind::Image => row.child(body).into_any_element(),
     }
 }
@@ -187,7 +177,6 @@ fn table(
     let width = blk.cells.first().map_or(0, Vec::len);
     let mut grid = div()
         .flex()
-        .my(px(em * 0.5))
         .max_w_full()
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
@@ -2847,10 +2836,18 @@ fn row_inner(
             })
             .collect()
     } else {
-        markdown::parse_with(&marked, &ctx)
+        let mut blocks = markdown::parse_with(&marked, &ctx);
+        // A picture still loading draws nothing, so it takes no space between its neighbours.
+        blocks.retain(|b| b.kind != markdown::Kind::Image || images::cache().get(&b.line.text).is_some());
+        let em = crate::display::chat_font();
+        blocks
             .iter()
+            .zip(markdown::gaps(&blocks))
             .enumerate()
-            .map(|(b, blk)| block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, cx))
+            .map(|(b, (blk, gap))| {
+                let drawn = block(ix, b, blk, &m.message_id, if system { t::MUTED } else { t::NEUTRAL_12 }, actions, cx);
+                if gap > 0.0 { div().mt(px(em * gap)).child(drawn).into_any_element() } else { drawn }
+            })
             .collect()
     };
     // A system line has its own row: no avatar, no name, no toolbar. Its
