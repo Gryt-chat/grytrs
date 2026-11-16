@@ -1,0 +1,164 @@
+//! `lib/serviceStatus.ts` and what `ServiceStatusBanner` says: whether to
+//! tell somebody Gryt is having a problem, and in what words.
+
+pub const STATUS_API_URL: &str = "https://status.gryt.chat/api/v1/config";
+pub const STATUS_PAGE: &str = "https://status.gryt.chat";
+pub const POLL_INTERVAL_MS: i64 = 60_000;
+/// One failure is a blip. Two in a row, a minute apart, is worth saying.
+pub const FAILURES_BEFORE_BANNER: u32 = 2;
+const MAX_MESSAGE: usize = 240;
+
+/// Gatus's severities. `Operational` is the all-clear and never raises one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Outage,
+    Warning,
+    Information,
+    Operational,
+    None,
+}
+
+impl Kind {
+    fn parse(s: Option<&str>) -> Kind {
+        match s {
+            Some("outage") => Kind::Outage,
+            Some("warning") => Kind::Warning,
+            Some("information") => Kind::Information,
+            Some("operational") => Kind::Operational,
+            _ => Kind::None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Announcement {
+    pub message: String,
+    pub kind: Kind,
+    pub timestamp: String,
+}
+
+/// The announcement worth showing: not archived, not the all-clear, newest
+/// first. Gatus renders markdown; this keeps it as text, cut at 240.
+pub fn pick_announcement(raw: &serde_json::Value) -> Option<Announcement> {
+    let list = raw.get("announcements")?.as_array()?;
+    list.iter()
+        .filter(|a| a.is_object() && a.get("archived").and_then(|v| v.as_bool()) != Some(true))
+        .filter_map(|a| {
+            let message: String = a.get("message")?.as_str()?.trim().chars().take(MAX_MESSAGE).collect();
+            (!message.is_empty()).then(|| Announcement {
+                message,
+                kind: Kind::parse(a.get("type").and_then(|v| v.as_str())),
+                timestamp: a.get("timestamp").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            })
+        })
+        .filter(|a| a.kind != Kind::Operational)
+        .reduce(|newest, a| if a.timestamp > newest.timestamp { a } else { newest })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    Reachable,
+    Unreachable,
+    Offline,
+}
+
+/// Down only when the issuer fails and another host answers.
+pub fn classify_reach(os_offline: bool, issuer_ok: bool, internet_ok: bool) -> Reach {
+    if os_offline {
+        Reach::Offline
+    } else if issuer_ok {
+        Reach::Reachable
+    } else if internet_ok {
+        Reach::Unreachable
+    } else {
+        Reach::Offline
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Banner {
+    Announced(Announcement),
+    Unreachable,
+    Offline,
+}
+
+/// An announcement wins even while everything's reachable.
+pub fn decide_banner(announcement: Option<Announcement>, failures: u32, launch_trouble: Option<Reach>) -> Option<Banner> {
+    if let Some(a) = announcement {
+        return Some(Banner::Announced(a));
+    }
+    match launch_trouble {
+        Some(Reach::Unreachable) => Some(Banner::Unreachable),
+        Some(Reach::Offline) => Some(Banner::Offline),
+        _ if failures >= FAILURES_BEFORE_BANNER => Some(Banner::Unreachable),
+        _ => None,
+    }
+}
+
+pub const GENERIC: &str = "Can't reach Gryt accounts right now. Servers you're already in still work. You can't sign in or out until accounts are back.";
+pub const OFFLINE: &str = "You're offline, so Gryt couldn't check your account. It'll check again once you're back online.";
+pub const STATUS_LINK: &str = "Status page";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glyph {
+    Warning,
+    WarningCircle,
+    Info,
+    CheckCircle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Danger,
+    Warning,
+    Accent,
+}
+
+/// What the strip says, its glyph and tone, and whether it links the status
+/// page. There's no page to open without a connection.
+pub fn content(banner: &Banner) -> (&str, Glyph, Tone, bool) {
+    match banner {
+        Banner::Announced(a) => {
+            let (glyph, tone) = match a.kind {
+                Kind::Outage => (Glyph::Warning, Tone::Danger),
+                Kind::Warning => (Glyph::WarningCircle, Tone::Warning),
+                Kind::Information => (Glyph::Info, Tone::Accent),
+                Kind::Operational => (Glyph::CheckCircle, Tone::Warning),
+                Kind::None => (Glyph::Info, Tone::Warning),
+            };
+            (&a.message, glyph, tone, true)
+        }
+        Banner::Unreachable => (GENERIC, Glyph::Warning, Tone::Warning, true),
+        Banner::Offline => (OFFLINE, Glyph::Info, Tone::Warning, false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_newest_live_announcement_wins() {
+        let raw = json!({ "announcements": [
+            { "message": "old", "type": "warning", "timestamp": "2026-01-01" },
+            { "message": "archived", "type": "outage", "timestamp": "2026-12-01", "archived": true },
+            { "message": "all clear", "type": "operational", "timestamp": "2026-11-30" },
+            { "message": "  new  ", "type": "mystery", "timestamp": "2026-11-01" },
+            { "message": "", "type": "outage", "timestamp": "2026-11-02" },
+        ]});
+        let a = pick_announcement(&raw).unwrap();
+        assert_eq!((a.message.as_str(), a.kind), ("new", Kind::None));
+        assert_eq!(pick_announcement(&json!({})), None);
+    }
+
+    #[test]
+    fn the_banner_follows_the_evidence() {
+        assert_eq!(decide_banner(None, 1, None), None);
+        assert_eq!(decide_banner(None, 2, None), Some(Banner::Unreachable));
+        assert_eq!(decide_banner(None, 0, Some(Reach::Offline)), Some(Banner::Offline));
+        assert_eq!(classify_reach(false, false, false), Reach::Offline);
+        assert_eq!(classify_reach(false, false, true), Reach::Unreachable);
+        assert!(!content(&Banner::Offline).3);
+    }
+}

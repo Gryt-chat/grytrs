@@ -1,0 +1,26 @@
+[package]
+name = "gryt-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# gpui_platform is what wires gpui to a real window: gpui_windows, gpui_linux,
+# gpui_macos and gpui_wgpu. Zed sets publish = false workspace-wide, so these
+# only exist in git. Pinned, because main takes commits daily.
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "b5cd310b3b54dfc659fcc06453e6358843dfe216" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "b5cd310b3b54dfc659fcc06453e6358843dfe216" }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
+base64 = "0.23.1"
+unicode-segmentation = "1.13.3"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+# Only for the debug socket, which answers in JSON so a test can assert on it.
+serde_json = "1"
+# GPUI's own image, with AVIF on: Mozilla's mp4parse for the container and VideoLAN's dav1d for the
+# picture. Every Gryt server re-encodes avatars to AVIF. dav1d comes from vcpkg on Windows.
+image = { version = "0.25.10", default-features = false, features = ["avif-native", "jpeg"] }
+# The doctor's upgrade check opens a WebSocket of its own rather than asking
+# the session, because what it is testing is whether the upgrade works at all.
+# Already in the tree under gryt-core.
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }

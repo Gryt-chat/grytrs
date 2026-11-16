@@ -1,0 +1,159 @@
+//! `ProfileSettings`: what it says, and the nickname rule.
+
+pub const TITLE: &str = "Profile";
+pub const ALL_SERVERS: &str = "All Servers";
+pub const APPLIES_TO_ALL: &str = "Changes apply to all servers";
+/// Past this many servers the tabs become a select.
+pub const SERVERS_BEFORE_DROPDOWN: usize = 5;
+pub const NICKNAME: &str = "Nickname";
+pub const NICKNAME_PLACEHOLDER: &str = "Enter a nickname";
+pub const NICKNAME_MAX: usize = 20;
+pub const MAIN_IDENTITY: &str = "This is your main identity. It follows the first server in your sidebar, and servers you join get it. Use Sync to apply it to servers you're already on.";
+pub const SYNC: &str = "Sync to all servers";
+pub const SYNCING: &str = "Syncing...";
+pub const REMOVE_AVATAR: &str = "Remove avatar";
+pub const ACTIVITY: &str = "What you are doing";
+pub const ACTIVITY_TEXT: &str = "Shown under your name on every server you are on. Leave it empty for nothing.";
+pub const ACTIVITY_PLACEHOLDER: &str = "What are you up to?";
+/// The server caps at 96 and cuts the rest, so the box stops there.
+pub const ACTIVITY_MAX: usize = 96;
+pub const COPY_ID: &str = "Copy User ID";
+/// `getDeviceId` when nothing can be stored, which is this port.
+pub const EPHEMERAL_DEVICE_ID: &str = "device:ephemeral";
+
+/// `avatarHint`.
+pub fn avatar_hint(uploading: bool, removing: bool) -> &'static str {
+    if uploading {
+        "Uploading..."
+    } else if removing {
+        "Removing..."
+    } else {
+        "Click to change avatar"
+    }
+}
+
+/// `getAvatarMaxBytes`: the smallest limit the servers state, under 5 MB.
+pub const DEFAULT_AVATAR_MAX: u64 = 5 * 1024 * 1024;
+
+pub fn avatar_max_bytes(limits: &[Option<f64>]) -> u64 {
+    limits
+        .iter()
+        .flatten()
+        .filter(|v| v.is_finite() && **v > 0.0)
+        .fold(DEFAULT_AVATAR_MAX as f64, |min, v| min.min(*v)) as u64
+}
+
+/// `mayUploadPicture`. The catalogue tells an old server from a withheld permission.
+pub fn may_upload_picture(catalogue: &[String], permissions: Option<&[String]>) -> bool {
+    if !catalogue.is_empty() && !catalogue.iter().any(|p| p == "upload_avatar_image") {
+        return true;
+    }
+    permissions.is_none_or(|list| list.iter().any(|p| p == "upload_avatar_image"))
+}
+
+/// `uploadError`: the server's message, then its error, then the body, then the status.
+pub fn upload_error(body: &[u8], status: u16) -> String {
+    let raw = String::from_utf8_lossy(body);
+    let data: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    ["message", "error"]
+        .iter()
+        .find_map(|k| data.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string))
+        .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
+}
+
+pub fn no_picture_allowed(hosts: usize) -> &'static str {
+    if hosts == 1 {
+        "This server does not let you upload a picture. Designing an owl still works."
+    } else {
+        "None of these servers let you upload a picture. Designing an owl still works."
+    }
+}
+
+pub const AVATAR_UPDATED: &str = "Avatar updated";
+pub const AVATAR_PROCESSING: &str = "Your avatar has been uploaded. It's being processed by the server \u{2014} once done, your avatar will be animated.";
+pub const AVATAR_REMOVED: &str = "Avatar removed";
+pub const REMOVE_FAILED: &str = "Your avatar couldn't be removed. Try again in a moment.";
+
+pub fn upload_failed(failed: usize, of: usize) -> String {
+    if of == 1 {
+        "Your avatar didn't upload. Try again in a moment.".into()
+    } else {
+        format!("Your avatar didn't upload to {failed} of your {of} servers. Try again in a moment.")
+    }
+}
+
+pub fn removed_with_failures(failed: usize, of: usize) -> String {
+    format!("Avatar removed, but {failed} of your {of} servers still show the old one.")
+}
+
+/// The line under Nickname on a server's own tab.
+pub fn seen_on(server: &str) -> String {
+    format!("This is how other people on {server} see you.")
+}
+
+/// `handleSave`: trimmed, cut to 20 UTF-16 units the way `substring` cuts,
+/// and only when it's something new.
+pub fn nickname_to_save(draft: &str, current: &str) -> Option<String> {
+    let mut units = 0;
+    let cut: String = draft
+        .trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= NICKNAME_MAX
+        })
+        .collect();
+    (!cut.is_empty() && cut != current).then_some(cut)
+}
+
+/// `ActivityField`'s save: trimmed, and only when it changed.
+pub fn activity_to_save(draft: &str, current: &str) -> Option<String> {
+    let trimmed = draft.trim();
+    (trimmed != current).then(|| trimmed.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_avatar_limit_is_the_smallest_a_server_states() {
+        assert_eq!(avatar_max_bytes(&[]), DEFAULT_AVATAR_MAX);
+        assert_eq!(avatar_max_bytes(&[None, Some(2_000_000.0), Some(9e9), Some(0.0), Some(f64::NAN)]), 2_000_000);
+    }
+
+    #[test]
+    fn a_picture_is_allowed_unless_the_permission_is_known_and_withheld() {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(may_upload_picture(&[], None));
+        assert!(may_upload_picture(&v(&["send_messages"]), Some(&[])));
+        assert!(!may_upload_picture(&v(&["upload_avatar_image"]), Some(&[])));
+        assert!(may_upload_picture(&v(&["upload_avatar_image"]), Some(&v(&["upload_avatar_image"]))));
+    }
+
+    #[test]
+    fn an_upload_error_takes_the_servers_words_first() {
+        assert_eq!(upload_error(br#"{"message":"Too big","error":"x"}"#, 413), "Too big");
+        assert_eq!(upload_error(br#"{"error":"bad_type"}"#, 400), "bad_type");
+        assert_eq!(upload_error(b"nope", 500), "nope");
+        assert_eq!(upload_error(b"", 502), "HTTP 502");
+    }
+
+    #[test]
+    fn nickname_rule() {
+        assert_eq!(nickname_to_save("  Sivert  ", "Sivert"), None);
+        assert_eq!(nickname_to_save("   ", "Sivert"), None);
+        assert_eq!(nickname_to_save("Kari", "Sivert"), Some("Kari".into()));
+        assert_eq!(nickname_to_save("abcdefghijklmnopqrstuvwxyz", "x"), Some("abcdefghijklmnopqrst".into()));
+        // An emoji is two UTF-16 units, so 10 of them fill the 20.
+        let owls = "\u{1f989}".repeat(11);
+        assert_eq!(nickname_to_save(&owls, "x").unwrap().chars().count(), 10);
+    }
+
+    #[test]
+    fn activity_rule() {
+        assert_eq!(activity_to_save(" coding ", "coding"), None);
+        assert_eq!(activity_to_save("", "coding"), Some(String::new()));
+        assert_eq!(avatar_hint(false, true), "Removing...");
+    }
+}

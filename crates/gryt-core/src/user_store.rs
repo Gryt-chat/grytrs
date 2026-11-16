@@ -1,0 +1,106 @@
+//! `userStorage.ts`'s per-user store and `useAudioSettings`' `loadAudioFromCache`: settings as
+//! one JSON object, read key by key with a fallback, and written back whole.
+
+use serde_json::{json, Map, Value};
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UserStore(pub Map<String, Value>);
+
+impl UserStore {
+    pub fn from_json(text: &str) -> Self {
+        match serde_json::from_str(text) {
+            Ok(Value::Object(m)) => Self(m),
+            _ => Self::default(),
+        }
+    }
+
+    pub fn to_json(&self) -> String {
+        Value::Object(self.0.clone()).to_string()
+    }
+
+    /// `getUserValue`: what's stored, whatever it is, and the fallback only when nothing is.
+    pub fn get(&self, key: &str, fallback: Value) -> Value {
+        self.0.get(key).cloned().unwrap_or(fallback)
+    }
+
+    pub fn set(&mut self, key: &str, value: Value) {
+        self.0.insert(key.to_string(), value);
+    }
+}
+
+/// `AUDIO_DEFAULTS`, a non-beta build's.
+pub fn audio_defaults() -> Map<String, Value> {
+    let v = json!({
+        "outputDeviceID": "", "micVolume": 50, "outputVolume": 100, "noiseGate": 1, "noiseGateRelease": 200,
+        "rnnoiseEnabled": true, "autoGainEnabled": false, "autoGainTargetDb": -20, "compressorEnabled": true,
+        "compressorAmount": 50, "voiceBitrateKbps": 192, "eSportsModeEnabled": false, "inputMode": "voice_activity",
+        "pushToTalkKey": "", "muteHotkey": "", "deafenHotkey": "", "disconnectHotkey": "",
+        "connectSoundEnabled": true, "disconnectSoundEnabled": true, "connectSoundVolume": 30, "disconnectSoundVolume": 30,
+        "customConnectSoundFile": null, "customDisconnectSoundFile": null, "messageSoundEnabled": true, "messageSoundVolume": 60,
+        "customMessageSoundFile": null, "ringtoneEnabled": true, "ringtoneVolume": 40, "customRingtoneFile": null,
+        "notificationBadgeEnabled": true, "desktopNotificationsEnabled": true,
+    });
+    match v {
+        Value::Object(m) => m,
+        _ => unreachable!(),
+    }
+}
+
+/// `loadAudioFromCache`. `micID` is dropped when it's empty, blank or the word "undefined".
+pub fn load_audio(store: &UserStore) -> Map<String, Value> {
+    let mut out = Map::new();
+    let mic = store.get("micID", Value::Null);
+    let mic = match mic.as_str() {
+        Some(s) if s != "undefined" && !s.trim().is_empty() => Value::from(s),
+        _ => Value::Null,
+    };
+    out.insert("micID".into(), mic);
+    for (key, fallback) in audio_defaults() {
+        out.insert(key.clone(), store.get(&key, fallback));
+    }
+    out
+}
+
+/// The engine's effect settings from what `load_audio` gave. A value of the wrong type is
+/// taken as the default here, where Gryt would carry it on.
+pub fn audio_effects(audio: &Map<String, Value>) -> crate::voice_effects::Audio {
+    let d = crate::voice_effects::DEFAULTS;
+    let num = |k: &str, or: f64| audio.get(k).and_then(Value::as_f64).unwrap_or(or);
+    let flag = |k: &str, or: bool| audio.get(k).and_then(Value::as_bool).unwrap_or(or);
+    crate::voice_effects::Audio {
+        volume: num("micVolume", d.volume),
+        noise_gate: num("noiseGate", d.noise_gate),
+        noise_gate_release_ms: num("noiseGateRelease", d.noise_gate_release_ms),
+        auto_gain: flag("autoGainEnabled", d.auto_gain),
+        auto_gain_target_db: num("autoGainTargetDb", d.auto_gain_target_db),
+        compressor: flag("compressorEnabled", d.compressor),
+        compressor_amount: num("compressorAmount", d.compressor_amount),
+    }
+}
+
+/// `setUserValue` for each of the engine's settings, under the keys Gryt saves them as.
+pub fn save_audio_effects(store: &mut UserStore, a: &crate::voice_effects::Audio) {
+    store.set("micVolume", json!(a.volume));
+    store.set("noiseGate", json!(a.noise_gate));
+    store.set("noiseGateRelease", json!(a.noise_gate_release_ms));
+    store.set("autoGainEnabled", json!(a.auto_gain));
+    store.set("autoGainTargetDb", json!(a.auto_gain_target_db));
+    store.set("compressorEnabled", json!(a.compressor));
+    store.set("compressorAmount", json!(a.compressor_amount));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_engines_settings_round_trip_through_the_store() {
+        let mut store = UserStore::default();
+        let a = crate::voice_effects::Audio { volume: 80.0, noise_gate: 12.0, noise_gate_release_ms: 500.0, auto_gain: true, auto_gain_target_db: -12.0, compressor: false, compressor_amount: 20.0 };
+        save_audio_effects(&mut store, &a);
+        let back = UserStore::from_json(&store.to_json());
+        assert_eq!(audio_effects(&load_audio(&back)), a);
+        assert_eq!(audio_effects(&load_audio(&UserStore::default())), crate::voice_effects::DEFAULTS);
+        assert_eq!(UserStore::from_json("not json"), UserStore::default());
+    }
+}
