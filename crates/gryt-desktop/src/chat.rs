@@ -293,6 +293,24 @@ fn pill_band(row_top: f32, line_height: f32, font: f32) -> (f32, f32) {
     (row_top + (line_height - height) / 2.0 + font * t::TEXT_LIFT_EM, height)
 }
 
+/// The line's highlights, with bold and italic as weight and slant when a theme's own face
+/// is in use. A heading or header cell is bold throughout.
+fn weighted(line: &markdown::Line, heavy: bool) -> Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> {
+    if !t::body_themed() || (line.weights.is_empty() && !heavy) {
+        return line.highlights.clone();
+    }
+    let style = |bold: bool, italic: bool| gpui::HighlightStyle {
+        font_weight: bold.then_some(gpui::FontWeight::BOLD),
+        font_style: italic.then_some(gpui::FontStyle::Italic),
+        ..Default::default()
+    };
+    let mut marks: Vec<_> = line.weights.iter().map(|(r, b, i)| (r.clone(), style(*b || heavy, *i))).collect();
+    if heavy {
+        marks = gpui::combine_highlights([(0..line.text.len(), style(true, false))], marks).collect();
+    }
+    gpui::combine_highlights(line.highlights.clone(), marks).collect()
+}
+
 /// One line of Markdown as text, with its links clickable. `heavy` is the face a
 /// heading or a header cell puts on its plain runs, and on its italic ones in bold.
 fn line_element(
@@ -308,7 +326,7 @@ fn line_element(
         _ => f,
     };
     let text = StyledText::new(line.text.clone())
-        .with_highlights(line.highlights.clone())
+        .with_highlights(weighted(line, heavy.is_some()))
         .with_font_family_overrides(
             line.faces
                 .iter()

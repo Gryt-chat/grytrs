@@ -42,6 +42,8 @@ pub struct Line {
     /// weight and a `font_weight` on its own picks nothing. Sorted and
     /// non-overlapping, which is what `with_font_family_overrides` wants.
     pub faces: Vec<(Range<usize>, &'static str)>,
+    /// The bold and italic runs, for a theme's own face, which has one family for every weight.
+    pub weights: Vec<(Range<usize>, bool, bool)>,
     /// Each mention pill's tint. A highlight's background can't be rounded,
     /// so `chat::Pills` paints these behind the text instead.
     pub pills: Vec<(Range<usize>, gpui::Hsla)>,
@@ -276,6 +278,7 @@ struct Out {
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<(Range<usize>, String)>,
     faces: Vec<(Range<usize>, &'static str)>,
+    weights: Vec<(Range<usize>, bool, bool)>,
     pills: Vec<(Range<usize>, gpui::Hsla)>,
     /// Pictures on the message's own server, drawn under the line.
     images: Vec<String>,
@@ -308,6 +311,9 @@ impl Out {
             t::face(marks.bold, marks.italic)
         };
         self.faces.push((range.clone(), face));
+        if !(marks.code || marks.name_tag) && (marks.bold || marks.italic) {
+            self.weights.push((range.clone(), marks.bold, marks.italic));
+        }
         if let Some(href) = href {
             self.links.push((range, href.to_string()));
         }
@@ -495,9 +501,9 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
     // number when the first one is revealed.
     let mut blurs = 0usize;
     let mut styled = |body: &str, blurs: &mut usize| {
-        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), pills: Vec::new(), images: Vec::new() };
+        let mut o = Out { text: String::new(), highlights: Vec::new(), links: Vec::new(), faces: Vec::new(), weights: Vec::new(), pills: Vec::new(), images: Vec::new() };
         inline(body, Marks::default(), &mut o, ctx, blurs);
-        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, pills: o.pills }, o.images)
+        (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills }, o.images)
     };
     let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new() };
     use gryt_core::md_blocks::{LineKind, Piece};
