@@ -29,6 +29,7 @@ const WANTED = [
   "Heart:fill",
   "Phone:fill",
   "ArrowRight:bold",
+  "Shuffle:bold",
   "PhoneCall:fill",
   "PhoneX:fill",
   "CornersIn:fill",
