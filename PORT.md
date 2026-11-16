@@ -2518,7 +2518,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the history line, on MLS. Persist server access tokens is left out,
       since the port keeps tokens in memory and signs in again each launch.
       The passkeys need an account. Checked: with the key stored, a
-      relaunch showed the switch off. Not done: the other pages. The update check's logic is in Core now.
+      relaunch showed the switch off. Addons has its page too. It reads
+      `%APPDATA%/gryt-rs/addons`, one folder per addon with a
+      `manifest.json`. It keeps the ones `is_valid_manifest` passes, as
+      Electron's `addonManager` does. Each card has its banner or the
+      placeholder colour, the Plugin or Theme chip, the version, Reload on
+      disable, and the switch. A plugin that asks for capabilities gets the
+      risk badge and a switch each. Both are stored under Gryt's
+      `addons.enabled.` and `addons.capabilities.` keys. Open Addons Folder
+      opens it. Nothing runs, since a plugin needs a JavaScript engine and
+      a theme a stylesheet. The update check is left out too. Checked with
+      two test addons: both listed, and a stored enable and grant showed
+      on. Not done: the Updates page. The update check's logic is in Core now.
       `semver.rs` is our own, and does only the five things Gryt's updater
       asks of npm's `semver`: `valid`, `prerelease`, `compare`, `gt` and
       `rcompare`. `update_feed.rs` is `updateFeedPin.ts`: which release a

@@ -19,6 +19,7 @@ mod appearance;
 mod theme_library;
 mod theme_import;
 mod theme_editor;
+mod addons_page;
 mod call_devices;
 mod card_page;
 mod tile_picker;
