@@ -585,10 +585,16 @@ here, ahead of everything else, against the TSX.
       choice, a line under them says "Settings limits this to mentions" or
       "Everything is muted in settings". `rowmenu <id> notify` opens it from the debug
       socket. Checked with Random set to Nothing.
-      The one gap left is Move up, Move down and Delete, which need a
-      reorder and a delete emit this client doesn't send.
-      `sidebar::move_among_drawn` and `reorder_payload` already do the
-      arithmetic for the first two.
+      Move up, Move down and Delete are in now. A move swaps the row with its
+      neighbour in the server's order. While muted rows are hidden, it steps
+      past them instead and puts the hidden ones back where they were, as
+      `moveItem` does. Core's `restore_hidden_rows` is Gryt's
+      `restoreHiddenRows`. Over 120 seeded sidebars, 1492 moves give the same
+      `server:sidebar:reorder` payload as Gryt's own path. Delete asks first,
+      in Gryt's words, then sends `server:sidebar:item:delete`, and
+      `server:channels:delete` for a channel. Checked on server A: Random
+      went down one and back up, and a channel made for the test was
+      deleted.
       `hideConversation` is here whole — the store, the clamp, the split, the
       confirm wording and the Undo toast — and has no caller yet, because
       hiding is a Messages-list action and `DmSpaceList` is further down. The
@@ -2466,8 +2472,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sends `server:deafen` and `server:ban` now. Ban has no Revoke the
       invite they joined with, since the port doesn't ask
       `server:member:invite`. And the menu has no Roles submenu. Channel
-      delete and the folder move wait on the sidebar menu's Delete and on
-      dragging in the sidebar. Checked on server A: Echo's menu showed all
+      delete is in, from the sidebar menu. The folder move waits on dragging
+      in the sidebar, which the port doesn't have yet. Checked on server A: Echo's menu showed all
       four items, and a kick with a reason reached the server, which kicked
       Echo. The Roles tab's menu is built but not seen, since the port's
       member there doesn't hold manage_roles.

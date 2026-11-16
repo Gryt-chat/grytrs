@@ -13,6 +13,8 @@ use crate::{icons, theme as t, ui, Client, Shared};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pending {
     Disconnect { id: String, name: String },
+    /// A sidebar item, and the channel and its name when it's a channel.
+    DeleteItem { item_id: String, channel: Option<(String, String)> },
     /// `roles` is the Roles tab's copy of the dialog, which words it differently.
     Kick { id: String, name: String, roles: bool },
     Ban { id: String, name: String, duration: usize, delete_content: bool, choosing: bool, roles: bool },
@@ -126,6 +128,12 @@ pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option
         cx.notify();
     }));
     let c = match &pending {
+        Pending::DeleteItem { channel, .. } => {
+            let mut c = Confirm::new("server-confirm", sc::delete_title(channel.is_some()), sc::DELETE, on_confirm, on_cancel);
+            let text = channel.as_ref().map_or_else(|| sc::DELETE_ITEM_TEXT.to_string(), |(_, name)| sc::delete_channel_text(name));
+            c.description = Some(div().child(text).into_any_element());
+            c
+        }
         Pending::Disconnect { name, .. } => {
             let mut c = Confirm::new("server-confirm", sc::disconnect_title(name), sc::DISCONNECT, on_confirm, on_cancel);
             c.description = Some(div().child(sc::disconnect_text(name)).into_any_element());

@@ -584,6 +584,13 @@ pub enum Command {
     DisconnectFromVoice { target_server_user_id: String },
     /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
+    /// `server:sidebar:reorder`: bare ids, or `{itemId, parentItemId}` entries where a move had
+    /// to step over hidden rows.
+    SidebarReorder(Vec<Value>),
+    /// `confirmDelete`'s first emit, for any sidebar item.
+    SidebarItemDelete { item_id: String },
+    /// Its second, for a channel.
+    ChannelDelete { channel_id: String },
     /// `handleServerDeafenUser`.
     ServerDeafen { target_server_user_id: String, deafened: bool },
     /// `handleBanUser`. `None` minutes is permanent, sent as null.
@@ -984,6 +991,9 @@ impl Session {
                 }
                 self.emit("server:kick", payload)
             }
+            Command::SidebarReorder(order) => self.emit("server:sidebar:reorder", json!({ "order": order })),
+            Command::SidebarItemDelete { item_id } => self.emit("server:sidebar:item:delete", json!({ "itemId": item_id })),
+            Command::ChannelDelete { channel_id } => self.emit("server:channels:delete", json!({ "channelId": channel_id })),
             Command::ServerDeafen { target_server_user_id, deafened } => {
                 self.emit("server:deafen", json!({ "targetServerUserId": target_server_user_id, "deafened": deafened }))
             }
