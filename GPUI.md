@@ -160,3 +160,17 @@ A timer that calls `cx.notify()` caps every animation at the timer's rate. A
 from the display instead. Call it only while something moves, and the window
 draws nothing at all when it's still. `animate <ms>` on the debug socket and
 the snapshot's `frames` counter measure it: about 240 a second here, and 0 idle.
+
+## Lengths snap to device pixels before layout, and halves round down
+
+GPUI rounds every length you write to whole device pixels before Taffy runs,
+with a midpoint going toward zero. At 125% a 2px gap is 2.5 device pixels and
+comes out as 2, so 1.6 logical. Chromium lays out in fractions and only snaps
+what it paints. So any length of 2, 6, 10 or 14px drifts by 0.4 at 125%.
+
+Two places this shows against Gryt. The composer's 10px padding gives a box
+0.8px shorter than Gryt's. A message row loses 0.4px to the box's -2px margin
+underneath it. Gryt's row is 58.8px, which is 73.5 device pixels, so no whole
+number of device pixels matches it, and the difference adds up going up the
+list. Borders are the exception: Chromium snaps a 1px border to one device
+pixel too, so those agree.
