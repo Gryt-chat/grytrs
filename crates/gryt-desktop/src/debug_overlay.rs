@@ -10,18 +10,37 @@ use crate::{icons, theme as t, Client, Shared};
 
 pub static SHOW_ADVANCED: AtomicBool = AtomicBool::new(false);
 pub static SHOW_MIC: AtomicBool = AtomicBool::new(false);
+pub static SHOW_PEER_LATENCY: AtomicBool = AtomicBool::new(true);
 
 /// `AdvancedSettings`. The latency panel, the experimental voice switch and the
 /// peer latency and video overlay toggles aren't here; see PORT.md.
-pub fn advanced_page(cx: &mut Context<Client>) -> AnyElement {
+/// `AdvancedSettings`. The port only has Gryt's own voice connection, so the switch for it isn't
+/// drawn and the voice quality slider always is.
+pub fn advanced_page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let shown = SHOW_ADVANCED.load(Ordering::Relaxed);
     let mut page = crate::user_settings::container()
         .child(crate::user_settings::plain_heading(dbg::ADVANCED_TITLE))
         .child(crate::user_settings::toggle("show-advanced", dbg::SHOW_ADVANCED, dbg::SHOW_ADVANCED_TEXT, shown, |_, on| crate::prefs::set(&SHOW_ADVANCED, on), cx));
     if shown {
+        let kbps = (c.bitrate / 1000).max(0) as u32;
+        let (min, max, step) = dbg::VOICE_QUALITY_RANGE;
         page = page
             .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+            .child(crate::user_settings::group(dbg::voice_quality_title(kbps), dbg::VOICE_QUALITY_TEXT).child(crate::display::slider(
+                "voice-quality",
+                kbps,
+                min,
+                max,
+                step,
+                |c, v| {
+                    c.set_bitrate(v as i32 * 1000);
+                    crate::user_store_file::set("voiceBitrateKbps", serde_json::json!(v));
+                },
+                cx,
+            )))
+            .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
             .child(div().text_color(rgb(t::MUTED)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(dbg::DIAGNOSTICS))
+            .child(crate::user_settings::toggle("show-peer-latency", dbg::SHOW_PEER_LATENCY, dbg::SHOW_PEER_LATENCY_TEXT, SHOW_PEER_LATENCY.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_PEER_LATENCY, on), cx))
             .child(crate::user_settings::toggle("show-mic-overlay", dbg::SHOW_MIC_OVERLAY, dbg::SHOW_MIC_OVERLAY_TEXT, SHOW_MIC.load(Ordering::Relaxed), |_, on| crate::prefs::set(&SHOW_MIC, on), cx));
     }
     page.into_any_element()
