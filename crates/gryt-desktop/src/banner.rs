@@ -48,6 +48,13 @@ fn fetch(url: &str, token: &str) -> Result<image::RgbaImage, String> {
     image::load_from_memory(&r.body).map(|p| p.into_rgba8()).map_err(|e| e.to_string())
 }
 
+pub fn held(key: &str) -> Option<Arc<image::RgbaImage>> {
+    match HELD.lock().expect("banners").as_ref()?.get(key)? {
+        Held::Got(p) => Some(p.clone()),
+        _ => None,
+    }
+}
+
 /// A picture that hasn't gone up yet, held under `key` so the preview can draw it.
 pub fn put(key: &str, picture: image::RgbaImage) {
     let mut held = HELD.lock().expect("banners");
