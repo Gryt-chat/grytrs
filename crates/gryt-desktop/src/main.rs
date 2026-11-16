@@ -1240,6 +1240,7 @@ struct Client {
     fullscreen_focus: gpui::FocusHandle,
     pub card_menu_focus: gpui::FocusHandle,
     composer: gpui::Entity<composer::Composer>,
+    thread_composer: gpui::Entity<composer::Composer>,
     /// The emoji picker's own search box. One field for whichever message's
     /// picker is open, the way the web client has one picker component.
     emoji_search: gpui::Entity<composer::Composer>,
@@ -2942,6 +2943,13 @@ impl Client {
                         "expand" => self.toggle_thread_expanded(),
                         "close" => self.close_thread(),
                         "retry" => self.reload_thread(),
+                        // type <text>: into the thread's own box, focused, so `press enter` sends it
+                        "type" => {
+                            let field = self.thread_composer.clone();
+                            field.update(cx, |f, cx| f.append(rest, window, cx));
+                            window.focus(&field.read(cx).focus_handle.clone(), cx);
+                        }
+                        "send" => self.thread_composer.update(cx, |f, cx| f.submit_now(window, cx)),
                         "new" => self.open_new_topic(window, cx),
                         "title" => {
                             let field = self.topic_title.clone();
@@ -10431,12 +10439,16 @@ impl Render for Client {
                         .flex_1()
                         .min_w(px(0.0))
                         .child(chat)
+                        .children({
+                            chat::set_thread_placeholder(&view, &self.thread_composer, cx);
+                            None::<gpui::AnyElement>
+                        })
                         .children(thread_panel::panel(
                             &view,
                             true,
                             &self.thread_scroll,
                             &self.actions,
-                            &self.composer,
+                            &self.thread_composer,
                             cx,
                         ))
                         .into_any_element(),
@@ -12071,6 +12083,7 @@ fn main() {
             },
             |window, cx| {
                 let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
+                let thread_composer = cx.new(|cx| composer::Composer::thread(cx, target.clone()));
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
@@ -12257,6 +12270,7 @@ fn main() {
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
                     composer,
+                    thread_composer,
                     emoji_search,
                     emoji_name,
                     emoji_names,
