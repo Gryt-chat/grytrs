@@ -1,0 +1,241 @@
+//! `AddonsSettings`: the addons in `%APPDATA%/gryt-rs/addons`, each a folder with a
+//! `manifest.json`, as Electron's `addonManager` reads them. The switches are stored under
+//! Gryt's keys. Nothing here runs an addon: that needs a JavaScript engine and a stylesheet.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gryt_core::addons as ad;
+use serde_json::Value;
+
+use crate::theme::{self as t, rgb};
+use crate::{icons, ui, Client};
+
+pub const TITLE: &str = "Addons";
+pub const OPEN_FOLDER: &str = "Open Addons Folder";
+pub const EMPTY: &str = "No addons yet";
+pub const EMPTY_TEXT: &str = "Addons are folders in your addons directory, each with a manifest.json.";
+pub const HOW: &str = "How addons work";
+pub const HOW_URL: &str = "https://gryt.chat/developers/addons";
+pub const ASKS: &str = "This addon asks to";
+pub const ASKS_NOTE: &str = "An addon runs as part of Gryt and could ignore this. Only turn on what you would trust whoever wrote it with.";
+const ENABLED_PREFIX: &str = "addons.enabled.";
+
+#[derive(Clone)]
+struct Addon {
+    dir: PathBuf,
+    manifest: Value,
+}
+
+impl Addon {
+    fn text(&self, key: &str) -> Option<&str> {
+        self.manifest.get(key).and_then(Value::as_str)
+    }
+}
+
+fn folder() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    Some(PathBuf::from(base).join("gryt-rs").join("addons"))
+}
+
+/// `listAddons`: every folder whose manifest passes, sorted by id.
+fn list() -> Vec<Addon> {
+    let Some(dir) = folder() else { return Vec::new() };
+    let mut out: Vec<Addon> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let dir = entry.path();
+            let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+            let manifest: Value = serde_json::from_str(&text).ok()?;
+            ad::is_valid_manifest(&manifest).then_some(Addon { dir, manifest })
+        })
+        .collect();
+    out.sort_by(|a, b| a.text("id").cmp(&b.text("id")));
+    out
+}
+
+fn enabled(id: &str) -> bool {
+    crate::local_store::get_item(&format!("{ENABLED_PREFIX}{id}")).as_deref() == Some("true")
+}
+
+/// The banner, read once, from inside the addon's own folder only.
+fn banner(addon: &Addon) -> Option<Arc<gpui::RenderImage>> {
+    static HELD: Mutex<Option<std::collections::HashMap<PathBuf, Option<Arc<gpui::RenderImage>>>>> = Mutex::new(None);
+    let root = addon.dir.canonicalize().ok()?;
+    let path = root.join(addon.text("banner")?).canonicalize().ok().filter(|p| p.starts_with(&root))?;
+    let mut held = HELD.lock().expect("addon banners");
+    let held = held.get_or_insert_with(Default::default);
+    held.entry(path.clone())
+        .or_insert_with(|| {
+            let mut picture = image::open(&path).ok()?.into_rgba8();
+            for p in picture.chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+            Some(Arc::new(gpui::RenderImage::new(vec![image::Frame::new(picture)])))
+        })
+        .clone()
+}
+
+fn chip(label: String, border: u32, bg: u32, ink: u32) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .px_3()
+        .py_1()
+        .rounded(px(t::RADIUS_CONTROL))
+        .border_1()
+        .border_color(rgb(border))
+        .bg(rgb(bg))
+        .text_color(rgb(ink))
+        .text_size(px(t::TEXT_XS))
+        .font_family(t::FONT_BODY_MEDIUM)
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .child(label)
+        .into_any_element()
+}
+
+/// `AddonCapabilities`: the risk, and a switch per thing it asks for.
+fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let declared = ad::declared_capabilities(addon.manifest.get("capabilities").unwrap_or(&Value::Null));
+    if declared.is_empty() {
+        return None;
+    }
+    let granted = ad::granted_capabilities(crate::local_store::get_item(&ad::grant_key(id)).as_deref());
+    let risk = ad::addon_risk(&declared).map(|r| {
+        let (bg, ink) = match r {
+            ad::Risk::Low => (t::SUCCESS_3, t::SUCCESS_11),
+            ad::Risk::Medium => (t::WARNING_3, t::WARNING_11),
+            ad::Risk::High => (t::DANGER_3, t::DANGER_11),
+        };
+        div()
+            .flex()
+            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
+    });
+    let rows = declared.iter().map(|&c| {
+        let on = granted.contains(&c);
+        let (id, granted) = (id.to_string(), granted.clone());
+        div()
+            .id(gpui::SharedString::from(format!("addon-cap-{id}-{c}")))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .text_size(px(t::TEXT_SM))
+            .cursor_pointer()
+            .child(div().flex_1().min_w(px(0.0)).child(format!("{} ", ad::capability_label(c))).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("({:?})", ad::capability_risk(c)).to_lowercase())))
+            .child(ui::switch(gpui::SharedString::from(format!("addon-cap-switch-{id}-{c}")), on).flex_none())
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                let next: Vec<&str> = if on { granted.iter().copied().filter(|g| *g != c).collect() } else { granted.iter().copied().chain([c]).collect() };
+                crate::local_store::set_item(&ad::grant_key(&id), ad::grant_value(&next));
+                cx.notify();
+            }))
+    });
+    Some(
+        div()
+            .mt_1()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(risk)
+            .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
+            .children(rows)
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ASKS_NOTE))
+            .into_any_element(),
+    )
+}
+
+/// `AddonCard`.
+fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
+    let id = addon.text("id").unwrap_or_default().to_string();
+    let theme = addon.text("type") == Some("theme");
+    let on = enabled(&id);
+    let top = match banner(addon) {
+        Some(b) => div().w_full().h(px(120.0)).overflow_hidden().child(gpui::img(gpui::ImageSource::Render(b)).size_full().object_fit(gpui::ObjectFit::Cover)).into_any_element(),
+        None => div().w_full().h(px(120.0)).bg(rgb(if theme { t::ACCENT_9 } else { t::SECONDARY_9 })).into_any_element(),
+    };
+    let key = id.clone();
+    div()
+        .flex_grow(1.0)
+        .flex_basis(px(240.0))
+        .min_w(px(240.0))
+        .overflow_hidden()
+        .rounded(px(t::RADIUS_MD))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .bg(rgb(t::NEUTRAL_2))
+        .child(top)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_3()
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_start()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .min_w(px(0.0))
+                                .flex_1()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(chip(if theme { "Theme" } else { "Plugin" }.into(), t::BORDER, t::SURFACE_RAISED, t::TEXT))
+                                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("v{}", addon.text("version").unwrap_or_default())))
+                                        .children((!theme && addon.manifest.get("requiresReloadOnDisable").and_then(Value::as_bool) == Some(true)).then(|| chip("Reload on disable".into(), t::WARNING_6, t::WARNING_3, t::WARNING_11))),
+                                )
+                                .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
+                        )
+                        .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                            crate::local_store::set_item(&format!("{ENABLED_PREFIX}{key}"), (!on).to_string());
+                            cx.notify();
+                        }))),
+                )
+                .children(addon.text("description").map(|d| div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).line_clamp(2).child(d.to_string())))
+                .children(addon.text("author").map(|a| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("by {a}"))))
+                .children(capabilities(addon, &id, cx)),
+        )
+        .into_any_element()
+}
+
+pub fn page(cx: &mut Context<Client>) -> AnyElement {
+    let addons = list();
+    let body = if addons.is_empty() {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .py(px(48.0))
+            .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(EMPTY))
+            .child(div().max_w(px(380.0)).text_center().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(EMPTY_TEXT))
+            .child(div().id("addons-how").text_color(rgb(t::ACCENT_LIGHT)).underline().cursor_pointer().child(HOW).on_mouse_down(MouseButton::Left, |_, _, cx| cx.open_url(HOW_URL)))
+            .into_any_element()
+    } else {
+        div().flex().flex_wrap().gap(px(12.0)).children(addons.iter().map(|a| card(a, cx))).into_any_element()
+    };
+    crate::user_settings::container()
+        .child(
+            div().flex().justify_between().items_center().child(crate::user_settings::heading(TITLE)).child(
+                ui::button("addons-folder", ui::Tone::Neutral, ui::Size::Small).child(icons::icon(icons::FOLDER_FILL, 16.0, t::TEXT)).child(OPEN_FOLDER).on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    if let Some(dir) = folder() {
+                        let _ = std::fs::create_dir_all(&dir);
+                        cx.open_url(&format!("file:///{}", dir.display().to_string().replace('\\', "/")));
+                    }
+                }),
+            ),
+        )
+        .child(body)
+        .into_any_element()
+}
