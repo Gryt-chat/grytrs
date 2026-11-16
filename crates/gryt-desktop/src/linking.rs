@@ -104,7 +104,7 @@ fn emoji_row(emoji: &Emoji) -> gpui::Div {
             .items_center()
             .gap_1()
             .py_3()
-            .rounded(px(t::RADIUS_MD))
+            .rounded(px(t::radius_md()))
             .bg(rgb(t::SURFACE_RAISED))
             .child(div().text_size(px(36.0)).line_height(px(36.0)).child(glyph.clone()))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(name.clone()))
@@ -135,7 +135,7 @@ fn error_alert(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .px_4()
         .py_3()
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .border_1()
         .border_color(rgb(t::DANGER_6))
         .bg(rgb(t::DANGER_3))
@@ -161,7 +161,7 @@ fn qr_code(text: &str) -> AnyElement {
             image
         }
     };
-    gpui::img(image).size(px(208.0)).rounded(px(t::RADIUS_MD)).into_any_element()
+    gpui::img(image).size(px(208.0)).rounded(px(t::radius_md())).into_any_element()
 }
 
 fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {

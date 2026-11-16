@@ -341,7 +341,7 @@ fn graph(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, h
         .relative()
         .w_full()
         .h(px(GRAPH_H))
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE_RAISED))
@@ -449,12 +449,12 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
             div()
                 .mt_1()
                 .overflow_hidden()
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
                 .bg(rgb(t::SURFACE_RAISED))
                 .p_2()
-                .child(div().relative().h(px(16.0)).child(div().absolute().left(px((at * 128.0) as f32)).top_0().size(px(16.0)).rounded(px(t::RADIUS_SM)).bg(rgb(t::ACCENT)))),
+                .child(div().relative().h(px(16.0)).child(div().absolute().left(px((at * 128.0) as f32)).top_0().size(px(16.0)).rounded(px(t::radius_sm())).bg(rgb(t::ACCENT)))),
         )
         .into_any_element();
     vec![speed, curve, shown, preview]
@@ -539,7 +539,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                 .items_center()
                 .gap_2()
                 .when(disabled, |d| d.opacity(0.6))
-                .child(div().flex_none().size(px(32.0)).rounded(px(t::RADIUS_SM)).border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(value).unwrap_or_else(|| rgb(t::SURFACE))))
+                .child(div().flex_none().size(px(32.0)).rounded(px(t::radius_sm())).border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(value).unwrap_or_else(|| rgb(t::SURFACE))))
                 .child(div().flex_1().min_w(px(0.0)).font_family(t::FONT_MONO).children(field)),
         )
         .into_any_element()
@@ -555,7 +555,7 @@ fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
                 .flex()
                 .gap(px(1.0))
                 .overflow_hidden()
-                .rounded(px(t::RADIUS_SM))
+                .rounded(px(t::radius_sm()))
                 .border_1()
                 .border_color(rgb(t::BORDER))
                 .children(steps.iter().map(|s| div().h(px(24.0)).flex_1().min_w(px(0.0)).bg(crate::member_card::css_colour(s).unwrap_or_else(|| rgb(t::SURFACE))))),
@@ -713,7 +713,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).font_family(t::FONT_MONO).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
+                    .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).font_family(t::FONT_MONO).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
                     .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         load(this, cx);
                         cx.refresh_windows();
@@ -849,7 +849,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .flex()
         .flex_col()
         .overflow_hidden()
-        .rounded(px(t::RADIUS_LG))
+        .rounded(px(t::radius_lg()))
         .border_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))

@@ -183,7 +183,7 @@ pub fn panel(
                     .h_full()
                     .w_full()
                     .p_3()
-                    .when(!fullscreen, |d| d.rounded(px(t::RADIUS_LG)).bg(rgb(t::NEUTRAL_3)))
+                    .when(!fullscreen, |d| d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)))
                     .when(fullscreen, |d| d.bg(rgb(t::NEUTRAL_1)))
                     .map(|d| {
                         if fullscreen {

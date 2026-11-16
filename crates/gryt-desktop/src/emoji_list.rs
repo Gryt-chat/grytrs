@@ -75,7 +75,7 @@ fn row(
         .gap_3()
         .py_1()
         .px_2()
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .child(
             div()
                 .flex()
@@ -277,7 +277,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .w(px(512.0))
         .max_w_full()
         .p(px(20.0))
-        .rounded(px(t::RADIUS_SURFACE))
+        .rounded(px(t::radius_surface()))
         .bg(rgb(t::SURFACE))
         .border_1()
         .border_color(rgb(t::BORDER))

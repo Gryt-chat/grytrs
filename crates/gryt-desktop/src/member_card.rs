@@ -159,7 +159,7 @@ fn pattern_layer(url: &str, w: f32, h: f32, scale: f32, fade: Option<&str>, all_
             image
         }
     };
-    let r = px(t::RADIUS_SURFACE - 1.0);
+    let r = px(t::radius_surface() - 1.0);
     let img = gpui::img(image).absolute().inset_0().size_full();
     Some(if all_corners { img.rounded(r) } else { img.rounded_t(r) }.into_any_element())
 }
@@ -244,7 +244,7 @@ fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool,
         .items_center()
         .justify_center()
         .size(px(34.0))
-        .rounded(px(t::RADIUS_SM))
+        .rounded(px(t::radius_sm()))
         .border_1()
         .cursor_pointer()
         .when(plain, |d| d.bg(raised).border_color(border))
@@ -390,7 +390,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         (rgb(t::SURFACE_RAISED), rgb(t::BORDER), rgb(t::SURFACE_HOVER))
     };
     let surface = if whole { colour_of("--fc-mid", t::SURFACE) } else { rgb(t::SURFACE) };
-    let r = px(t::RADIUS_SURFACE - 1.0);
+    let r = px(t::radius_surface() - 1.0);
     let card_fill = if whole { var("--fc-bg").and_then(|c| fill_layer(c, gpui::Corners::all(r))) } else { None };
     let banner_picture = row.banner.as_ref().filter(|(_, video)| !video).and_then(|(id, _)| {
         crate::banner::picture(id, || view.file_url(id, false).map(|u| (u, view.token.clone()))).map(|p| (id.clone(), p))
@@ -415,7 +415,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 .id("card-avatar")
                 .size(px(64.0))
                 .p(px(3.0))
-                .rounded(px(t::RADIUS_FULL))
+                .rounded(px(t::radius_full()))
                 .when(avatar_file.is_some() && !preview, |d| d.cursor_pointer())
                 .when(!preview, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     if let Some(file) = avatar_file.clone() {
@@ -424,13 +424,13 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                     }
                 })))
                 .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
-                    Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).border_2().border_color(surface).into_any_element(),
+                    Some(image) => gpui::img(image).size_full().rounded(px(t::radius_full())).border_2().border_color(surface).into_any_element(),
                     None => div()
                         .flex()
                         .size_full()
                         .items_center()
                         .justify_center()
-                        .rounded(px(t::RADIUS_FULL))
+                        .rounded(px(t::radius_full()))
                         .bg(raised)
                         .border_2()
                         .border_color(surface)
@@ -440,7 +440,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 }),
         )
         .children(dot.map(|c| {
-            div().absolute().right(px(2.0)).bottom(px(2.0)).size(px(16.0)).rounded(px(t::RADIUS_FULL)).bg(rgb(c)).border(px(3.0)).border_color(surface)
+            div().absolute().right(px(2.0)).bottom(px(2.0)).size(px(16.0)).rounded(px(t::radius_full())).bg(rgb(c)).border(px(3.0)).border_color(surface)
         }));
 
     let over = div()
@@ -487,13 +487,13 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let pattern = if cover_card || banner_picture.is_some() && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
     let picture_layer = banner_picture.map(|(id, p)| {
         let drawn = crate::banner::drawn(&id, &p, (318.0 * scale).round() as u32, (banner_h * scale).round() as u32, fade);
-        gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full().rounded_t(px(t::RADIUS_SURFACE - 1.0))
+        gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full().rounded_t(px(t::radius_surface() - 1.0))
     });
     let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
     let banner = div()
         .relative()
         .h(px(banner_h))
-        .rounded_t(px(t::RADIUS_SURFACE - 1.0))
+        .rounded_t(px(t::radius_surface() - 1.0))
         .overflow_hidden()
         .children(banner_fill)
         .children(picture_layer)
@@ -510,7 +510,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .child(
                 // `.gmc-code`: grouped in fours with .35em between, so it can be read aloud.
                 div()
-                    .rounded(px(t::RADIUS_SM))
+                    .rounded(px(t::radius_sm()))
                     .border_1()
                     .border_color(border)
                     .bg(raised)
@@ -671,7 +671,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 div()
                     .px(px(9.0))
                     .py(px(3.0))
-                    .rounded(px(t::RADIUS_FULL))
+                    .rounded(px(t::radius_full()))
                     .border_1()
                     .text_size(px(12.0))
                     .line_height(px(16.8))
@@ -696,7 +696,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             // `.gmc.menu-open { overflow: visible }`, so the menu can hang out of the card.
             .when(!view.card_menu, |d| d.overflow_hidden())
             .relative()
-            .rounded(px(t::RADIUS_SURFACE))
+            .rounded(px(t::radius_surface()))
             .when(!whole, |d| d.bg(rgb(t::SURFACE)))
             .children(card_fill)
             .children(cover)

@@ -127,7 +127,7 @@ fn row(icon: Option<AnyElement>, name: String, line: String, select: AnyElement)
         .gap_3()
         .px_2()
         .py(px(6.0))
-        .rounded(px(t::RADIUS_MD))
+        .rounded(px(t::radius_md()))
         .children(icon)
         .child(
             div()
@@ -167,7 +167,7 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
             let own = p.own_level(host, &Scope::Server);
             let line = if np::global_overrules(p.global, own.unwrap_or_default()) { np::overruled_by(p.global).to_string() } else { host.clone() };
             // `Avatar size="small"` at `--gryt-radius-md`, the rail's own picture.
-            let icon = gpui::img(crate::owls::for_server(name)).size(px(t::AVATAR_SM)).flex_none().rounded(px(t::RADIUS_MD)).into_any_element();
+            let icon = gpui::img(crate::owls::for_server(name)).size(px(t::AVATAR_SM)).flex_none().rounded(px(t::radius_md())).into_any_element();
             row(Some(icon), name.clone(), line, small_select(format!("notify-server-{host}"), own, host.clone(), Scope::Server, cx))
         })
         .collect();
