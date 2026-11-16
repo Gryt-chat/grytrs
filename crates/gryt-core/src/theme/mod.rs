@@ -4,6 +4,7 @@ pub mod create;
 pub mod document;
 pub mod editor;
 pub mod fonts;
+pub mod library;
 pub mod motion;
 pub mod oklch;
 pub mod presets;

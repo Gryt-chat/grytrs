@@ -167,6 +167,7 @@ const WANTED = [
   "Gift:fill",
   "MagnifyingGlass:fill",
   "CopySimple:regular",
+  "CaretDown:regular",
   "Pause:fill",
   "UploadSimple:regular",
   "ArrowCircleUp:fill",
