@@ -106,6 +106,7 @@ mod last_view;
 mod rail_order;
 mod reactions;
 mod reports;
+mod server_confirm;
 mod role_grid;
 mod server_roles;
 mod server_settings;
@@ -698,6 +699,10 @@ pub struct Shared {
     pub panels: gryt_core::server_plugins::Panels,
     pub reports_url: Option<String>,
     pub user_report_confirm: Option<(String, gryt_core::reports::UserAction)>,
+    /// A disconnect, kick or ban from the member menu, waiting on its dialog.
+    pub server_confirm: Option<server_confirm::Pending>,
+    /// The Roles tab's actions menu, by member id.
+    pub roles_menu: Option<String>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
     /// the permissions the server knows, a draft per role, and how many
     /// saves are still out. Drafts aren't reset while any are.
@@ -1233,6 +1238,9 @@ struct Client {
     /// `CreateChannelDialog`'s two fields.
     create_name: gpui::Entity<composer::Composer>,
     report_reason: gpui::Entity<composer::Composer>,
+    kick_reason: gpui::Entity<composer::Composer>,
+    ban_reason: gpui::Entity<composer::Composer>,
+    ban_phrase: gpui::Entity<composer::Composer>,
     pairing_words: gpui::Entity<composer::Composer>,
     approve_code: gpui::Entity<composer::Composer>,
     invite_code: gpui::Entity<composer::Composer>,
@@ -1580,6 +1588,41 @@ impl Client {
                 R::Reorder { active, over } => self.reorder_tiles(&active, &over),
                 R::Capsule => self.toggle_capsule_card(),
                 R::Moderation(rest) => self.fake_moderation(rest.trim()),
+                R::ServerConfirm(rest) => {
+                    use server_confirm::Pending;
+                    let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    let name_of = |id: &str| self.shared.lock().expect("ui state").members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| id.to_string());
+                    match verb {
+                        "disconnect" => self.open_server_confirm(Pending::Disconnect { id: arg.into(), name: name_of(arg) }, window, cx),
+                        "kick" => self.open_server_confirm(Pending::Kick { id: arg.into(), name: name_of(arg), roles: false }, window, cx),
+                        "ban" => self.open_server_confirm(
+                            Pending::Ban { id: arg.into(), name: name_of(arg), duration: gryt_core::server_confirm::DEFAULT_DURATION, delete_content: true, choosing: false, roles: false },
+                            window,
+                            cx,
+                        ),
+                        "reason" | "phrase" => {
+                            let field = match (verb, self.shared.lock().expect("ui state").server_confirm.as_ref()) {
+                                ("phrase", _) => self.ban_phrase.clone(),
+                                (_, Some(Pending::Ban { .. })) => self.ban_reason.clone(),
+                                _ => self.kick_reason.clone(),
+                            };
+                            field.update(cx, |f, cx| f.append(arg, window, cx));
+                        }
+                        "duration" => {
+                            let ix: usize = arg.parse().unwrap_or(0);
+                            self.edit_ban(|d, choosing, _| {
+                                *d = ix.min(gryt_core::member_facts::BAN_DURATIONS.len() - 1);
+                                *choosing = false;
+                            });
+                        }
+                        "rolesmenu" => self.shared.lock().expect("ui state").roles_menu = Some(arg.into()).filter(|a: &String| !a.is_empty()),
+                        "choosing" => self.edit_ban(|_, choosing, _| *choosing = !*choosing),
+                        "delete" => self.edit_ban(|_, _, delete| *delete = !*delete),
+                        "yes" => self.confirm_server_action(cx),
+                        "no" => self.shared.lock().expect("ui state").server_confirm = None,
+                        _ => println!("serverconfirm usage: disconnect|kick|ban <id> | reason|phrase <text> | duration <i> | choosing | delete | yes | no"),
+                    }
+                }
                 R::Bots(rest) if rest.trim() == "copy" => self.copy_bot_token(cx),
                 R::Bots(rest) => self.fake_bots(rest.trim()),
                 R::Reports(rest) => self.fake_reports(rest.trim()),
@@ -5115,6 +5158,52 @@ impl Client {
         self.report_reason.update(cx, |f, cx| f.clear(window, cx));
         let handle = self.report_reason.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
+    }
+
+    /// Opens a member's disconnect, kick or ban dialog with its fields cleared, as
+    /// `ServerConfirmDialogs` clears them on open so a reason never carries to the next person.
+    pub fn open_server_confirm(&self, pending: server_confirm::Pending, window: &mut Window, cx: &mut App) {
+        for f in [&self.kick_reason, &self.ban_reason, &self.ban_phrase] {
+            f.update(cx, |f, cx| f.clear(window, cx));
+        }
+        let focus = match pending {
+            server_confirm::Pending::Kick { .. } => Some(self.kick_reason.read(cx).focus_handle.clone()),
+            server_confirm::Pending::Ban { .. } => Some(self.ban_reason.read(cx).focus_handle.clone()),
+            server_confirm::Pending::Disconnect { .. } => None,
+        };
+        self.shared.lock().expect("ui state").server_confirm = Some(pending);
+        if let Some(handle) = focus {
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// The ban dialog's duration, whether its list is open, and delete-content.
+    pub fn edit_ban(&self, f: impl FnOnce(&mut usize, &mut bool, &mut bool)) {
+        if let Some(server_confirm::Pending::Ban { duration, choosing, delete_content, .. }) = self.shared.lock().expect("ui state").server_confirm.as_mut() {
+            f(duration, choosing, delete_content);
+        }
+    }
+
+    pub fn confirm_server_action(&self, cx: &App) {
+        use server_confirm::Pending;
+        let Some(pending) = self.shared.lock().expect("ui state").server_confirm.take() else { return };
+        let command = match pending {
+            Pending::Disconnect { id, .. } => Command::DisconnectFromVoice { target_server_user_id: id },
+            Pending::Kick { id, .. } => Command::Kick { target_server_user_id: id, reason: gryt_core::server_confirm::reason(&self.kick_reason.read(cx).text()) },
+            Pending::Ban { id, name, duration, delete_content, .. } => {
+                if !gryt_core::confirm_phrase::phrase_matches(&self.ban_phrase.read(cx).text(), Some(&name)) {
+                    return;
+                }
+                Command::Ban {
+                    target_server_user_id: id,
+                    reason: gryt_core::server_confirm::reason(&self.ban_reason.read(cx).text()),
+                    expires_in_minutes: gryt_core::member_facts::BAN_DURATIONS[duration].2,
+                    delete_content,
+                    revoke_invite: false,
+                }
+            }
+        };
+        let _ = self.commands.send(command);
     }
 
     pub fn close_report_user(&self, window: &mut Window, cx: &mut App) {
@@ -10194,6 +10283,11 @@ impl Render for Client {
             .children(reports::confirms(&view, cx))
             .children(rail_menu::merge_confirm(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
+            .children(server_confirm::dialog(
+                &view,
+                server_confirm::Fields { kick_reason: &self.kick_reason.clone(), ban_reason: &self.ban_reason.clone(), ban_phrase: &self.ban_phrase.clone() },
+                cx,
+            ))
             .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
             .children(server_plugins::modal(&view, cx))
             .children(discord_import::dialog(&view, &self.discord_query.clone(), cx))
@@ -11790,6 +11884,14 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
                     f
                 });
+                let reason_field = |cx: &mut Context<composer::Composer>, placeholder: &'static str| {
+                    let mut f = composer::Composer::field(cx, target.clone(), placeholder);
+                    f.max_utf16 = Some(gryt_core::server_confirm::REASON_MAX);
+                    f
+                };
+                let kick_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::KICK_PLACEHOLDER));
+                let ban_reason = cx.new(|cx| reason_field(cx, gryt_core::server_confirm::BAN_PLACEHOLDER));
+                let ban_phrase = cx.new(|cx| composer::Composer::field(cx, target.clone(), ""));
                 let create_desc = cx.new(|cx| {
                     composer::Composer::field(cx, target.clone(), "What's this channel for?")
                 });
@@ -11903,6 +12005,9 @@ fn main() {
                     emoji_names,
                     create_name,
                     report_reason,
+                    kick_reason,
+                    ban_reason,
+                    ban_phrase,
                     pairing_words,
                     approve_code,
                     invite_code,
