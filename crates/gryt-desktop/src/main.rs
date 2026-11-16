@@ -3342,6 +3342,16 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     st.hovering = (!id.is_empty()).then_some(id);
                 }
+                R::Pointer(at) => {
+                    let mut n = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                    if let (Some(x), Some(y)) = (n.next(), n.next()) {
+                        let event = gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() };
+                        // After this update, since the event lands back in this view.
+                        window.defer(cx, move |window, cx| {
+                            window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                        });
+                    }
+                }
                 R::Older => self.load_older(),
                 R::JoinVoice(id) => self.join_voice(&id),
                 R::LeaveVoice => self.leave_voice(),

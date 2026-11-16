@@ -514,3 +514,30 @@ pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
         count.to_string()
     })
 }
+
+/// `Tooltip`'s popup: raised surface at radius-md with a border, `px-2.5 py-1.5 text-xs`.
+pub struct Tip(gpui::SharedString);
+
+impl gpui::Render for Tip {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        div()
+            .max_w(px(320.0))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(t::RADIUS_MD))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .bg(rgb(t::SURFACE_RAISED))
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::TEXT))
+            .font_family(t::FONT_BODY)
+            .child(self.0.clone())
+    }
+}
+
+/// For `.tooltip(...)` on a stateful element. GPUI places it by the pointer, where Gryt's
+/// sits 8px above the trigger.
+pub fn tip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
