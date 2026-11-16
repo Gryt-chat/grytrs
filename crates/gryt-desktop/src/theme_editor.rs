@@ -1,5 +1,5 @@
 //! `ThemeEditorPanel` and `ThemeEditor`: the theme being edited, floating over the running
-//! app and drawn on it as it changes. Motion isn't here yet.
+//! app and drawn on it as it changes.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -39,7 +39,14 @@ struct Editor {
     /// A typed family per role, kept while the select shows a listed one.
     families: BTreeMap<&'static str, String>,
     fresh: bool,
+    /// The bezier Draw one goes back to, and the handle being dragged.
+    last_bezier: [f64; 4],
+    handle: Option<usize>,
 }
+
+static GRAPH: Mutex<Option<gpui::Bounds<gpui::Pixels>>> = Mutex::new(None);
+const GRAPH_H: f32 = 132.0;
+const PAD: f64 = 0.45;
 
 static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
 
@@ -92,6 +99,11 @@ pub fn open() {
             grab: None,
             load_error: None,
             fresh: true,
+            last_bezier: match from.motion.map(|m| m.curve) {
+                Some(gryt_core::theme::create::Curve::Bezier(b)) => b,
+                _ => ed::CUSTOM_START,
+            },
+            handle: None,
         });
     crate::appearance::set_draft(Some(from));
 }
@@ -277,6 +289,177 @@ fn font_field(c: &Client, role: &'static str, label: &'static str, hint: &'stati
         .into_any_element()
 }
 
+fn motion_of(d: &GrytTheme) -> gryt_core::theme::create::Motion {
+    d.motion.unwrap_or(gryt_core::theme::document::DEFAULT_MOTION)
+}
+
+fn set_motion(m: gryt_core::theme::create::Motion) {
+    commit(move |d| d.motion = Some(m));
+}
+
+/// `CurveEditor` as an SVG: the unit box, the faint reference, and the curve with its handles
+/// or the samples of a named one.
+fn curve_svg(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, handle: Option<usize>, w: u32, h: u32) -> String {
+    let (border, muted, accent) = (t::hex(t::BORDER), t::hex(t::MUTED), t::hex(t::ACCENT));
+    let points = |s: &[f64]| s.iter().enumerate().map(|(i, v)| format!("{},{}", i as f64 / (s.len() - 1) as f64, 1.0 - v)).collect::<Vec<_>>().join(" ");
+    let mut body = format!("<rect x='0' y='0' width='1' height='1' fill='none' stroke='{border}' stroke-width='0.004'/>");
+    if let Some(r) = reference {
+        body += &format!("<polyline points='{}' fill='none' stroke='{muted}' stroke-width='0.008' opacity='0.35'/>", points(r));
+    }
+    match bezier {
+        Some([x1, y1, x2, y2]) => {
+            body += &format!("<line x1='0' y1='1' x2='{x1}' y2='{}' stroke='{muted}' stroke-width='0.005'/>", 1.0 - y1);
+            body += &format!("<line x1='1' y1='0' x2='{x2}' y2='{}' stroke='{muted}' stroke-width='0.005'/>", 1.0 - y2);
+            body += &format!("<path d='M 0 1 C {x1} {}, {x2} {}, 1 0' fill='none' stroke='{accent}' stroke-width='0.014'/>", 1.0 - y1, 1.0 - y2);
+            for (i, (x, y)) in [(x1, y1), (x2, y2)].into_iter().enumerate() {
+                body += &format!("<ellipse cx='{x}' cy='{}' rx='{r}' ry='{r}' fill='{accent}'/>", 1.0 - y, r = if handle == Some(i) { 0.035 } else { 0.026 });
+            }
+        }
+        None => body += &format!("<polyline points='{}' fill='none' stroke='{accent}' stroke-width='0.014'/>", points(samples)),
+    }
+    format!("<svg xmlns='http://www.w3.org/2000/svg' width='{w}' height='{h}' viewBox='{m} {m} {s} {s}' preserveAspectRatio='none'>{body}</svg>", m = -PAD, s = 1.0 + 2.0 * PAD)
+}
+
+/// The graph's units at a window point, y up.
+fn graph_units(p: gpui::Point<gpui::Pixels>) -> Option<(f64, f64)> {
+    let b = (*GRAPH.lock().expect("curve graph"))?;
+    let (w, h) = (f32::from(b.size.width) as f64, f32::from(b.size.height) as f64);
+    if w == 0.0 {
+        return None;
+    }
+    let x = -PAD + (f32::from(p.x - b.origin.x) as f64 / w) * (1.0 + 2.0 * PAD);
+    let y = -PAD + (f32::from(b.bottom() - p.y) as f64 / h) * (1.0 + 2.0 * PAD);
+    Some((x, y))
+}
+
+fn graph(bezier: Option<[f64; 4]>, samples: &[f64], reference: Option<&[f64]>, handle: Option<usize>, cx: &mut Context<Client>) -> AnyElement {
+    let w = (WIDTH - 26.0).round() as u32;
+    let svg = curve_svg(bezier, samples, reference, handle, w * 2, GRAPH_H as u32 * 2);
+    let drawn = cx.svg_renderer().render_single_frame(svg.as_bytes(), 1.0).ok();
+    let base = div()
+        .id("theme-curve")
+        .relative()
+        .w_full()
+        .h(px(GRAPH_H))
+        .rounded(px(t::RADIUS_SM))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .child(gpui::canvas(|bounds, _, _| *GRAPH.lock().expect("curve graph") = Some(bounds), |_, _, _, _| {}).absolute().inset_0())
+        .children(drawn.map(|d| gpui::img(gpui::ImageSource::Render(d)).absolute().inset_0().size_full()));
+    let Some([x1, y1, x2, y2]) = bezier else { return base.into_any_element() };
+    base.on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+        let Some((x, y)) = graph_units(e.position) else { return };
+        let near = |hx: f64, hy: f64| (x - hx).powi(2) + (y - hy).powi(2);
+        with(|ed| ed.handle = Some(if near(x1, y1) <= near(x2, y2) { 0 } else { 1 }));
+        cx.notify();
+    }))
+    .on_mouse_move(cx.listener(|_, e: &gpui::MouseMoveEvent, _, cx| {
+        let Some((handle, draft)) = with(|ed| ed.handle.map(|h| (h, ed.draft.clone()))).flatten() else { return };
+        if e.pressed_button != Some(MouseButton::Left) {
+            with(|ed| ed.handle = None);
+            return cx.notify();
+        }
+        let Some((x, y)) = graph_units(e.position) else { return };
+        let m = motion_of(&draft);
+        if let gryt_core::theme::create::Curve::Bezier(b) = m.curve {
+            let next = ed::drag_handle(b, handle, x, y);
+            with(|ed| ed.last_bezier = next);
+            set_motion(gryt_core::theme::create::Motion { curve: gryt_core::theme::create::Curve::Bezier(next), ..m });
+        }
+        cx.notify();
+    }))
+    .on_mouse_up(MouseButton::Left, cx.listener(|_, _, _, cx| {
+        with(|ed| ed.handle = None);
+        cx.notify();
+    }))
+    .into_any_element()
+}
+
+/// `MotionField`: Speed, Curve, the graph, and a square that moves on the draft's own curve.
+fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::theme::create::{Curve, Motion};
+    use gryt_core::theme::motion::{SPRING_SAMPLES, SPRING_TIGHT_SAMPLES};
+    let m = motion_of(draft);
+    let stopped = m.scale == 0.0;
+    let (last, handle) = with(|e| (e.last_bezier, e.handle)).unwrap_or((ed::CUSTOM_START, None));
+    let speed = div()
+        .min_w(px(0.0))
+        .child(
+            div()
+                .mb_1()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .gap_2()
+                .child(small_label(ed::SPEED))
+                .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ed::speed_value(m.scale))),
+        )
+        .child(crate::display::slider("theme-motion-speed", (m.scale * 100.0).round() as u32, 0, (gryt_core::theme::document::MOTION_SCALE_MAX * 100.0) as u32, 5, move |_: &mut Client, v| {
+            set_motion(Motion { scale: v as f64 / 100.0, ..m });
+        }, cx))
+        .child(div().pt_1().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(if stopped { ed::SPEED_OFF } else { ed::SPEED_ON }))
+        .into_any_element();
+    let current = match m.curve {
+        Curve::Spring => "spring",
+        Curve::Smooth => "smooth",
+        Curve::Linear => "linear",
+        Curve::Bezier(_) => "custom",
+    };
+    let options = ed::CURVES
+        .iter()
+        .map(|&(value, label)| {
+            let curve = match value {
+                "spring" => Curve::Spring,
+                "smooth" => Curve::Smooth,
+                "linear" => Curve::Linear,
+                _ => Curve::Bezier(last),
+            };
+            (label.to_string(), value == current, std::rc::Rc::new(move |_: &mut Client| set_motion(Motion { curve, ..m })) as crate::select::Pick)
+        })
+        .collect();
+    let label = ed::CURVES.iter().find(|(v, _)| *v == current).map_or("", |(_, l)| *l);
+    let curve = div().min_w(px(0.0)).flex().flex_col().gap_1().child(small_label(ed::CURVE)).child(crate::select::select("theme-motion-curve", label, options, cx)).into_any_element();
+    let shown = match m.curve {
+        Curve::Bezier(b) => div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(graph(Some(b), &[], Some(&SPRING_SAMPLES), handle, cx))
+            .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ed::bezier_text(b)))
+            .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ed::CURVE_NOTE))
+            .into_any_element(),
+        Curve::Smooth => graph(None, &SPRING_TIGHT_SAMPLES, None, None, cx),
+        Curve::Linear => graph(None, &[0.0, 1.0], None, None, cx),
+        Curve::Spring => graph(None, &SPRING_SAMPLES, None, None, cx),
+    };
+    // `springSoft` scaled, there and back, as the keyframes' `infinite alternate` runs it.
+    let length = 700.0 * m.scale;
+    let at = if stopped {
+        0.0
+    } else {
+        window.request_animation_frame();
+        let phase = (crate::now_ms() as f64 % (2.0 * length)) / length;
+        gryt_core::theme::motion::ease(m.curve, if phase > 1.0 { 2.0 - phase } else { phase })
+    };
+    let preview = div()
+        .min_w(px(0.0))
+        .child(small_label(ed::MOTION_PREVIEW))
+        .child(
+            div()
+                .mt_1()
+                .overflow_hidden()
+                .rounded(px(t::RADIUS_SM))
+                .border_1()
+                .border_color(rgb(t::BORDER))
+                .bg(rgb(t::SURFACE_RAISED))
+                .p_2()
+                .child(div().relative().h(px(16.0)).child(div().absolute().left(px((at * 128.0) as f32)).top_0().size(px(16.0)).rounded(px(t::RADIUS_SM)).bg(rgb(t::ACCENT)))),
+        )
+        .into_any_element();
+    vec![speed, curve, shown, preview]
+}
+
 /// `ContrastReport`: every check's ratio against its minimum, and the repair when any fail.
 fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> AnyElement {
     let (count, failing) = ed::contrast_count(checks);
@@ -406,7 +589,7 @@ fn checkbox_row(id: &'static str, on: bool, label: &'static str, toggle: fn(bool
         .into_any_element()
 }
 
-fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, cx: &mut Context<Client>) -> Vec<AnyElement> {
+fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let a = appearance();
     let light = a == Appearance::Light;
     let theme = ed::theme_style(draft, a);
@@ -515,6 +698,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, cx: &mut Context<Clien
         groups.len(),
         group("Type", gryt_core::theme::fonts::FONT_ROLES.iter().map(|&(role, label, hint)| font_field(c, role, label, hint, draft, cx)).collect()),
     );
+    groups.push(group("Motion", motion_field(draft, window, cx)));
     groups.push(group("Radius", radius));
     let checks = ed::contrast_checks(draft, &theme, a);
     groups.push(contrast_report(&checks, cx));
@@ -673,7 +857,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
         .shadow_2xl()
         .occlude()
         .child(header)
-        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, cx)))
+        .child(div().id("theme-editor-body").flex_1().min_h(px(0.0)).overflow_y_scroll().track_scroll(&SCROLL.with(|s| s.clone())).px_3().py_3().flex().flex_col().gap(px(16.0)).children(body(c, &draft, auto_labels, window, cx)))
         .child(footer);
     // While dragging, the whole window follows the pointer so a fast drag doesn't drop it.
     let catcher = dragging.then(|| {
@@ -723,6 +907,30 @@ pub fn verb(c: &mut Client, verb: &str, window: &mut Window, cx: &mut Context<Cl
             }
         }
         (Some("load"), ..) => load(c, cx),
+        (Some("curve"), Some(which), _) => {
+            use gryt_core::theme::create::Curve;
+            if let Some(d) = with(|e| e.draft.clone()) {
+                let m = motion_of(&d);
+                let last = with(|e| e.last_bezier).unwrap_or(ed::CUSTOM_START);
+                let curve = match which {
+                    "spring" => Curve::Spring,
+                    "smooth" => Curve::Smooth,
+                    "linear" => Curve::Linear,
+                    _ => Curve::Bezier(last),
+                };
+                set_motion(gryt_core::theme::create::Motion { curve, ..m });
+            }
+        }
+        (Some("handle"), Some(xy), _) => {
+            if let (Some(d), Some((x, y))) = (with(|e| e.draft.clone()), xy.split_once(',')) {
+                let m = motion_of(&d);
+                if let gryt_core::theme::create::Curve::Bezier(b) = m.curve {
+                    let next = ed::drag_handle(b, 0, x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                    with(|e| e.last_bezier = next);
+                    set_motion(gryt_core::theme::create::Motion { curve: gryt_core::theme::create::Curve::Bezier(next), ..m });
+                }
+            }
+        }
         (Some("fix"), ..) => {
             if let Some(d) = with(|e| e.draft.clone()) {
                 let fixed = ed::repair_draft(&d);
