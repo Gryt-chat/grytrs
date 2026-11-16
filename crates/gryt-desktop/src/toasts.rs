@@ -32,6 +32,8 @@ pub struct Toast {
     /// A neutral Close ahead of the action, which then takes the primary
     /// tone: `showLinkedDeviceToast`'s pair.
     pub close: bool,
+    /// A second button beside the first, both neutral: the silent-mic toast's pair.
+    pub second: Option<(String, Action)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,10 @@ pub enum Action {
     SilenceKeyWarnings,
     /// `openUserSettings("security")`.
     YourDevices,
+    /// `setSettingsTab("sound-video")`.
+    SoundSettings,
+    /// `setMicSilentWarningDismissed(true)`, which the Audio page turns back on.
+    SilenceMicWarning,
 }
 
 /// Gone before the next thing you do. `react-hot-toast`'s own default for a
@@ -87,6 +93,7 @@ pub fn line(id: &str, text: impl Into<String>, tone: Tone, now_ms: i64) -> Toast
         tone,
         stacked: false,
         close: false,
+        second: None,
     }
 }
 
@@ -140,6 +147,23 @@ fn stacked(toast: &Toast, colour: u32, cx: &mut Context<Client>) -> AnyElement {
                 .line_height(px(t::TEXT_SM * 1.5))
                 .child(toast.text.clone()),
         );
+    if let (Some((first, a1)), Some((second, a2))) = (toast.action.clone(), toast.second.clone()) {
+        let button = |n: usize, label: String, action: Action, cx: &mut Context<Client>| {
+            let id = toast.id.clone();
+            ui::button(gpui::SharedString::from(format!("toast-{}-{n}", toast.id)), ui::Tone::Neutral, ui::Size::XSmall)
+                .flex_none()
+                .child(crate::ui::lift(label))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.toast_action(&id, &action);
+                        cx.notify();
+                    }),
+                )
+        };
+        let row = div().flex().flex_wrap().gap_2().child(button(0, first, a1, cx)).child(button(1, second, a2, cx));
+        return card.child(row).into_any_element();
+    }
     if let Some((label, action)) = toast.action.clone() {
         let id = toast.id.clone();
         let close_id = toast.id.clone();
