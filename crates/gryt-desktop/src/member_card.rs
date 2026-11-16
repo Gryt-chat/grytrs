@@ -350,7 +350,15 @@ fn more_menu(row: &crate::Row, mine: bool, view: &Shared, focus: &gpui::FocusHan
 pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.card.clone()?;
     let row = view.members.iter().find(|m| m.id == id)?.clone();
-    let mine = row.id == view.me;
+    draw(view, &row, scale, Some(focus), cx)
+}
+
+/// The card for `row`. With no `focus` it's a preview: the buttons other people get, drawn and
+/// not pressable, as Edit my card shows yours.
+pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::FocusHandle>, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let row = row.clone();
+    let preview = focus.is_none();
+    let mine = row.id == view.me && !preview;
     let style = &row.profile.card_style;
     let owl = owl_of(&row);
     let vars = vars_of(&row);
@@ -376,7 +384,8 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
     let (label, dot) = presence(&row.presence);
     let picture = view.avatar_url(&row.id).and_then(|url| crate::images::cache().get(&url));
     let avatar_file = row.avatar.clone();
-    let chip = tier_chip(&row.tier);
+    // A preview has no member list behind it, so no account chip or fingerprint.
+    let chip = tier_chip(&row.tier).filter(|_| !preview);
     let local = row.tier == "local";
 
     let avatar = div()
@@ -388,13 +397,13 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
                 .size(px(64.0))
                 .p(px(3.0))
                 .rounded(px(t::RADIUS_FULL))
-                .when(avatar_file.is_some(), |d| d.cursor_pointer())
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                .when(avatar_file.is_some() && !preview, |d| d.cursor_pointer())
+                .when(!preview, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     if let Some(file) = avatar_file.clone() {
                         this.open_lightbox(vec![file], 0);
                         cx.notify();
                     }
-                }))
+                })))
                 .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
                     Some(image) => gpui::img(image).size_full().rounded(px(t::RADIUS_FULL)).border_2().border_color(surface).into_any_element(),
                     None => div()
@@ -496,9 +505,24 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
     let (dm_host, dm_id) = (host.clone(), row.id.clone());
     let mention_name = row.name.clone();
     let report_target = gryt_core::report_user::Target { server_user_id: row.id.clone(), nickname: row.name.clone() };
-    let friend_buttons = if mine { Vec::new() } else { crate::friend_button::card_buttons(view, &host, &row.id, text, muted, raised, border, hover, cx) };
+    let friend_buttons = if mine || preview { Vec::new() } else { crate::friend_button::card_buttons(view, &host, &row.id, text, muted, raised, border, hover, cx) };
 
-    let acts = div()
+    let acts = if preview {
+        let still = |id: &'static str, glyph: &'static str, plain: bool, ink: Rgba| icon_button(id, glyph, plain, ink, muted, raised, border, hover).cursor_default();
+        let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(still("preview-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text))
+            .child(still("preview-friend", icons::USER_PLUS_FILL, true, text))
+            .child(still("preview-mention", icons::AT_BOLD, false, text))
+            .children(row.worn.is_some().then(|| still("preview-copy", icons::COPY_FILL, false, text)))
+            .child(div().flex_1())
+            .child(icon_button("preview-report", icons::FLAG_FILL, false, danger, danger, raised, border, hover).cursor_default())
+            .child(still("preview-more", icons::DOTS_THREE_BOLD, false, text))
+    } else {
+        div()
         .flex()
         .items_center()
         .gap_1()
@@ -546,11 +570,15 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
                 .when(view.card_menu, |d| {
                     let danger = if whole { colour_of("--gryt-danger", t::DANGER) } else { rgb(t::DANGER) };
                     let menu_bg = if whole { colour_of("--fc-mid", t::SURFACE_RAISED) } else { rgb(t::SURFACE_RAISED) };
-                    d.child(gpui::deferred(more_menu(&row, mine, view, focus, text, danger, menu_bg, border, hover, cx)).with_priority(1))
+                    match focus {
+                        Some(focus) => d.child(gpui::deferred(more_menu(&row, mine, view, focus, text, danger, menu_bg, border, hover, cx)).with_priority(1)),
+                        None => d,
+                    }
                 }),
-        );
+        )
+    };
 
-    let who_open = view.card_who;
+    let who_open = view.card_who && !preview;
     let summary = div()
         .id("card-who")
         .flex()
@@ -564,14 +592,14 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
         .font_family(t::FONT_BODY_BOLD)
         .font_weight(FontWeight::BOLD)
         .text_color(muted)
-        .cursor_pointer()
-        .hover(move |d| d.text_color(text))
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            let mut st = this.shared.lock().expect("ui state");
-            st.card_who = !st.card_who;
-            drop(st);
-            cx.notify();
-        }))
+        .when(!preview, |d| {
+            d.cursor_pointer().hover(move |d| d.text_color(text)).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                let mut st = this.shared.lock().expect("ui state");
+                st.card_who = !st.card_who;
+                drop(st);
+                cx.notify();
+            }))
+        })
         .child(crate::ui::lift("Who they are"))
         .child(
             gpui::svg()
@@ -635,7 +663,7 @@ pub fn card(view: &Shared, scale: f32, focus: &gpui::FocusHandle, cx: &mut Conte
 
     Some(
         div()
-            .id("member-card")
+            .id(if preview { "member-card-preview" } else { "member-card" })
             .flex()
             .flex_col()
             .w(px(320.0))

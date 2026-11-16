@@ -2077,8 +2077,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       member's own owl head and a unicode emoji, the three things a scatter
       pattern strews. They match Gryt's for those 70 codes and 5 emoji. An
       image emoji needs a fetch, so it's left out, as it is in `marks.ts`.
-      Not done: the page, the editor and presets. The member card draws the
-      style's colours and its pattern.
+      The page is in now, with your card drawn beside Open the card editor.
+      The editor is the 64rem dialog, with Copy link, Paste link, Undo
+      changes, Save and Close, Surprise me, and the card on the right. Its
+      Colour pane has Owl colour, Solid and Gradient with the angle, Colour
+      fills, Banner fade, Banner height and Outline. About you has
+      pronouns, bio and status line. Save sends the whole card to every
+      server as `cardUpdatePayload` does, in Core's `card_editor.rs`. The
+      member card's renderer takes a preview now, which draws the buttons
+      other people get and wires none. The colours are typed as hex, since
+      GPUI has no colour input. Checked on server A: the saved card opened
+      in the editor, and pronouns saved, reached the server and cleared
+      again. Not done: the Pattern pane, colours from the banner and the
+      avatar, the banner upload and its crop, presets, the Light and Dark
+      preview switch, and With a game.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
