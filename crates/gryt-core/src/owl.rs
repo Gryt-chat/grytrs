@@ -29,8 +29,9 @@ pub struct Accessory {
 
 pub const SLOTS: [&str; 7] = ["expression", "eyewear", "head", "neck", "body", "held", "back"];
 const EMPTY_WEIGHT: f64 = 1000.0;
-const PALETTE_NAMES: [&str; 10] = ["violet", "amber", "teal", "pink", "blue", "green", "red", "gold", "indigo", "cyan"];
-const SCHEMES: [&str; 3] = ["night", "day", "dusk"];
+pub const PALETTE_NAMES: [&str; 10] = ["violet", "amber", "teal", "pink", "blue", "green", "red", "gold", "indigo", "cyan"];
+pub const SCHEMES: [&str; 3] = ["night", "day", "dusk"];
+pub const EAR_STYLES: [&str; 2] = ["none", "tufts"];
 const VIEWBOX: f64 = 1024.0;
 
 /// `avatarSeed`: the nickname trimmed and lower-cased, or nothing.
@@ -509,6 +510,28 @@ const EAR_KEYS: [(&str, &str); 2] = [("none", "aa"), ("tufts", "ab")];
 
 fn by_key(keys: &[(&'static str, &str)], key: &str) -> Option<&'static str> {
     keys.iter().find(|(_, k)| *k == key).map(|(n, _)| *n)
+}
+
+fn key_of(keys: &[(&str, &'static str)], name: Option<&str>) -> &'static str {
+    name.and_then(|n| keys.iter().find(|(k, _)| *k == n)).map_or("--", |(_, v)| v)
+}
+
+/// `encodeWorn`: the first five slots, the three settings, their tints, then the later
+/// slots and theirs, appended so an older decoder still reads the first eight fields.
+pub fn encode_worn(o: &Options) -> String {
+    let slot = |s: &str| {
+        o.wearing.iter().find(|(w, _)| *w == s).and_then(|(_, n)| n.as_deref()).and_then(accessory).map_or("--", |a| a.key)
+    };
+    let tint = |s: &str| key_of(&PALETTE_KEYS, o.tint.iter().find(|(t, _)| *t == s).map(|(_, n)| n.as_str()));
+    let (first, later) = SLOTS.split_at(FIRST_SLOTS);
+    let mut out: Vec<&str> = first.iter().map(|s| slot(s)).collect();
+    out.push(key_of(&PALETTE_KEYS, o.palette.as_deref()));
+    out.push(key_of(&SCHEME_KEYS, o.scheme.as_deref()));
+    out.push(key_of(&EAR_KEYS, o.ears.as_deref()));
+    out.extend(first.iter().map(|s| tint(s)));
+    out.extend(later.iter().map(|s| slot(s)));
+    out.extend(later.iter().map(|s| tint(s)));
+    out.concat()
 }
 
 /// `decodeWorn` and `wornToOptions`: a member's designed look, two letters a
