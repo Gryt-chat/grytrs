@@ -7,8 +7,7 @@
 //!
 //! The caption under the row is the step's own hint, and only a single step
 //! that asks first gets one — today that is outgoing's cancel. A compact row
-//! has no room for it and carries the hint as a tooltip there instead; this
-//! port has no tooltips, so a compact row says nothing extra.
+//! has no room for it and carries the hint as a tooltip there instead.
 //!
 //! The dialog is 24rem: their name in the title, the server under it, their
 //! card, then Accept and Decline sharing a row. A request already answered
@@ -160,6 +159,7 @@ fn button(
     let base = if icon_only {
         ui::button(id, tone, ui::Size::XSmall)
             .flex_none()
+            .tooltip(ui::tip(step.hint.clone()))
             .child(icons::icon(glyph(step.icon), 16.0, ink))
     } else {
         ui::button(id, tone, ui::Size::Small)

@@ -316,6 +316,8 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
     let invite = view.member_invites.as_ref()?.get(member).filter(|_| may)?.clone();
     let state = gryt_core::gallery::invite_state(&invite);
     let label = div()
+        .id(gpui::SharedString::from(format!("joined-{member}")))
+        .tooltip(ui::tip(state.hint.clone()))
         .font_family(t::FONT_MONO)
         .text_color(rgb(if state.dead { t::NEUTRAL_10 } else { t::TEXT }))
         .when(state.dead, |d| d.line_through())
