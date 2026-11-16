@@ -48,3 +48,46 @@ pub fn sample_curve(samples: &[f64], t: f64) -> f64 {
     let to = samples.get(index + 1).copied().unwrap_or(from);
     from + (to - from) * rest
 }
+
+/// `cubic-bezier(x1, y1, x2, y2)` at time `t`: x solved for `t`, then y read off.
+pub fn bezier_at(b: [f64; 4], t: f64) -> f64 {
+    let [x1, y1, x2, y2] = b;
+    let at = |a: f64, c: f64, s: f64| 3.0 * (1.0 - s) * (1.0 - s) * s * a + 3.0 * (1.0 - s) * s * s * c + s * s * s;
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if at(x1, x2, mid) < t { lo = mid } else { hi = mid }
+    }
+    at(y1, y2, (lo + hi) / 2.0)
+}
+
+/// What `--ease-spring` is under a motion setting, at time `t`.
+pub fn ease(curve: super::create::Curve, t: f64) -> f64 {
+    use super::create::Curve;
+    match curve {
+        Curve::Spring => sample_curve(&SPRING_SAMPLES, t),
+        Curve::Smooth => sample_curve(&SPRING_TIGHT_SAMPLES, t),
+        Curve::Linear => t.clamp(0.0, 1.0),
+        Curve::Bezier(b) => bezier_at(b, t.clamp(0.0, 1.0)),
+    }
+}
+
+#[cfg(test)]
+mod ease_tests {
+    use super::*;
+    use crate::theme::create::Curve;
+
+    #[test]
+    fn the_curves_start_and_end_where_they_should() {
+        assert!((bezier_at([0.0, 0.0, 1.0, 1.0], 0.5) - 0.5).abs() < 1e-6);
+        let ease_in_out = [0.42, 0.0, 0.58, 1.0];
+        assert!((bezier_at(ease_in_out, 0.3) + bezier_at(ease_in_out, 0.7) - 1.0).abs() < 1e-6);
+        assert!(bezier_at([0.22, 1.0, 0.36, 1.0], 0.5) > 0.9);
+        for c in [Curve::Spring, Curve::Smooth, Curve::Linear, Curve::Bezier([0.22, 1.0, 0.36, 1.0])] {
+            assert!(ease(c, 0.0).abs() < 1e-6, "{c:?}");
+            assert!((ease(c, 1.0) - 1.0).abs() < 1e-3, "{c:?}");
+        }
+        assert!((1..100).any(|i| ease(Curve::Spring, i as f64 / 100.0) > 1.0), "the spring passes its target");
+        assert!((1..100).all(|i| ease(Curve::Smooth, i as f64 / 100.0) <= 1.0 + 1e-9), "the tight one doesn't");
+    }
+}
