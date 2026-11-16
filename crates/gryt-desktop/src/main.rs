@@ -20,6 +20,7 @@ mod owl_designer;
 mod links;
 mod eyedropper;
 mod tray;
+mod global_hotkeys;
 static CLOSE_HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FONTS_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 mod theme_library;
@@ -3879,6 +3880,28 @@ impl Client {
                 }
                 gryt_core::tray::Command::ToggleWindow => tray::toggle_window(),
             }
+        }
+    }
+
+    /// What the background hook caught: an action pressed, or a mouse button for the action
+    /// that's listening for its combo.
+    fn sync_hotkeys(&mut self, cx: &mut Context<Self>) {
+        if let (Some(combo), Some(i)) = (global_hotkeys::take_caught(), hotkeys::listening()) {
+            hotkeys::listen(None);
+            hotkeys::set(i, combo, cx);
+        }
+        for action in global_hotkeys::take() {
+            println!("hotkeys  {}", gryt_core::hotkeys::ACTIONS.get(action).map_or("?", |a| a.0));
+            let (muted, deafened) = {
+                let st = self.shared.lock().expect("ui state");
+                (st.muted, st.deafened)
+            };
+            match action {
+                0 => self.set_muted(!muted),
+                1 => self.set_deafened(!deafened),
+                _ => self.leave_voice(),
+            }
+            cx.notify();
         }
     }
 
@@ -10430,6 +10453,7 @@ impl Render for Client {
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
         self.sync_tray(window, cx);
+        self.sync_hotkeys(cx);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
@@ -12310,6 +12334,8 @@ fn main() {
     }
     links::listen();
     tray::start();
+    global_hotkeys::start();
+    hotkeys::load();
     if let Some(url) = &args.link {
         links::queue(url);
     }
