@@ -715,7 +715,7 @@ fn icon_cell(name: &'static str, picked: bool, cx: &mut Context<Client>) -> AnyE
         match held.get(name) {
             Some(d) => Some(d.clone()),
             None => {
-                let svg = gryt_core::card_icons::svg(name, 40, &format!("#{:06x}", t::TEXT));
+                let svg = gryt_core::card_icons::svg(name, 40, &t::hex(t::TEXT));
                 let d = svg.and_then(|svg| cx.svg_renderer().render_single_frame(svg.as_bytes(), 1.0).ok());
                 if let Some(d) = &d {
                     held.insert(name, d.clone());

@@ -68,7 +68,7 @@ pub const SUCCESS_6: u32 = 0x1e4a2c;
 pub const SUCCESS_7: u32 = 0x275d38;
 pub const SUCCESS_8: u32 = 0x36794b;
 pub const SUCCESS_9: u32 = 0x4ade80;
-pub const SUCCESS_10: u32 = 0x4ade80;
+pub const SUCCESS_10: u32 = 0x4ade81;
 pub const SUCCESS_11: u32 = 0x93e0a7;
 pub const SUCCESS_12: u32 = 0xcef3d6;
 
@@ -96,7 +96,7 @@ pub const WARNING_6: u32 = 0x513c06;
 pub const WARNING_7: u32 = 0x654b09;
 pub const WARNING_8: u32 = 0x846313;
 pub const WARNING_9: u32 = 0xfbbf24;
-pub const WARNING_10: u32 = 0xfbbf24;
+pub const WARNING_10: u32 = 0xfbbf25;
 pub const WARNING_11: u32 = 0xf8d17f;
 pub const WARNING_12: u32 = 0xfce8c1;
 
@@ -111,7 +111,7 @@ pub const MUTED: u32 = NEUTRAL_11;
 pub const TEXT: u32 = NEUTRAL_12;
 
 pub const ACCENT: u32 = ACCENT_9;
-pub const ACCENT_LIGHT: u32 = ACCENT_10;
+pub const ACCENT_LIGHT: u32 = 0xb4affe;
 pub const SECONDARY: u32 = SECONDARY_9;
 pub const SUCCESS: u32 = SUCCESS_9;
 pub const DANGER: u32 = DANGER_9;
@@ -223,6 +223,7 @@ pub fn font() -> gpui::Font {
 /// the mix is in sRGB rather than oklab, which is close enough for a tint and
 /// wrong for a hue sweep.
 pub fn mix(a: u32, b: u32, share: f32) -> u32 {
+    let (a, b) = (mapped(a), mapped(b));
     let at = |c: u32, shift: u32| ((c >> shift) & 0xff) as f32;
     let one = |shift: u32| {
         (at(a, shift) * share + at(b, shift) * (1.0 - share)).round().clamp(0.0, 255.0) as u32
@@ -284,6 +285,37 @@ pub fn presence_priority(status: &str) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gryt_core::theme::create::{create_gryt_theme, Appearance};
+    use gryt_core::theme::document::{gryt_theme, theme_to_options};
+
+    fn table_for(a: Appearance) -> Table {
+        build(&create_gryt_theme(&theme_to_options(gryt_theme(), a)))
+    }
+
+    #[test]
+    fn gryt_dark_maps_every_token_to_itself() {
+        let t = table_for(Appearance::Dark);
+        for (key, name) in TOKENS {
+            let want = match *key { SUCCESS_10 => 0x4ade80, WARNING_10 => 0xfbbf24, ACCENT_LIGHT => 0xb4afff, k => k };
+            assert_eq!(t.rgb[key], want, "{name}");
+        }
+        for (key, name) in ALPHA_TOKENS {
+            assert_eq!(t.alpha[key], *key, "{name}");
+        }
+    }
+
+    #[test]
+    fn tokens_that_share_a_key_agree_in_light_too() {
+        let vars = create_gryt_theme(&theme_to_options(gryt_theme(), Appearance::Light));
+        for (i, (a, an)) in TOKENS.iter().enumerate() {
+            for (b, bn) in &TOKENS[i + 1..] {
+                if a == b {
+                    assert_eq!(vars[&format!("--gryt-{an}")], vars[&format!("--gryt-{bn}")], "{an} and {bn}");
+                }
+            }
+        }
+        assert_eq!(table_for(Appearance::Light).rgb[&TEXT], 0x1f2129);
+    }
 
     #[test]
     fn a_mix_at_either_end_is_the_colour_itself() {
@@ -299,13 +331,196 @@ mod tests {
     }
 }
 
-/// `gpui::rgb`, through the theme in use. Every colour the app draws comes through here or
-/// `rgba`, so a theme can change it.
-pub fn rgb(hex: u32) -> gpui::Rgba {
-    gpui::rgb(hex)
+/// Each colour token's dark default, which is what the call sites hold, and its variable.
+const TOKENS: &[(u32, &str)] = &[
+    (NEUTRAL_1, "neutral-1"),
+    (NEUTRAL_2, "neutral-2"),
+    (NEUTRAL_3, "neutral-3"),
+    (NEUTRAL_4, "neutral-4"),
+    (NEUTRAL_5, "neutral-5"),
+    (NEUTRAL_6, "neutral-6"),
+    (NEUTRAL_7, "neutral-7"),
+    (NEUTRAL_8, "neutral-8"),
+    (NEUTRAL_9, "neutral-9"),
+    (NEUTRAL_10, "neutral-10"),
+    (NEUTRAL_11, "neutral-11"),
+    (NEUTRAL_12, "neutral-12"),
+    (ACCENT_1, "accent-1"),
+    (ACCENT_2, "accent-2"),
+    (ACCENT_3, "accent-3"),
+    (ACCENT_4, "accent-4"),
+    (ACCENT_5, "accent-5"),
+    (ACCENT_6, "accent-6"),
+    (ACCENT_7, "accent-7"),
+    (ACCENT_8, "accent-8"),
+    (ACCENT_9, "accent-9"),
+    (ACCENT_10, "accent-10"),
+    (ACCENT_11, "accent-11"),
+    (ACCENT_12, "accent-12"),
+    (SECONDARY_1, "secondary-1"),
+    (SECONDARY_2, "secondary-2"),
+    (SECONDARY_3, "secondary-3"),
+    (SECONDARY_4, "secondary-4"),
+    (SECONDARY_5, "secondary-5"),
+    (SECONDARY_6, "secondary-6"),
+    (SECONDARY_7, "secondary-7"),
+    (SECONDARY_8, "secondary-8"),
+    (SECONDARY_9, "secondary-9"),
+    (SECONDARY_10, "secondary-10"),
+    (SECONDARY_11, "secondary-11"),
+    (SECONDARY_12, "secondary-12"),
+    (SUCCESS_1, "success-1"),
+    (SUCCESS_2, "success-2"),
+    (SUCCESS_3, "success-3"),
+    (SUCCESS_4, "success-4"),
+    (SUCCESS_5, "success-5"),
+    (SUCCESS_6, "success-6"),
+    (SUCCESS_7, "success-7"),
+    (SUCCESS_8, "success-8"),
+    (SUCCESS_9, "success-9"),
+    (SUCCESS_10, "success-10"),
+    (SUCCESS_11, "success-11"),
+    (SUCCESS_12, "success-12"),
+    (DANGER_1, "danger-1"),
+    (DANGER_2, "danger-2"),
+    (DANGER_3, "danger-3"),
+    (DANGER_4, "danger-4"),
+    (DANGER_5, "danger-5"),
+    (DANGER_6, "danger-6"),
+    (DANGER_7, "danger-7"),
+    (DANGER_8, "danger-8"),
+    (DANGER_9, "danger-9"),
+    (DANGER_10, "danger-10"),
+    (DANGER_11, "danger-11"),
+    (DANGER_12, "danger-12"),
+    (WARNING_1, "warning-1"),
+    (WARNING_2, "warning-2"),
+    (WARNING_3, "warning-3"),
+    (WARNING_4, "warning-4"),
+    (WARNING_5, "warning-5"),
+    (WARNING_6, "warning-6"),
+    (WARNING_7, "warning-7"),
+    (WARNING_8, "warning-8"),
+    (WARNING_9, "warning-9"),
+    (WARNING_10, "warning-10"),
+    (WARNING_11, "warning-11"),
+    (WARNING_12, "warning-12"),
+    (BG, "bg"),
+    (SURFACE, "surface"),
+    (SURFACE_RAISED, "surface-raised"),
+    (SURFACE_HOVER, "surface-hover"),
+    (BORDER, "border"),
+    (MUTED, "muted"),
+    (TEXT, "text"),
+    (ACCENT, "accent"),
+    (ACCENT_LIGHT, "accent-light"),
+    (SECONDARY, "secondary"),
+    (SUCCESS, "success"),
+    (DANGER, "danger"),
+    (WARNING, "warning"),
+    (ON_ACCENT, "on-accent"),
+    (ON_SECONDARY, "on-secondary"),
+    (ON_DANGER, "on-danger"),
+    (UNREAD, "unread"),
+    (ON_UNREAD, "on-unread"),
+];
+/// Every alpha step but the first, which is `transparent`, by its dark value. The
+/// components that copied a step into a constant of their own hold the same value.
+const ALPHA_TOKENS: &[(u32, &str)] = &[
+    (0xf860ff03, "accent-a1"),
+    (0xb4afffff, "accent-a10"),
+    (0xc3c1ffff, "accent-a11"),
+    (0xe3e4ffff, "accent-a12"),
+    (0xaf99ff15, "accent-a2"),
+    (0x968aff24, "accent-a3"),
+    (0x9184ff34, "accent-a4"),
+    (0x9083ff42, "accent-a5"),
+    (0x948aff54, "accent-a6"),
+    (0x978dff6e, "accent-a7"),
+    (0x9c96ff96, "accent-a8"),
+    (0x9a93fff7, "accent-a9"),
+    (0xeff3ff72, "neutral-a10"),
+    (0xfffdf87f, "neutral-a11"),
+    (0xf9f9ffe3, "neutral-a12"),
+    (0xbed4ff0d, "neutral-a2"),
+    (0xcdcfff12, "neutral-a3"),
+    (0xbcd2ff1a, "neutral-a4"),
+    (0xb3ccff21, "neutral-a5"),
+    (0xb3c8ff29, "neutral-a6"),
+    (0xbcd0ff37, "neutral-a7"),
+    (0xc9d9ff4c, "neutral-a8"),
+    (0xdfe9ff67, "neutral-a9"),
+];
+
+#[derive(Default)]
+struct Table {
+    rgb: std::collections::HashMap<u32, u32>,
+    alpha: std::collections::HashMap<u32, u32>,
 }
 
-/// `gpui::rgba`, through the theme in use.
+static TABLE: std::sync::RwLock<Option<Table>> = std::sync::RwLock::new(None);
+
+fn mapped(hex: u32) -> u32 {
+    let table = TABLE.read().expect("theme table");
+    table.as_ref().and_then(|t| t.rgb.get(&(hex & 0xff_ffff)).copied()).unwrap_or(hex)
+}
+
+/// `gpui::rgb`, through the theme in use. Every colour the app draws comes through here or
+/// `rgba`, so a theme can change it. A colour that isn't a token passes as it is.
+pub fn rgb(hex: u32) -> gpui::Rgba {
+    gpui::rgb(mapped(hex))
+}
+
+/// `gpui::rgba`, through the theme in use. A tint written as `(token << 8) | alpha` keeps
+/// its alpha and takes the theme's colour.
 pub fn rgba(hex: u32) -> gpui::Rgba {
-    gpui::rgba(hex)
+    if let Some(v) = TABLE.read().expect("theme table").as_ref().and_then(|t| t.alpha.get(&hex).copied()) {
+        return gpui::rgba(v);
+    }
+    gpui::rgba((mapped(hex >> 8) << 8) | (hex & 0xff))
+}
+
+/// A token as `#rrggbb` in the theme in use, for an SVG drawn in it.
+pub fn hex(token: u32) -> String {
+    format!("#{:06x}", mapped(token))
+}
+
+/// `#rrggbb`, `#rrggbbaa` or `rgb(r g b / p%)`, as RGBA.
+fn parse(value: &str) -> Option<u32> {
+    let v = value.trim();
+    if let Some(h) = v.strip_prefix('#') {
+        let n = u32::from_str_radix(h, 16).ok()?;
+        return match h.len() {
+            6 => Some((n << 8) | 0xff),
+            8 => Some(n),
+            _ => None,
+        };
+    }
+    let inner = v.strip_prefix("rgb(")?.strip_suffix(')')?;
+    let (channels, alpha) = inner.split_once('/').unwrap_or((inner, "100%"));
+    let c: Vec<u32> = channels.split_whitespace().map(|p| p.parse::<f64>().ok().map(|x| x.round().clamp(0.0, 255.0) as u32)).collect::<Option<_>>()?;
+    let a = alpha.trim().strip_suffix('%')?.parse::<f64>().ok()?;
+    let [r, g, b] = c[..] else { return None };
+    Some((r << 24) | (g << 16) | (b << 8) | (a * 2.55).round().clamp(0.0, 255.0) as u32)
+}
+
+/// The variables a theme turns into, laid over the dark defaults the call sites hold.
+pub fn apply(vars: &std::collections::BTreeMap<String, String>) {
+    *TABLE.write().expect("theme table") = Some(build(vars));
+}
+
+fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
+    let mut t = Table::default();
+    let var = |name: &str| vars.get(&format!("--gryt-{name}")).and_then(|v| parse(v));
+    for (key, name) in TOKENS {
+        if let Some(v) = var(name) {
+            t.rgb.entry(*key).or_insert(v >> 8);
+        }
+    }
+    for (key, name) in ALPHA_TOKENS {
+        if let Some(v) = var(name) {
+            t.alpha.insert(*key, v);
+        }
+    }
+    t
 }
