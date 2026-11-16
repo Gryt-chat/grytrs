@@ -1420,8 +1420,10 @@ fn poll_card(
                 let next = polls::next_picks(poll.multi, &mine, i);
                 let (conversation, message) = (conversation.clone(), message.clone());
 
+                let voters = polls::voter_line(o.voters.as_deref(), &view.me, |id| view.members.iter().find(|r| r.id == id).map(|r| r.name.clone()));
                 let mut row = div()
                     .id(("poll", (ix * 16 + i) as u64))
+                    .when(!voters.is_empty(), |d| d.tooltip(crate::ui::tip(voters.clone())))
                     .relative()
                     .w_full()
                     .min_h(px(44.0))
