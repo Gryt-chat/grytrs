@@ -55,6 +55,35 @@ pub struct Block {
     pub line: Line,
     /// A table's rows, each the header's width. Empty for anything else.
     pub cells: Vec<Vec<Line>>,
+    /// Whether a blank line came before it, which makes a body line a new paragraph.
+    pub after_blank: bool,
+}
+
+/// The space above each block, in units of the chat font. Gryt's blocks carry CSS margins
+/// that collapse into the larger of the two; GPUI collapses nothing, so it's worked out here.
+pub fn gaps(blocks: &[Block]) -> Vec<f32> {
+    let margins = |k: Kind| match k {
+        Kind::Heading(1) => (1.25, 0.25),
+        Kind::Heading(2) => (1.0, 0.25),
+        Kind::Heading(_) => (0.75, 0.25),
+        Kind::Rule => (1.0, 1.0),
+        _ => (0.5, 0.5),
+    };
+    let mut out = Vec::with_capacity(blocks.len());
+    for (i, b) in blocks.iter().enumerate() {
+        let Some(prev) = i.checked_sub(1).map(|p| &blocks[p]) else {
+            out.push(0.0);
+            continue;
+        };
+        let gap = match (prev.kind, b.kind) {
+            (Kind::Body, Kind::Body) if b.after_blank => 1.5,
+            (Kind::Body, Kind::Body) | (Kind::Quote, Kind::Quote) if !b.after_blank => 0.0,
+            (Kind::Bullet, Kind::Bullet) => 0.25,
+            (p, n) => f32::max(margins(p).1, margins(n).0),
+        };
+        out.push(gap);
+    }
+    out
 }
 
 /// `MentionView`'s three pills: one that named this reader, one that named
@@ -505,16 +534,23 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
         inline(body, Marks::default(), &mut o, ctx, blurs);
         (Line { text: o.text, highlights: o.highlights, links: o.links, faces: o.faces, weights: o.weights, pills: o.pills }, o.images)
     };
-    let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new() };
+    let image = |src: String| Block { kind: Kind::Image, line: Line { text: src, ..Default::default() }, cells: Vec::new(), after_blank: false };
     use gryt_core::md_blocks::{LineKind, Piece};
+    let mut blank = false;
     for piece in gryt_core::md_blocks::split(text) {
+        let from = out.len();
         match piece {
-            Piece::Code(body) => out.push(Block { kind: Kind::Code, line: Line { text: body, ..Default::default() }, cells: Vec::new() }),
-            Piece::Rule => out.push(Block { kind: Kind::Rule, line: Line::default(), cells: Vec::new() }),
+            Piece::Code(body) => out.push(Block { kind: Kind::Code, line: Line { text: body, ..Default::default() }, cells: Vec::new(), after_blank: false }),
+            Piece::Rule => out.push(Block { kind: Kind::Rule, line: Line::default(), cells: Vec::new(), after_blank: false }),
+            Piece::Blank => {
+                blank = true;
+                continue;
+            }
             Piece::Table(rows) => out.push(Block {
                 kind: Kind::Table,
                 line: Line::default(),
                 cells: rows.iter().map(|row| row.iter().map(|cell| styled(cell, &mut blurs).0).collect()).collect(),
+                after_blank: false,
             }),
             Piece::Line(kind, body) => {
                 let (line, images) = styled(&body, &mut blurs);
@@ -529,10 +565,14 @@ pub fn parse_with(text: &str, ctx: &Ctx) -> Vec<Block> {
                         },
                         line,
                         cells: Vec::new(),
+                        after_blank: false,
                     });
                 }
                 out.extend(images.into_iter().map(image));
             }
+        }
+        if let Some(b) = out.get_mut(from) {
+            b.after_blank = std::mem::take(&mut blank);
         }
     }
     out
@@ -576,6 +616,25 @@ pub fn is_plain(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_margins_collapse_as_gryt_measures_them() {
+        assert_eq!(gaps(&parse("## Table test
+| a | b |
+|---|---|
+| 1 | 2 |
+
+---
+after the rule")), [0.0, 0.5, 1.0, 1.0]);
+        assert_eq!(gaps(&parse("one
+two
+
+three")), [0.0, 0.0, 1.5]);
+        assert_eq!(gaps(&parse("- a
+- b
+> q
+> r")), [0.0, 0.25, 0.5, 0.0]);
+    }
 
     fn one(src: &str) -> Line {
         let blocks = parse(src);

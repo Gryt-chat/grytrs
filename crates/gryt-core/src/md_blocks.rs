@@ -20,6 +20,8 @@ pub enum Piece {
     Line(LineKind, String),
     /// `<hr />`.
     Rule,
+    /// A blank line between two blocks, which starts a new paragraph.
+    Blank,
     /// The header row first. Every row has the header's width, padded or cut,
     /// which is what the table's HTML ends up with. Cells keep their inline marks.
     Table(Vec<Vec<String>>),
@@ -152,6 +154,9 @@ pub fn split(text: &str) -> Vec<Piece> {
         let line = raw.trim_end();
         if line.trim().is_empty() {
             paragraph = None;
+            if out.last().is_some_and(|p| !matches!(p, Piece::Blank)) {
+                out.push(Piece::Blank);
+            }
             continue;
         }
         if let (Some(start), Some(level)) = (paragraph, setext(line)) {

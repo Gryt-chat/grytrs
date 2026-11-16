@@ -16,6 +16,7 @@ fn summary(src: &str) -> Vec<Value> {
             Piece::Line(LineKind::Quote, _) => json!(["blockquote"]),
             Piece::Code(_) => json!(["pre"]),
             Piece::Rule => json!(["hr"]),
+            Piece::Blank => continue,
             Piece::Table(rows) => json!(["table", rows]),
         };
         // A list or quote is one element there however many lines it has.
