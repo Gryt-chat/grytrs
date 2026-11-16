@@ -1779,6 +1779,7 @@ impl Client {
                                 card_page::pick_banner(self, path.trim().into());
                             }
                         }
+                        Some(("crop", verb)) => card_page::crop_verb(self, verb),
                         Some(("card-banner", n)) => card_page::use_banner_swatch(self, n.trim().parse().unwrap_or(0), window, cx),
                         Some(("pronouns", text)) => {
                             let text = if text.trim() == "-" { String::new() } else { text.trim().to_string() };
@@ -10696,6 +10697,7 @@ impl Render for Client {
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 card_page::dialog(self, h, cx)
             })
+            .children(card_page::crop_dialog(self, cx))
             // Over the settings dialog it was opened from.
             .children(user_settings::identity_confirm(&view, cx))
             .children(whats_new::dialog(&view, cx))
