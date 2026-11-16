@@ -155,6 +155,7 @@ pub mod update_feed;
 pub mod user_store;
 pub mod user_menu;
 pub mod user_replace;
+pub mod voice_afk;
 pub mod voice_call;
 pub mod voice_grip;
 pub mod voice_lifecycle;
