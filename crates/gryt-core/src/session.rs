@@ -604,6 +604,8 @@ pub enum Command {
     AvatarWorn(Option<String>),
     /// `profile:update` with `cardStyle`. The server reads it again and drops what it doesn't know.
     CardStyle(serde_json::Value),
+    /// `profile:update` with a whole card from Edit my card.
+    ProfileUpdate(serde_json::Value),
     /// `avatar:updated`, after a new avatar or a removal.
     AvatarUpdated,
     /// An event the app hands itself, as if the server had sent it. The dev
@@ -975,6 +977,7 @@ impl Session {
             Command::Nickname(name) => self.emit(events::PROFILE_UPDATE, json!({ "nickname": name })),
             Command::AvatarWorn(worn) => self.emit(events::PROFILE_UPDATE, json!({ "avatarWorn": worn })),
             Command::CardStyle(style) => self.emit(events::PROFILE_UPDATE, json!({ "cardStyle": style })),
+            Command::ProfileUpdate(payload) => self.emit(events::PROFILE_UPDATE, payload),
             Command::AvatarUpdated => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[]))),
             Command::Rejoin => Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()]))),
             Command::Close => Some(Action::Event(Event::Closed)),
