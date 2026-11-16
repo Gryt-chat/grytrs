@@ -2217,6 +2217,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       helper's line as `@gryt/voice` does. eSports and a path with no stage
       on are lean, with no limiter, and eSports gate smoothing is 0.3. 128
       rows from Gryt's own `transportEffects` and `effectValues` match.
+      The Voice page's AFK timeout is in, 1 to 30 minutes, stored as
+      `afkTimeoutMinutes`. In a call, that long with no input and nothing
+      said sends `isAFK` in the voice state, and any input or speech clears
+      it. Core's `voice_afk.rs` is that watch. Checked at 1 minute: the
+      server got `isAFK: true` a minute after the join.
       The Devices section is in. Microphone and Speaker each have their
       refresh button, and the engine's device list fills them when the page
       opens. A pick does what it does in the call bar's menus. With no mic

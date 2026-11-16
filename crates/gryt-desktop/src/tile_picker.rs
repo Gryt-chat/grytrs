@@ -191,6 +191,15 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
             cx,
         ))
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+        .child({
+            use gryt_core::voice_afk as afk;
+            let (min, max) = afk::RANGE;
+            crate::user_settings::group(afk::title(c.afk_minutes), afk::TEXT).child(crate::display::slider("afk-timeout", c.afk_minutes, min, max, 1, |c, v| {
+                c.afk_minutes = v;
+                crate::user_store_file::set("afkTimeoutMinutes", serde_json::json!(v));
+            }, cx))
+        })
+        .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
         .child(group(
             "Tile layout",
             "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",
