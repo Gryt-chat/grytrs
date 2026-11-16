@@ -1,0 +1,662 @@
+//! `DiscordImportDialog`, `DiscordImportCard` and `DiscordImportReceipt`.
+//! The three steps, the card in the DM panel and the receipt draw here. The
+//! package reader and the import itself aren't ported, so a debug verb puts
+//! them in each state.
+
+use crate::{icons, theme as t, ui, Client, Shared};
+use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gryt_core::discord_import as di;
+
+/// The dialog while it's open.
+#[derive(Debug, Clone, Default)]
+pub struct Dialog {
+    pub step: u8,
+    pub dms: Vec<di::Dm>,
+    pub picked: Option<String>,
+    pub error: Option<String>,
+    pub plan: Option<di::Plan>,
+    /// Where the links in the package stop, which the reader would work out.
+    pub links_until: Option<i64>,
+}
+
+/// The port runs as the desktop app, which is what `isElectron()` answers.
+const DESKTOP: bool = true;
+
+fn hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
+    div().text_size(px(13.0)).line_height(px(13.0 * 1.45)).text_color(rgb(t::NEUTRAL_11)).child(text.into())
+}
+
+fn error_hint(text: impl Into<gpui::SharedString>) -> gpui::Div {
+    hint(text).text_color(rgb(t::DANGER_11))
+}
+
+fn text(text: impl Into<gpui::SharedString>) -> gpui::Div {
+    div().text_size(px(14.0)).line_height(px(14.0 * 1.45)).text_color(rgb(t::NEUTRAL_12)).child(text.into())
+}
+
+fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
+    div()
+        .mt(px(4.0))
+        .text_size(px(22.0))
+        .font_family(t::FONT_BODY_EXTRABOLD)
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .child(text.into())
+}
+
+/// A line with several bold runs, the way `<b>` sits in the steps.
+fn rich(parts: &di::Rich) -> gpui::StyledText {
+    let mut s = String::new();
+    let mut bold = Vec::new();
+    for (piece, is_bold) in parts {
+        let start = s.len();
+        s.push_str(piece);
+        if *is_bold {
+            bold.push((start..s.len(), t::FONT_BODY_BOLD.into()));
+        }
+    }
+    let weights = bold
+        .iter()
+        .map(|(r, _)| {
+            (r.clone(), gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::BOLD), ..Default::default() })
+        })
+        .collect::<Vec<_>>();
+    gpui::StyledText::new(s).with_highlights(weights).with_font_family_overrides(bold)
+}
+
+/// `ImportSteps`: numbered circles in the accent, the text beside them.
+fn steps(list: Vec<di::Rich>) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .text_size(px(14.0))
+        .line_height(px(21.0))
+        .text_color(rgb(t::NEUTRAL_12))
+        .children(list.iter().enumerate().map(|(i, parts)| {
+            div()
+                .flex()
+                .items_start()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(24.0))
+                        .rounded(px(999.0))
+                        .bg(rgb(t::ACCENT_3))
+                        .text_color(rgb(t::ACCENT_11))
+                        .text_size(px(13.0))
+                        .font_family(t::FONT_BODY_EXTRABOLD)
+                        .child(format!("{}", i + 1)),
+                )
+                .child(div().flex_1().min_w_0().child(rich(parts)))
+        }))
+}
+
+fn letter(name: &str, size: f32, text_px: f32) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(size / 2.0))
+        .bg(rgb(t::NEUTRAL_5))
+        .text_size(px(text_px))
+        .font_family(t::FONT_BODY_EXTRABOLD)
+        .text_color(rgb(t::NEUTRAL_11))
+        .child(name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default())
+}
+
+fn popup(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .w(px(512.0))
+        .max_w_full()
+        .max_h(px(784.0))
+        .overflow_y_scroll()
+        .p(px(20.0))
+        .rounded(px(t::RADIUS_SURFACE))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+}
+
+fn backdrop(id: &'static str, inner: impl IntoElement) -> AnyElement {
+    div()
+        .id(id)
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x00000099))
+        .child(inner)
+        .into_any_element()
+}
+
+fn close_button(id: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    ui::icon_button(id, ui::Tone::Ghost, ui::Size::XSmall)
+        .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                on(this);
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+fn button(
+    id: &'static str,
+    tone: ui::Tone,
+    label: impl Into<gpui::SharedString>,
+    enabled: bool,
+    on: impl Fn(&mut Client, &mut gpui::Window, &mut Context<Client>) + 'static,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    ui::button(id, tone, ui::Size::Small)
+        .when(!enabled, |d| d.opacity(0.4))
+        .child(crate::ui::lift(label.into()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                if enabled {
+                    on(this, window, cx);
+                }
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+fn peer_name(view: &Shared) -> String {
+    let open = view.dm_open.clone().unwrap_or_default();
+    crate::dm_feeds::store()
+        .all()
+        .into_iter()
+        .find(|e| e.conversation.conversation_id == open)
+        .and_then(|e| e.conversation.other)
+        .map(|o| o.nickname)
+        .unwrap_or_else(|| "them".into())
+}
+
+pub fn dialog(
+    view: &Shared,
+    query: &gpui::Entity<crate::composer::Composer>,
+    cx: &mut Context<Client>,
+) -> Option<AnyElement> {
+    let d = view.discord_dialog.as_ref()?;
+    let peer = peer_name(view);
+    let now = crate::now_ms();
+
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(div().flex().gap(px(6.0)).children((1..=3u8).map(|n| {
+            div()
+                .h(px(8.0))
+                .w(px(if n == d.step { 22.0 } else { 8.0 }))
+                .rounded(px(999.0))
+                .bg(rgb(if n <= d.step { t::ACCENT_9 } else { t::NEUTRAL_6 }))
+        })))
+        .child(close_button("discord-close", |c| c.close_discord_dialog(), cx));
+
+    let body: Vec<AnyElement> = match d.step {
+        1 => vec![
+            title(di::get_title(&peer)).into_any_element(),
+            hint(di::GET_HINT).into_any_element(),
+            steps(di::get_steps()).into_any_element(),
+            div()
+                .id("discord-drop")
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .h(px(120.0))
+                .rounded(px(16.0))
+                .border(px(1.5))
+                .border_dashed()
+                .border_color(rgb(t::NEUTRAL_7))
+                .text_size(px(14.0))
+                .text_color(rgb(t::NEUTRAL_11))
+                .cursor_pointer()
+                .hover(|h| h.border_color(rgb(t::ACCENT_9)).text_color(rgb(t::NEUTRAL_12)))
+                .child(icons::icon(icons::UPLOAD_SIMPLE_REGULAR, 24.0, t::NEUTRAL_11))
+                .child(
+                    gpui::StyledText::new(format!("{}{}{}", di::DROP_BOLD, di::DROP_OR, di::DROP_LINK))
+                        .with_font_family_overrides(vec![(0..di::DROP_BOLD.len(), t::FONT_BODY_BOLD.into())])
+                        .with_highlights(vec![(
+                            di::DROP_BOLD.len() + di::DROP_OR.len()
+                                ..di::DROP_BOLD.len() + di::DROP_OR.len() + di::DROP_LINK.len(),
+                            gpui::HighlightStyle {
+                                color: Some(rgb(t::ACCENT_11).into()),
+                                underline: Some(gpui::UnderlineStyle {
+                                    thickness: px(1.0),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
+                            },
+                        )]),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.say_not_ported("Reading a Discord data package");
+                        cx.notify();
+                    }),
+                )
+                .into_any_element(),
+            div().children(d.error.clone().map(error_hint)).into_any_element(),
+            div()
+                .flex()
+                .justify_end()
+                .child(button("discord-cancel", ui::Tone::Neutral, "Cancel", true, |c, _, _| c.close_discord_dialog(), cx))
+                .into_any_element(),
+        ],
+        2 => {
+            let q = query.read(cx).text().to_string();
+            let shown = di::filter(&d.dms, &q);
+            vec![
+                title(di::PICK_TITLE).into_any_element(),
+                hint(di::pick_hint(d.dms.len())).into_any_element(),
+                div().w_full().overflow_hidden().rounded(px(t::RADIUS_FIELD)).child(query.clone()).into_any_element(),
+                div()
+                    .id("discord-dms")
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .max_h(px(280.0))
+                    .overflow_y_scroll()
+                    .children(shown.into_iter().enumerate().map(|(ix, dm)| {
+                        let on = d.picked.as_deref() == Some(dm.channel_id.as_str());
+                        let id = dm.channel_id.clone();
+                        div()
+                            .id(("discord-dm", ix))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .min_h(px(56.0))
+                            .px(px(14.0))
+                            .rounded(px(14.0))
+                            .cursor_pointer()
+                            .bg(rgb(if on { t::ACCENT_3 } else { t::NEUTRAL_3 }))
+                            .when(on, |d| d.border(px(1.5)).border_color(rgb(t::ACCENT_9)))
+                            .text_color(rgb(t::NEUTRAL_12))
+                            .child(letter(&dm.name, 32.0, 14.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .font_family(t::FONT_BODY_BOLD)
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .child(dm.name.clone()),
+                                    )
+                                    .child(hint(di::dm_line(dm))),
+                            )
+                            .children(on.then(|| icons::icon(icons::CHECK_REGULAR, 18.0, t::ACCENT_9)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.pick_discord_dm(&id);
+                                    cx.notify();
+                                }),
+                            )
+                    }))
+                    .into_any_element(),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_2()
+                    .child(button("discord-back", ui::Tone::Neutral, "Back", true, |c, _, _| c.discord_step(1), cx))
+                    .child(button("discord-next", ui::Tone::Primary, "Next", d.picked.is_some(), |c, _, _| c.discord_next(), cx))
+                    .into_any_element(),
+            ]
+        }
+        _ => match &d.plan {
+            None => vec![],
+            Some(plan) => {
+                let expired = di::expired(plan.links_until, now);
+                let facts = di::facts(plan, now);
+                let rows = facts.into_iter().map(|(label, value, bad)| {
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_3()
+                        .py(px(9.0))
+                        .border_t_1()
+                        .border_color(rgb(t::NEUTRAL_6))
+                        .text_size(px(14.0))
+                        .child(div().text_color(rgb(t::NEUTRAL_11)).child(label))
+                        .child(
+                            div()
+                                .font_family(t::FONT_BODY_BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_right()
+                                .when(bad, |d| d.text_color(rgb(t::DANGER_11)))
+                                .child(value),
+                        )
+                });
+                vec![
+                    title(di::confirm_title(&peer)).into_any_element(),
+                    div().flex().flex_col().children(rows).into_any_element(),
+                    div().children(expired.then(|| error_hint(di::EXPIRED_HINT))).into_any_element(),
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(12.0))
+                        .px(px(14.0))
+                        .py(px(12.0))
+                        .rounded(px(14.0))
+                        .bg(rgb(t::NEUTRAL_3))
+                        .text_size(px(13.0))
+                        .line_height(px(13.0 * 1.45))
+                        .text_color(rgb(t::NEUTRAL_12))
+                        .child(letter(&peer, 32.0, 12.0))
+                        .child(div().flex_1().min_w_0().child(di::only_your_side(&peer)))
+                        .into_any_element(),
+                    hint(di::FILES_HINT).into_any_element(),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap_2()
+                        .child(button("discord-back3", ui::Tone::Neutral, "Back", true, |c, _, _| c.discord_step(2), cx))
+                        .child(button(
+                            "discord-start",
+                            ui::Tone::Primary,
+                            di::start_label(expired),
+                            true,
+                            |c, _, _| c.say_not_ported("The import itself"),
+                            cx,
+                        ))
+                        .into_any_element(),
+                ]
+            }
+        },
+    };
+
+    Some(backdrop("discord-dialog", popup("discord-popup").child(header).children(body)))
+}
+
+/// `Bar`: the label and "n of m", then a 6px track.
+fn bar(label: &'static str, count: di::Count) -> gpui::Div {
+    let pct = count.pct() as f32 / 100.0;
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(6.0))
+        .child(hint("").flex().child(label).child(div().ml_auto().child(di::bar_count(count))))
+        .child(
+            div()
+                .h(px(6.0))
+                .w_full()
+                .rounded(px(999.0))
+                .bg(rgb(t::NEUTRAL_5))
+                .overflow_hidden()
+                .child(div().h_full().w(gpui::relative(pct)).bg(rgb(t::ACCENT_9))),
+        )
+}
+
+fn card_shell(warning: bool) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .px(px(14.0))
+        .py(px(12.0))
+        .rounded(px(16.0))
+        .bg(rgb(if warning { t::WARNING_3 } else { t::ACCENT_3 }))
+        .when(warning, |d| d.border_1().border_color(rgb(t::WARNING_7)))
+}
+
+fn heading(icon: &'static str, colour: u32, label: impl Into<gpui::SharedString>) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(icons::icon(icon, 16.0, colour))
+        .child(
+            div()
+                .flex_1()
+                .font_family(t::FONT_BODY_BOLD)
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(label.into()),
+        )
+}
+
+fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
+    button(id, tone, label, true, move |c, _, _| on(c), cx)
+}
+
+/// `DiscordImportCard`, for the DM panel's import section.
+pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let state = view.discord_job.as_ref()?;
+    let peer = peer_name(view);
+    let now = crate::now_ms();
+    let open_dialog = |c: &mut Client| c.open_discord_dialog();
+    Some(match state {
+        di::State::Done { mine, theirs, files, too_large, first_at, last_at, .. } => div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .px(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_family(t::FONT_BODY_BOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(rgb(t::NEUTRAL_11))
+                            .child("From Discord"),
+                    )
+                    .child(div().ml_auto().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(di::done_side(*theirs))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_3()
+                    .py(px(10.0))
+                    .rounded(px(t::RADIUS_MD))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .text_size(px(13.0))
+                    .child(di::done_counts(*mine, *theirs, &peer))
+                    .children((*too_large > 0).then(|| div().child(di::too_large_line(*too_large))))
+                    .child(div().text_color(rgb(t::MUTED)).child(di::done_span(*files, *first_at, *last_at)))
+                    .child(
+                        div()
+                            .id("discord-details")
+                            .cursor_pointer()
+                            .underline()
+                            .text_color(rgb(t::ACCENT_11))
+                            .child("View details")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.shared.lock().expect("ui state").discord_receipt = true;
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+            )
+            .into_any_element(),
+        di::State::Stopped { name, done, total } => card_shell(false)
+            .child(heading(icons::ARCHIVE_FILL, t::ACCENT_11, "Import stopped"))
+            .child(text(di::stopped_text(name, *done, *total)))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(small("discord-continue", ui::Tone::Primary, "Continue", open_dialog, cx))
+                    .child(small("discord-dismiss", ui::Tone::Neutral, "Dismiss", |c| c.dismiss_discord(), cx)),
+            )
+            .into_any_element(),
+        di::State::Asked { by } => card_shell(false)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(letter(by, 32.0, 12.0))
+                    .child(
+                        div()
+                            .font_family(t::FONT_BODY_BOLD)
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(di::asked_title(by)),
+                    ),
+            )
+            .child(text(di::ASKED_TEXT))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(small("discord-add", ui::Tone::Primary, "Add my side", open_dialog, cx))
+                    .child(small("discord-notnow", ui::Tone::Neutral, "Not now", |c| c.dismiss_discord(), cx)),
+            )
+            .into_any_element(),
+        di::State::Missing { files, imported, links_until, .. } => card_shell(true)
+            .child(heading(icons::WARNING_FILL, t::WARNING_11, di::missing_title(files - imported)))
+            .child(text(di::missing_text(*links_until, *imported, now, DESKTOP)))
+            .child(steps(di::missing_steps()))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(small(
+                        "discord-details2",
+                        ui::Tone::Primary,
+                        "View details",
+                        |c| c.shared.lock().expect("ui state").discord_receipt = true,
+                        cx,
+                    ))
+                    .child(small("discord-drop-new", ui::Tone::Primary, "Drop the new package", open_dialog, cx))
+                    .child(small("discord-dismiss2", ui::Tone::Neutral, "Dismiss", |c| c.dismiss_discord(), cx)),
+            )
+            .into_any_element(),
+        di::State::Running { paused, messages, downloaded, sent, bytes_per_second, finishes_at, limited, links_until, peer_added } => {
+            let paused = *paused;
+            card_shell(false)
+                .child(
+                    heading(icons::ARCHIVE_FILL, t::ACCENT_11, di::running_title(paused)).child(
+                        ui::icon_button("discord-pause", ui::Tone::Neutral, ui::Size::XSmall)
+                            .child(icons::icon(if paused { icons::PLAY_FILL } else { icons::PAUSE_FILL }, 14.0, t::TEXT))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.pause_discord();
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+                )
+                .child(bar("Messages", *messages))
+                .child(bar("Downloaded", *downloaded))
+                .child(bar("Sent to server", *sent))
+                .children((!paused).then(|| hint(di::speed_line(*bytes_per_second, *finishes_at, *links_until))))
+                .children((!paused && *limited).then(|| hint(di::LIMITED)))
+                .children((!peer_added).then(|| hint(di::only_yours_running(&peer))))
+                .into_any_element()
+        }
+    })
+}
+
+/// `DiscordImportReceipt`, for a finished import.
+pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !view.discord_receipt {
+        return None;
+    }
+    let left_out = match view.discord_job.as_ref()? {
+        di::State::Done { left_out, .. } | di::State::Missing { left_out, .. } => left_out.clone(),
+        _ => return None,
+    };
+    let can_change = view.permissions.iter().any(|p| p == "manage_server");
+    let big: Vec<_> = left_out.iter().filter(|f| f.reason == di::Reason::TooLarge).cloned().collect();
+    let gone: Vec<_> = left_out.iter().filter(|f| f.reason == di::Reason::NotDownloaded).cloned().collect();
+    let close = |c: &mut Client| c.shared.lock().expect("ui state").discord_receipt = false;
+
+    let list = |id: &'static str, files: &[di::LeftOut]| {
+        div()
+            .id(id)
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(160.0))
+            .overflow_y_scroll()
+            .text_size(px(13.0))
+            .children(files.iter().map(|f| {
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(div().flex_1().min_w_0().truncate().child(f.name.clone()))
+                    .children(f.size.map(|s| div().text_color(rgb(t::MUTED)).child(di::format_file_size(s))))
+            }))
+    };
+    let section_title = |s: &'static str| {
+        div().text_size(px(13.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(s)
+    };
+
+    let popup = popup("discord-receipt")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(title(di::RECEIPT_TITLE))
+                .child(close_button("discord-receipt-x", close, cx)),
+        )
+        .child(hint(di::receipt_summary(left_out.len())))
+        .children((!big.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(section_title(di::TOO_BIG_HEADING))
+                .child(hint(di::too_big_hint(can_change, di::need_mb(&left_out))))
+                .child(list("discord-big", &big))
+                .child(div().flex().child(small(
+                    "discord-drop-again",
+                    ui::Tone::Primary,
+                    "Drop the package to try again",
+                    |c| {
+                        c.shared.lock().expect("ui state").discord_receipt = false;
+                        c.open_discord_dialog();
+                    },
+                    cx,
+                )))
+        }))
+        .children((!gone.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(section_title(di::GONE_HEADING))
+                .child(hint(di::GONE_HINT))
+                .child(list("discord-gone", &gone))
+        }))
+        .child(div().flex().justify_end().child(small("discord-receipt-close", ui::Tone::Neutral, "Close", close, cx)));
+    Some(backdrop("discord-receipt-backdrop", popup))
+}

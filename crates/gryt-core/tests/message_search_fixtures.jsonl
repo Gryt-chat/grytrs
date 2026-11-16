@@ -1,0 +1,400 @@
+{"snippet":"\n ","parts":[["\n ",false]],"text":"after:todayto:me","token":{"key":"after","partial":"todayto:me","from":"after:todayto:me"}}
+{"snippet":"\nwörlda\u0002b","parts":[["\nwörldab",false]],"text":"to:mehi ","token":null}
+{"snippet":"\u0003x hello\u0003\u0002hit\u0003\u0003","parts":[["\u0003x hello\u0003",false],["hit",true]],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"a\u0002ba\u0002b","parts":[["abab",false]],"text":"before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"😀\u0003x\u0002\u0002\u0002hit\u0003","parts":[["😀\u0003x",false],["\u0002\u0002hit",true]],"text":"","token":null}
+{"snippet":"😀\u0003\u0003\n","parts":[["😀\n",false]],"text":"","token":null}
+{"snippet":"\n\u0003wörld\u0002\u0003hello","parts":[["\n\u0003wörld",false],["hello",false]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":" 😀wörlda\u0002b\u0003x","parts":[[" 😀wörlda",false],["b",true],["x",false]],"text":"hi xfrom:a","token":null}
+{"snippet":"\u0003 \u0003\u0002\u0003\u0003x\u0002hit\u0003","parts":[["\u0003 \u0003",false],["\u0003x",false],["hit",true]],"text":"to:me","token":null}
+{"snippet":" \u0003x\u0003","parts":[[" x",false]],"text":"in:genhi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"a\u0002ba\u0002b \u0003\u0003x","parts":[["a",false],["ba\u0002b ",true],["x",false]],"text":"from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"","parts":[],"text":"before:2026-01-01æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"","parts":[],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0003x \n\u0002hit\u0003","parts":[["\u0003x \n",false],["hit",true]],"text":"hi　has:to:me","token":{"key":"has","partial":"to:me","from":"has:to:me"}}
+{"snippet":" \u0002\u0003helloa\u0002b","parts":[[" ",false],["helloab",false]],"text":"hi　has:FROM:Al","token":{"key":"has","partial":"FROM:Al","from":"has:FROM:Al"}}
+{"snippet":"\n\u0003\u0003x","parts":[["\nx",false]],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":" ","parts":[[" ",false]],"text":"from:a:bbefore:2026-01-01","token":{"key":"from","partial":"a:bbefore:2026-01-01","from":"from:a:bbefore:2026-01-01"}}
+{"snippet":"wörld\u0002hit\u0003","parts":[["wörld",false],["hit",true]],"text":"hi　has:hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002\u0003","parts":[],"text":"FROM:Alfrom:a:b","token":{"key":"from","partial":"Alfrom:a:b","from":"FROM:Alfrom:a:b"}}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"","token":null}
+{"snippet":"wörld\u0002\u0003\u0003x😀","parts":[["wörld",false],["x😀",false]],"text":"","token":null}
+{"snippet":"\u0003\u0002\u0003\u0002\u0003\n\u0002\u0002hit\u0003","parts":[["\u0003",false],["\n",false],["\u0002hit",true]],"text":" hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002hit\u0003\n","parts":[["hit",true],["\n",false]],"text":"","token":null}
+{"snippet":"wörld ","parts":[["wörld ",false]],"text":"","token":null}
+{"snippet":"\n\u0003\n","parts":[["\n\n",false]],"text":"xfrom:a","token":null}
+{"snippet":"wörldhello","parts":[["wörldhello",false]],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\u0003x\u0003x ","parts":[["xx ",false]],"text":"","token":null}
+{"snippet":"\n","parts":[["\n",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"hello \u0002\u0003\u0002\u0003x","parts":[["hello ",false],["x",false]],"text":"before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"\u0003x\u0003x","parts":[["xx",false]],"text":"","token":null}
+{"snippet":"\u0003hello\u0003\u0003\n","parts":[["hello\n",false]],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"","parts":[],"text":"æ in:øfrom:a b","token":null}
+{"snippet":"","parts":[],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"\u0003xhello","parts":[["xhello",false]],"text":"xfrom:a","token":null}
+{"snippet":"\u0003xwörld \u0003","parts":[["xwörld ",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002hit\u0003😀\u0002\u0003","parts":[["hit",true],["😀",false]],"text":"from:a:bfrom:a b","token":null}
+{"snippet":"\n","parts":[["\n",false]],"text":"","token":null}
+{"snippet":" \u0003x😀\u0002hit\u0003\n","parts":[[" \u0003x😀",false],["hit",true],["\n",false]],"text":"","token":null}
+{"snippet":"hello\u0002hello","parts":[["hellohello",false]],"text":"to:mefrom:al","token":null}
+{"snippet":"hello","parts":[["hello",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\u0002\u0003\u0003x\u0003x\u0002","parts":[["xx",false]],"text":"before:2026-01-01has:link","token":{"key":"before","partial":"2026-01-01has:link","from":"before:2026-01-01has:link"}}
+{"snippet":"\u0002\u0003\u0002\u0002","parts":[],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002hit\u0003 \u0003x","parts":[["hit",true],[" x",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":" 😀wörld","parts":[[" 😀wörld",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\u0003\u0003\u0002hit\u0003","parts":[["\u0003\u0003",false],["hit",true]],"text":"after:todayhi ","token":null}
+{"snippet":"\u0002\u0003😀wörld\u0002\u0003","parts":[["😀wörld",false]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"😀\u0002\u0002hit\u0003\u0002hit\u0003","parts":[["😀",false],["\u0002hit",true],["hit",true]],"text":"hi ","token":null}
+{"snippet":"","parts":[],"text":"æ in:øx from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"","token":null}
+{"snippet":"a\u0002b","parts":[["ab",false]],"text":"after:todayto:me","token":{"key":"after","partial":"todayto:me","from":"after:todayto:me"}}
+{"snippet":"\u0002\n\u0003x\u0002\n","parts":[["\n",true],["x\n",false]],"text":"","token":null}
+{"snippet":"a\u0002b\u0002\u0003 wörld","parts":[["a",false],["b\u0002",true],[" wörld",false]],"text":"æ in:øhi ","token":null}
+{"snippet":" a\u0002b","parts":[[" ab",false]],"text":"from:a bhi ","token":null}
+{"snippet":"hellowörld\u0003","parts":[["hellowörld",false]],"text":"to:mehi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0003\u0003\u0002\u0003","parts":[["\u0003\u0003",false]],"text":"","token":null}
+{"snippet":" \u0002\u0003\u0003xa\u0002bwörld","parts":[[" ",false],["xabwörld",false]],"text":"","token":null}
+{"snippet":"\u0003","parts":[],"text":"xfrom:a","token":null}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"hi after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"\u0003😀 \u0002","parts":[["😀 ",false]],"text":"before:2026-01-01from:a b","token":null}
+{"snippet":" wörldhello\u0002\u0003","parts":[[" wörldhello",false]],"text":"from:alæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"","parts":[],"text":"to:meto:me","token":null}
+{"snippet":"hello😀😀\u0002\n\n","parts":[["hello😀😀\n\n",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"xfrom:afrom:a b","token":null}
+{"snippet":"helloa\u0002b\u0003x\u0002😀wörld","parts":[["helloa",false],["b",true],["x😀wörld",false]],"text":"after:todayto:me","token":{"key":"after","partial":"todayto:me","from":"after:todayto:me"}}
+{"snippet":"wörld \u0002\u0003\u0003\u0003x\n","parts":[["wörld ",false],["x\n",false]],"text":"has:linkx from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002😀😀\u0003 😀","parts":[["😀😀",true],[" 😀",false]],"text":"to:mex from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0002😀\u0003xwörlda\u0002b\u0002hit\u0003","parts":[["😀",true],["xwörlda",false],["b\u0002hit",true]],"text":"æ in:øfrom:al","token":{"key":"in","partial":"øfrom:al","from":"in:øfrom:al"}}
+{"snippet":"😀","parts":[["😀",false]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"hello😀wörldwörld","parts":[["hello😀wörldwörld",false]],"text":"","token":null}
+{"snippet":"\u0003x\u0003😀a\u0002b","parts":[["x😀ab",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"hi ","token":null}
+{"snippet":"","parts":[],"text":" from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"","parts":[],"text":"to:me","token":null}
+{"snippet":"\u0002\u0003\u0002\u0002hit\u0003wörld\u0002","parts":[["\u0002hit",true],["wörld",false]],"text":"from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":" \u0002\n","parts":[[" \n",false]],"text":"","token":null}
+{"snippet":"wörldhellowörldwörldhello","parts":[["wörldhellowörldwörldhello",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0002hit\u0003a\u0002b\u0002\u0003a\u0002b","parts":[["hit",true],["a",false],["b\u0002",true],["ab",false]],"text":"","token":null}
+{"snippet":"\u0003xhello\n\u0003x\u0003","parts":[["xhello\nx",false]],"text":"","token":null}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"to:mexfrom:a","token":null}
+{"snippet":"","parts":[],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"helloa\u0002b\u0002hit\u0003wörld","parts":[["helloa",false],["b\u0002hit",true],["wörld",false]],"text":"hi from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"\u0003😀\u0003\u0003x","parts":[["😀x",false]],"text":"FROM:Alæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"hello","parts":[["hello",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002\u0003\u0002\u0003\u0002hit\u0003\nhelloa\u0002b","parts":[["hit",true],["\nhelloab",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"hello\n\u0002hit\u0003hellowörld","parts":[["hello\n",false],["hit",true],["hellowörld",false]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"wörldwörld\n\u0003\n","parts":[["wörldwörld\n\n",false]],"text":"xfrom:aFROM:Al","token":null}
+{"snippet":" \u0002\u0002hit\u0003\u0002a\u0002b","parts":[[" ",false],["\u0002hit",true],["ab",false]],"text":"","token":null}
+{"snippet":"😀hello","parts":[["😀hello",false]],"text":"","token":null}
+{"snippet":"wörld\u0002\u0003wörld😀 ","parts":[["wörld",false],["wörld😀 ",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002hit\u0003wörld","parts":[["hit",true],["wörld",false]],"text":"","token":null}
+{"snippet":"\u0003xhello\u0002hit\u0003\u0003wörld\u0002hit\u0003","parts":[["\u0003xhello",false],["hit",true],["\u0003wörld",false],["hit",true]],"text":"to:mexfrom:a","token":null}
+{"snippet":"wörld\u0002a\u0002b\u0002","parts":[["wörldab",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002\u0003wörld","parts":[["wörld",false]],"text":"after:todayfrom:a ","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002hit\u0003 \u0002\u0003\u0002a\u0002b","parts":[["hit",true],[" ",false],["ab",false]],"text":"","token":null}
+{"snippet":"a\u0002b","parts":[["ab",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":" \u0003xhello😀😀","parts":[[" xhello😀😀",false]],"text":"in:genæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002\u0003 \u0003x\u0002hit\u0003","parts":[[" \u0003x",false],["hit",true]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"😀hellowörld","parts":[["😀hellowörld",false]],"text":"","token":null}
+{"snippet":"\u0003a\u0002ba\u0002b","parts":[["abab",false]],"text":"FROM:Alafter:today","token":{"key":"from","partial":"Alafter:today","from":"FROM:Alafter:today"}}
+{"snippet":"\u0002hit\u0003\u0002\u0003\u0003\u0002\u0003","parts":[["hit",true],["\u0003",false]],"text":"hi has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"\u0002hit\u0003\u0002hit\u0003\u0003\u0002hit\u0003\u0002\u0003","parts":[["hit",true],["hit",true],["\u0003",false],["hit",true]],"text":"from:a ","token":null}
+{"snippet":" ","parts":[[" ",false]],"text":"","token":null}
+{"snippet":"wörld\u0003 ","parts":[["wörld ",false]],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"😀hello\u0002\u0002\u0003\u0003x","parts":[["😀hello",false],["\u0002",true],["x",false]],"text":"","token":null}
+{"snippet":"\u0003a\u0002b","parts":[["ab",false]],"text":"","token":null}
+{"snippet":"\nhello\u0002\u0003 ","parts":[["\nhello",false],[" ",false]],"text":"","token":null}
+{"snippet":"\u0003wörld😀\u0002\u0003x\u0002","parts":[["\u0003wörld😀",false],["x",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"a\u0002b\u0002hit\u0003\u0003x\u0002\u0003","parts":[["a",false],["b\u0002hit",true],["\u0003x",false]],"text":"from:a:bæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\u0003\u0003xwörld\na\u0002b","parts":[["xwörld\nab",false]],"text":"","token":null}
+{"snippet":"\u0003x\u0002\u0003","parts":[["\u0003x",false]],"text":"from:from:al","token":{"key":"from","partial":"from:al","from":"from:from:al"}}
+{"snippet":"\u0003xa\u0002b\u0002hit\u0003hello\u0003x\u0002\u0003","parts":[["\u0003xa",false],["b\u0002hit",true],["hello\u0003x",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"wörld \u0003x ","parts":[["wörld x ",false]],"text":"xfrom:a","token":null}
+{"snippet":"\u0003xwörldwörld","parts":[["xwörldwörld",false]],"text":"FROM:Alfrom:","token":{"key":"from","partial":"Alfrom:","from":"FROM:Alfrom:"}}
+{"snippet":"wörld\u0003xa\u0002b\u0003xhello","parts":[["wörld\u0003xa",false],["b",true],["xhello",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003\u0003x😀\u0002a\u0002b","parts":[["x😀ab",false]],"text":"  ","token":null}
+{"snippet":"\n\u0002hit\u0003\u0003x\u0002\u0003\u0002\u0003","parts":[["\n",false],["hit",true],["\u0003x",false]],"text":"in:genfrom:al","token":{"key":"in","partial":"genfrom:al","from":"in:genfrom:al"}}
+{"snippet":"hello\na\u0002b\n","parts":[["hello\nab\n",false]],"text":"before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"\u0003x\u0003x\u0002hit\u0003\u0003x\n\u0002hit\u0003","parts":[["\u0003x\u0003x",false],["hit",true],["\u0003x\n",false],["hit",true]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"a\u0002b\n\u0003xhello\u0003x😀","parts":[["a",false],["b\n",true],["xhellox😀",false]],"text":"after:todayFROM:Al","token":{"key":"after","partial":"todayFROM:Al","from":"after:todayFROM:Al"}}
+{"snippet":"","parts":[],"text":"xfrom:axfrom:a","token":null}
+{"snippet":"\u0002\u0003 \u0002hit\u0003wörld","parts":[[" ",false],["hit",true],["wörld",false]],"text":"before:2026-01-01to:me","token":{"key":"before","partial":"2026-01-01to:me","from":"before:2026-01-01to:me"}}
+{"snippet":"wörlda\u0002b😀\u0002\u0003 \u0003x","parts":[["wörlda",false],["b😀\u0002",true],[" x",false]],"text":"hi ","token":null}
+{"snippet":"","parts":[],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"😀","parts":[["😀",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"😀\u0003xhello","parts":[["😀xhello",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002\u0003\u0003\u0003xwörld","parts":[["xwörld",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"hi　has:to:me","token":{"key":"has","partial":"to:me","from":"has:to:me"}}
+{"snippet":"","parts":[],"text":"from:alin:gen","token":{"key":"from","partial":"alin:gen","from":"from:alin:gen"}}
+{"snippet":"wörld\n\u0003wörldwörld","parts":[["wörld\nwörldwörld",false]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"\n hello\u0003x\u0002\u0002hit\u0003","parts":[["\n hello\u0003x",false],["\u0002hit",true]],"text":"from:alto:me","token":{"key":"from","partial":"alto:me","from":"from:alto:me"}}
+{"snippet":"wörld😀 hello","parts":[["wörld😀 hello",false]],"text":"from:hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002hit\u0003\u0002hit\u0003\u0002\u0003wörld","parts":[["hit",true],["hit",true],["wörld",false]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"\u0002\u0002\u0003\n\u0002\u0003","parts":[["\u0002",true],["\n",false]],"text":"","token":null}
+{"snippet":"\n\n","parts":[["\n\n",false]],"text":"hi in:xfrom:a:b","token":{"key":"in","partial":"xfrom:a:b","from":"in:xfrom:a:b"}}
+{"snippet":"\u0003xhello  ","parts":[["xhello  ",false]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"","parts":[],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"\u0002","parts":[],"text":"from:a from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0003 \n","parts":[[" \n",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":" a\u0002b\u0002hit\u0003\na\u0002b\u0002hit\u0003","parts":[[" a",false],["b\u0002hit",true],["\na",false],["b\u0002hit",true]],"text":"","token":null}
+{"snippet":"\u0002\u0003\u0002\u0002hit\u0003\n\u0003x\u0003","parts":[["\u0002hit",true],["\nx",false]],"text":"before:2026-01-01before:2026-01-01","token":{"key":"before","partial":"2026-01-01before:2026-01-01","from":"before:2026-01-01before:2026-01-01"}}
+{"snippet":"","parts":[],"text":"in:genafter:today","token":{"key":"in","partial":"genafter:today","from":"in:genafter:today"}}
+{"snippet":"hello\u0002\u0003","parts":[["hello",false]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0003hellowörld\u0002hit\u0003\n","parts":[["\u0003hellowörld",false],["hit",true],["\n",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003","parts":[],"text":"","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"hi ","token":null}
+{"snippet":"hellohello ","parts":[["hellohello ",false]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003\u0003\u0002\u0003\u0002hit\u0003","parts":[["hit",true],["\u0003",false],["hit",true]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\n\u0002hit\u0003\n","parts":[["\n",false],["hit",true],["\n",false]],"text":" xfrom:a","token":null}
+{"snippet":"","parts":[],"text":"x from:aFROM:Al","token":{"key":"from","partial":"aFROM:Al","from":"from:aFROM:Al"}}
+{"snippet":"a\u0002ba\u0002bhello\u0002hit\u0003","parts":[["a",false],["ba\u0002bhello\u0002hit",true]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"a\u0002b\u0002hit\u0003😀\u0002","parts":[["a",false],["b\u0002hit",true],["😀",false]],"text":"","token":null}
+{"snippet":"a\u0002b","parts":[["ab",false]],"text":"from:a bhas:link","token":null}
+{"snippet":"\u0002hit\u0003\u0002\u0003x\u0003\u0002hit\u0003","parts":[["hit",true],["x\u0003",false],["hit",true]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0003x \u0002\u0003hello\u0002hit\u0003 ","parts":[["\u0003x ",false],["hello",false],["hit",true],[" ",false]],"text":"hi in:xfrom:a:b","token":{"key":"in","partial":"xfrom:a:b","from":"in:xfrom:a:b"}}
+{"snippet":"\u0002\u0002\u0003\u0003x\u0002hit\u0003\n","parts":[["\u0002",true],["\u0003x",false],["hit",true],["\n",false]],"text":"hi ","token":null}
+{"snippet":"hello \n","parts":[["hello \n",false]],"text":"","token":null}
+{"snippet":"\u0003x\u0002 ","parts":[["x ",false]],"text":"hi in:xafter:today","token":{"key":"in","partial":"xafter:today","from":"in:xafter:today"}}
+{"snippet":"\u0002","parts":[],"text":"","token":null}
+{"snippet":"\u0003","parts":[],"text":"","token":null}
+{"snippet":"\n\u0002\u0003","parts":[["\n",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"hello\u0003","parts":[["hello",false]],"text":"to:me","token":null}
+{"snippet":"\n\u0003\u0002","parts":[["\n",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0003x\n","parts":[["x\n",false]],"text":"","token":null}
+{"snippet":"\nwörld","parts":[["\nwörld",false]],"text":" from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"hello\u0003x😀a\u0002b\na\u0002b","parts":[["hellox😀ab\nab",false]],"text":"","token":null}
+{"snippet":"\n 😀\u0002\u0003","parts":[["\n 😀",false]],"text":"before:2026-01-01has:link","token":{"key":"before","partial":"2026-01-01has:link","from":"before:2026-01-01has:link"}}
+{"snippet":"\u0003hellohello","parts":[["hellohello",false]],"text":"from:a bfrom:","token":null}
+{"snippet":"😀\u0002wörldhellowörld\u0002hit\u0003","parts":[["😀",false],["wörldhellowörld\u0002hit",true]],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"","parts":[],"text":"from:a from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"wörldhello","parts":[["wörldhello",false]],"text":"from:a ","token":null}
+{"snippet":"\n\u0002\u0003wörld","parts":[["\n",false],["wörld",false]],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"\u0002a\u0002bhello","parts":[["abhello",false]],"text":"from:a from:a ","token":null}
+{"snippet":"\u0003x hello","parts":[["x hello",false]],"text":"from:a bhi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002hit\u0003 \u0003","parts":[["hit",true],[" ",false]],"text":"from:a ","token":null}
+{"snippet":"\u0002\u0003","parts":[],"text":"before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"\u0002\u0003\u0002hit\u0003\u0002a\u0002ba\u0002b","parts":[["hit",true],["abab",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002\u0002","parts":[],"text":"","token":null}
+{"snippet":"\u0002hello\u0003\n\n","parts":[["hello",true],["\n\n",false]],"text":"","token":null}
+{"snippet":"😀\n","parts":[["😀\n",false]],"text":"","token":null}
+{"snippet":"wörldhello","parts":[["wörldhello",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"😀wörld","parts":[["😀wörld",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\n\n","parts":[["\n\n",false]],"text":"","token":null}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"","token":null}
+{"snippet":"\u0002  \nhello","parts":[["  \nhello",false]],"text":"","token":null}
+{"snippet":"\u0003x  hello\u0003wörld","parts":[["x  hellowörld",false]],"text":"","token":null}
+{"snippet":"\u0003😀","parts":[["😀",false]],"text":"","token":null}
+{"snippet":"\u0003x\n \u0002\u0002","parts":[["x\n ",false]],"text":"in:genafter:today","token":{"key":"in","partial":"genafter:today","from":"in:genafter:today"}}
+{"snippet":"\u0003","parts":[],"text":"from:from:al","token":{"key":"from","partial":"from:al","from":"from:from:al"}}
+{"snippet":"\u0002a\u0002b\u0002","parts":[["ab",false]],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"\u0003\u0003\u0002hit\u0003","parts":[["\u0003\u0003",false],["hit",true]],"text":"FROM:Alfrom:a:b","token":{"key":"from","partial":"Alfrom:a:b","from":"FROM:Alfrom:a:b"}}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"","token":null}
+{"snippet":"hellohello","parts":[["hellohello",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"","parts":[],"text":"from:a before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"wörld hello\u0002\u0003 ","parts":[["wörld hello",false],[" ",false]],"text":" to:me","token":null}
+{"snippet":"\u0002hit\u0003\u0002wörlda\u0002b\n","parts":[["hit",true],["wörldab\n",false]],"text":"hi　has: ","token":null}
+{"snippet":"","parts":[],"text":" ","token":null}
+{"snippet":"😀😀\na\u0002b\u0002\u0002\u0003","parts":[["😀😀\na",false],["b\u0002\u0002",true]],"text":"","token":null}
+{"snippet":"\n\u0002\u0003\u0003x😀 ","parts":[["\n",false],["x😀 ",false]],"text":"before:2026-01-01to:me","token":{"key":"before","partial":"2026-01-01to:me","from":"before:2026-01-01to:me"}}
+{"snippet":"","parts":[],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"\u0002hit\u0003hello\u0002\u0003","parts":[["hit",true],["hello",false]],"text":"from:a b","token":null}
+{"snippet":"wörld\n\u0002","parts":[["wörld\n",false]],"text":"from:a:bæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"a\u0002bhelloa\u0002b","parts":[["abhelloab",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":" \u0002hello\u0002\u0003\u0002\u0003","parts":[[" ",false],["hello\u0002",true]],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":"😀\u0003x\u0002hit\u0003\u0003x","parts":[["😀\u0003x",false],["hit",true],["x",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003wörld hello","parts":[["wörld hello",false]],"text":"from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"\u0002\u0002hit\u0003a\u0002b\n","parts":[["\u0002hit",true],["ab\n",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003","parts":[],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"from:a ","token":null}
+{"snippet":"😀\n","parts":[["😀\n",false]],"text":"from:a b","token":null}
+{"snippet":"\u0003wörld\u0003","parts":[["wörld",false]],"text":"","token":null}
+{"snippet":"\u0002\u0002\u0003a\u0002b\n\u0002hit\u0003\u0002\u0003","parts":[["\u0002",true],["a",false],["b\n\u0002hit",true]],"text":"FROM:Alhi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":" ","parts":[[" ",false]],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"a\u0002b\u0002","parts":[["ab",false]],"text":"in:genfrom:a:b","token":{"key":"in","partial":"genfrom:a:b","from":"in:genfrom:a:b"}}
+{"snippet":"😀\u0002hit\u0003 \u0002\u0002","parts":[["😀",false],["hit",true],[" ",false]],"text":" ","token":null}
+{"snippet":"\u0002\u0003\u0003a\u0002bhello\u0003x\u0002","parts":[["\u0003a",false],["bhello",true],["x",false]],"text":"xfrom:a","token":null}
+{"snippet":"\u0002😀\u0002hit\u0003 \u0002hit\u0003\u0003","parts":[["😀\u0002hit",true],[" ",false],["hit",true]],"text":"","token":null}
+{"snippet":"a\u0002b😀  \u0003","parts":[["a",false],["b😀  ",true]],"text":"","token":null}
+{"snippet":"\n","parts":[["\n",false]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"hello\u0002hit\u0003😀wörldwörld ","parts":[["hello",false],["hit",true],["😀wörldwörld ",false]],"text":"","token":null}
+{"snippet":"\n","parts":[["\n",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"","parts":[],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\u0003x\u0002\u0003\u0003xwörld\u0002\u0003\u0002","parts":[["\u0003x",false],["\u0003xwörld",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"","parts":[],"text":"to:me","token":null}
+{"snippet":"\u0003x\u0002\u0003😀 ","parts":[["\u0003x",false],["😀 ",false]],"text":"","token":null}
+{"snippet":"wörld\u0002hit\u0003\u0002\u0003","parts":[["wörld",false],["hit",true]],"text":"in:genfrom:a:b","token":{"key":"in","partial":"genfrom:a:b","from":"in:genfrom:a:b"}}
+{"snippet":"\u0002hit\u0003\u0002hit\u0003😀\u0002hit\u0003","parts":[["hit",true],["hit",true],["😀",false],["hit",true]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"a\u0002b😀\u0002hit\u0003","parts":[["a",false],["b😀\u0002hit",true]],"text":"has:linkto:me","token":{"key":"has","partial":"linkto:me","from":"has:linkto:me"}}
+{"snippet":"\u0002\u0003hellohello","parts":[["hellohello",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"FROM:Alin:gen","token":{"key":"from","partial":"Alin:gen","from":"FROM:Alin:gen"}}
+{"snippet":"\u0002\u0002 \u0002","parts":[[" ",false]],"text":"to:mehi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002hit\u0003a\u0002b\u0002hit\u0003wörld","parts":[["hit",true],["a",false],["b\u0002hit",true],["wörld",false]],"text":"","token":null}
+{"snippet":"\u0003x😀hellowörld\u0002\u0003hello","parts":[["\u0003x😀hellowörld",false],["hello",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"😀\u0003x","parts":[["😀x",false]],"text":"x from:afrom:al","token":{"key":"from","partial":"afrom:al","from":"from:afrom:al"}}
+{"snippet":"\na\u0002b\u0002\u0003 a\u0002b","parts":[["\na",false],["b\u0002",true],[" ab",false]],"text":"hi ","token":null}
+{"snippet":"hello","parts":[["hello",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"hello\u0003x","parts":[["hellox",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003wörld \u0002\u0003\u0002\u0003","parts":[["wörld ",false]],"text":"","token":null}
+{"snippet":"hello\n \u0003 ","parts":[["hello\n  ",false]],"text":"","token":null}
+{"snippet":"  ","parts":[["  ",false]],"text":"from:a bæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\u0003","parts":[],"text":"after:todayhi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002","parts":[],"text":"","token":null}
+{"snippet":"wörld\u0003x","parts":[["wörldx",false]],"text":"to:mefrom:a b","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"wörld \u0002hit\u0003\u0002","parts":[["wörld ",false],["hit",true]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"","parts":[],"text":"from: ","token":null}
+{"snippet":"\u0003x \u0003x\u0002hit\u0003wörld😀","parts":[["\u0003x \u0003x",false],["hit",true],["wörld😀",false]],"text":" from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"\u0003\u0002\n😀","parts":[["\n😀",false]],"text":"to:mex from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"hello ","parts":[["hello ",false]],"text":"","token":null}
+{"snippet":"wörld\nhello\u0002","parts":[["wörld\nhello",false]],"text":"to:me","token":null}
+{"snippet":"hello\u0002hit\u0003\u0002\u0003 ","parts":[["hello",false],["hit",true],[" ",false]],"text":"FROM:Alæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\n","parts":[["\n",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0002a\u0002b","parts":[["ab",false]],"text":"","token":null}
+{"snippet":" hello\u0002","parts":[[" hello",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002\u0003  a\u0002b","parts":[["  ab",false]],"text":"FROM:Alæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\u0002\u0002hit\u0003\u0002hit\u0003 ","parts":[["\u0002hit",true],["hit",true],[" ",false]],"text":"","token":null}
+{"snippet":"\u0003hello\u0003wörld","parts":[["hellowörld",false]],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"\u0003hellowörlda\u0002b\u0003wörld","parts":[["\u0003hellowörlda",false],["b",true],["wörld",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003 \u0002hit\u0003\u0003","parts":[[" ",false],["hit",true]],"text":"has:linkfrom:a b","token":null}
+{"snippet":"","parts":[],"text":"from:alfrom:a b","token":null}
+{"snippet":"hello😀\u0002hit\u0003","parts":[["hello😀",false],["hit",true]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"to:me","token":null}
+{"snippet":"\u0002hello","parts":[["hello",false]],"text":"","token":null}
+{"snippet":"\u0002\u0002\nhello😀","parts":[["\nhello😀",false]],"text":"from:a:bx from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"hello😀😀😀\u0002hit\u0003","parts":[["hello😀😀😀",false],["hit",true]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"😀hello\u0003x\u0002hit\u0003\u0003","parts":[["😀hello\u0003x",false],["hit",true]],"text":"","token":null}
+{"snippet":"a\u0002ba\u0002b\u0002hit\u0003","parts":[["a",false],["ba\u0002b\u0002hit",true]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"hello\n","parts":[["hello\n",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"","parts":[],"text":"hi from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"\u0002\u0003😀\u0003wörld\u0002\u0003 ","parts":[["😀\u0003wörld",false],[" ",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0003x\u0003x\u0002hello","parts":[["xxhello",false]],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"hello\n\u0002\u0002","parts":[["hello\n",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\u0002hit\u0003\u0002hit\u0003\u0002\u0003x","parts":[["hit",true],["hit",true],["x",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"a\u0002bwörld\u0002\u0003a\u0002b","parts":[["a",false],["bwörld\u0002",true],["ab",false]],"text":"after:todayx from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0003xa\u0002b\u0003x","parts":[["\u0003xa",false],["b",true],["x",false]],"text":"xfrom:a","token":null}
+{"snippet":"  \u0003","parts":[["  ",false]],"text":"FROM:Alhi ","token":null}
+{"snippet":"wörlda\u0002b\u0003x\u0002hit\u0003\u0003xhello","parts":[["wörlda",false],["b",true],["x",false],["hit",true],["xhello",false]],"text":"FROM:Alfrom:a ","token":null}
+{"snippet":"hello \nwörld","parts":[["hello \nwörld",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003","parts":[],"text":"","token":null}
+{"snippet":"\u0003\u0002\u0003\u0002hit\u0003 ","parts":[["\u0003",false],["hit",true],[" ",false]],"text":"from:al","token":{"key":"from","partial":"al","from":"from:al"}}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002\u0003\n\u0002\u0003\u0002hit\u0003\u0002","parts":[["\n",false],["hit",true]],"text":"before:2026-01-01has:link","token":{"key":"before","partial":"2026-01-01has:link","from":"before:2026-01-01has:link"}}
+{"snippet":"\u0002hit\u0003\u0002😀","parts":[["hit",true],["😀",false]],"text":"after:today","token":{"key":"after","partial":"today","from":"after:today"}}
+{"snippet":"a\u0002b  ","parts":[["ab  ",false]],"text":"from:a:bæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"\u0002hit\u0003\u0003x\u0003x","parts":[["hit",true],["xx",false]],"text":"xfrom:a","token":null}
+{"snippet":"a\u0002b \u0002hit\u0003a\u0002bwörld","parts":[["a",false],["b \u0002hit",true],["abwörld",false]],"text":"from:a:b","token":{"key":"from","partial":"a:b","from":"from:a:b"}}
+{"snippet":"😀","parts":[["😀",false]],"text":"before:2026-01-01hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002hello😀hello","parts":[["hello😀hello",false]],"text":"from:a from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0002\u0003x","parts":[["x",false]],"text":"","token":null}
+{"snippet":"\u0002hello\u0002\u0003😀wörld","parts":[["hello\u0002",true],["😀wörld",false]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"😀\u0002hit\u0003","parts":[["😀",false],["hit",true]],"text":"x from:ahi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"hello\nhello\u0002\u0003","parts":[["hello\nhello",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002hit\u0003\n","parts":[["hit",true],["\n",false]],"text":"hi　has:from:a b","token":null}
+{"snippet":"\u0003\u0002\u0003\n\u0002hello","parts":[["\u0003",false],["\nhello",false]],"text":"","token":null}
+{"snippet":"\u0002 helloa\u0002bhello ","parts":[[" helloabhello ",false]],"text":" ","token":null}
+{"snippet":"\u0003\u0002\u0003\u0003x","parts":[["\u0003",false],["x",false]],"text":"from:a ","token":null}
+{"snippet":"","parts":[],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\n\u0002\u0003wörld\u0003x","parts":[["\n",false],["wörldx",false]],"text":"","token":null}
+{"snippet":"wörldhelloa\u0002b ","parts":[["wörldhelloab ",false]],"text":"","token":null}
+{"snippet":"a\u0002b","parts":[["ab",false]],"text":"from:alhas:link","token":{"key":"from","partial":"alhas:link","from":"from:alhas:link"}}
+{"snippet":"\u0002hit\u0003a\u0002bhello","parts":[["hit",true],["abhello",false]],"text":"in:genhi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0003\u0003 \u0002hit\u0003\u0002hit\u0003\u0002hit\u0003","parts":[["\u0003\u0003 ",false],["hit",true],["hit",true],["hit",true]],"text":"æ in:øto:me","token":{"key":"in","partial":"øto:me","from":"in:øto:me"}}
+{"snippet":"😀","parts":[["😀",false]],"text":"","token":null}
+{"snippet":" \u0002hit\u0003helloa\u0002b","parts":[[" ",false],["hit",true],["helloab",false]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0002\u0003\u0002\u0003 ","parts":[[" ",false]],"text":"from:a x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"wörld\n\u0003xwörld\u0003\u0002\u0003","parts":[["wörld\n\u0003xwörld\u0003",false]],"text":"","token":null}
+{"snippet":"😀\u0003","parts":[["😀",false]],"text":"from:a from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"\u0003x","parts":[["x",false]],"text":"from:a bhas:link","token":null}
+{"snippet":"\u0003hello\u0002hit\u0003","parts":[["\u0003hello",false],["hit",true]],"text":"","token":null}
+{"snippet":"a\u0002bwörlda\u0002b\u0002\u0003\u0002","parts":[["a",false],["bwörlda\u0002b\u0002",true]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0003x\n","parts":[["x\n",false]],"text":"æ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"a\u0002b\u0003xwörlda\u0002b\u0003a\u0002b","parts":[["a",false],["b",true],["xwörlda",false],["b",true],["ab",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003  ","parts":[["  ",false]],"text":"","token":null}
+{"snippet":"a\u0002b\u0003\u0002hello","parts":[["a",false],["b",true],["hello",false]],"text":"from:a b","token":null}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"😀a\u0002b\u0003x\n\u0003\u0003x","parts":[["😀a",false],["b",true],["x\nx",false]],"text":"xfrom:afrom:a b","token":null}
+{"snippet":"wörldhello\u0003 ","parts":[["wörldhello ",false]],"text":"","token":null}
+{"snippet":"\n\u0002\u0003","parts":[["\n",false]],"text":"hi in:xxfrom:a","token":{"key":"in","partial":"xxfrom:a","from":"in:xxfrom:a"}}
+{"snippet":" \u0002\u0002\u0003hello\u0002\u0003","parts":[[" ",false],["\u0002",true],["hello",false]],"text":"","token":null}
+{"snippet":"\u0002\u0003 \u0002\u0003\n\u0002\u0002hit\u0003","parts":[[" ",false],["\n",false],["\u0002hit",true]],"text":"xfrom:a","token":null}
+{"snippet":"\n","parts":[["\n",false]],"text":"hi before:2026-01-01","token":{"key":"before","partial":"2026-01-01","from":"before:2026-01-01"}}
+{"snippet":"\u0002hit\u0003\n\u0003x\n\u0002hit\u0003","parts":[["hit",true],["\n\u0003x\n",false],["hit",true]],"text":"from:alFROM:Al","token":{"key":"from","partial":"alFROM:Al","from":"from:alFROM:Al"}}
+{"snippet":"\u0002hit\u0003\na\u0002bwörld\n","parts":[["hit",true],["\nabwörld\n",false]],"text":"","token":null}
+{"snippet":"😀wörld\u0003","parts":[["😀wörld",false]],"text":"in:gen","token":{"key":"in","partial":"gen","from":"in:gen"}}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"😀\u0002\u0003 \u0003","parts":[["😀",false],[" ",false]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"from:a from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"hello","parts":[["hello",false]],"text":"FROM:Alhi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0003x\nwörld","parts":[["x\nwörld",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"","token":null}
+{"snippet":"\u0002a\u0002ba\u0002b","parts":[["abab",false]],"text":"","token":null}
+{"snippet":"😀\u0003x\n\u0003x ","parts":[["😀x\nx ",false]],"text":"","token":null}
+{"snippet":"","parts":[],"text":"hi ","token":null}
+{"snippet":"\u0003x\n\u0002","parts":[["x\n",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\n\u0003😀\u0002","parts":[["\n😀",false]],"text":"","token":null}
+{"snippet":"wörld","parts":[["wörld",false]],"text":"","token":null}
+{"snippet":"wörld\na\u0002bwörld\u0002hit\u0003\n","parts":[["wörld\na",false],["bwörld\u0002hit",true],["\n",false]],"text":"from:hi ","token":null}
+{"snippet":"\u0002","parts":[],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"\u0002\u0003hello\n\n","parts":[["hello\n\n",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"wörld\u0002\u0003\u0003\u0002\u0003\u0003x","parts":[["wörld",false],["\u0003",false],["x",false]],"text":"x from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"\u0003","parts":[],"text":"","token":null}
+{"snippet":"\u0002 😀","parts":[[" 😀",false]],"text":"xfrom:ain:gen","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"from:a ","token":null}
+{"snippet":" a\u0002b\u0003\u0002\nhello","parts":[[" a",false],["b",true],["\nhello",false]],"text":"from:","token":{"key":"from","partial":"","from":"from:"}}
+{"snippet":"","parts":[],"text":"xfrom:a","token":null}
+{"snippet":"","parts":[],"text":"x from:afrom:a b","token":null}
+{"snippet":"hello\u0003x","parts":[["hellox",false]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003😀","parts":[["hit",true],["😀",false]],"text":"xfrom:aæ in:ø","token":{"key":"in","partial":"ø","from":"in:ø"}}
+{"snippet":"wörlda\u0002b\u0002\u0003\u0002hit\u0003 ","parts":[["wörlda",false],["b\u0002",true],["hit",true],[" ",false]],"text":"","token":null}
+{"snippet":"a\u0002b\u0002\u0003","parts":[["a",false],["b\u0002",true]],"text":"after:todaybefore:2026-01-01","token":{"key":"after","partial":"todaybefore:2026-01-01","from":"after:todaybefore:2026-01-01"}}
+{"snippet":"\u0002\u0002\u0003a\u0002bhello\u0002\u0003","parts":[["\u0002",true],["a",false],["bhello\u0002",true]],"text":" hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0003\nhellohello","parts":[["\nhellohello",false]],"text":"","token":null}
+{"snippet":" \u0002hit\u0003","parts":[[" ",false],["hit",true]],"text":"hi ","token":null}
+{"snippet":"","parts":[],"text":"before:2026-01-01from:a b","token":null}
+{"snippet":"😀😀\u0002\u0002\u0003","parts":[["😀😀",false],["\u0002",true]],"text":"","token":null}
+{"snippet":" wörldhello\u0002\u0003\u0002hit\u0003","parts":[[" wörldhello",false],["hit",true]],"text":"to:me","token":null}
+{"snippet":"\u0002hit\u0003wörld \u0003x \u0002","parts":[["hit",true],["wörld x ",false]],"text":"","token":null}
+{"snippet":"\u0002hit\u0003","parts":[["hit",true]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0003x\na\u0002b\u0002hello","parts":[["x\nabhello",false]],"text":"from:a ","token":null}
+{"snippet":"😀\u0003x\n😀\n","parts":[["😀x\n😀\n",false]],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"","parts":[],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002\n\u0002\u0003a\u0002b\u0003😀","parts":[["\n\u0002",true],["a",false],["b",true],["😀",false]],"text":"from:a:bhi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"\u0002\n","parts":[["\n",false]],"text":"x from:afrom:a b","token":null}
+{"snippet":"\u0002\u0003","parts":[],"text":"æ in:øfrom:a b","token":null}
+{"snippet":"\u0002\u0003hello\u0002\u0003hello","parts":[["hello",false],["hello",false]],"text":"has:link","token":{"key":"has","partial":"link","from":"has:link"}}
+{"snippet":" hello \u0003x\n😀","parts":[[" hello x\n😀",false]],"text":"","token":null}
+{"snippet":" 😀\u0002\n\u0003x","parts":[[" 😀",false],["\n",true],["x",false]],"text":"","token":null}
+{"snippet":"\u0002\u0002hit\u0003\u0002\u0003","parts":[["\u0002hit",true]],"text":"from:a b","token":null}
+{"snippet":"\u0003x\n\u0003xhello\n ","parts":[["x\nxhello\n ",false]],"text":"","token":null}
+{"snippet":"\u0002\u0002hit\u0003\u0003x\u0003x","parts":[["\u0002hit",true],["xx",false]],"text":"hi　has:from:","token":{"key":"has","partial":"from:","from":"has:from:"}}
+{"snippet":"","parts":[],"text":"hi　has:","token":{"key":"has","partial":"","from":"has:"}}
+{"snippet":"a\u0002b\u0003x","parts":[["a",false],["b",true],["x",false]],"text":"FROM:Al","token":{"key":"from","partial":"Al","from":"FROM:Al"}}
+{"snippet":"\nwörld\u0002hit\u0003😀","parts":[["\nwörld",false],["hit",true],["😀",false]],"text":"from:a bto:me","token":null}
+{"snippet":"\u0003\n","parts":[["\n",false]],"text":"","token":null}
+{"snippet":"\u0003","parts":[],"text":"to:mex from:a","token":{"key":"from","partial":"a","from":"from:a"}}
+{"snippet":"😀","parts":[["😀",false]],"text":"in:genbefore:2026-01-01","token":{"key":"in","partial":"genbefore:2026-01-01","from":"in:genbefore:2026-01-01"}}
+{"snippet":"","parts":[],"text":"hi in:x","token":{"key":"in","partial":"x","from":"in:x"}}
+{"snippet":"a\u0002b\nhello\u0002\u0003wörldwörld","parts":[["a",false],["b\nhello\u0002",true],["wörldwörld",false]],"text":"from:a b","token":null}

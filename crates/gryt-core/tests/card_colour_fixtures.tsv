@@ -1,0 +1,92 @@
+oklch	#000000	0.000000000	0.000000000	0.000000
+full	#000000	#000000	135	solid	false	0	oklch(99.0% 0.005 0.0)	oklch(86.0% 0.02 0.0)	linear-gradient(#000000, #000000)	#000000	linear-gradient(#000000, #000000)	13.608357	#000000,#000000	#fffafc	#ddccd0
+band	#000000	#000000	135	solid	0	linear-gradient(#000000, #000000)	oklch(0.0% 0.000 0.0)	oklch(0.0% 0.000 0.0)	oklch(98.5% 0.008 0.0)	oklch(0.0% 0.000 0.0)	oklch(98% 0.01 0.0 / 0.3)	0.000000,0.000000	false
+owl	#000000	#000000	160
+oklch	#ffffff	0.999999993	0.000000037	89.875563
+full	#ffffff	#ffffff	135	solid	true	90	oklch(20.0% 0.02 89.9)	oklch(38.0% 0.03 89.9)	linear-gradient(#ffffff, #ffffff)	#ffffff	linear-gradient(#ffffff, #ffffff)	10.007750	#ffffff,#ffffff	#1a160b	#494230
+band	#ffffff	#ffffff	135	solid	90	linear-gradient(#ffffff, #ffffff)	oklch(100.0% 0.000 89.9)	oklch(100.0% 0.000 89.9)	oklch(20% 0.02 89.9)	oklch(100.0% 0.000 89.9)	oklch(20% 0.02 89.9 / 0.28)	1.000000,1.000000	true
+owl	#ffffff	#d1d1d1	160
+oklch	#808080	0.599870802	0.000000022	89.875562
+full	#808080	#808080	135	solid	false	90	oklch(99.0% 0.005 89.9)	oklch(86.0% 0.02 89.9)	linear-gradient(#4a4a4a, #4a4a4a)	#4a4a4a	linear-gradient(#808080, #808080)	5.775833	#4a4a4a,#4a4a4a	#fdfcf8	#d6d1c3
+band	#808080	#808080	135	solid	90	linear-gradient(#808080, #808080)	oklch(50.0% 0.000 89.9)	oklch(50.0% 0.000 89.9)	oklch(98.5% 0.008 89.9)	oklch(50.0% 0.000 89.9)	oklch(98% 0.01 89.9 / 0.3)	0.500000,0.500000	false
+owl	#808080	#585858	160
+oklch	#ff0000	0.627955361	0.257683308	29.233885
+full	#ff0000	#ff0000	135	solid	false	29	oklch(99.0% 0.005 29.2)	oklch(86.0% 0.02 29.2)	linear-gradient(#a80000, #a80000)	#a80000	linear-gradient(#ff0000, #ff0000)	5.113611	#a80000,#a80000	#fffbfa	#deccc9
+band	#ff0000	#ff0000	135	solid	29	linear-gradient(#ff0000, #ff0000)	oklch(74.0% 0.200 29.2)	oklch(74.0% 0.200 29.2)	oklch(20% 0.02 29.2)	oklch(74.0% 0.200 29.2)	oklch(20% 0.02 29.2 / 0.28)	0.740000,0.740000	true
+owl	#ff0000	#ca0000	160
+oklch	#00ff00	0.866439612	0.294827240	142.495339
+full	#00ff00	#00ff00	135	solid	true	142	oklch(20.0% 0.02 142.5)	oklch(38.0% 0.03 142.5)	linear-gradient(#7bf373, #7bf373)	#7bf373	linear-gradient(#00ff00, #00ff00)	7.016576	#7bf373,#7bf373	#111810	#394738
+band	#00ff00	#00ff00	135	solid	142	linear-gradient(#00ff00, #00ff00)	oklch(86.6% 0.200 142.5)	oklch(86.6% 0.200 142.5)	oklch(20% 0.02 142.5)	oklch(86.6% 0.200 142.5)	oklch(20% 0.02 142.5 / 0.28)	0.866440,0.866440	true
+owl	#00ff00	#00cf00	160
+oklch	#0000ff	0.452013718	0.313214372	264.052021
+full	#0000ff	#0000ff	135	solid	false	264	oklch(99.0% 0.005 264.1)	oklch(86.0% 0.02 264.1)	linear-gradient(#123fbb, #123fbb)	#123fbb	linear-gradient(#0000ff, #0000ff)	5.558550	#123fbb,#123fbb	#fafcff	#cad1df
+band	#0000ff	#0000ff	135	solid	264	linear-gradient(#0000ff, #0000ff)	oklch(45.2% 0.200 264.1)	oklch(45.2% 0.200 264.1)	oklch(98.5% 0.008 264.1)	oklch(45.2% 0.200 264.1)	oklch(98% 0.01 264.1 / 0.3)	0.452014,0.452014	false
+owl	#0000ff	#1c00cc	160
+oklch	#ffd400	0.880851066	0.180587434	94.020264
+full	#ffd400	#ffd400	135	solid	true	94	oklch(20.0% 0.02 94.0)	oklch(38.0% 0.03 94.0)	linear-gradient(#ffd400, #ffd400)	#ffd400	linear-gradient(#ffd400, #ffd400)	6.982838	#ffd400,#ffd400	#19160b	#474230
+band	#ffd400	#ffd400	135	solid	94	linear-gradient(#ffd400, #ffd400)	oklch(88.1% 0.181 94.0)	oklch(88.1% 0.181 94.0)	oklch(20% 0.02 94.0)	oklch(88.1% 0.181 94.0)	oklch(20% 0.02 94.0 / 0.28)	0.880851,0.880851	true
+owl	#ffd400	#d1a600	160
+oklch	#1d4e89	0.423377988	0.111235981	255.107345
+full	#1d4e89	#1d4e89	135	solid	false	255	oklch(99.0% 0.005 255.1)	oklch(86.0% 0.02 255.1)	linear-gradient(#1d4e89, #1d4e89)	#1d4e89	linear-gradient(#1d4e89, #1d4e89)	5.487657	#1d4e89,#1d4e89	#fafcff	#c8d2de
+band	#1d4e89	#1d4e89	135	solid	255	linear-gradient(#1d4e89, #1d4e89)	oklch(42.3% 0.111 255.1)	oklch(42.3% 0.111 255.1)	oklch(98.5% 0.008 255.1)	oklch(42.3% 0.111 255.1)	oklch(98% 0.01 255.1 / 0.3)	0.423378,0.423378	false
+owl	#1d4e89	#00275e	160
+oklch	#3fb6a8	0.706847337	0.106614979	184.065283
+full	#3fb6a8	#3fb6a8	135	solid	true	184	oklch(20.0% 0.02 184.1)	oklch(38.0% 0.03 184.1)	linear-gradient(#5dd0c1, #5dd0c1)	#5dd0c1	linear-gradient(#3fb6a8, #3fb6a8)	5.278392	#5dd0c1,#5dd0c1	#0b1917	#304844
+band	#3fb6a8	#3fb6a8	135	solid	184	linear-gradient(#3fb6a8, #3fb6a8)	oklch(74.0% 0.107 184.1)	oklch(74.0% 0.107 184.1)	oklch(20% 0.02 184.1)	oklch(74.0% 0.107 184.1)	oklch(20% 0.02 184.1 / 0.28)	0.740000,0.740000	true
+owl	#3fb6a8	#008a7e	160
+oklch	#0b0b12	0.153254461	0.014902669	284.505423
+full	#0b0b12	#0b0b12	135	solid	false	285	oklch(99.0% 0.005 284.5)	oklch(86.0% 0.02 284.5)	linear-gradient(#0b0b12, #0b0b12)	#0b0b12	linear-gradient(#0b0b12, #0b0b12)	12.774756	#0b0b12,#0b0b12	#fbfbff	#cfcfde
+band	#0b0b12	#0b0b12	135	solid	285	linear-gradient(#0b0b12, #0b0b12)	oklch(15.3% 0.015 284.5)	oklch(15.3% 0.015 284.5)	oklch(98.5% 0.008 284.5)	oklch(15.3% 0.015 284.5)	oklch(98% 0.01 284.5 / 0.3)	0.153254,0.153254	false
+owl	#0b0b12	#000001	160
+oklch	#5b2a86	0.400253277	0.148345108	305.023785
+full	#5b2a86	#5b2a86	135	solid	false	305	oklch(99.0% 0.005 305.0)	oklch(86.0% 0.02 305.0)	linear-gradient(#5b2a86, #5b2a86)	#5b2a86	linear-gradient(#5b2a86, #5b2a86)	6.435781	#5b2a86,#5b2a86	#fcfbff	#d4cedc
+band	#5b2a86	#5b2a86	135	solid	305	linear-gradient(#5b2a86, #5b2a86)	oklch(40.0% 0.148 305.0)	oklch(40.0% 0.148 305.0)	oklch(98.5% 0.008 305.0)	oklch(40.0% 0.148 305.0)	oklch(98% 0.01 305.0 / 0.3)	0.400253,0.400253	false
+owl	#5b2a86	#36005b	160
+oklch	#7c5cff	0.599049160	0.229938609	286.204670
+full	#7c5cff	#7c5cff	135	solid	false	286	oklch(99.0% 0.005 286.2)	oklch(86.0% 0.02 286.2)	linear-gradient(#512fb8, #512fb8)	#512fb8	linear-gradient(#7c5cff, #7c5cff)	5.580499	#512fb8,#512fb8	#fbfbff	#cfcfde
+band	#7c5cff	#7c5cff	135	solid	286	linear-gradient(#7c5cff, #7c5cff)	oklch(50.0% 0.200 286.2)	oklch(50.0% 0.200 286.2)	oklch(98.5% 0.008 286.2)	oklch(50.0% 0.200 286.2)	oklch(98% 0.01 286.2 / 0.3)	0.500000,0.500000	false
+owl	#7c5cff	#5828ce	160
+oklch	#e58aa8	0.737126562	0.115888003	359.129648
+full	#e58aa8	#e58aa8	135	solid	true	359	oklch(20.0% 0.02 359.1)	oklch(38.0% 0.03 359.1)	linear-gradient(#fda0be, #fda0be)	#fda0be	linear-gradient(#e58aa8, #e58aa8)	5.300534	#fda0be,#fda0be	#1e1216	#503c42
+band	#e58aa8	#e58aa8	135	solid	359	linear-gradient(#e58aa8, #e58aa8)	oklch(74.0% 0.116 359.1)	oklch(74.0% 0.116 359.1)	oklch(20% 0.02 359.1)	oklch(74.0% 0.116 359.1)	oklch(20% 0.02 359.1 / 0.28)	0.740000,0.740000	true
+owl	#e58aa8	#b6607e	160
+oklch	#8cc0ea	0.786680255	0.081156442	243.403139
+full	#8cc0ea	#8cc0ea	135	solid	true	243	oklch(20.0% 0.02 243.4)	oklch(38.0% 0.03 243.4)	linear-gradient(#8fc3ed, #8fc3ed)	#8fc3ed	linear-gradient(#8cc0ea, #8cc0ea)	5.313526	#8fc3ed,#8fc3ed	#0e171e	#354451
+band	#8cc0ea	#8cc0ea	135	solid	243	linear-gradient(#8cc0ea, #8cc0ea)	oklch(78.7% 0.081 243.4)	oklch(78.7% 0.081 243.4)	oklch(20% 0.02 243.4)	oklch(78.7% 0.081 243.4)	oklch(20% 0.02 243.4 / 0.28)	0.786680,0.786680	true
+owl	#8cc0ea	#6194bc	160
+oklch	#e8a96b	0.781322829	0.108267531	64.652890
+full	#e8a96b	#e8a96b	135	solid	true	65	oklch(20.0% 0.02 64.7)	oklch(38.0% 0.03 64.7)	linear-gradient(#efaf71, #efaf71)	#efaf71	linear-gradient(#e8a96b, #e8a96b)	5.296896	#efaf71,#efaf71	#1c140c	#4e3f32
+band	#e8a96b	#e8a96b	135	solid	65	linear-gradient(#e8a96b, #e8a96b)	oklch(78.1% 0.108 64.7)	oklch(78.1% 0.108 64.7)	oklch(20% 0.02 64.7)	oklch(78.1% 0.108 64.7)	oklch(20% 0.02 64.7 / 0.28)	0.781323,0.781323	true
+owl	#e8a96b	#ba7e3f	160
+oklch	#123456	0.319168421	0.072454520	251.168449
+full	#123456	#123456	135	solid	false	251	oklch(99.0% 0.005 251.2)	oklch(86.0% 0.02 251.2)	linear-gradient(#123456, #123456)	#123456	linear-gradient(#123456, #123456)	8.323528	#123456,#123456	#f9fcff	#c8d2de
+band	#123456	#123456	135	solid	251	linear-gradient(#123456, #123456)	oklch(31.9% 0.072 251.2)	oklch(31.9% 0.072 251.2)	oklch(98.5% 0.008 251.2)	oklch(31.9% 0.072 251.2)	oklch(98% 0.01 251.2 / 0.3)	0.319168,0.319168	false
+owl	#123456	#001030	160
+oklch	#abcdef	0.834978884	0.060153425	248.550380
+full	#abcdef	#abcdef	135	solid	true	249	oklch(20.0% 0.02 248.6)	oklch(38.0% 0.03 248.6)	linear-gradient(#abcdef, #abcdef)	#abcdef	linear-gradient(#abcdef, #abcdef)	6.040431	#abcdef,#abcdef	#0f171f	#364452
+band	#abcdef	#abcdef	135	solid	249	linear-gradient(#abcdef, #abcdef)	oklch(83.5% 0.060 248.6)	oklch(83.5% 0.060 248.6)	oklch(20% 0.02 248.6)	oklch(83.5% 0.060 248.6)	oklch(20% 0.02 248.6 / 0.28)	0.834979,0.834979	true
+owl	#abcdef	#80a1c1	160
+oklch	#f0f0f0	0.955140044	0.000000036	89.875563
+full	#f0f0f0	#f0f0f0	135	solid	true	90	oklch(20.0% 0.02 89.9)	oklch(38.0% 0.03 89.9)	linear-gradient(#f0f0f0, #f0f0f0)	#f0f0f0	linear-gradient(#f0f0f0, #f0f0f0)	8.781726	#f0f0f0,#f0f0f0	#1a160b	#494230
+band	#f0f0f0	#f0f0f0	135	solid	90	linear-gradient(#f0f0f0, #f0f0f0)	oklch(95.5% 0.000 89.9)	oklch(95.5% 0.000 89.9)	oklch(20% 0.02 89.9)	oklch(95.5% 0.000 89.9)	oklch(20% 0.02 89.9 / 0.28)	0.955140,0.955140	true
+owl	#f0f0f0	#c2c2c2	160
+oklch	#202020	0.243534741	0.000000009	89.875563
+full	#202020	#202020	135	solid	false	90	oklch(99.0% 0.005 89.9)	oklch(86.0% 0.02 89.9)	linear-gradient(#202020, #202020)	#202020	linear-gradient(#202020, #202020)	10.652555	#202020,#202020	#fdfcf8	#d6d1c3
+band	#202020	#202020	135	solid	90	linear-gradient(#202020, #202020)	oklch(24.4% 0.000 89.9)	oklch(24.4% 0.000 89.9)	oklch(98.5% 0.008 89.9)	oklch(24.4% 0.000 89.9)	oklch(98% 0.01 89.9 / 0.3)	0.243535,0.243535	false
+owl	#202020	#040404	160
+oklch	#c0392b	0.543345706	0.174006419	29.696699
+full	#c0392b	#c0392b	135	solid	false	30	oklch(99.0% 0.005 29.7)	oklch(86.0% 0.02 29.7)	linear-gradient(#a1150b, #a1150b)	#a1150b	linear-gradient(#c0392b, #c0392b)	5.186698	#a1150b,#a1150b	#fffbfa	#deccc9
+band	#c0392b	#c0392b	135	solid	30	linear-gradient(#c0392b, #c0392b)	oklch(50.0% 0.174 29.7)	oklch(50.0% 0.174 29.7)	oklch(98.5% 0.008 29.7)	oklch(50.0% 0.174 29.7)	oklch(98% 0.01 29.7 / 0.3)	0.500000,0.500000	false
+owl	#c0392b	#900000	160
+full	#1d4e89	#3fb6a8	135	gradient	false	255	oklch(99.0% 0.005 255.1)	oklch(86.0% 0.02 255.1)	linear-gradient(135deg, #1d4e89, #00584d)	#0f536b	linear-gradient(135deg, #1d4e89, #3fb6a8)	5.486982	#1d4e89,#00584d	#fafcff	#c8d2de
+band	#1d4e89	#3fb6a8	135	gradient	255	linear-gradient(135deg, #1d4e89, #3fb6a8)	linear-gradient(135deg, oklch(42.3% 0.111 255.1), oklch(50.0% 0.107 184.1))	color-mix(in oklab, oklch(42.3% 0.111 255.1), oklch(50.0% 0.107 184.1))	oklch(98.5% 0.008 255.1)	oklch(42.3% 0.111 255.1)	oklch(98% 0.01 255.1 / 0.3)	0.423378,0.500000	false
+full	#0b0b12	#5b2a86	160	gradient	false	305	oklch(99.0% 0.005 305.0)	oklch(86.0% 0.02 305.0)	linear-gradient(160deg, #0b0b12, #5b2a86)	#331a4c	linear-gradient(160deg, #0b0b12, #5b2a86)	6.435781	#0b0b12,#5b2a86	#fcfbff	#d4cedc
+band	#0b0b12	#5b2a86	160	gradient	305	linear-gradient(160deg, #0b0b12, #5b2a86)	linear-gradient(160deg, oklch(15.3% 0.015 284.5), oklch(40.0% 0.148 305.0))	color-mix(in oklab, oklch(15.3% 0.015 284.5), oklch(40.0% 0.148 305.0))	oklch(98.5% 0.008 284.5)	oklch(15.3% 0.015 284.5)	oklch(98% 0.01 284.5 / 0.3)	0.153254,0.400253	false
+full	#ffd400	#ff0000	90	gradient	true	94	oklch(20.0% 0.02 94.0)	oklch(38.0% 0.03 94.0)	linear-gradient(90deg, #ffd400, #ffa690)	#ffbd48	linear-gradient(90deg, #ffd400, #ff0000)	5.302325	#ffd400,#ffa690	#19160b	#474230
+band	#ffd400	#ff0000	90	gradient	94	linear-gradient(90deg, #ffd400, #ff0000)	linear-gradient(90deg, oklch(88.1% 0.181 94.0), oklch(74.0% 0.200 29.2))	color-mix(in oklab, oklch(88.1% 0.181 94.0), oklch(74.0% 0.200 29.2))	oklch(20% 0.02 94.0)	oklch(88.1% 0.181 94.0)	oklch(20% 0.02 94.0 / 0.28)	0.880851,0.740000	true
+full	#ffffff	#000000	45	gradient	false	90	oklch(99.0% 0.005 89.9)	oklch(86.0% 0.02 89.9)	linear-gradient(45deg, #4a4a4a, #000000)	#252525	linear-gradient(45deg, #ffffff, #000000)	5.772669	#4a4a4a,#000000	#fdfcf8	#d6d1c3
+band	#ffffff	#000000	45	gradient	90	linear-gradient(45deg, #ffffff, #000000)	linear-gradient(45deg, oklch(50.0% 0.000 89.9), oklch(0.0% 0.000 0.0))	color-mix(in oklab, oklch(50.0% 0.000 89.9), oklch(0.0% 0.000 0.0))	oklch(98.5% 0.008 89.9)	oklch(50.0% 0.000 89.9)	oklch(98% 0.01 89.9 / 0.3)	0.500000,0.000000	false
+full	#808080	#7c5cff	200	gradient	false	286	oklch(99.0% 0.005 286.2)	oklch(86.0% 0.02 286.2)	linear-gradient(200deg, #4a4a4a, #512fb8)	#4e3d81	linear-gradient(200deg, #808080, #7c5cff)	5.580499	#4a4a4a,#512fb8	#fbfbff	#cfcfde
+band	#808080	#7c5cff	200	gradient	286	linear-gradient(200deg, #808080, #7c5cff)	linear-gradient(200deg, oklch(50.0% 0.000 89.9), oklch(50.0% 0.200 286.2))	color-mix(in oklab, oklch(50.0% 0.000 89.9), oklch(50.0% 0.200 286.2))	oklch(98.5% 0.008 89.9)	oklch(50.0% 0.000 89.9)	oklch(98% 0.01 89.9 / 0.3)	0.500000,0.500000	false
+full	#f0f0f0	#abcdef	10	gradient	true	249	oklch(20.0% 0.02 248.6)	oklch(38.0% 0.03 248.6)	linear-gradient(10deg, #f0f0f0, #abcdef)	#cedff0	linear-gradient(10deg, #f0f0f0, #abcdef)	6.040431	#f0f0f0,#abcdef	#0f171f	#364452
+band	#f0f0f0	#abcdef	10	gradient	249	linear-gradient(10deg, #f0f0f0, #abcdef)	linear-gradient(10deg, oklch(95.5% 0.000 89.9), oklch(83.5% 0.060 248.6))	color-mix(in oklab, oklch(95.5% 0.000 89.9), oklch(83.5% 0.060 248.6))	oklch(20% 0.02 89.9)	oklch(95.5% 0.000 89.9)	oklch(20% 0.02 89.9 / 0.28)	0.955140,0.834979	true

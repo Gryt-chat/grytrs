@@ -1,0 +1,1587 @@
+//! A single-line text field, in Gryt's palette.
+//!
+//! GPUI has no text input: a field is a custom `Element` that shapes the line
+//! itself, paints its own cursor, and implements `EntityInputHandler` so the
+//! platform can deliver keystrokes, IME composition, and the clipboard. Zed's
+//! `examples/input.rs` is 920 lines for the general case. This is the subset a
+//! chat composer needs, and it is still the largest file in this crate.
+//!
+//! Submitting sends straight down the command channel rather than raising an
+//! event, because the field already knows which channel is open.
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+use gpui::{
+    AnyElement,
+    actions, div, fill, point, prelude::*, px, relative, rgb, size, App, Bounds,
+    ClipboardItem, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
+    FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
+    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
+};
+use gryt_core::session::Command;
+use unicode_segmentation::UnicodeSegmentation;
+
+use crate::theme as t;
+
+
+actions!(
+    gryt_composer,
+    [
+        Submit,
+        Backspace,
+        Delete,
+        Left,
+        Right,
+        SelectLeft,
+        SelectRight,
+        SelectAll,
+        Home,
+        End,
+        Paste,
+        Copy,
+        Cut,
+        Cancel,
+        Complete,
+        Up,
+        Down,
+    ]
+);
+
+/// Registered once, at startup. Windows and Linux use ctrl for the clipboard;
+/// macOS uses cmd, and binding both is simpler than asking which platform.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("enter", Submit, None),
+        KeyBinding::new("tab", Complete, None),
+        KeyBinding::new("up", Up, None),
+        KeyBinding::new("down", Down, None),
+        KeyBinding::new("tab", Complete, None),
+        KeyBinding::new("up", Up, None),
+        KeyBinding::new("down", Down, None),
+        KeyBinding::new("escape", Cancel, None),
+        KeyBinding::new("backspace", Backspace, None),
+        KeyBinding::new("delete", Delete, None),
+        KeyBinding::new("left", Left, None),
+        KeyBinding::new("right", Right, None),
+        KeyBinding::new("shift-left", SelectLeft, None),
+        KeyBinding::new("shift-right", SelectRight, None),
+        KeyBinding::new("home", Home, None),
+        KeyBinding::new("end", End, None),
+        KeyBinding::new("ctrl-a", SelectAll, None),
+        KeyBinding::new("ctrl-v", Paste, None),
+        KeyBinding::new("ctrl-c", Copy, None),
+        KeyBinding::new("ctrl-x", Cut, None),
+        KeyBinding::new("cmd-a", SelectAll, None),
+        KeyBinding::new("cmd-v", Paste, None),
+        KeyBinding::new("cmd-c", Copy, None),
+        KeyBinding::new("cmd-x", Cut, None),
+    ]);
+}
+
+/// What this field is. The text handling is the same either way; what
+/// differs is the chrome around it and what Enter and Escape mean.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// `ChatEditor`: the plus button, the send button, the shortcode list.
+    Composer,
+    /// `@gryt/ui`'s `TextField`, which is what the emoji picker searches
+    /// with. No buttons, no suggestions, and Enter does nothing.
+    Field,
+}
+
+/// The round attach button left of the box, and the gap after it.
+pub const PLUS_SIZE: f32 = 44.0;
+pub const PLUS_GAP: f32 = 10.0;
+
+pub struct Composer {
+    role: Role,
+    pub focus_handle: FocusHandle,
+    content: SharedString,
+    /// `MentionNode`s: a mention or channel drawn as `@Name` and sent as its link. Gryt's node
+    /// is a Lexical token, so the caret steps over one and a delete takes it whole.
+    pills: Vec<(Range<usize>, gryt_core::edit_mentions::EditorPill)>,
+    placeholder: SharedString,
+    selected_range: Range<usize>,
+    selection_reversed: bool,
+    marked_range: Option<Range<usize>>,
+    last_layout: Option<ShapedLine>,
+    last_bounds: Option<Bounds<Pixels>>,
+    /// Read through on every use rather than captured, so switching servers
+    /// re-points the composer without rebuilding it and losing a half-typed
+    /// line.
+    target: Arc<Mutex<crate::ActiveTarget>>,
+    /// The server rate-limits chat:typing, so this is announced at most once
+    /// every two seconds rather than per keystroke.
+    typing_sent: Option<std::time::Instant>,
+    /// Which suggestion is highlighted, and the query it belongs to. Keeping
+    /// the query means a new one starts at the top without hooking every
+    /// keystroke.
+    suggestion: (String, usize),
+    /// A query Escape has closed. Typing more reopens it, because the query
+    /// is then a different one.
+    dismissed: Option<String>,
+    /// A `Role::Field`'s leading glyph. The picker's search box has the
+    /// magnifier; a poll's question field has none.
+    icon: Option<&'static str>,
+    /// Its own chrome, or none at all. A field inside a row that already
+    /// draws a border draws no second one.
+    bare: bool,
+    /// What Enter and Escape do in a `Role::Field` that wants them. The rename
+    /// box in `EmojiList` binds both; the picker's search box binds neither,
+    /// and a field with none falls back to doing nothing and to clearing.
+    pub keys: Option<(Keyed, Keyed)>,
+    /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
+    /// pasting past it is cut off.
+    pub max_utf16: Option<usize>,
+    /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
+    disabled: bool,
+}
+
+/// A key a field's owner handles, given what is in the field.
+///
+/// It gets the text rather than the field, because the field is leased out
+/// while this runs and reading it back through its entity panics. For the
+/// same reason it must not update another entity synchronously — the owner
+/// is usually in the middle of its own update. Post a request and let the
+/// next frame act on it.
+pub type Keyed = std::rc::Rc<dyn Fn(&str)>;
+
+impl Composer {
+    /// A plain field. `target` is still wanted, because the text handling
+    /// shares one struct and the composer's half reads it.
+    pub fn field(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::new(cx, target);
+        it.role = Role::Field;
+        it.placeholder = placeholder.into();
+        it
+    }
+
+    /// The picker's search box: the same field with the magnifier in front.
+    pub fn search(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.icon = Some(crate::icons::MAGNIFYING_GLASS_BOLD);
+        it
+    }
+
+    /// A field with no chrome of its own, for a row that already has a
+    /// border: `.poll-dialog-input` inside `.poll-dialog-option`.
+    pub fn bare(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.bare = true;
+        it
+    }
+
+    pub fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
+    pub fn set_disabled(&mut self, disabled: bool) {
+        self.disabled = disabled;
+    }
+
+    pub fn disabled(&self) -> bool {
+        self.disabled
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: impl Into<SharedString>) {
+        self.placeholder = placeholder.into();
+    }
+
+    /// Empties it, which is what opening and closing the picker does to its
+    /// search box.
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.is_empty() {
+            return;
+        }
+        self.content = "".into();
+        self.pills.clear();
+        crate::wake();
+        self.selected_range = 0..0;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// Puts a selection in, for the debug socket: a format bar over a
+    /// selection cannot be shown without one.
+    pub fn select(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let end = self.content.len();
+        self.selected_range = from.min(end)..to.min(end);
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    /// What is selected, as byte offsets into `text()`. Empty when it is
+    /// just a caret, which is what decides whether the format bar shows.
+    pub fn selection(&self) -> std::ops::Range<usize> {
+        self.selected_range.clone()
+    }
+
+    /// `ComposerFormatBar`'s own effect: the markers go in and the selection
+    /// stays on the same words, so styles stack.
+    pub fn format(
+        &mut self,
+        format: crate::format_bar::Format,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_range.is_empty() {
+            return;
+        }
+        let old = self.selected_range.clone();
+        let (text, selection) = crate::format_bar::apply(&self.content, old.clone(), format);
+        let lead = selection.start as isize - old.start as isize;
+        let total = text.len() as isize - self.content.len() as isize;
+        self.pills.retain_mut(|(r, _)| {
+            let by = if r.end <= old.start {
+                0
+            } else if r.start >= old.start && r.end <= old.end {
+                lead
+            } else if r.start >= old.end {
+                total
+            } else {
+                return false;
+            };
+            *r = (r.start as isize + by) as usize..(r.end as isize + by) as usize;
+            true
+        });
+        self.content = text.into();
+        crate::wake();
+        self.selected_range = selection;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// What is in the field, for whoever owns it.
+    pub fn text(&self) -> &str {
+        &self.content
+    }
+
+    pub fn new(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
+        Self {
+            focus_handle: cx.focus_handle(),
+            content: "".into(),
+            pills: Vec::new(),
+            placeholder: "Message".into(),
+            selected_range: 0..0,
+            selection_reversed: false,
+            marked_range: None,
+            last_layout: None,
+            last_bounds: None,
+            target,
+            role: Role::Composer,
+            typing_sent: None,
+            suggestion: (String::new(), 0),
+            icon: None,
+            bare: false,
+            dismissed: None,
+            keys: None,
+            max_utf16: None,
+            disabled: false,
+        }
+    }
+
+    /// `emojiQueryAt` over the field, unless Escape has closed this one.
+    pub fn emoji_query(&self) -> Option<gryt_core::emoji_query::Query> {
+        if self.role != Role::Composer {
+            return None;
+        }
+        let q = gryt_core::emoji_query::query_at(&self.content, self.cursor())?;
+        if self.dismissed.as_deref() == Some(q.name.as_str()) {
+            return None;
+        }
+        Some(q)
+    }
+
+    /// `QUERY["@"]` and `QUERY["#"]` over the field, unless Escape has closed
+    /// this one. A `#` beats an `@`, which is the order `updateQueries` asks
+    /// in.
+    pub fn mention_query(&self) -> Option<(char, String, usize)> {
+        if self.role != Role::Composer {
+            return None;
+        }
+        let q = crate::mention_bar::query_at(&self.content, self.cursor())?;
+        // The query allows spaces, so a fresh `@Name ` pill would reopen the list.
+        if self.pills.iter().any(|(r, _)| r.start <= q.2 && q.2 < r.end) {
+            return None;
+        }
+        if self.dismissed.as_deref() == Some(q.1.as_str()) {
+            return None;
+        }
+        Some(q)
+    }
+
+    /// Who and what the `@` and `#` lists offer: the members of this server
+    /// with their name tags, then @everyone and @here, then the channels.
+    ///
+    /// Read off the window state rather than passed in, because a GPUI entity
+    /// outlives any one frame's view of it.
+    fn candidates(&self, sigil: char) -> Vec<crate::mention_bar::Candidate> {
+        use crate::mention_bar::{Candidate, Kind};
+        let target = self.target.lock().expect("active target");
+        let st = target.shared.lock().expect("ui state");
+        if sigil == '#' {
+            return st
+                .channels
+                .iter()
+                .map(|c| Candidate {
+                    name: c.name.clone(),
+                    id: c.id.clone(),
+                    kind: Kind::Channel,
+                    hint: None,
+                    tag: None,
+                })
+                .collect();
+        }
+        let mut out: Vec<Candidate> = st
+            .members
+            .iter()
+            .map(|m| Candidate {
+                name: m.name.clone(),
+                id: m.id.clone(),
+                kind: Kind::Member,
+                hint: None,
+                tag: m.tag.clone(),
+            })
+            .collect();
+        out.push(Candidate {
+            name: "everyone".into(),
+            id: "everyone".into(),
+            kind: Kind::Everyone,
+            hint: Some("Everyone here".into()),
+            tag: None,
+        });
+        out.push(Candidate {
+            name: "here".into(),
+            id: "here".into(),
+            kind: Kind::Here,
+            hint: Some("Everyone online".into()),
+            tag: None,
+        });
+        out
+    }
+
+    /// `filterMembers` over whichever list the sigil asked for.
+    pub fn mentions(&self) -> Vec<crate::mention_bar::Candidate> {
+        let Some((sigil, query, _)) = self.mention_query() else {
+            return Vec::new();
+        };
+        let all = self.candidates(sigil);
+        crate::mention_bar::filter(&all, &query)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// `handleMentionSelect`: the query and its sigil go, what the pick writes
+    /// takes their place, and the caret lands after it.
+    pub fn pick_mention(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, _, start)) = self.mention_query() else {
+            return;
+        };
+        let hits = self.mentions();
+        let Some(hit) = hits.get(at) else { return };
+        let insert = hit.insert();
+        let end = self.cursor();
+        let name = hit.name.clone();
+        let segments = gryt_core::edit_mentions::parse_edit_segments(insert.trim_end(), &|_| Some(name.clone()));
+        let to = match segments.as_slice() {
+            // `pillFor`: shown with the name tag, sent with the plain name.
+            [gryt_core::edit_mentions::Segment::Pill(pill)] => {
+                let shown = match &hit.tag {
+                    Some(tag) if pill.dataset.contains_key("mentionId") => format!("{} {tag}", pill.text),
+                    _ => pill.text.clone(),
+                };
+                self.splice(start..end, &format!("{shown} "));
+                self.pills.push((start..start + shown.len(), pill.clone()));
+                self.pills.sort_by_key(|(r, _)| r.start);
+                start + shown.len() + 1
+            }
+            _ => {
+                self.splice(start..end, &insert);
+                start + insert.len()
+            }
+        };
+        crate::wake();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        self.suggestion = (String::new(), 0);
+        self.dismissed = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// This server's own emoji, which come before the standard ones: that is
+    /// what `isCustom` sorts on in `searchEmojis`.
+    pub fn custom_suggestions(&self) -> Vec<crate::custom_emoji::Custom> {
+        let Some(q) = self.emoji_query() else {
+            return Vec::new();
+        };
+        let base = {
+            let target = self.target.lock().expect("active target");
+            let st = target.shared.lock().expect("ui state");
+            st.http_base()
+        };
+        let all = crate::custom_emoji::cache().get(&base);
+        crate::custom_emoji::filter(&all, &q.name)
+            .into_iter()
+            .take(8)
+            .cloned()
+            .collect()
+    }
+
+    /// `EmojiAutocomplete`'s list. Eight in all, the server's own first.
+    pub fn suggestions(&self) -> Vec<&'static crate::emoji::Emoji> {
+        match self.emoji_query() {
+            Some(q) => {
+                let room = 8usize.saturating_sub(self.custom_suggestions().len());
+                crate::emoji::autocomplete(&q.name, room)
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// Which row is highlighted. Zero whenever the query has changed.
+    pub fn highlighted(&self) -> usize {
+        match self.open_query() {
+            Some(q) if self.suggestion.0 == q => self.suggestion.1,
+            _ => 0,
+        }
+    }
+
+    /// The query whichever list is open belongs to, so the highlighted row
+    /// resets when it changes. A mention beats a shortcode: a name can carry
+    /// a colon, and `updateQueries` asks in that order too.
+    fn open_query(&self) -> Option<String> {
+        if let Some((sigil, query, _)) = self.mention_query() {
+            return Some(format!("{sigil}{query}"));
+        }
+        self.emoji_query().map(|q| q.name)
+    }
+
+    /// How many rows the open list has, whichever it is.
+    fn open_len(&self) -> usize {
+        let mentions = self.mentions().len();
+        if mentions > 0 {
+            return mentions;
+        }
+        self.custom_suggestions().len() + self.suggestions().len()
+    }
+
+    /// The debug socket's way in, so the list can be driven without the
+    /// keyboard.
+    pub fn step_suggestion_by(&mut self, by: i32, cx: &mut Context<Self>) {
+        self.step_suggestion(by, cx);
+    }
+
+    fn step_suggestion(&mut self, by: i32, cx: &mut Context<Self>) -> bool {
+        let n = self.open_len();
+        if n == 0 {
+            return false;
+        }
+        let Some(q) = self.open_query() else { return false };
+        let at = self.highlighted() as i32;
+        self.suggestion = (q, (at + by).rem_euclid(n as i32) as usize);
+        cx.notify();
+        true
+    }
+
+    /// Replaces `:name` with the glyph, the way `$replaceQuery` does. A space
+    /// after it, because the next thing typed is a new word.
+    pub fn pick_suggestion(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(q) = self.emoji_query() else { return };
+        let customs = self.custom_suggestions();
+        // A custom emoji goes in as its shortcode: that is what it is on the
+        // wire, and what the renderer turns back into a picture.
+        let insert: String = if at < customs.len() {
+            format!(":{}:", customs[at].name)
+        } else {
+            let hits = crate::emoji::autocomplete(&q.name, 8 - customs.len());
+            match hits.get(at - customs.len()) {
+                Some(hit) => hit.emoji.to_string(),
+                None => return,
+            }
+        };
+        let end = self.cursor();
+        self.splice(q.start..end, &insert);
+        let to = q.start + insert.len();
+        crate::wake();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        self.suggestion = (String::new(), 0);
+        self.dismissed = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn complete(&mut self, _: &Complete, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.highlighted();
+        if !self.mentions().is_empty() {
+            self.pick_mention(at, window, cx);
+        } else {
+            self.pick_suggestion(at, window, cx);
+        }
+    }
+
+    fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_suggestion(-1, cx);
+    }
+
+    fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
+        self.step_suggestion(1, cx);
+    }
+
+    fn announce_typing(&mut self) {
+        let fresh = self
+            .typing_sent
+            .is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2));
+        if !fresh {
+            return;
+        }
+        let Some(conversation_id) = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone() else {
+            return;
+        };
+        let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: true });
+        self.typing_sent = Some(std::time::Instant::now());
+    }
+
+    fn stop_typing(&mut self) {
+        self.typing_sent = None;
+        // An `if let` would hold the target's lock through its block, and the send locks it again.
+        let open = self.target.lock().expect("active target").shared.lock().expect("ui state").open.clone();
+        if let Some(conversation_id) = open {
+            let _ = self.target.lock().expect("active target").commands.send(Command::Typing { conversation_id, typing: false });
+        }
+    }
+
+    /// Enter and Escape as the keymap would deliver them, so the debug socket
+    /// can exercise a field's own handlers rather than only its buttons.
+    pub fn submit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit(&Submit, window, cx);
+    }
+
+    pub fn cancel_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel(&Cancel, window, cx);
+    }
+
+    /// Enter means four different things depending on what is open: a search
+    /// while the search panel is up, an edit while a message is being
+    /// rewritten, a reply while one is quoted, and otherwise a new message.
+    fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        // A plain field submits nothing: whoever owns it reads the text,
+        // unless it has asked for Enter.
+        if self.role == Role::Field {
+            if let Some((enter, _)) = self.keys.clone() {
+                enter(&self.content);
+                // The handler posted a request, and a frame is what drains it.
+                cx.notify();
+            }
+            return;
+        }
+        // Whichever list is up takes Enter, which is what both of them do
+        // there by stopping the event before the editor sees it.
+        if !self.mentions().is_empty() {
+            let at = self.highlighted();
+            self.pick_mention(at, window, cx);
+            return;
+        }
+        if !self.suggestions().is_empty() {
+            let at = self.highlighted();
+            self.pick_suggestion(at, window, cx);
+            return;
+        }
+        let text = self.wire_text().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let command = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            if st.panel == crate::Panel::Search {
+                st.search_query = text.clone();
+                let conversation_id = None;
+                Some(Command::Search { query: text, conversation_id, limit: 25 })
+            } else {
+                match st.open.clone() {
+                    None => None,
+                    Some(conversation_id) => match st.editing.take() {
+                        Some(message_id) => {
+                            Some(Command::Edit { conversation_id, message_id, text })
+                        }
+                        None => {
+                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                            Some(Command::Send {
+                                // A reply typed in the panel belongs to the
+                                // thread it is open on.
+                                thread_id: st.thread.as_ref().map(|o| o.thread.thread_id.clone()),
+                                conversation_id,
+                                text,
+                                reply_to,
+                                attachments: Vec::new(),
+                            })
+                        }
+                    },
+                }
+            }
+        };
+        let Some(command) = command else {
+            return;
+        };
+        // `termsGate.postAfterAgreeing`: the draft stays in the box while it asks.
+        if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
+            self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
+            crate::wake();
+            cx.notify();
+            return;
+        }
+        let _ = self.target.lock().expect("active target").commands.send(command);
+        self.content = "".into();
+        self.pills.clear();
+        crate::wake();
+        self.selected_range = 0..0;
+        self.marked_range = None;
+        self.stop_typing();
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// Escape drops whatever is being composed. With nothing being composed it
+    /// clears the field, which is the next most likely thing somebody wants.
+    fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.role == Role::Field {
+            if let Some((_, escape)) = self.keys.clone() {
+                escape(&self.content);
+                cx.notify();
+                return;
+            }
+            self.content = "".into();
+            self.pills.clear();
+            crate::wake();
+            self.selected_range = 0..0;
+            self.marked_range = None;
+            window.notify_text_input_changed(&self.focus_handle);
+            cx.notify();
+            return;
+        }
+        // Same order as there: the open list closes first and nothing else
+        // sees the key.
+        if let Some((_, query, _)) = self.mention_query() {
+            if !self.mentions().is_empty() {
+                self.dismissed = Some(query);
+                cx.notify();
+                return;
+            }
+        }
+        if let Some(q) = self.emoji_query() {
+            if !self.suggestions().is_empty() {
+                self.dismissed = Some(q.name);
+                cx.notify();
+                return;
+            }
+        }
+        let was_composing = {
+            let target = self.target.lock().expect("active target");
+            let mut st = target.shared.lock().expect("ui state");
+            let was = st.editing.is_some() || st.replying_to.is_some();
+            st.editing = None;
+            st.replying_to = None;
+            st.picking_for = None;
+            was
+        };
+        if was_composing || !self.content.is_empty() {
+            self.content = "".into();
+            self.pills.clear();
+            crate::wake();
+            self.selected_range = 0..0;
+            self.marked_range = None;
+            window.notify_text_input_changed(&self.focus_handle);
+        }
+        cx.notify();
+    }
+
+    /// Adds text at the cursor, with a space in front when there is already a
+    /// word there. What a mention from the member card does.
+    pub fn append(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor();
+        let needs_space = at > 0
+            && !self.content[..at].ends_with(' ')
+            && !self.content[..at].ends_with('\n');
+        let insert = if needs_space {
+            format!(" {text}")
+        } else {
+            text.to_string()
+        };
+        self.splice(at..at, &insert);
+        crate::wake();
+        let to = at + insert.len();
+        self.selected_range = to..to;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    /// Loads text into the field and puts the cursor at the end, which is what
+    /// starting an edit does.
+    /// The same without a window, for a field whose text the owner is
+    /// keeping in step with a list rather than typing into.
+    pub fn set_text_quietly(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.content = text.into();
+        self.pills.clear();
+        crate::wake();
+        let end = self.content.len();
+        self.selected_range = end..end;
+        self.marked_range = None;
+        cx.notify();
+    }
+
+    /// Replaces `range`. A pill the edit touches turns back into plain text; one after it moves.
+    fn splice(&mut self, range: Range<usize>, text: &str) {
+        let delta = text.len() as isize - range.len() as isize;
+        self.pills.retain_mut(|(r, _)| {
+            let cut = if range.is_empty() { r.start < range.start && range.start < r.end } else { r.start < range.end && range.start < r.end };
+            if cut {
+                return false;
+            }
+            if r.start >= range.end {
+                *r = (r.start as isize + delta) as usize..(r.end as isize + delta) as usize;
+            }
+            true
+        });
+        self.content = (self.content[..range.start].to_owned() + text + &self.content[range.end..]).into();
+    }
+
+    /// For the debug socket: the field, what it would send, and where its pills are.
+    pub fn dump(&self) -> String {
+        let pills: Vec<Range<usize>> = self.pills.iter().map(|(r, _)| r.clone()).collect();
+        format!("{:?} wire {:?} pills {pills:?} caret {} query {:?} hits {}", self.content.as_ref(), self.wire_text(), self.cursor(), self.mention_query(), self.mentions().len()) + &format!(" disabled {} terms {} emoji {}", self.disabled, crate::terms::agreed(), self.suggestions().len())
+    }
+
+    pub fn press(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match key {
+            "backspace" => self.backspace(&Backspace, window, cx),
+            "delete" => self.delete(&Delete, window, cx),
+            "left" => self.left(&Left, window, cx),
+            "right" => self.right(&Right, window, cx),
+            "up" => self.up(&Up, window, cx),
+            "down" => self.down(&Down, window, cx),
+            "enter" => self.submit(&Submit, window, cx),
+            "pick" => {
+                let at = self.highlighted();
+                self.pick_mention(at, window, cx);
+            }
+            k => {
+                if let Some(text) = k.strip_prefix("insert ") {
+                    self.replace_text_in_range(None, &text.replace('_', " "), window, cx);
+                }
+            }
+        }
+    }
+
+    /// `reserializeEditSegments`: what goes to the server, each pill as its link.
+    pub fn wire_text(&self) -> String {
+        use gryt_core::edit_mentions::{reserialize_edit_segments, Segment};
+        let mut segments = Vec::new();
+        let mut at = 0;
+        for (r, pill) in &self.pills {
+            if r.start > at {
+                segments.push(Segment::Text(self.content[at..r.start].to_string()));
+            }
+            segments.push(Segment::Pill(pill.clone()));
+            at = r.end;
+        }
+        segments.push(Segment::Text(self.content[at..].to_string()));
+        reserialize_edit_segments(&segments)
+    }
+
+    /// `parseEditSegments`: an edit loads its mentions as pills. `channel_name` names a channel pill.
+    pub fn set_text_with_mentions(&mut self, text: &str, channel_name: &dyn Fn(&str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        use gryt_core::edit_mentions::{parse_edit_segments, Segment};
+        let mut content = String::new();
+        let mut pills = Vec::new();
+        for segment in parse_edit_segments(text, channel_name) {
+            match segment {
+                Segment::Text(t) => content.push_str(&t),
+                Segment::Pill(p) => {
+                    let start = content.len();
+                    content.push_str(&p.text);
+                    pills.push((start..content.len(), p));
+                }
+            }
+        }
+        self.set_text(content, window, cx);
+        self.pills = pills;
+    }
+
+    pub fn set_text(
+        &mut self,
+        text: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.content = text.into();
+        self.pills.clear();
+        crate::wake();
+        let end = self.content.len();
+        self.selected_range = end..end;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if self.selected_range.is_empty() {
+            self.selected_range = self.previous_boundary(self.cursor())..self.cursor();
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if self.selected_range.is_empty() {
+            self.selected_range = self.cursor()..self.next_boundary(self.cursor());
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    fn left(&mut self, _: &Left, _window: &mut Window, cx: &mut Context<Self>) {
+        let to = if self.selected_range.is_empty() {
+            self.previous_boundary(self.cursor())
+        } else {
+            self.selected_range.start
+        };
+        self.move_to(to, cx);
+    }
+
+    fn right(&mut self, _: &Right, _window: &mut Window, cx: &mut Context<Self>) {
+        let to = if self.selected_range.is_empty() {
+            self.next_boundary(self.cursor())
+        } else {
+            self.selected_range.end
+        };
+        self.move_to(to, cx);
+    }
+
+    fn select_left(&mut self, _: &SelectLeft, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.previous_boundary(self.cursor()), cx);
+    }
+
+    fn select_right(&mut self, _: &SelectRight, _window: &mut Window, cx: &mut Context<Self>) {
+        self.select_to(self.next_boundary(self.cursor()), cx);
+    }
+
+    fn select_all(&mut self, _: &SelectAll, _window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_range = 0..self.content.len();
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    fn home(&mut self, _: &Home, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(0, cx);
+    }
+
+    fn end(&mut self, _: &End, _window: &mut Window, cx: &mut Context<Self>) {
+        self.move_to(self.content.len(), cx);
+    }
+
+    fn copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            let text = self.content[self.selected_range.clone()].to_string();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if !self.selected_range.is_empty() {
+            let text = self.content[self.selected_range.clone()].to_string();
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.replace_text_in_range(None, "", window, cx);
+        }
+    }
+
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
+            // A pasted newline would submit on the next keystroke rather than
+            // doing nothing, so flatten it.
+            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+        }
+    }
+
+    fn cursor(&self) -> usize {
+        if self.selection_reversed {
+            self.selected_range.start
+        } else {
+            self.selected_range.end
+        }
+    }
+
+    fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        self.selected_range = offset..offset;
+        self.selection_reversed = false;
+        cx.notify();
+    }
+
+    fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.selection_reversed {
+            self.selected_range.start = offset;
+        } else {
+            self.selected_range.end = offset;
+        }
+        if self.selected_range.start > self.selected_range.end {
+            self.selection_reversed = !self.selection_reversed;
+            self.selected_range = self.selected_range.end..self.selected_range.start;
+        }
+        cx.notify();
+    }
+
+    fn offset_from_utf16(&self, offset: usize) -> usize {
+        let mut utf16_count = 0;
+        let mut utf8_offset = 0;
+        for ch in self.content.chars() {
+            if utf16_count >= offset {
+                break;
+            }
+            utf16_count += ch.len_utf16();
+            utf8_offset += ch.len_utf8();
+        }
+        utf8_offset
+    }
+
+    fn offset_to_utf16(&self, offset: usize) -> usize {
+        let mut utf16_offset = 0;
+        let mut utf8_count = 0;
+        for ch in self.content.chars() {
+            if utf8_count >= offset {
+                break;
+            }
+            utf8_count += ch.len_utf8();
+            utf16_offset += ch.len_utf16();
+        }
+        utf16_offset
+    }
+
+    fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
+    }
+
+    fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
+    }
+
+    /// Grapheme boundaries, not chars. One arrow press should step over a
+    /// combining mark or a flag emoji, not land inside it.
+    fn previous_boundary(&self, offset: usize) -> usize {
+        if let Some((r, _)) = self.pills.iter().find(|(r, _)| r.start < offset && offset <= r.end) {
+            return r.start;
+        }
+        self.content
+            .grapheme_indices(true)
+            .rev()
+            .find_map(|(ix, _)| (ix < offset).then_some(ix))
+            .unwrap_or(0)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        if let Some((r, _)) = self.pills.iter().find(|(r, _)| r.start <= offset && offset < r.end) {
+            return r.end;
+        }
+        self.content
+            .grapheme_indices(true)
+            .find_map(|(ix, _)| (ix > offset).then_some(ix))
+            .unwrap_or(self.content.len())
+    }
+}
+
+impl EntityInputHandler for Composer {
+    fn text_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        actual_range: &mut Option<Range<usize>>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let range = self.range_from_utf16(&range_utf16);
+        actual_range.replace(self.range_to_utf16(&range));
+        Some(self.content[range].to_string())
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _ignore_disabled_input: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.range_to_utf16(&self.selected_range),
+            reversed: self.selection_reversed,
+        })
+    }
+
+    fn set_selected_text_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_range = self.range_from_utf16(&range_utf16);
+        self.selection_reversed = false;
+        window.notify_text_selection_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn text_length_utf16(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
+        Some(self.content.encode_utf16().count())
+    }
+
+    fn marked_text_range(
+        &self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Range<usize>> {
+        self.marked_range.as_ref().map(|r| self.range_to_utf16(r))
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        let range = range_utf16
+            .as_ref()
+            .map(|r| self.range_from_utf16(r))
+            .or(self.marked_range.clone())
+            .unwrap_or(self.selected_range.clone());
+        let new_text = match self.max_utf16 {
+            Some(max) => {
+                let kept = self.content[..range.start].encode_utf16().count()
+                    + self.content[range.end..].encode_utf16().count();
+                let mut room = max.saturating_sub(kept);
+                let end = new_text
+                    .char_indices()
+                    .find(|(_, ch)| {
+                        let n = ch.len_utf16();
+                        if n > room {
+                            true
+                        } else {
+                            room -= n;
+                            false
+                        }
+                    })
+                    .map_or(new_text.len(), |(i, _)| i);
+                &new_text[..end]
+            }
+            None => new_text,
+        };
+
+        self.splice(range.clone(), new_text);
+        crate::wake();
+        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        self.selection_reversed = false;
+        self.marked_range.take();
+        if self.content.is_empty() {
+            self.stop_typing();
+        } else if !new_text.is_empty() {
+            self.announce_typing();
+        }
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range_utf16: Option<Range<usize>>,
+        new_text: &str,
+        new_selected_range_utf16: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        let range = range_utf16
+            .as_ref()
+            .map(|r| self.range_from_utf16(r))
+            .or(self.marked_range.clone())
+            .unwrap_or(self.selected_range.clone());
+
+        self.splice(range.clone(), new_text);
+        crate::wake();
+        self.marked_range = (!new_text.is_empty())
+            .then(|| range.start..range.start + new_text.len());
+
+        let start_utf16 = self.offset_to_utf16(range.start);
+        let len_utf16 = new_text.encode_utf16().count();
+        self.selected_range = new_selected_range_utf16
+            .map(|s| {
+                self.range_from_utf16(
+                    &(start_utf16 + s.start.min(len_utf16)..start_utf16 + s.end.min(len_utf16)),
+                )
+            })
+            .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
+        self.selection_reversed = false;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let layout = self.last_layout.as_ref()?;
+        if layout.text != self.content {
+            return None;
+        }
+        let range = self.range_from_utf16(&range_utf16);
+        Some(Bounds::from_corners(
+            point(bounds.left() + layout.x_for_index(range.start), bounds.top()),
+            point(bounds.left() + layout.x_for_index(range.end), bounds.bottom()),
+        ))
+    }
+
+    fn selection_bounds_for_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Bounds<Pixels>> {
+        self.bounds_for_range(range_utf16, bounds, window, cx)
+            .into_iter()
+            .collect()
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        point: gpui::Point<Pixels>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let local = self.last_bounds?.localize(&point)?;
+        let layout = self.last_layout.as_ref()?;
+        if layout.text != self.content {
+            return None;
+        }
+        Some(self.offset_to_utf16(layout.closest_index_for_x(local.x)))
+    }
+}
+
+impl Focusable for Composer {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+/// The line itself. A `div` cannot paint a cursor, so this shapes the text and
+/// draws the caret and selection by hand.
+struct Line {
+    composer: Entity<Composer>,
+}
+
+struct Prepaint {
+    line: Option<ShapedLine>,
+    cursor: Option<PaintQuad>,
+    selection: Option<PaintQuad>,
+    pills: Vec<Range<usize>>,
+}
+
+impl IntoElement for Line {
+    type Element = Self;
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Line {
+    type RequestLayoutState = ();
+    type PrepaintState = Prepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let mut style = Style::default();
+        style.size.width = relative(1.).into();
+        style.size.height = window.line_height().into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let composer = self.composer.read(cx);
+        let content = composer.content.clone();
+        let selected = composer.selected_range.clone();
+        let cursor = composer.cursor();
+        let marked = composer.marked_range.clone();
+        let style = window.text_style();
+
+        let (display, colour) = if content.is_empty() {
+            (composer.placeholder.clone(), rgb(t::MUTED).into())
+        } else {
+            (content, style.color)
+        };
+
+        let run = TextRun {
+            len: display.len(),
+            font: style.font(),
+            color: colour,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        // Composition underlining tells somebody mid-IME the text isn't committed yet.
+        // `.chat-editor-mention`: accent-11 on accent-a3 at 600. GPUI can't round or pad a run.
+        let pills = if composer.content.is_empty() { Vec::new() } else { composer.pills.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>() };
+        let mut cuts: Vec<usize> = vec![0, display.len()];
+        for r in pills.iter().chain(marked.iter()) {
+            cuts.push(r.start);
+            cuts.push(r.end);
+        }
+        cuts.retain(|c| *c <= display.len());
+        cuts.sort_unstable();
+        cuts.dedup();
+        let pill_font = gpui::Font { family: t::FONT_BODY_SEMIBOLD.into(), weight: gpui::FontWeight::SEMIBOLD, ..run.font.clone() };
+        let runs: Vec<TextRun> = cuts
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let mut r = TextRun { len: b - a, ..run.clone() };
+                if pills.iter().any(|p| p.start <= a && b <= p.end) {
+                    r.font = pill_font.clone();
+                    r.color = rgb(t::ACCENT_11).into();
+                }
+                if marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end) {
+                    r.underline = Some(UnderlineStyle { color: Some(r.color), thickness: px(1.0), wavy: false });
+                }
+                r
+            })
+            .filter(|r| r.len > 0)
+            .collect();
+
+        let font_size = style.font_size.to_pixels(window.rem_size());
+        let line = window
+            .text_system()
+            .shape_line(display, font_size, &runs, None);
+
+        let (selection, cursor) = if selected.is_empty() {
+            (
+                None,
+                Some(fill(
+                    Bounds::new(
+                        point(bounds.left() + line.x_for_index(cursor), bounds.top()),
+                        size(px(2.0), bounds.bottom() - bounds.top()),
+                    ),
+                    rgb(t::ACCENT),
+                )),
+            )
+        } else {
+            (
+                Some(fill(
+                    Bounds::from_corners(
+                        point(bounds.left() + line.x_for_index(selected.start), bounds.top()),
+                        point(bounds.left() + line.x_for_index(selected.end), bounds.bottom()),
+                    ),
+                    // Gryt styles no `::selection`, so this is Chromium's own highlight, measured on Windows.
+                    rgb(0x05379b),
+                )),
+                None,
+            )
+        };
+
+        Prepaint { line: Some(line), cursor, selection, pills }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector: Option<&gpui::InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let focus = self.composer.read(cx).focus_handle.clone();
+        window.handle_input(
+            &focus,
+            ElementInputHandler::new(bounds, self.composer.clone()),
+            cx,
+        );
+        let line = prepaint.line.take().expect("prepaint shaped a line");
+        // `ui::lift`'s correction, done here because this element paints its own line.
+        let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
+        // `.chat-editor-mention`: accent-a3 under the selection, the line's full height since it's
+        // inline-flex, `--gryt-radius-sm` and 2px of padding a run's own background can't have.
+        for p in &prepaint.pills {
+            let (x0, x1) = (line.x_for_index(p.start), line.x_for_index(p.end));
+            let pill = Bounds::new(point(bounds.origin.x + x0 - px(2.0), bounds.origin.y - lift), gpui::size(x1 - x0 + px(4.0), window.line_height()));
+            window.paint_quad(gpui::fill(pill, gpui::rgba(0x968aff24)).corner_radii(px(t::RADIUS_SM)));
+        }
+        if let Some(selection) = prepaint.selection.take() {
+            window.paint_quad(selection);
+        }
+        line.paint(
+            point(bounds.origin.x, bounds.origin.y - lift),
+            window.line_height(),
+            gpui::TextAlign::Left,
+            None,
+            window,
+            cx,
+        )
+        .expect("painting a shaped line");
+
+        if focus.is_focused(window) && !self.composer.read(cx).disabled {
+            if let Some(cursor) = prepaint.cursor.take() {
+                window.paint_quad(cursor);
+            }
+        }
+
+        self.composer.update(cx, |composer, _| {
+            composer.last_layout = Some(line);
+            composer.last_bounds = Some(bounds);
+        });
+    }
+}
+
+impl Render for Composer {
+    /// `ChatEditor.tsx` and its CSS: a 44px round plus button, then a
+    /// `--gryt-neutral-2` field at 22px radius with a 1px `--gryt-neutral-6`
+    /// border that turns `--gryt-accent-8` on focus, and a 34px round send
+    /// button inside it at the end.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let focused = self.focus_handle.clone();
+        let has_focus = self.focus_handle.is_focused(window);
+        let empty = self.content.trim().is_empty();
+        if self.role == Role::Field {
+            let focused = focused.clone();
+            let plain = self.icon.is_none() && !self.bare;
+            // `TextField` at `h-10 pl-9 pr-3 text-[15px]` on
+            // `--gryt-surface-raised` at `--gryt-radius-field`, with the
+            // magnifier where the left padding leaves room for it.
+            return div()
+                .key_context("GrytComposer")
+                .track_focus(&self.focus_handle)
+                .cursor(CursorStyle::IBeam)
+                .on_action(cx.listener(Self::submit))
+                .on_action(cx.listener(Self::cancel))
+                .on_action(cx.listener(Self::backspace))
+                .on_action(cx.listener(Self::delete))
+                .on_action(cx.listener(Self::left))
+                .on_action(cx.listener(Self::right))
+                .on_action(cx.listener(Self::select_left))
+                .on_action(cx.listener(Self::select_right))
+                .on_action(cx.listener(Self::select_all))
+                .on_action(cx.listener(Self::home))
+                .on_action(cx.listener(Self::end))
+                .on_action(cx.listener(Self::copy))
+                .on_action(cx.listener(Self::cut))
+                .on_action(cx.listener(Self::paste))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
+                )
+                .flex()
+                .items_center()
+                .gap_2()
+                // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`.
+                .h(px(if plain { 44.0 } else { 40.0 }))
+                .w_full()
+                .when(!self.bare, |d| {
+                    d.pl(px(if plain { 16.0 } else { 10.0 }))
+                        .pr(px(if plain { 16.0 } else { 12.0 }))
+                        .rounded(px(t::RADIUS_FIELD))
+                        .bg(rgb(t::SURFACE_RAISED))
+                        .border_1()
+                        .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
+                })
+                .children(self.icon.map(|glyph| crate::icons::icon(glyph, 17.0, t::MUTED)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(if plain { t::TEXT_SM } else { 15.0 }))
+                        .child(Line { composer: cx.entity() }),
+                )
+                .into_any_element();
+        }
+        let live = !self.disabled;
+        div()
+            .flex()
+            .items_end()
+            .gap(px(PLUS_GAP))
+            .w_full()
+            .when(!live, |d| d.opacity(0.5))
+            .child(
+                div()
+                    .id("composer-plus")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(PLUS_SIZE))
+                    .rounded(px(t::RADIUS_FULL))
+                    .border_1()
+                    .border_color(rgb(t::NEUTRAL_6))
+                    .bg(rgb(t::NEUTRAL_3))
+                    .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                    .child(crate::icons::icon(
+                        crate::icons::PLUS_REGULAR,
+                        18.0,
+                        t::NEUTRAL_11,
+                    )),
+            )
+            .child(
+                div()
+                    .key_context("GrytComposer")
+                    .track_focus(&self.focus_handle)
+                    .cursor(CursorStyle::IBeam)
+                    .on_action(cx.listener(Self::submit))
+                    .on_action(cx.listener(Self::complete))
+                    .on_action(cx.listener(Self::up))
+                    .on_action(cx.listener(Self::down))
+                    .on_action(cx.listener(Self::cancel))
+                    .on_action(cx.listener(Self::backspace))
+                    .on_action(cx.listener(Self::delete))
+                    .on_action(cx.listener(Self::left))
+                    .on_action(cx.listener(Self::right))
+                    .on_action(cx.listener(Self::select_left))
+                    .on_action(cx.listener(Self::select_right))
+                    .on_action(cx.listener(Self::select_all))
+                    .on_action(cx.listener(Self::home))
+                    .on_action(cx.listener(Self::end))
+                    .on_action(cx.listener(Self::copy))
+                    .on_action(cx.listener(Self::cut))
+                    .on_action(cx.listener(Self::paste))
+                    .when(live, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
+                        )
+                    })
+                    .when(!live, |d| d.cursor(CursorStyle::Arrow))
+                    .flex()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .items_end()
+                    .rounded(px(22.0))
+                    .bg(rgb(t::NEUTRAL_2))
+                    .border_1()
+                    .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .pl(px(18.0))
+                            .pr(px(6.0))
+                            .py(px(10.0))
+                            .child(Line { composer: cx.entity() }),
+                    )
+                    .child(
+                        div()
+                            .id("composer-emoji")
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .my(px(4.0))
+                            // Last in the row when there's no send button: 4px in from the border.
+                            .when(empty, |d| d.mr(px(4.0)))
+                            .rounded(px(t::RADIUS_FULL))
+                            .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                            .child(crate::icons::icon(
+                                crate::icons::SMILEY_WINK_FILL,
+                                18.0,
+                                t::NEUTRAL_9,
+                            )),
+                    )
+                    // `canSend`: only once there's something to send. Enter still sends.
+                    .children((!empty).then(|| {
+                        div()
+                            .id("composer-send")
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(34.0))
+                            .my(px(4.0))
+                            .mr(px(4.0))
+                            .ml(px(2.0))
+                            .rounded(px(t::RADIUS_FULL))
+                            .bg(rgb(t::ACCENT_9))
+                            .when(live, |d| d.cursor_pointer())
+                            .child(crate::icons::icon(
+                                crate::icons::ARROW_UP_BOLD,
+                                16.0,
+                                t::ON_ACCENT,
+                            ))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.submit(&Submit, window, cx);
+                                }),
+                            )
+                    })),
+            )
+            .into_any_element()
+    }
+}

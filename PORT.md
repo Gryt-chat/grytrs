@@ -1,0 +1,3401 @@
+# The port, and how much of it there is
+
+The goal is a Rust client that follows Gryt's design and behaviour to the dot.
+Every row names the TypeScript it comes from, so "done" means the geometry,
+the copy and the colours are that file's rather than a reading of a screenshot.
+
+Tick a row only once the Rust carries the source's own numbers.
+
+Counted on 2026-11-09 against `origin/main`: the client is **138 socket
+components, 52 settings components, 35 top-level components, 14 webRTC
+components** and 385 other TypeScript files. This file lists all of them, so
+the size of the job is written down rather than discovered.
+
+## Client — the look, redone first
+
+Sivert put Gryt and the port side by side on 2026-11-09, and the parts you
+see most didn't match: letters in a thick ring where Gryt has owls, the chat
+on the bare page where Gryt has a card, clock times where Gryt says "3 days
+ago". Those rows were ticked early against a looser bar. They're redone
+here, ahead of everything else, against the TSX.
+
+- [x] `@gryt/owl` as `owl.rs` in Core, and `Avatar` drawing it. The same
+      seed gives the same SVG as Gryt for all 318 names in
+      `tests/owl_fixtures.tsv`, which `scripts/owl-data.ts` writes from the
+      real generator along with the artwork. `ui::avatar` and `ui::owl_fill`
+      draw it in every place a person's face shows: the chat, the member
+      list, the member card, DMs, groups, friends, voice tiles, calls.
+      The member list's halo is gone, since Gryt's has none, and offline
+      faces are at 0.4. See `findings/owls.md`.
+      `owl.rs` also takes Gryt's options now: palette, scheme, ears, what
+      each slot wears, tints and no background. `decode_worn` reads a
+      member's `avatarWorn` code the way `decodeWorn` does. Gryt's own
+      files under bun wrote 70 worn codes into `card_marks_fixtures.jsonl`,
+      including short, padded, upper-case and broken ones. The Rust decodes
+      and draws every one the same. The member list, the member card,
+      chat, voice tiles and the call capsule now draw the designed owl
+      first, then the picture, then the name's owl, as `resolveAvatarSrc`
+      does. `owl_avatar.rs` holds that order. Like Gryt's
+      `getSenderAvatarUrl`, chat takes the picture and the look from the
+      member list before the message. A webhook gets no owl. DMs and
+      groups now take the look from the participant, as Gryt does.
+      Friends, the home page, new message, the group picker, incoming
+      calls, search, the friend dialog and your own face take it from the
+      member list. Only a friend request still draws the name's owl, since
+      that row has no member list to read. Built and checked, not shot yet.
+      Servers are eggs in Gryt, which is the rail's row below.
+- [x] `ChatView` as a card: `--gryt-neutral-3` at `--gryt-radius-lg`. The
+      old row's note said "on the page background: no card", which was
+      wrong. The header leads with `HeaderGlyph`'s icon (a chat bubble,
+      speaker, forum or robot) rather than `#`, and its buttons are search,
+      pins and More, in that order. The composer's placeholder is
+      `placeholderFor` from `chat_view.rs` in Core: "Message #General", the
+      read-only line, or "Can't reach" a server that's down. 3 tests.
+      The date divider is drawn by `MessageRow`, so it's that row's.
+      Two gaps. More opens the port's voice settings panel until the
+      channel's More menu is ported. And the placeholder takes the server's
+      word on posting for the whole server, since the port has no
+      per-channel read or post check.
+- [x] `mergeMessages`, as Core's `message_merge.rs`, and the chat using it
+      the way `chatEventHandlers` does. A history page is merged into
+      what's shown, so a message that arrived while the page was loading
+      stays. An older page lands by time, a live message that comes twice
+      is drawn once, a later edit wins, and a deleted message can't come
+      back in a late page. A page for a channel that's no longer open is
+      dropped. 60 rows from Gryt's own function match. Built and tested,
+      not run yet. Gryt's `selectChannel` picks the open channel too, as
+      Core's `channel_selection.rs`: the open one while it exists, and the
+      first text channel when there's none or it was deleted. 630 rows
+      match. The saved last channel per server is Gryt's
+      `lastSelectedChannels`, in the desktop's `last_channels.rs`. Opening
+      a channel saves it in `%APPDATA%/gryt-rs/last-channels.json`, and a
+      server whose list arrives with nothing picked opens it, unless it's
+      voice. Checked: Random opened on server A, and after a relaunch it
+      opened on Random again. The port used to ignore `chat:merge_user` and
+      `chat:purge_user`. Both reach the chat now, through Core's
+      `sender_merge.rs`. A merge hands one account's messages and reactions
+      to another, in the channel and the open thread. A purge drops the
+      account's messages and takes its reactions off everyone else's. 40
+      lists match Gryt's `mergeSenders` and the purge handler's own code.
+      `chat:attachments` puts a message's settled attachments in place, so
+      a picture that finished processing shows without a reload. Text and
+      edit time stay as they were. Run on server A: Echo posted into
+      General while the port was opening it and fetching its history. The
+      message showed once, with no id twice among the 30. Asking for an
+      older page then found nothing, since the first message shown was
+      already the oldest in the server's database.
+- [ ] Server mutes and deafens, as `useSocketEvents` and `textMute.ts`
+      have them. `server:muted` and `server:deafened` used to be ignored, so
+      the call bar's server mute only moved from the debug socket. Now both
+      set it and show Gryt's toast. The spam filter's mute says when it
+      lifts. A mute stops text too. Core's `text_mute.rs` keeps it per
+      server. The composer shows "You're muted on this server until 3:45
+      PM." with the read-only placeholder until it lifts. 46
+      `parseMuteExpiry` rows and 323 steps from Gryt's own file match. They
+      run under node, so dates parse the way V8 parses them. A member muted
+      before signing in learns it from their own `server:clients` entry,
+      found by socket id, as in Gryt. Kicking, banning, muting and
+      deafening someone get Gryt's quiet "Kicked." style toasts now. A send
+      the server refuses as muted sets the mute too, through `chat:error`.
+      That's Gryt's `handleChatErrorEvent`, in Core as `chat_error.rs`. 199
+      steps from Gryt's own handler match. They run under node with fake
+      timers. A rate limit shows "Please wait 5 seconds..." in the composer
+      while its countdown runs. Its toast isn't shown twice in two seconds.
+      A contact refusal shows the server's words. Anything else shows the
+      server's message or "Something went wrong. Try again in a moment."
+      Gryt's retry queue has nothing to do here, since the port doesn't send
+      optimistically. Gryt's message cache is in now, and the rate limit's
+      hold on fetches with it. Each server keeps a copy of every channel it
+      has shown or heard from. Core's `message_cache.rs` decides whether to
+      fetch, as Gryt's `shouldFetchHistory` does. A channel opened again
+      within two minutes shows its copy and isn't fetched. A rate limit
+      holds the fetch until it runs out. New messages, history pages, edits,
+      reactions, polls, pins, attachments, deletes, merges and purges reach
+      the closed channels' copies too, as `chatEventHandlers` and `useChat`
+      do. 464 rows from Gryt's own function match. Run on server A: four
+      opens between two channels inside two minutes showed 12 and 26
+      messages, and the server saw no fetch.
+      The composer locks now, as `ChatView`'s `editorDisabled` has it, in
+      Core's `chat_view.rs`. Offline, muted, or without permission to read
+      or post, it goes to half opacity, takes no typing or clicks and shows
+      no caret. A rate limit only changes the placeholder. Run on the dev
+      servers. The owner's mute locked it, it stayed locked across a
+      restart, and the unmute opened it again. The port has no thread
+      composer yet, so Gryt's thread half isn't here.
+- [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
+      how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
+      "3 days ago", then "Oct 30, 2026". Each new local day gets
+      `DateSeparator`, "Today", "Yesterday" or "Friday, November 6, 2026".
+      Names take the role's colour, then the accent for your own. The
+      timestamp is 12px `neutral-11` and "(edited)" is 10px `neutral-8`.
+      The 51px avatar, `gap-3`, the 63px indent and the 5-minute grouping
+      already matched. 2 tests.
+      Join and leave lines were drawn as messages from "Unknown". The server
+      marks them with `sender_server_id: "system"` and never sends
+      `isSystem`. The port only looked at `isSystem`. They're event rows
+      now, with their arrow, and their mention renders as a pill.
+      Not re-checked here: the reaction chips and the reply quote, which
+      have their own ticked rows. Role colours are used as the server sends
+      them, where Gryt adjusts them for contrast against the theme, and an
+      event row's text is 16px where Gryt's sits in a `text-sm` span.
+- [x] `MemberSidebar` again. `groupMembersByRole` from `@gryt/core` is
+      `member_groups.rs` in Core: online people under their role, highest
+      rank first, then "Everyone else" (or "Members" when no role has
+      anyone), then Offline. Names sort case-blind, the way `localeCompare`
+      does at base sensitivity, except that accents still count. 2 tests.
+      Names take their role's colour, at 0.7 when offline. Only In Voice and
+      AFK get a status line now. The port printed "Online" or "Offline"
+      under every name.
+      The engine-state line is gone from the list, and `state` on the debug
+      socket reports it as `engine`.
+      Role colours go through `readableRoleColor`, ported later with the
+      Core row for it. And the headings aren't sticky, since GPUI has no sticky positioning.
+- [x] The server rail and `ServerHeader`. Gryt draws a server with no
+      icon as DiceBear's Planets (`generatedServerIconUrl`). This row said
+      eggs, which was wrong. `planets.rs` in Core is the part of `@dicebear/core` 10
+      that Planets uses, over the style exported by
+      `scripts/planets-data.ts`, and it matches the real library for all 208
+      seeds in `tests/planets_fixtures.tsv`. The rail draws it at 32px with
+      `radius-md`. Per `iconOpacity`, the server you're on is at full
+      strength, one that can't be reached is grey at 0.45, and the rest are
+      at 0.5. Your own owl sits at the bottom at 40px.
+      The header is the name at 16px semibold and the caret. The port's
+      status, latency and refusal text are gone from it. Only "Can't reach
+      it" shows, while the server is down.
+      Not ported: `ServerStatusRing`'s connecting ring. The header's menu
+      and the avatar's have their own rows under Comparing with Gryt.
+
+## Client — done
+
+- [x] `theme.rs` — `@gryt/ui/src/styles/theme.css`, the twelve-step scales verbatim
+- [x] `ui.rs` — `Button`, `IconButton`, `Surface`, `Avatar`, `Badge`
+- [x] `icons.rs` — Phosphor, extracted from `@phosphor-icons/react`'s defs
+- [x] Shell — `mainApp.tsx`'s `flex gap-4 p-4`
+- [x] `sidebar.tsx` — the server rail
+- [x] `miniControls` — mute, deafen, leave, only while in a call
+- [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
+- [x] `MemberSidebar` — and `.member-row` in `style.css`
+- [x] `MemberIdentityCard` — and `memberCard.css`
+- [x] `MessageRow` — the message row
+- [x] `MessageHoverToolbar` — the bar, its quick reactions and its divider
+- [x] the reaction chips `MessageRow` draws under a message
+- [x] `ChatEditor` — and `.chat-editor-*`
+- [x] `VoiceParticipantCard`, `lib/voiceLayout.ts` — the tile grid
+- [x] `SearchPanel`
+- [x] `PinsButton` — its popover rows, as a panel
+- [x] `WelcomeMessage` — the empty channel
+- [x] a Markdown parser for the subset Gryt's messages carry
+
+## Client — chat, next
+
+- [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
+- [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
+      in-list divider in the real client; this port had invented one.
+- [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
+      `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
+      `getBoundingClientRect` does. Two gaps: the fade over each end is a
+      `mask-image` and GPUI paints no mask. The pill counts mentions since
+      the Core row for them, so it can read "3 mentions".
+- [x] `ChatView`'s loading rows — `text-xs text-gryt-muted`
+- [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
+- [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
+- [x] `EmojiText` — a shortcode becomes its glyph, through gemoji's own alias map
+- [x] `EmojiAutocomplete` — and `emojiQuery.ts`, which mobile's `queryAt`
+      matches. Up, down, Enter, Tab and Escape, driven from the debug socket
+      with `type` and `suggest`.
+- [x] custom and server emoji — `GET /api/emojis` needs no token, and the
+      picture is `/api/emojis/img/:name`. The picker gains a "This server"
+      group with a Sparkle in the rail, hidden while the server has none, the
+      way `availableGroups` drops an empty group. Search runs over them first,
+      and the shortcode list puts them above the catalogue with the "custom"
+      chip. Picking one inserts `:name:`, which is `pickedText`.
+      Half blocked: inside a message a shortcode stays text, because a GPUI
+      text run takes no inline picture. Most real custom emoji are AVIF too,
+      which GPUI cannot decode — see `findings/custom-emoji.md`.
+- [x] `EmojiList` — the rename and delete half. A 32px picture, the shortcode,
+      a pencil and a trash per row, "Delete all" at the top, and both
+      `ConfirmDialog`s. Rename checks the shape and the name being taken
+      before it sends, and Enter and Escape work in the box as well as the
+      two buttons. `DELETE` and `PATCH` go to the real routes with the
+      member's token.
+      It hangs off the side panel (`gq emoji list`), because the server
+      settings dialog it belongs in is not ported.
+      The upload half is not here: a drop zone, a staging list and the BetterTTV
+      and emoji.gg importers want a file picker and a multipart body, which is
+      its own row. Neither is the toast; errors go to stderr and the rename box
+      shows its own line.
+- [x] `ServerEmojisTab` — the upload half. "Choose files" is GPUI's own
+      `prompt_for_paths`, and each pick becomes a row: a 32px preview read off
+      disk, the derived shortcode in an editable field, the error and warning
+      lines, and the two buttons. Then Clear all and Upload all (n). The POST
+      is a real `multipart/form-data` to `/api/emojis/stage`, written out in
+      `http.rs` rather than pulled in, and the bar over the picture is driven
+      by how much of the body has actually gone out.
+      `server:emojis:updated` is wired at the same time, so the list below
+      catches up when the server finishes converting — without it the list
+      sat one refresh behind, because staging answers with a job rather than
+      an emoji.
+      Four gaps: a zip is refused rather than unpacked (Core's
+      `images_from_zip` can unpack one now, but the tab doesn't call it);
+      a batch goes one at a time rather than six at once; there is no toast,
+      so a refusal goes to stderr; and the processing queue card wants
+      `server:emojiQueue:state`, which is a row of its own below.
+- [x] the emoji processing queue card — both events are on the session now.
+      The amber box at warning-9 over 13% and 5%, "Processing N emoji(s)…",
+      and a row per job with its shortcode and a chip. `queued` and
+      `processing` only; the server sends up to 150 jobs including the
+      finished ones.
+      The chip is the same in both states, which is what `@gryt/ui` draws:
+      `color="amber"` beside `tone="neutral"` is not one of `Chip`'s props,
+      so it lands on the span and does nothing. Same for the two
+      `color="yellow"` spans in the upload box, which the port now leaves
+      plain as well.
+- [x] `EmoteImport`, `EmoteRow` — the BetterTTV and emoji.gg importers.
+      `emote_import.rs` in Core carries `sourceForUrl` and the five link
+      patterns, the two emote shapes, `sanitizeName` and
+      `preferredOfDuplicates`. The box is the link field and Fetch, the
+      title, the two chips, Select all and Deselect all, the filter that
+      only appears past ten rows, a row each with its checkbox, 32px preview
+      from the source's own CDN, name field, the source's code where it
+      differs, and a GIF chip. Then Clear and Import n.
+      A real `emoji.gg/pack/...` fetch listed 14 and `goodnight` went all the
+      way through: downloaded by our server, staged, converted, and on the
+      list below.
+      Three gaps: the listing is cut at 64 rows, because each row's name
+      field is an entity made with the window; the download has no progress,
+      so the bar jumps 0 to 100 where the web client reads the stream; and
+      rows import one after another rather than six at once.
+      One thing the shot shows that is not a port error: this sits in a 380px
+      side panel, and its real home is a 1320px settings dialog, so the
+      controls are squeezed onto each other. `ServerSettingsModal` is the row
+      that fixes it.
+- [x] the picker's own search box. The composer grew a `Role`, so the same
+      text handling draws `@gryt/ui`'s `TextField` as well as the chat editor.
+      It takes the caret as the picker opens, which is `autoFocusSearch`.
+- [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
+      480px single picture, and the 220-340 card with its icon by media type
+- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players.
+      GPUI has no video element and no audio output. It does paint any
+      image it's handed, which is how Zed shows a screen share. So a player
+      needs a decoder that hands it frames, such as `openh264` for H.264 or
+      `dav1d` for AV1, and an output for the sound, which could be the
+      voice engine. None of that is in yet.
+- [x] `ImageLightbox` — the backdrop, the toolbar and the carets
+- [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
+      beside the rest of the window's rather than under whatever opened it,
+      and the element is the last child of the shell. What this row added was
+      its other caller, the member card's avatar, which is the case the store
+      exists for: the card closes under the picture.
+- [x] `MediaContextMenu` — the right-click menu, over `@gryt/ui`'s
+      `ContextMenu`. Three gaps: "Copy Image" wants image bytes on the
+      clipboard and GPUI writes text only, so it is left out rather than drawn
+      dead; the emoji submenu is a whole picker nested in the menu, so the
+      smiley opens this client's own picker; and there is no Report row,
+      because nothing here reports a message yet.
+- [x] `LinkPreviewCard` — and `@gryt/core`'s `links/preview.ts` and
+      `links/providers.ts`, which carry the card rule, the failure wording,
+      the URL scan and the seventy-six sites we know by name. The provider
+      table is generated by `scripts/providers.mjs` so the brand colours
+      cannot drift. Two gaps: the site's own mark is SVG path data in
+      `logos.ts`, not vendored here, so the line above the title is the brand
+      colour on a link glyph; and nothing dismisses a card, because
+      `DismissButton` hangs off a hover state that would have to be per-URL.
+- [x] `LinkEmbed` — the part of it that mounts cards under a message. The
+      rest of it picks a player per URL, which is the row below.
+- [x] `EmbedRenderers` — `ImageEmbed` and the `DismissButton`, which is what
+      could be drawn. The 420px container, the 350px ceiling, cover, and the
+      click that opens the URL. Its size comes from the picture rather than
+      from `/api/media/metadata`, which exists so the box is the right shape
+      before the bytes land; GPUI holds the layout to a frame either way.
+      Blocked, and still blocked: YouTube, Vimeo, Twitch, SoundCloud, Spotify,
+      TikTok, Instagram and X are iframes and GPUI has no web view, and
+      `VideoEmbed` and `AudioEmbed` are the same block as `ChatMediaPlayer`.
+      All eight fall through to the link preview card, which is a drift: the
+      real client shows a consent card and then a player.
+- [x] `EmbedConsent` — the gate, and `trustedEmbedHosts` behind it. `embeds.rs`
+      in Core carries `getEmbedType` and all eight detectors, so a kind that
+      cannot be drawn is still known, and `fileFromElsewhere`, so a picture on
+      this server is not asked about and one anywhere else is. Load, "Always
+      load from <host>", and the Remove confirmation at its own 25rem.
+      Two gaps: the trusted list lives with the window rather than in the
+      user's settings, which sync; and the dismiss button is drawn rather than
+      appearing on hover, because GPUI has no hover on an ancestor and a state
+      per URL per message is a lot of bookkeeping for a fade.
+- [x] `MessageCards` — and `@gryt/ui`'s `WebhookCard`. The app background
+      inside a hairline box so the row's hover stops at the border, the
+      payload colour as one dot and never behind text, fields on
+      `--gryt-surface-raised` with a non-inline one taking its own row, and
+      `drawsMessageText`, so the summary the server writes for a client that
+      cannot draw cards is hidden by one that can. Two gaps: `url` makes the
+      whole card a link there and here the title is the click target, because
+      a card-wide handler would eat the author link and the picture; and a
+      Markdown image inside a description draws as its alt text, since a GPUI
+      text run takes no inline picture.
+- [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
+      and `poll:updated` patching the row rather than resending the message.
+      Three gaps: who picked an option is a tooltip there and this client has
+      none, so a named poll's voters are not shown; "ends in" is computed per
+      frame rather than on a thirty-second timer, which comes to the same
+      thing while the window is drawing; and whether this reader may answer
+      checks the role list but not `add_reactions` per channel, because
+      nothing here reads channel overrides yet.
+- [x] `PollDialog` — a question, two to ten options with an empty row always
+      waiting at the end, three switches, the role pills and the duration
+      pills. Three gaps: the options cannot be dragged, because GPUI has no
+      HTML drag and drop and the real reorder is `draggable` plus `onDrop`;
+      the role pills are the roles visible on the member list rather than the
+      server's own registry, so a role nobody present holds is not offered;
+      and the `Switch` is drawn here rather than taken from `@gryt/ui`,
+      because nothing else in this client has one yet.
+- [x] `CollapsibleText` — the twenty-line fold and its toggle
+- [x] `ProfanityBlur`, `ReplyPreviewText`, `MentionView` — and
+      `mentionTokens.ts`, which is byte for byte the same in client and mobile.
+      Three gaps GPUI forces: a highlight range cannot be rounded or padded, so
+      a mention pill is colours only; there is no blur filter on a text run, so
+      a flagged word is covered in its own background rather than smeared; and
+      a role mention draws as somebody else's because this client has no role
+      list to check against.
+- [x] `BotTag`, `PresenceDot` — and `memberStatus.ts`, which names and colours
+      a presence in one place
+- [x] `NameTag` — and `nameTags.ts`, the other file that is byte for byte the
+      same in client and mobile. On the member rows, the card and the message
+      header. No tooltip, because this client has none yet.
+- [x] `GameIcon` — the 14px mark on the member list's activity line. The
+      placeholder stripe is what shows, because the mirror serves AVIF: see
+      `findings/avif-avatars.md`.
+- [x] `GameBand`, `gameCard.ts`, `richActivity.ts` — the Rich Presence band
+      on the member card: the verb, the clock, the name, the party pips and
+      the buttons, each checked again by `button_link` so a card from an older
+      server cannot hand over a script. Two gaps: the clock is read per frame
+      rather than on a one-second timer, which is the same thing while the
+      window draws; and the icon slot stays empty for the AVIF reason above.
+- [x] `gameDetectPrompt` as `game_detect.rs` in Core and a card in the
+      toast stack: the game's icon, "Show Factorio on your card?", the line
+      under it, and Wrong game?, Not this one and Show it. Wrong game? also
+      opens the feedback form with "Gryt thought I was playing Factorio
+      (427520), but it's actually: " in it. 1 test.
+      `node scripts/gq.mjs game <app id> [name]` stands in for the scan.
+      Blocked in part. The port has no process scan, and an answer isn't
+      stored or shown on the card yet. Game icons are AVIF from the
+      rich-presence mirror, so they don't draw. That's the same AVIF gap
+      `MessageAttachment` has.
+- [x] `ChatEditorBar` — the reply and editing banners over the composer.
+      This port had invented them: the real ones are `6px 12px` on
+      `--gryt-neutral-4` behind a 3px left rule, accent-9 for a reply and
+      warning-9 for an edit, square on that side and radius-md on the other.
+- [x] `ComposerFormatBar` — the bar over a selection, with the four groups
+      and the eleven buttons. The real one toggles formats on a Lexical node
+      tree; this composer holds the Markdown itself, so the markers go in
+      directly. Two gaps: there is no link field, so `link` puts `https://`
+      in with the caret on it; and the bar does not animate in, because a
+      GPUI window that is not drawing has no animation clock.
+- [x] `composerLexical` — not applicable. It turns a Lexical node tree into
+      the Markdown the server receives, and this composer's text *is* that
+      Markdown. Its rules live in `format_bar.rs` instead, which is where the
+      `*` ambiguity it never has to think about had to be solved.
+- [x] `MentionAutocomplete` — the `@` and `#` lists over the composer, with
+      `ChatEditor`'s own `QUERY` rules: the sigil starts a word, a mention
+      takes spaces and a channel takes hyphens, and nothing opens in the
+      middle of a word. A pick writes `[@name](mention:id)`, which is the
+      format `mentionTokens.ts` already defined. Two gaps: a role never
+      appears, because this client reads one role per member rather than a
+      role registry; and a member with no avatar gets their initial rather
+      than a generated face.
+- [x] system rows — `MessageRow`'s joined and left lines
+- [x] `SecurityNoticeBanner` — and `securityNotices.ts` with
+      `compareVersions`. Gryt telling whoever manages the server that it is
+      older than a published fix, read from the real `gryt.chat/changelog.json`.
+      Three gaps: the feed is fetched once at startup rather than every six
+      hours; dismissals are in memory where the web client uses
+      `localStorage`, so they come back next run, which is how a device that
+      cannot store them behaves there anyway; and `hostedHere` is always
+      false, because nothing in this client hosts a server.
+- [ ] `MlsNoticeLine`, `NotEncryptedPopover` — both are about a DM's
+      encryption state: the line above the composer for a conversation on
+      MLS, and "Not encrypted" in its header. Blocked with the DM section
+      below, which needs MLS.
+- [x] `UnreachableServer` — the 200px column with "Can't reach it" and the
+      72px plug beside it. "Try now" is real: the connect loop waits on a
+      `Notify` as well as its backoff, so the button cuts the wait short.
+      "Check the connection" opens `ServerDoctor`, which is its own row, so
+      it is drawn dimmed rather than drawn dead.
+- [x] `ServerLoadingStates` — the 380px cards: the session ones, the
+      refusal, the failure with its Retry. The `REFUSALS` set is carried over
+      unchanged, which means two codes the server really sends get a Retry
+      that can never work: `findings/refusals-missing-two-codes.md`.
+- [x] `ServerDoctor` — and `lib/serverDoctor.ts`. Four of the six checks run
+      here against real addresses: the server's `/health`, whether the socket
+      is up, every advertised SFU address one at a time, and the WebSocket
+      upgrade to the first that answered. `media` and `call` report as
+      skipped with the reason — this client's voice is a separate engine
+      process which owns the only peer connection. The spinner is a still
+      mark, because a GPUI window that is not drawing has no animation
+      clock.
+- [ ] `LocalHistoryProblem` — the local MLS archive failing to open. Blocked
+      with the DM section, which needs MLS.
+- [x] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
+      `VoiceViewSkeleton`, and `@gryt/ui`'s `Skeleton` itself. White at 9%
+      rather than a surface colour, for the reason its own comment gives: four
+      points of luminance is invisible on a laptop at an angle. The pulse is
+      not here, because a GPUI window that is not drawing has no animation
+      clock and a paused pulse sits at whatever the last frame left it on.
+
+## Client — channels and threads
+
+- [x] `sidebarTree.ts` — all of it in `sidebar.rs` in Core, not only what the
+      list draws today: the drag and the reorder are the same arithmetic and
+      splitting them would mean two copies of `effectiveParent`. 25 tests,
+      including the ones `check-sidebar-tree.ts` pins.
+      The channel column draws from it now. `server:details` carries
+      `sidebar_items`, and a server that sends none still gets the flat list.
+      A folder is a header with its label, a hairline out to the caret and no
+      folder icon; a separator is `LabelledDivider`; a spacer is its own
+      height clamped 0 to 500. Clicking a folder shuts it, and the unread
+      pills measure the drawn rows rather than the channel list, since a
+      separator is a row too.
+      Two gaps: `folderRollup`, so a shut folder wears its children's unread
+      and mention state and shows how many it holds, and the drag itself.
+      `drop_parent`, `reorder_payload`, `move_among_drawn`, `regroup_folder`
+      and `order_below` are all ported and tested, with nothing calling them
+      until there is a drag to call them from.
+- [x] `CreateChannelDialog`, `ChannelKindPicker`, `ChannelDescription`, and
+      `channelKind.ts` in Core. The 32rem dialog with its name field, the four
+      kind cards two to a row, the folder and notification `Select`s, the
+      description, and Cancel beside Create. Creating is real: two upserts,
+      `server:channels:upsert` then `server:sidebar:item:upsert`, both
+      carrying `parentItemId` so a channel made in a folder is never drawn
+      outside it first. `place_new_channel` picks the spot.
+      The Tags block is left out, because `ForumTagsField` is the row below.
+      A `Select`'s popup is `gpui::deferred`, or the blocks under it paint
+      over it — GPUI.md has it.
+      `ChannelDescription` is in the chat header now, beside the name behind
+      its own 1px rule.
+- [x] `NewFolderDialog`, `SidebarEditDialog`. The folder dialog names one
+      before it exists and creates it, which is why a new folder is never
+      blank: one with no name draws as "Folder" and is a row nobody can tell
+      apart.
+      The edit dialog draws one form per kind, and the title says which.
+      A channel gets Name, Description, the kind picker, Default
+      notifications, and for voice: eSports Mode, Require Push to Talk,
+      Disable Noise Reduction, Max Bitrate and Enable Text Chat. eSports Mode
+      turns the first two on and locks the third, as it does there. A spacer
+      gets Height, clamped 0 to 500; a separator and a folder share one field
+      and differ in the empty case.
+      Saving is real and was checked on the dev server: the voice channel
+      came back with `esports_mode`, `require_push_to_talk`,
+      `disable_rnnoise`, `max_bitrate` 128000 and `text_in_voice` all set,
+      and the spacer at 48.
+      Two blocks are left out. Both `ScopePicker`s — who may use a channel,
+      who may use a folder — are their own component and their own pair of
+      events, and belong with server administration. The Tags block is
+      `ForumTagsField`.
+      The 600ms debounce is not ported: a change writes when it happens and
+      the text fields write on the way out. One write either way; what
+      differs is four rapid changes, which only the permission matrix makes.
+- [x] `ScopePicker`, `ChannelPermissionMatrix`, and `permissions/channelRules.ts`
+      and `permissions/folderRules.ts` from `@gryt/core` in `scope.rs`. Both
+      `SidebarEditDialog` blocks are drawn now.
+      The dropdown is Everyone, each template, Custom last, with Follow
+      folder first for a channel inside one. The sentence under it is the
+      real `describeRules` / `describeFolderRules`, and the matrix is a row
+      per permission and a column per role, low rank first, with the
+      three-state cell: inherit, deny, allow. An inheriting cell shows what
+      it inherits rather than nothing.
+      Checked on the dev server: denying Guest `read_messages` wrote a rule
+      and the sentence became "Guest will not see this channel at all";
+      clicking twice more cycled through allow and back to inherit, which
+      dropped the row.
+      `permission_labels.rs` is generated by `scripts/permissions.mjs` from
+      the client's own catalogue, so the 45 row labels cannot drift.
+      One gap: the tooltip on each cell. `CELL_LABEL` is ported as
+      `cell_label` with nothing drawing it, because GPUI has no tooltip
+      here yet.
+- [x] `ForumTagChip`, `ForumTagsField`, and `slugifyTag` in Core. The chips
+      and the bare input in one box, the line under it, and the X on each
+      chip. A name keeps what was typed and the id is its slug, so
+      "macOS Sonoma" is `macos-sonoma`. A duplicate, a full palette at forty
+      and an empty draft all clear the field and change nothing, which is
+      what it does there rather than saying no.
+      This closes the Tags gap in both dialogs: creating a forum with Linux,
+      macOS and Voice put all three on the dev server, and opening its edit
+      dialog read them back.
+      Two gaps. Backspace on an empty field pops the last chip there; a
+      field's key hook here carries Enter and Escape only, and the X is the
+      route either way. And a tag has no emoji or colour yet: the chip draws
+      both, nothing sets them, because the picker for that is in the forum
+      view below.
+- [x] `ThreadPanel`, and the thread protocol under it: `thread:create`,
+      `thread:fetch`, `thread:status:set` and `thread:tags:set` out, and
+      `thread:created`, `thread:updated`, `thread:history` and `thread:error`
+      back.
+      The 380px panel with its header, the root above a divider, the replies,
+      the tag row for a forum, and the composer. Mark solved and Reopen,
+      Close topic, expand and close. Closed and locked both refuse a reply
+      and draw the sentence instead, which is what `chat:send` checks.
+      The rows and the reply box are the channel's own, the way the TSX takes
+      `renderMessage` and `renderComposer` from its caller: `chat::row` grew
+      a `row_of` that takes the list, and `chat:send` carries `threadId`.
+      Checked on the dev server: opening a thread on a message, replying in
+      the panel, the reply landing in the panel rather than the channel, and
+      the header counting it.
+      Three gaps: the scroll anchoring across a prepend (the panel holds the
+      newest reply in view, and older pages go in above), `thread:deleted`,
+      and the typing line for the thread rather than the channel.
+- [x] `ForumView` and `useForum`, with `forum.rs` in Core for the five
+      filters, the counts, the row words and the 4000-character cap.
+      A forum channel draws the index instead of the stream: the filter bar
+      with its counts, the tag chips that narrow it, a row per topic with its
+      title, tags, who and when, and the Solved or Closed chip on the right.
+      New topic is a real dialog, and it stays open on a refusal so the text
+      is not lost.
+      Checked on the dev server: posting "Voice drops on Linux after an
+      update" with the Linux tag, the counts moving to All 1 / Unanswered 1 /
+      Mine 1, and the row opening in the thread panel with its root post.
+      One gap: the unread and mention pills on a row. They come from
+      `useThreadUnread` and `useThreadMentions`, which count replies since
+      this window connected, and nothing here counts per thread yet.
+      One real decode bug this caught, in `findings/forum.md`: a current
+      server sends both `created_by` and `creator_server_id`, and a serde
+      alias makes that a duplicate-field error rather than the fallback the
+      TypeScript gets from `??`.
+- [x] `MarkAsReadItem` and `hideConversation`, with `mark_read.rs` and
+      `hidden.rs` in Core, and the sidebar row menu they live in.
+      Right-click a channel or a folder in the column and the menu opens off
+      the pointer: the row's name as the group label, Mark as read, Copy
+      channel mention on a channel, then Edit, Create channel in this folder
+      or below, and Add folder for somebody who can manage channels. Mark as
+      read is drawn dim when nothing is waiting, which is what says there is
+      nothing to do rather than leaving the row out.
+      A folder stands for its channels, read off the flattened rows rather
+      than off what is on screen, so a shut folder still marks its channels.
+      `mark_read::work_for` keeps the order the TypeScript has: the local
+      clears, then `mentions:seen` with the threads, then `read:set`. The
+      server scope sends one bare `mentions:seen` and a `read:set` per unread
+      conversation, which is the asymmetry `findings/mark-as-read.md` is
+      mostly about.
+      Checked on the dev server with Kari posting into Random, Design and
+      Rust from `gryt-connect`: Mark as read on the Build log folder cleared
+      Design and Rust and left Random alone, and `read_markers` in the
+      server's own SQLite had rows for both by the time the badge went.
+      `NotificationLevelMenu` came later, with the notification prefs. It's
+      the Notifications row under the label, on a channel or a folder, and
+      it opens on hover. Beside it are Everything, Only mentions, Nothing
+      and "Default (everything)", with the current one ticked. The Default
+      label says what the scope inherits. When the global level beats the
+      choice, a line under them says "Settings limits this to mentions" or
+      "Everything is muted in settings". `rowmenu <id> notify` opens it from the debug
+      socket. Checked with Random set to Nothing.
+      The one gap left is Move up, Move down and Delete, which need a
+      reorder and a delete emit this client doesn't send.
+      `sidebar::move_among_drawn` and `reorder_payload` already do the
+      arithmetic for the first two.
+      `hideConversation` is here whole — the store, the clamp, the split, the
+      confirm wording and the Undo toast — and has no caller yet, because
+      hiding is a Messages-list action and `DmSpaceList` is further down. The
+      debug socket's `hide <id> [name]` drives it so the toast and the undo
+      are not taken on trust.
+      Two real things this caught. One is in `findings/mark-as-read.md`: the
+      server's rate limiter refuses the 34th `read:set` of a burst without
+      answering, so Mark as read on a whole server stops there while the
+      badge clears anyway. The other is this port's own: opening a channel
+      cleared the badge here and never told the server, so it came back on
+      the next connection. `open_channel` emits `read:set` now, the way
+      `serverView`'s effect does.
+      One thing that came with it: a toast stack, since Undo lives inside a
+      toast. `react-hot-toast`'s own geometry as `main.tsx` configures it,
+      bottom right, dropped on a frame rather than on a timer. A background
+      server's toasts move to the one on screen, since Gryt has one toaster
+      for every server.
+
+## Client — voice and video
+
+- [x] `VoiceView` — the panel, with `voice_call.rs`, `voice_grip.rs` and
+      `fake_participants.rs` in Core.
+      This port drew the tiles as a band above the chat. The real one is a
+      panel beside it, so the band is gone and the panel is a pane of its own:
+      `--gryt-neutral-3` at `--gryt-radius-lg` with `p-3`, a header carrying
+      the channel name at 17px weight 800 and the count beside it, the grid
+      under that, and the call bar floating over the bottom 12px wider than
+      the panel on each side — at preset 1 it needs 334 of its 352.
+      `useAloneInCall` is in: the warning bar comes up at 30 seconds, Stay in
+      the call sets the count back to zero rather than to the warning, and
+      the call ends on the frame after "0s" is drawn.
+      `voiceGrip.ts` is ported whole, so the panel's width is the real
+      arithmetic: preset 1, the golden cut, full, hidden, with the chat's
+      200px floor under it. The drag handle itself is the `VoiceGrip` row;
+      the header button takes the grip's click for now.
+      `gridCapacity` and the "+N" tile are in, including the detail that the
+      tile costs a real person a slot.
+      Checked on the dev server: joined, then 4, 9 and 13 participants with
+      `fake`, the countdown at an SFU timeout of 25 seconds, and the grip
+      walked round its four stops.
+      `fakeParticipants.ts` came with it, because the grid changes shape at
+      counts a two-person test server never reaches. Dev only there and here.
+      The big one it turned up is in `findings/voice-view.md`: the default
+      tile layout is bento, so every branch this row ported is behind a
+      setting nobody has changed. That is the row under this one.
+- [x] `lib/bentoLayout.ts` and `VoiceView`'s bento branch, as
+      `bento_layout.rs` in Core. The default tile layout: 190 lines that
+      search a few hundred candidate splits and score each one by how far
+      every tile lands from the shape it wants, so a share gets six times an
+      avatar's weight and a camera three.
+      Ported line for line, in `f64` where the rest of the layout code is
+      `f32`, because the winner is often a near-tie decided by summed
+      logarithms.
+      Checked against the real thing rather than by hand.
+      `scripts/bento-fixture.ts` runs Gryt's own TypeScript under Node — 24
+      strips the types itself and the file imports nothing — and prints
+      every rect for 24 cases into
+      `crates/gryt-core/tests/fixtures/bento.json`, which the Rust is
+      asserted against to six decimals. Two hand-written tests written first
+      were wrong and the fixture was right, which is the argument for doing
+      it this way.
+      `voiceTileLayout` is a field now, bento by default as it is there, with
+      `tiles bento|meet` on the debug socket. Checked on the dev server at 9
+      and 13 participants: the bento pack puts nine in four pairs and a wider
+      last tile where the meet grid puts the short row on top.
+      Every tile is an avatar for now — a camera needs a live video track
+      and a share needs a picture, so the kinds that carry weight cannot
+      appear until those rows land. The packing is the part that is live.
+      One more in `findings/voice-view.md`: `capacity` comes from
+      `gridCapacity` whatever the setting says, so the bento layout draws as
+      many tiles as the *meet* grid had room for.
+- [ ] `VoiceView`'s screen-share half — `computeShareLayout`, `screenItems`,
+      the pinned share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`.
+      Blocked: a pinned share is a video surface, and GPUI has no element
+      that plays one. Same wall as `MessageAttachment`. The arithmetic half
+      (`computeShareLayout`, `shareOf`, `parseScreenItem`) could land without
+      it, but a share tile that cannot show a picture is the dead button this
+      port has avoided drawing elsewhere.
+- [x] `VoiceView`'s dnd-kit reordering, with `voice_order.rs` in Core.
+      Dragging a tile writes a `customOrder` rather than moving anybody: who
+      is in the call is the server's business. The drawn list is that order
+      filtered to who is here, then anyone here it has not heard of, so
+      somebody who leaves and comes back lands where they were put and
+      somebody new goes on the end.
+      `prioritisedPeople` is in too, stable, which is what makes a drag hold
+      within a rank and not across one. Every tile ranks the same here,
+      because nobody has a camera yet.
+      GPUI's drag is not dnd-kit's. There the element itself moves under a
+      transform at `opacity: 0.85`; here a `Ghost` view follows the pointer
+      and the tile left behind takes the 0.85, which is as close as the two
+      models get. `drag_over` dims the tile under the pointer, standing in
+      for `closestCenter`.
+      One thing GPUI has no hook for: the source is not told when a drag
+      ends. The dimmed tile is cleared in `render` off `App::has_active_drag`
+      instead — in `GPUI.md`.
+      Checked on the dev server with `reorder fake-4 fake-0`, which runs the
+      drop path: Guro moved from last to second and the order held.
+      The one part a script cannot drive is the gesture itself — press,
+      move, release into the window. `on_drag` and `on_drop` are wired and
+      the code under them is checked; the pointer half is not.
+- [x] `CallBubbles`, `IncomingCallCard`, `CallCapsuleFace`, with
+      `call_bubbles.rs` and `call_clock.rs` in Core. `CallPopout` is blocked
+      — see below.
+      The bubbles are the call chat's live layer: what each person just typed,
+      popping from their tile, newest loudest, gone in ten seconds. Typing
+      dots on a tile with nothing said yet. The quote line, the reaction pill
+      off the corner, the three-button action row on hover, and `LinkCard`
+      over the preview cache this client already has.
+      `IncomingCallCard` is the ring, bottom right over the toasts, with
+      Answer and Decline. `CallCapsuleFace` is the rail's in-call face: the
+      green double ring, the pill around it and the controls, and the card
+      off it with the clock and the faces of up to five people.
+      Checked on the dev server: a real `chat:new` from `gryt-connect` made a
+      bubble and the ten seconds expired it; `bubble`, `ring` and `capsule`
+      on the debug socket drew the rest.
+      Three things the port says out loud rather than fakes. The glass
+      variant over a camera is the fill and the border without
+      `backdropFilter: blur(8px)`, which GPUI has no element for, and nothing
+      here turns a camera on anyway. The three-line clamp is
+      `-webkit-line-clamp` and has no GPUI equivalent, so the text wraps and
+      the tile clips it. And an older bubble only fades, where the real one
+      also scales to 0.94.
+      The one that matters is in `findings/call-bubbles.md`: the capsule is
+      amber until a route answers, which is the same thing this port's three
+      voice states already say, and the clock on the card starts then too.
+- [ ] `CallPopout` — blocked. It is `createPortal` into a second browser
+      window opened by `popoutCall.ts`, with Electron's `appRegion: drag` for
+      the frameless title bar and `toggleAlwaysOnTop`. GPUI can open a second
+      window, but there is no container to portal into and no app-region
+      drag, so this is a rewrite rather than a port. `MiniControls
+      direction="popout"` goes with it.
+- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
+      The first two are chrome over a `<video>`: a title, a volume slider, a
+      fullscreen toggle and a Stop watching over a picture that is not there.
+      The third is Electron's `desktopCapturer` behind a split button. Drawing
+      any of them would be the dead button this port has avoided elsewhere.
+- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal` — blocked. A
+      grid of window thumbnails from `getDesktopSources`, and the
+      per-application audio picker that only Windows has. Both are Electron
+      APIs with nothing behind them here.
+- [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
+      `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
+      the settings half and goes with them.
+- [ ] `MicMenu`, `HeadsetMenu` — blocked, but not on a browser API. Both
+      fill a `Select` from `enumerateDevices`. The voice engine here takes a
+      device *name* and matches it with `strstr` in `gv_device_start`, and
+      never lists what it found. One engine command away rather than a wall;
+      `findings/speaking-halo.md` has the detail.
+- [x] `DeviceSwitchModal` — not a device picker: the "you have been
+      disconnected because you joined from another device" notice. A 450px
+      dialog over the backdrop, the orange warning glyph, Got it and a ✕.
+      The event is wired for real rather than only drawable:
+      `voice:device:disconnect` is in `protocol.rs` and
+      `Event::DeviceSwitch` in `session.rs`, gated on
+      `type == "device_switch"` the way the web client gates it. Three
+      session tests cover the wire, including the gate and the `newDevice`
+      field.
+      Checked on the dev server with `switched` on the debug socket. Joining
+      voice twice from one identity does trigger the server's own path, but
+      which connection loses is a race, so the frame is asserted in a test
+      rather than chased with two processes.
+      Two things in `findings/device-switch.md`: the modal reads `message`
+      and never draws it, so the server's own wording is discarded, and the
+      "New connection from" panel is fed by a `newDevice` the server never
+      sends. The port draws both, because the component is already right the
+      day something fills them.
+- [x] The server ending a call, as `useSocketEvents` hears it.
+      `voice:kicked` used to end the call with "unknown" on the status line
+      and no toast. It shows Gryt's toast now, the reason the admin gave or
+      "You were disconnected from voice by an admin." The port ignored three
+      more, and they end the call the same way now: `voice:error` for a
+      `duplicate_connection` with the server's message, an empty
+      `voice:stream:set`, and `voice:channel:joined` false. Session tests
+      cover each. `voice:room:leave` goes the same way now. None of them
+      stopped the engine, so it kept running, microphone and all, after the
+      server had ended the call. Now it stops, as it does on Leave. If that
+      server's on screen, its first text channel opens, as `useServerState`
+      does. A hang-up from one server doesn't end a call on another. That's
+      Core's `server_disconnect_is_ours`, which was ported a while back and
+      never called. `server:kicked` and `server:session:replaced` end the
+      call the same way now. A kick drops every token and shows Gryt's
+      toast, "<server>: <reason>" or "You were removed from <server>." Then
+      the server leaves the rail, as `removeServers` has it. Its session
+      stops, and its rows leave the Messages column and the friends list.
+      Its signed-out mark is cleared too. A call on a removed server ends.
+      That's Core's `should_end_on_server_gone`, which nothing called
+      either. With no server left the window shows an empty state, since
+      Gryt's screen for that isn't ported. A replaced session drops both
+      tokens and shows the server's message, or "You signed in from another
+      device or tab.", for eight seconds. Gryt's toast has an arrows icon,
+      and the port's toasts can't carry one. Run on the dev servers. The
+      owner disconnecting the port from voice drops the call, stops the
+      engine and opens General, with Gryt's toast. Kicking it from Bokhylla
+      does the same, and Bokhylla leaves the rail. Its session stops after
+      one miss and doesn't retry. The kick's toast was lost with the server
+      at first, since the port's toasts belong to a server and Gryt's are
+      app-wide. A removed server's toasts now move to the one left on
+      screen. The device switch wasn't run. The server only sends it once
+      both clients have set a stream, and the port's clients don't yet. The
+      replaced session can't be run at all. Gryt's client listens for
+      `server:session:replaced`, but no server sends it: the dev server is
+      the server's `main` (04aeddf), and that has no emit for it anywhere.
+      So the port's handling stays as Gryt's, untested against a server.
+- [x] `SpeakingHalo`, with `speaking.rs` in Core. The disc behind the
+      avatar that grows with how loudly somebody is talking, in the voice
+      tiles and in the member list.
+      This is a fix as much as a port. The client had invented its own
+      loudness curve — `(db + 60) / 60`, a -60 floor and a 0 ceiling — where
+      Gryt's is `(db + 55) / 43`, floor -55 and ceiling **-12**. Ordinary
+      speech at -20 dBFS read 0.67 here and 0.81 there, and nothing ever
+      reached full, because 0 dBFS is a clipped signal. The smoothing was a
+      flat 0.35 both ways against `SpeakingHalo`'s 0.45 up and 0.1 down.
+      Checked on the dev server at four levels across the grid and the member
+      list.
+      One difference stated rather than guessed: the disc's colour is
+      `hsl(hueFromId(id) 60% 62%)` out of `TILE_HUES`, which now lives in
+      `@gryt/owl` and is not in this checkout. The shared checkout's working
+      tree still has an old copy of the array, which is the kind of confident
+      wrong answer `findings/speaking-halo.md` is about. The disc uses this
+      port's own per-person colour instead.
+- [x] `VoiceGrip` — the handle in the gap after the call panel. A 22×56
+      pill at radius 11 with its three dots, centred in the 16px gutter and
+      tucked to the edge at Full where there is no gutter. Dragging it moves
+      the panel live and lands on the nearest stop on release, with every
+      stop drawn as a rule and a label while the drag is going, the one you
+      would land on lit.
+      `stop_marks` and `step` went into `voice_grip.rs` with tests; the
+      stops and the snapping were already there.
+      GPUI has no pointer capture, so this is `on_drag` to start and
+      `on_drag_move` on the window root — which GPUI's own docs name as the
+      way to build a resize handle, since the pointer leaves the 22px pill
+      the moment it moves. The arrow keys are `alt-left` and `alt-right`
+      rather than plain arrows: nothing in this window takes keyboard focus
+      yet, so they are window-wide and have to stay out of the composer's
+      way.
+      Checked with `grip drag 500`, `grip release`, `grip narrower` and
+      `grip wider` on the debug socket: the marks lit Preset 2, the release
+      landed on it, and the steps walked to Preset 1 and on to Full.
+      It also found a geometry bug of this port's own: `ROOM` was the
+      window's width less the columns, forgetting the root's own `p-4` and
+      two of the three `gap-4` gutters, so the middle was 24px wider than it
+      is. Both it and `MIDDLE_LEFT` are walked across the row now.
+- [x] `VoiceSheetButton` and `MobileSheet`, with `narrow_layout.rs` in
+      Core. The way back to a call from a layout with no room to draw one: a
+      56px phone button at `bottom: 80, right: 16`, and a sheet that comes up
+      from the bottom at 75% of the window with 12px top corners, over a
+      `rgba(0,0,0,0.5)` backdrop on `--gryt-neutral-1`.
+      `MobileSheet` came forward out of the shell row, because it is 107
+      lines of chrome and the row in front of it could not land without it.
+      All three sides are ported; only the bottom has a caller yet.
+      `narrowLayout.ts` came with it and was on no row at all, like
+      `bentoLayout.ts` before it: 203 lines that decide when the channel list
+      folds to icons, when the member list goes to a strip of faces and then
+      away, whether a thread sits beside the chat or over it, and whether the
+      call panel fits at all. Eleven tests.
+      Checked with `sheet` on the debug socket while the chat was on another
+      channel: the call drew in the sheet, the button went while it was open,
+      and the backdrop closed it.
+      It caught a shortcut in this port: `voice_view::panel` keyed on the
+      open channel, so the sheet drew empty from anywhere but the voice
+      channel itself. The panel takes its channel, its box and whether there
+      is a chat beside it as arguments now.
+      The window here is wider than every step in `narrow_layout`, so none of
+      it changes what is drawn yet — `MobileServerView` is the row that acts
+      on it. The one worth knowing now is in `findings/narrow-layout.md`:
+      `isTinyWindow` is guarded by `pointerFine`, so one-channel mode is a
+      narrow *desktop* window and a phone takes a different view entirely.
+- [x] `controls` — `packages/webRTC`'s call bar, with `call_controls.rs` in
+      Core for its state language. The bar was approximated here; this is the
+      real thing: `flex-wrap items-center justify-center gap-1.5`, 44px
+      buttons with 20px glyphs, and the four states `CallControlButton` has
+      rather than the two this port had.
+      Idle rests on `--gryt-neutral-5`, off is `--gryt-danger-4` under
+      `--gryt-danger-11`, live is `--gryt-success-6` under
+      `--gryt-success-11`, and blocked keeps the *neutral* fill with danger
+      text at 60% and a 9px padlock in the corner. That last one is the part
+      the port had wrong by not having: red would read as muting yourself,
+      and the padlock is what says an admin did it.
+      Pressing a blocked control refuses out loud rather than doing nothing,
+      with a toast that has an id so five presses leave one.
+      Leave says two words for two things: Hang up with the phone glyph in a
+      call, Leave with the sign-out glyph in a voice channel (GRYT-1785).
+      Checked with `mute true` and `servermute mic` on the debug socket.
+      Two halves stay out. The camera and share buttons are their own blocked
+      rows. The split arrows go with `MicMenu` and `HeadsetMenu`, because a
+      split pill exists to make an arrow and a button read as one control —
+      drawing it with no arrow is a shape that means nothing.
+      `findings/call-bar.md` has that, and why hanging up stops the camera
+      inside `disconnect` rather than beside it (GRYT-305).
+      It also fixed something from the last row: `VoiceSheetButton` drew at
+      any width. `MobileServerView` is what renders it and that view is only
+      used at a tiny window, so it is gated on `is_tiny_window` now, with
+      `width <px>` on the debug socket to reach the narrow steps from a wide
+      window.
+- [x] `useVoiceLifecycle` and `VoiceProvider`'s portable half, as
+      `voice_lifecycle.rs` in Core. The parts of a call that are the app's
+      business rather than the engine's: when to say it ended, what to say,
+      and when to end it without being asked.
+      The engine's five states are in, and this client's own signals feed
+      them: a seat is Connecting, a route answering is Connected through
+      `peer_connected_settles`, and `voice:room:leave` is Disconnected.
+      Nothing is said while the engine is still trying — DISCONNECTED, not
+      FAILED, which still has retries (GRYT-668). "It dropped" and "it never
+      connected" are different sentences, chosen by a second flag that the
+      current state cannot answer. A refused DM call says nothing, because
+      whoever rang already did. Leaving a server ends a call in it from any
+      live state, including FAILED, since a call waiting on a dead socket
+      holds the microphone open (GRYT-1322).
+      `adoptDevice` came from `VoiceProvider`: three answers, and the middle
+      one is the point. The rest of that file is device settings and goes
+      with `MicMenu`.
+      Checked end to end with `voicestate` and `voicefail`: FAILED said
+      nothing, the same error said "The call dropped" once the state reached
+      DISCONNECTED, and a call that never came up said the network line
+      instead.
+      That check caught a real bug in the port. The error arrives before the
+      state does, and taking it on the first tick threw away the reason, so
+      nothing was said when the state finally caught up. It is peeked now and
+      only cleared once it has been said — `findings/voice-lifecycle.md`.
+
+## Client — direct messages
+
+Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
+
+- [x] `dmDirectory.ts` and the DM protocol, as `dm.rs` in Core. Every direct
+      conversation across every connected server, newest first, never merged
+      across hosts (GRYT-1134).
+      `dm:list`, `dm:open`, `dm:opened`, `dm:left` and `dm:error` are in
+      `protocol.rs` and `session.rs`, and the list is asked for as soon as
+      the socket is up, the way `useDirectMessages` does it. `dm list` and
+      `dm open <user id>` drive it from the debug socket.
+      The store is the real thing: rebuilt on write, an empty answer drops
+      the host rather than keeping a blank, and `sameList` compares what a
+      row would draw rather than the reference, so a group renamed or joined
+      is a change while a repeated answer is not.
+      `conversationTitle` is rebuilt rather than copied: it lives in
+      `@gryt/core`, which this checkout does not carry, the same gap
+      `TILE_HUES` has. The empty-group case GRYT-898 is about is in.
+      Checked on the dev server: the list comes back empty and every
+      `dm:open` is refused with the server's own words, which is correct —
+      `findings/direct-messages.md` has why a fresh server has no DMs at all.
+      It caught a real bug on the way. `Event::Refused` marked the whole
+      server unreachable, so one contact preference turning down one DM read
+      as "Can't reach it" in the sidebar. `chat:error` had the same problem
+      and nobody had noticed. A refusal after the handshake is a toast now.
+- [x] `DmSpaceList`, with `dm_rows.rs` in Core. One row per conversation:
+      the 40px face with a presence dot cut out of its corner, the name at
+      15px going bold while unread, the server after it when the name
+      clashes, the pin and the stamp on the right, and the preview under it.
+      The stamp is `when`'s three forms — a time today, a weekday, then a
+      date — and the dev server's own rows show all three.
+      `dmPins` came with it: a pin carries the account as well as the server,
+      pinning something already pinned moves it to the bottom of the group
+      rather than adding a second, and a reorder leaves another account's
+      pins alone. `previewLine` and `clashes` too, both with their reasons in
+      `findings/direct-messages.md`.
+      `fakeDms` is ported like `fakeParticipants`, because a fresh server
+      refuses every `dm:open` and the list would otherwise have nothing in
+      it. `fakedms` on the debug socket.
+      The list lives in a Messages panel off the rail's own button, which was
+      decoration until now. `DmSpaceSidebar` is the column it really belongs
+      in, and the pinned/listed/hidden split with it.
+      One gap left: the pinned group is a `Reorder.Group` there —
+      `Pins::reorder` is ready and no row is draggable yet. `GroupFace`
+      landed later and the rows draw it now.
+- [x] `DmSpaceSidebar`'s column, with its arithmetic in `dm_rows.rs`. 320px
+      of `--gryt-neutral-2`: the Messages header with New, the Chats and
+      Friends tabs, the search, then up to three groups — Pinned with its
+      "Drag to reorder" note, Messages, and Hidden behind a toggle carrying a
+      rule, a count and a caret. The footer says previews come from this
+      device's history.
+      `sidebar_panel`'s four states are in, and the friends tab wins over
+      all of them because it is a tab rather than a state of the list. The
+      search matches the server as well as the name, since the server is what
+      tells two rows carrying one name apart.
+      This is where `hideConversation` finally gets a caller: hiding a row
+      from the debug socket puts up the Undo toast the earlier row built and
+      moves it into the Hidden group.
+      Checked on the dev server with `fakedms`: pinning moved a row into the
+      Pinned group, hiding one moved it under the toggle and left the count
+      at 1, and searching narrowed to one row and took the Pinned group with
+      it — which falls out of the search running before the pinned split.
+      Three gaps, each its own component there. `FriendsPanel` fills the
+      friends tab, `FilteredContacts` is the strip a contact rule dropped,
+      and New opens `NewMessageDialog`; the button says so rather than doing
+      nothing. The search box draws its text but does not take the caret yet
+      — a real field is a `composer::Composer` entity.
+- [x] `DmFeeds`, as `dm_feeds.rs`. Every server's conversations into one
+      store, which turned out to be a fix rather than a component: this port
+      had a directory per connection, so the Messages column showed only the
+      server being looked at and switching servers replaced the list.
+      The previews and the server names moved with it. A preview keyed by
+      host but held per connection left every other server's rows blank, and
+      a name resolved as "the current server, else the host" printed a bare
+      `127.0.0.1:5098` on the row that needed a name most — the clashing one.
+      A connection going away forgets its rows, which is `forgetHost` in the
+      effect's cleanup there.
+      Checked with `fakedms` on both dev servers: ten rows interleaved by
+      activity across two hosts, and the two Carlos naming Bokhylla and Gryt
+      Rust POC with their own previews intact.
+      One thing read and not copied: the publish and the forget are one
+      effect there because StrictMode's cleanup ran the forget while the
+      publish saw unchanged deps. Nothing here double-mounts, so they are two
+      calls — `findings/direct-messages.md`.
+- [x] `DmInfoPanel`, as `dm_info.rs` with `dm_info.rs` in Core. Both boards:
+      a person at `p-2 gap-3` with their card as one row, the options bare
+      under it, Pinned, Shared files and Hide conversation on the bottom; a
+      group at `px-4 pb-2 pt-5 gap-5` with the 72px face, the note, Edit
+      group, who is in it with a presence dot and a status, then the same
+      files section and Leave group in `--gryt-danger`.
+      336px, and it takes the member list's slot rather than being a third
+      column — `sidePanel === "dm-member"` there, so the two never share the
+      row. Beside the Messages column it is the second of two, since the
+      conversation body that goes between them is its own row.
+      The card row is `MemberCardView compact` from `@gryt/ui`, drawn from
+      `memberCard.css` because `MemberCard` has no row of its own: a 48px
+      face with a 13px dot, the name at 17px weight 800 and the status at
+      12.5px in the presence colour, with Full card on the end.
+      It found a dropped answer on the way. `chat:pinned` was written to
+      `st.pins` behind a guard on the open channel, so a DM's pin list was
+      thrown away and nothing said so. `pins={dmPins}` is a second `usePins`
+      there for exactly that reason — both panels draw at once and one list
+      would clobber the other.
+      Checked with `fakedms` on the dev server: the person board with Carlo
+      in voice and playing, the reencrypt line at 418 of 2093, the group
+      board reading "4 with you" off three members, and the panel replacing
+      the member list when the Messages column is closed.
+      Three gaps. `MemberIdentityCard` is the full card and has its own
+      row, so Full card opens the popover this client already draws.
+      `DiscordImportCard` is the Discord import's row.
+      And Shared files reads this device's MLS archive, which this port has
+      none of, so it says what the real client says on a device with no
+      archive — `findings/direct-messages.md` has why that is right rather
+      than a stub.
+- [x] `FilteredContacts`, with `contactFilter.ts`, `contactFilterStore.ts`
+      and `contactPrefs.ts` as `contact_filter.rs` and `contact_prefs.rs` in
+      Core. Three files PORT.md never listed, and the strip is useless
+      without them: it draws what the guard held back.
+      The guard is GRYT-1470's second check. The preferences go to the server
+      on connect and the server is meant to apply them; this runs anyway on
+      what the device knows, because a server that ignores them is the one it
+      exists for. `installContactGuard` wraps `onevent` there, so a failing
+      event reaches no listener — here it is one call at the top of the event
+      loop, and `true` is returned either way so the event is dropped rather
+      than the socket.
+      `direct_conversation_id` is the server's own derivation, sha256 over
+      the sorted pair joined by a `\0`, first 32 hex. Pinned in a test
+      against values taken from `packages/server` through node, because it is
+      what makes `mismatch` possible: a `dm:opened` whose id does not derive
+      from the two of you is claiming a conversation that is not the one it
+      says.
+      Thirty-one tests. The flood window slides rather than resetting, a
+      stricter setting covers a conversation already open, the first `dm:list`
+      baselines and later ones do not, a ring from somebody who may not
+      message you cannot ring either, and a conversation and its messages are
+      one row while a call is its own.
+      The strip is `px-2 pb-2` with the toggle at `mt-2 px-2 py-1`: the word,
+      a hairline rule, the count at 70%, the caret. Open, the note and one
+      ghost row each — the name over what they did and which server — then
+      Clear. Under the footer and outside the four panel states, since what
+      was held back is not a conversation.
+      Checked on the dev server with `contact try <name>`, which pushes a
+      stranger's `chat:new` through the same path a real one takes: two held
+      back at the default of friends, four messages collapsed to one row with
+      a count, `contact messages everyone` letting the next one in with calls
+      staying at friends, and the sixth new conversation in the window
+      reading "in a burst" — `findings/contact-filter.md`.
+      One gap. Opening a row admits it and re-asks that server for its list,
+      which is right, but the ring half has no caller: `call:incoming` is a
+      debug verb here rather than an event.
+- [x] `FriendsPanel`, with `friendList.ts` as `friend_list.rs` in Core and
+      `friends.rs` in the client. The friends tab the column left a hole for,
+      and the protocol under it: `friend:list`, `friend:request`,
+      `friend:accept`, `friend:decline`, `friend:cancel`, `friend:remove`,
+      `friend:request:incoming` and `friend:error`, none of which were here.
+      `friendList.ts` is GRYT-1471 and the other half of the pair with
+      `contactFilter.ts`. `reconcile` is asymmetric on purpose: a removal is
+      believed because it only makes things stricter, and an addition needs
+      an entry this device wrote on its own `friend:request` or
+      `friend:accept` going out. A server that could write itself into the
+      book could write itself past the `friends` contact rule as well.
+      A friendship the server lists and the book does not becomes a row you
+      answer by hand, because another device may well have said yes. The server may rename a friend and nothing
+      else — `{ ...known, nickname }` keeps `since`, so the day you became
+      friends is yours.
+      Twenty-five tests, including the thirty-second ask grace: without it a
+      `friend:list` already in flight when you clicked Add would clear the
+      ask you just made.
+      The panel is `px-2 pb-2`, sections at `px-2.5 pb-1 pt-3` with the count
+      on the right and absent rather than empty when nothing is in them. A
+      request row is `gap-1.5 px-2.5 py-2` with the line and the buttons at
+      `pl-11`; a friend row is `gap-2.5 px-2.5 py-1.5` hovering to
+      `--gryt-neutral-3` with the message button on the end. Each row names
+      its server, and `clashes` is worked out over the friends only.
+      The book is one store for the process, like the DM directory: the panel
+      lists every server at once. The contact guard's friend gate reads it,
+      so a new friend loosens `friends` straight away.
+      Checked with `friend fake` on the dev server: Ole asking, Mira listed
+      by the server and unconfirmed, Carlo and Al as friends because the
+      fake asked for them first, and with `fakedms` running the two show
+      "Online" and "Playing Factorio" against their presence dots —
+      `findings/friends.md`.
+      Two gaps. The card opens from a row there through `MemberIdentityCard`
+      in a popover; here the row opens the card this client already draws.
+      And the right-click menu is a `ContextMenu` there, which this port has
+      no equivalent for yet.
+- [x] `NewMessageDialog`, with `lib/newMessage.ts` as `new_message.rs` in
+      Core. The + next to Messages, and `dm:group:create` and
+      `dm:group:update` with it.
+      The server never answers the asker: neither `dm:open` nor
+      `dm:group:create` replies with anything but the conversation turning up
+      in the directory. A one-to-one is found by the derived pair id; a group
+      takes a before-and-after, since it is the one on that host that was not
+      there before carrying exactly the people picked. Ten seconds is the
+      only way out if nothing comes, and closing drops the wait — otherwise
+      the conversation opens by itself after the dialog has gone.
+      Eighteen tests. A bot is never offered, nor you; a server that has not
+      answered `contact:reachable` offers everybody rather than nobody; and
+      `noOneText` has four sentences for four reasons, each pointing at a
+      different thing to do.
+      The card is 440px at `--gryt-radius-popup`: the title and close, the
+      two tabs where a server takes a group, the field holding the people
+      picked as chips with the search on the end, the list at `max-h-80`,
+      then the note and the Create group footer in group mode. A group row is
+      a `px-2.5 py-2` label with a checkbox, `--gryt-neutral-3` when picked
+      and 45% when they are on another server, with the line saying why.
+      Checked on the dev server: the list sorted by name with the quiet ones
+      reading "Gryt Rust POC · Offline", two picked showing as chips with
+      Create group live, one picked reading "Pick one more. With only two of
+      you, it's a direct message.", and a `dm:open` the server never answers
+      giving up after ten seconds with "Gryt Rust POC didn't answer. Try
+      again in a moment." — `findings/new-message.md`.
+      Three gaps. The name-and-picture step is `GroupFaceFields` from
+      `GroupDialog`, its own row, so a create opens the group and stops. The
+      search draws its text rather than taking the caret, as the Messages
+      column's does. And only the server being looked at offers people: one
+      `Shared` is one server, and member lists do not cross the way the DM
+      directory does.
+- [x] `MessagesHome`, with `messages_home.rs` in Core, and `server:clients`
+      with it. The middle of the messages space while nothing is open.
+      `server:clients` had never been ported, and this row needs it: the
+      member list says somebody is in voice, only that payload says which
+      channel, and the tile exists to send you there. A friend in voice with
+      no channel named falls through to Online, which is right: a tile with
+      no channel is a button that goes nowhere.
+      Ten tests. Three plurals live in two sentences: "1 of your friends is
+      online" against "2 ... are", the ", N in voice" clause only where
+      somebody is in one, and "has" against "have" on the waiting half. That
+      half names two and counts the rest, and a group reads "your group with
+      Saturday raid" so it does not sound like a person.
+      Only confirmed friends, so the book from `friendList.ts` rather than
+      what the server lists. One tile per channel rather than per person,
+      since friends in the same one are one place to go.
+      `padding: 48px 56px` and `gap-9`: the 28px heading with the summary at
+      15px under it, the two large buttons with the shortcut in a pill, then
+      In voice, Online and Offline. A mini card is 172x76 on
+      `--gryt-neutral-3` with a 44px face and the dot cut out of the card's
+      own colour; offline draws the face at 40% and leaves the dot alone.
+      A voice tile is 260px: the server mark, the channel with its speaker,
+      the server under it, Join, then a row per person at 28px with their
+      game. No speaking ring, because you cannot hear a channel you are not
+      in — `findings/messages-home.md`.
+      Checked on the dev server with `fakedms` and `friend fake`: "2 of your
+      friends are online, 1 in voice.", a Voice Chat tile with Carlo and
+      Factorio under his name, and Al reading Online on a mini card.
+      Two gaps. The waiting half of the summary is tested in Core but not
+      drawn here, since nothing marks a DM unread in this port yet. And the
+      card's dots open the card this client draws rather than a menu with
+      Message, Call and Open card, because `callRequest` has no row.
+- [x] `FriendButton`, `FriendRequestDialog` and `friendButtonSteps.ts`, as
+      `friend_button.rs` in Core and in the client. GRYT-1573, on top of
+      GRYT-1471.
+      `friendButtonSteps` is a switch over the five friend states that
+      returns the buttons and what each should say. The hint is part of the
+      step rather than decoration added later, so the same string is a
+      tooltip in a compact header and a caption on a card. Four states offer
+      one button, incoming offers two, being friends offers none.
+      One step asks before it fires: cancelling your own outgoing request.
+      Its buttons are "Cancel request" and "Keep waiting", because a dialog
+      about cancelling would otherwise have Cancel on both of them meaning
+      opposite things. Accept and decline do not ask. The request is already
+      in front of you.
+      `confirm` is in the action union but is not a server action. It writes
+      to this device's book and sends nothing, since the server already
+      thinks you are friends. That is GRYT-1471's gap showing up in a button.
+      Ten tests, the caption rule among them: a single step that asks first,
+      and only where the row is not compact.
+      The dialog is 24rem with their name in the title, the server under it,
+      their card, then Accept and Decline sharing a row. A request already
+      answered still opens and says so. A state this device has not worked
+      out yet offers rather than refuses, because a client that has not
+      loaded the list should not claim you already answered.
+      The toast a request raises now carries "See who it is", which opens
+      that dialog. `toasts::Action` grew a second variant for it.
+      Checked on the dev server with `friend fake` and `fb`: Accept and
+      Decline on Ole's card, "Requested" with its caption on Justin's, the
+      confirm dialog naming him, and Carlo's request reading "You've already
+      answered this one." — `findings/friend-button.md`.
+      Two gaps. The compact row drops to bare icons only once `isTinyWindow`
+      says so, and carries the hint as a tooltip there; this port has no
+      tooltips, so a compact row says nothing extra. And the dialog's card is
+      the face and name rather than `MemberIdentityCard inline`.
+- [x] `GroupDialog`, `DirectMessagePrivacyNotice` and `dmKeyWarningToast`,
+      as `group_dialog.rs` and `dm_privacy.rs` in Core and in the client.
+      `dm:group:add` and `dm:group:leave` came with them.
+      A group has no owner, and the copy says so twice: the description
+      changes with `create_groups` but both halves end on "Nobody can remove
+      anybody else." Adding is one way once picked, since there is no Save to
+      cancel out of (GRYT-1350), so a ticked row is locked. Somebody already
+      in stays listed whatever `contact:reachable` says (GRYT-1815) — a rule
+      turned on after joining would otherwise drop them out of their own
+      group's list. An emptied name unnames the group rather than doing
+      nothing.
+      Unknown reads as unencrypted on purpose, which is the one line in the
+      notice that is a security decision rather than copy: of the two ways to
+      be wrong while the keys are fetched, understating the protection costs
+      nothing. A one-way conversation takes the plaintext link too, because
+      sealed-and-one-way is not the sealed case.
+      Twenty-one tests across the two. The three plaintext reasons are
+      ordered, so a changed key is named ahead of a missing one; and
+      `serversHave` gives "and 1 more server" at three names and "2 more
+      servers" at four.
+      The group card is 440px: title, description, the 80px square with
+      Choose a picture and its caption, the name field with its 80-character
+      cap and hint, then Add people at `max-h-60`, then Leave group in
+      `--gryt-danger` opposite Done.
+      The toast grew a `stacked` shape for this one. `toast.error` takes a
+      render function there so the buttons sit inside the body, and the
+      warning truncated to one line at 350px said nothing.
+      Checked on the dev server with `group` and `seal`: Al, Carlo and Justin
+      ticked as "Already in" with Jonas addable, all three notice sentences
+      with the shield switching, and the stacked warning counting four
+      servers — `findings/group-and-privacy.md`.
+      Three gaps. Choosing a picture is an upload this port has no file
+      picker for. The egg is `@gryt/owl`, so the square is a letter. And the
+      notice sits above the composer in the conversation there; with no DM
+      body here it stands under the card in the info panel instead.
+- [x] `GroupFace`, as `group_face.rs` in Core and in the client. The gap the
+      DM list and the info panel have both been standing in for.
+      Rounded rather than round, and the radius scales with the size off
+      `--gryt-radius-md` instead of being fixed, so a 40px face and a 72px
+      one are the same shape. A fixed radius would make the small one nearly
+      circular and the large one nearly square.
+      `gridTemplateAreas` there, so GPUI has none and the cells are worked
+      out in Core instead. Nine tests, including one that every layout covers
+      the square exactly. Three faces is the layout that does not split
+      evenly. `"a b" "c c"` puts the third across the whole bottom row, and
+      the obvious arithmetic gives three quarters and a hole.
+      You go on the end of the list, to fill the grid when the group has
+      fewer than four other people. `members` is everybody but you, so a
+      group of two would otherwise draw one face and look exactly like a
+      direct message. The cap bites before you do, so a big group shows its
+      first three members.
+      Checked on the dev server: the 2x2 on Saturday raid in both the row and
+      the 72px panel header, and a new two-member fake group showing the
+      three-face layout with you across the bottom —
+      `findings/group-face.md`.
+      One gap, the same one every face has: `resolveAvatarSrc` draws an owl
+      where there is no picture, and `@gryt/owl` is a TypeScript package this
+      crate does not carry, so a letter stands in.
+
+## Client — server administration
+
+- [x] `ServerSettingsModal`'s shell, as `server_settings.rs` in Core and in
+      the client. The dialog, the rail and which tabs exist; every page
+      inside is its own row below.
+      The gate is the union of what the tabs ask for, fourteen permissions
+      wide. The comment names the bug behind that: the old "owner or admin"
+      gate kept a role built for moderating reports off the screen reports
+      live on. `needs` is any-one-of, so somebody who can view bans without
+      acting still gets the tab.
+      It caught a real bug on the way. `known` there is
+      `Array.isArray(list)`, so a server that predates permissions sends no
+      list and nothing is filtered, while one sending `[]` is saying you have
+      nothing. `#[serde(default)]` on a `Vec<String>` made those the same
+      answer, so a guest on a modern server read as "too old to say" and saw
+      every tab. `ServerInfo.permissions` is an `Option` now, and
+      `Session::can` was reading it the same wrong way.
+      Eleven tests. The rail sorts by group and drops the empty ones, the
+      declaration order stands inside a group, hosting is the one tab that is
+      not about a permission, and an unknown tab falls back to the first
+      visible one rather than to a blank page.
+      1320x860, which the comment attaches a measurement to: 1040x700 was
+      chosen for a column of fields and then inherited by the role editor,
+      which is a table of every role against every permission. Both
+      dimensions give way to the viewport before they clip.
+      Checked on the dev server with `settings perms`: nothing held reads
+      "Your role does not include any of the permissions these settings
+      need.", `manage_roles` alone opens Members, Role editor and Channel
+      permissions across three groups, and a server that sent no list shows
+      all fourteen — `findings/server-settings.md`.
+      Two gaps. `SettingsPicker` replaces the rail below a width and has no
+      row, so a narrow window keeps the rail. And the version lines draw the
+      server's own version only; the SFU and media worker come from
+      `useVersionStatus`, which asks a release feed this port does not call.
+- [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
+      client. The name, picture and description, and the nine sections of
+      switches under them.
+      Three normalisers, and one is a security decision: an unrecognised
+      join policy reads as `invite`, because `approval` exists on the server
+      as room to grow and a client that has never heard of it must show the
+      server as harder to get into rather than easier. The other two fall
+      back without the same stakes.
+      A blank limit is no limit rather than zero. Blank, unparseable, zero
+      and negative all come out as "use the default", since a limit of zero
+      bytes would stop every upload on the server.
+      Twelve tests, including the round trip: a limit typed in megabytes
+      survives being floored to bytes and shown again.
+      Two sections are absent rather than empty. An older server sends
+      neither `media` nor `externalEmojis`, and a switch drawn off for a
+      setting the server has never heard of would be a lie. Inside Uploads
+      there is a second state: the video switch is `media.video &&
+      videoProfiles`, so a host that cannot do video shows it off and locked
+      with its own line under it.
+      Saving is on blur and only where it changed, so there is no Save
+      button, and a switch the server refuses flips back.
+      Checked on the dev server with `settings perms` and `overview`: the
+      read-only heading without `manage_server`, the editable one with it,
+      and both conditional sections with the video switch locked off against
+      a live emoji switch — `findings/server-overview.md`.
+      Three gaps. Every field draws its value rather than taking the caret,
+      as the rest of this port's inputs do. The icon is an upload with no
+      file picker here. And `server:settings` is not asked for, so the form
+      starts from what the handshake said and the debug socket fills the
+      rest.
+- [x] `ServerRolesTab`, with `lib/memberFacts.ts` as `member_facts.rs` in
+      Core. Who holds which role, and the facts every surface showing a
+      member has to answer the same way.
+      `memberFacts.ts` exists because rank and permission used to be one
+      question asked of a four-rung ladder. They are two now: rank decides
+      who may be acted on, permissions decide what the action is, and the
+      server enforces both again.
+      Somebody's rank is the highest role they hold, not the first. Taking
+      whichever the server listed first would let a moderator ban an admin
+      who also holds `member`. `outranked` is a strict `>`, so two
+      moderators cannot act on each other.
+      Ownership is not a role to hand out, which shows up three times: owner
+      is filtered out of what can be given, the owner's chip has no remove,
+      and an owner gets no picker at all.
+      Eighteen tests across the two. A role nobody has heard of ranks below
+      everything, a server that defined its own rank overrides the built-in
+      ladder, amber marks "no account" and nothing else, and permanent is
+      the one ban with no minutes.
+      `server:roles`, `server:roles:list`, `server:roles:add`,
+      `server:roles:remove` and `server:role:updated` came with it, along
+      with `identityTier` on a member row. The payload carries `roles` from
+      a server that knows about more than one per member and `role` from an
+      older one, and `held()` answers either way.
+      Checked against the real dev server: the owner row with a violet chip,
+      no remove and no actions menu; my own admin row with a picker but no
+      menu, since equal rank does not outrank; and the member rows with all
+      three — `findings/server-roles.md`.
+      Three gaps. The search draws its text rather than taking the caret.
+      Kick and Ban live behind a `Menu` and a confirm, and this port has
+      neither. And the invite column needs `server:members:invites`, which
+      is `ServerInvitesTab`'s row.
+- [x] `ServerRoleEditorTab`, with `roleOrder.ts` and `roleColorPresets.ts`
+      as `role_order.rs` in Core. The roles down the left, the one you
+      picked on the right.
+      Ranks are spread across 1 to 90 rather than counted 1, 2, 3. Two
+      bounds sit in one line. The step is clamped at 1, so a server with
+      more than 90 roles cannot compute zero. The rank is clamped at 1 too,
+      so the tail of a long list cannot go negative. The owner's 100 sits outside
+      the range, so no arrangement can tie with it. `ranksAfterMove` returns
+      only what changed, so a drag that shifts two neighbours sends two
+      updates.
+      Ties are broken by id, or two roles seeded at the same rank swap
+      places between renders.
+      An id cannot be renamed. So a new role is held locally until it has a
+      name rather than minted on the button press, and the id line shows
+      the slug while it can still change.
+      Fifteen tests, including a 200-role list where nothing falls below 1,
+      and the colour wrap, where ten taken hands back the first again.
+      The owner is shown rather than hidden, or the grid looks like it's
+      missing a role. Its panel offers a colour and says why: the
+      role editor can lock you out of your own server, and the owner is the
+      one thing that cannot be edited into doing so.
+      `Role` grew `color`, `isSystem`, the two `autoGrant` halves and
+      `memberCount` to carry it.
+      Checked on the dev server: Owner, Admin, Moderator, Member, Guest in
+      rank order; the owner's colour-only panel; and Moderator reading
+      "id: mod — built in" with 25 permissions held. See
+      `findings/role-editor.md`.
+      Three gaps. The grid of every role against every permission is
+      `RolePermissionGrid` and has its own row. Dragging is `dnd-kit` there.
+      `ranks_after_move` is ported and tested, but no row is draggable yet.
+      And the name field draws its text rather than taking the caret.
+- [x] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab`, with
+      `actorName.ts`, as `moderation.rs` and `actor.rs` in Core.
+      An empty actor is the server rather than a gap. The server writes
+      `plugin:<id>` when no member acted, and GRYT-938 is the "by " clause
+      going missing, which reads as nobody. A bare `plugin:` falls back to
+      the server too, or it prints "the  plugin".
+      The same moderator reads two ways across the modal. The bans tab
+      passes the nickname the server resolved and the audit tab passes only
+      the id. `server:audit` carries no nickname field. So it's "by Sivert"
+      on one tab and "by u-sivert" two clicks away.
+      Three wire shapes from one server: `server:bans` is snake_case,
+      `server:audit` and `server:joinRequests` are camelCase. Each struct
+      carries both as a serde alias.
+      A date that won't parse is shown as it came. `toLocaleString` on an
+      invalid date gives "Invalid Date", so the raw value goes on screen.
+      Unban and a join decision are both answered on their own event and
+      neither sends a fresh list, so both tabs ask for one. Two moderators
+      can be in the same queue, and only the row being decided goes dead.
+      A permanent ban is danger and a dated one is warning, which are
+      different answers. The audit log has no cursor, so its limit of 100
+      is the whole tab.
+      21 tests. Checked on the dev server: three bans showing all three
+      actor kinds, the audit log with its pretty-printed `meta`, two people
+      waiting, one row mid-decision, and the empty queue. See
+      `findings/moderation-tabs.md`.
+      One gap. Unban has no command in this POC, so that button says so.
+      The note's "Who can join" is bold, through `ui::with_bold`, which
+      came with the user replace row.
+- [x] `ServerBotsTab` as `bots.rs` in Core and in the client. 448 lines on
+      its own, so `ServerWebhooksTab` is the row under this one.
+      You are agreeing to a list and the list is the bot's. The operator can
+      untick what a bot asked for and there's no control for adding
+      anything else, so the approve payload is a subset of `requested` and
+      never a superset. Every tick starts on, so taking one away is the
+      only work.
+      Seeded once per registration. `server:bots` arrives again after every
+      emit, and without the guard each arrival would put back every tick
+      that had been taken off.
+      A bot already in that asks for more sends its granted set plus the
+      ticked half of the new ask. Sending only the new half would take away
+      everything it holds as the price of answering. That's GRYT-2006, and
+      `rank` only goes with that second kind of answer.
+      A bot asking for more is drawn twice: a card at the top asking, and a
+      row below saying what it holds.
+      Two keys for the same bot. `decide` is keyed by `botId` and `revoke`
+      by `registrationId`, because a registration made in advance has no bot
+      id until somebody claims the token. The tick map is keyed the same
+      way.
+      The claim token arrives on `server:bot:registered` rather than in the
+      list, so the card is the only place it exists. The policy switch reads
+      only the exact word `request`, so an unexpected answer leaves the door
+      shut.
+      16 tests. `scripts/permissions.mjs` now carries the description as
+      well, because the tab draws it under every label.
+      Checked on the dev server: Automod asking for two more with its
+      granted pair ticked and dead, Welcomebot's three, the claim token
+      card, and the answered list with its truncated ids and "waiting to be
+      deployed". See `findings/bots.md`.
+      One gap. The name field draws its text rather than taking the caret.
+      The copy button writes the token to the clipboard, which came with
+      the webhooks row.
+- [x] `ServerWebhooksTab` as `webhooks.rs` in Core and in the client.
+      The one settings tab on HTTP. It calls `GET`, `POST`, `PATCH` and
+      `DELETE` on `/api/webhooks`. A REST answer is the webhook itself, so
+      the list gets patched in place rather than asked for again. A create
+      goes on the front, and a PATCH answer is spread over what was there.
+      There are no choices on create. A new webhook goes into the first
+      text channel as "New Webhook", and you rename and move it on the
+      card.
+      The URL is the secret. The token is in the path, and it's drawn in
+      full under every card. The bin deletes on the first click with no
+      confirmation.
+      A blank name never saves, so clearing the field and clicking away
+      leaves the server on the old name while the field shows nothing.
+      The loading line is `Loading...` with three full stops, where every
+      other tab writes an ellipsis.
+      15 tests. Every call went to a real dev server: the existing webhook
+      loaded, create put a new one at the front, a rename and a channel
+      move came back merged, a blank
+      name sent nothing, copy put the URL on the clipboard, and delete held
+      on a fresh `GET`. See `findings/webhooks.md`.
+      The bans, audit, requests and bots tabs only loaded on Refresh until
+      now. The TSX fetches on mount, so `load_settings_tab` asks for the list
+      when any of the five opens.
+      Three gaps. The name field draws its text, so only leaving it saves
+      and nothing starts the 600 ms wait. The channel picker draws its
+      current option, with the menu its own row. The avatar upload isn't
+      ported.
+- [x] `ServerEmojisTab` in the dialog. The tab was already ported and hung
+      off the side panel, because the settings dialog didn't exist yet. Now
+      `emoji_upload::tab` draws the upload box, the queue, the importers
+      and the list in one `gap-4` column, and the dialog's Emojis tab and
+      the side panel both mount that one function. The text fields live on
+      `Client`, so `emoji_fields()` lends them to whichever place draws it.
+      Checked on the dev server: the intro, the upload box, the importer and
+      the seven emoji. Four of them draw no picture because they're AVIF,
+      which `findings/custom-emoji.md` already covers.
+- [x] `ServerInvitesTab` as `invites.rs` in Core and in the client, with
+      the address helpers from `@gryt/core` and the client's `common`. The
+      shared checkout has no `core` submodule, so `address.ts` came off
+      GitHub.
+      Copying an invite on a local server refuses. A link naming 127.0.0.1
+      would point whoever opens it at their own machine (GRYT-135), so Copy
+      writes nothing and shows what's wrong and what fixes it.
+      The open-server link is stricter than an invite. An invite will name a
+      LAN address and the code-less link won't. `isPublicHost` draws the
+      line: loopback, private ranges, CGNAT, `nas` and `.lan` all fail it.
+      The role picker can't tell a refusal from an empty list. The dev server
+      answered `server:roles:definitions:list` with `forbidden ...
+      (manage_roles)`, and the tab then tells somebody who can't open the
+      Role editor to go and use it.
+      The numbers parse the way JavaScript does: "12abc" is 12, "0" falls
+      through to 1, the ceiling is 1000, and an expiry only counts above
+      zero.
+      `loading` and `creating` are set and cleared around an `emit` that
+      doesn't wait, so Refresh and Create never actually disable.
+      27 tests. Checked on the dev server: a real create came back as
+      `bandnight` at the front, Copy refused on the loopback host, and Revoke
+      set only the flag. See `findings/invites.md`.
+      Three gaps. The fields draw their text, the role picker draws its
+      current option with the menu its own row, and the expiry text is
+      worked out when the tab draws rather than on its own minute clock.
+- [x] `ServerUserReplaceTab` as `user_replace.rs` in Core and in the
+      client. It hands an existing membership to a different account, and
+      needs `replace_identity`.
+      Picking a member in the second field sends the wrong kind of id. The
+      field is "New Gryt User ID" and its hint says to pick a member, but a
+      pick fills it with that member's server user id. `MemberInfo` carries
+      no Gryt id at all. The server only checks that the new id is
+      non-empty, differs from the old one and isn't another member's Gryt
+      id, so a server user id passes. Going by the code, the target's
+      identity becomes a string no account holds, and if they own the
+      server, ownership moves to it too. The permission check here blocked
+      sending the real emit, so this comes from reading the code.
+      The copy says Keycloak throughout, which isn't true on a server with
+      its own identity service. Any `server:error` ends "Replacing…". The
+      member list refresh is redundant, because the server broadcasts it.
+      10 tests. `ui::with_bold` puts a bold stretch inside one `StyledText`
+      run, so the confirmation's name sits in its sentence.
+      Checked on the dev server: both dropdowns with real members and join
+      dates, Kari picked as the target, Jonas picked in the second field,
+      and the confirmation. See `findings/user-replace.md`.
+      One gap. The fields draw their text rather than taking the caret.
+- [x] `ServerPermissionTemplatesTab` as `templates.rs` in Core and in the
+      client. The matrix is `ChannelPermissionMatrix`, already ported in
+      `scope_picker.rs`, which now takes a `Target` so a cell click reaches
+      either the sidebar dialog's rules or the template being edited.
+      Deleting a template opens its channels to everyone. The bin deletes on
+      one click, and the server moves every channel and folder on it to
+      Everyone. The server's comment counts that as safe, because nobody
+      gets put out of a voice room. But a "Staff only" template exists to
+      keep channels closed. Nothing warns at the bin, though the row says how
+      many channels it is.
+      A fresh list replaces the open template's name and rules, on purpose,
+      so unsaved edits go when anybody saves any template. A new one goes
+      without an id, or the server would make one called `__new__`.
+      10 tests. Checked on the dev server: the real list request was refused
+      for `manage_roles` and the tab showed "No templates yet". With a filled
+      list, "Staff only" opened with its matrix, a cell cycled to allow, and
+      the warning showed above Save. See `findings/permission-templates.md`.
+      One gap. The name field draws its text rather than taking the caret.
+- [x] `RolePermissionGrid` as `role_grid.rs` in Core and in the client, in its
+      own Surface under the role editor. `ChannelPermissionMatrix` and
+      `ScopePicker` were already done in the row about the sidebar dialog.
+      Two layouts, picked by the container. The matrix draws when the name
+      column and three role columns fit, 464px, and with fewer than three
+      roles it never does. Otherwise it's the ladder, each role showing what
+      it adds to the rank below.
+      The comparison starts on the two editable roles closest in rank. The
+      filter is a plain substring over the label, id and description, so
+      "ban" finds "Upload a banner image" too. Five permissions are drawn as
+      dangerous, and `kick_members` isn't one of them.
+      One tick saves the whole role, so the port builds the save from the
+      role definition, and a test checks that a tick keeps the invite flag, the
+      auto-grant pair and `mentionable`. A draft fallback to an empty list
+      never runs in normal use and can only bite in a race.
+      17 tests. `scripts/permissions.mjs` now emits the groups too. The
+      settings page takes a `ScrollHandle`, so `settings scroll` reaches what
+      sits below the fold.
+      Checked on the dev server with filled definitions: the matrix, the
+      comparison down to "2 differ", the filter, and the ladder at 640 wide.
+      See `findings/role-grid.md`.
+      Two gaps. The filter draws its text, and the role pickers draw their
+      current option with the menus their own row.
+- [x] `ServerRoleEditorTab`'s other panels as `role_settings.rs` in Core and
+      in `role_editor.rs`: mention, invite, auto-grant, and "When somebody
+      joins" under the grid. The first role-editor row didn't list them.
+      Editing an existing role commits as you go, each change saving the
+      whole role. A new role waits for "Create role", because its id comes
+      from the name.
+      The invite note has a sentence for a built-in role, and the checkbox
+      has a `disabled` for one. Neither can show, because the whole block is
+      hidden for a built-in role.
+      Auto-grant needs both numbers, says the copy, but a blank field saves as
+      null and nothing stops you filling in only one.
+      The guest default is disabled with a reason when the server says it
+      takes no guests. When the server doesn't say, it stays live with a
+      footnote, because the server might take guests.
+      10 tests. `ui::with_italic` sets the *and* in the auto-grant note in the
+      italic face.
+      Checked with filled definitions: Trusted's panel with both checkboxes
+      and the 7 days and 50 messages, and "When somebody joins" with the tier
+      unknown and with accounts only. See `findings/role-settings.md`.
+      Two gaps. Creating a role isn't ported, so "Create role" never draws, and
+      the fields and pickers draw their values rather than taking input.
+- [x] `ReportsPanel` as `reports.rs` in Core and in the desktop crate: the
+      Reports tab, fetched each time it opens. People come first, then
+      messages. Each attachment gets its image or file card. A message card
+      confirms delete, close and ban, and a person card confirms kick and
+      ban. Loading, a refusal, a lost connection and an empty queue each
+      draw their own state.
+      13 tests. `node scripts/gq.mjs reports fake|loading|error|confirm ...`
+      fills it without a real queue.
+      Checked against the dev server, which has no reports, and with a fake
+      queue. With only `view_reports` and `manage_reports` the person card
+      loses kick and ban, and the message card keeps all three, as Gryt does.
+      See `findings/reports.md`.
+      One gap. Clicking an image doesn't open the lightbox.
+- [x] `ReportUserDialog` as `report_user.rs` in Core and in the desktop
+      crate, with `useReportUser` and the `useBlocks` list behind it. The
+      reason is required and capped at 1000 UTF-16 units, the same count JS
+      uses. The block offer starts ticked and is left out for somebody
+      already blocked. Reporting sends the block as well, without waiting,
+      and hides a DM with them.
+      9 tests. `Composer` gained `max_utf16` for `maxLength`.
+      `node scripts/gq.mjs reportuser open|fill|tick|block|submit|close`
+      drives it.
+      Checked against the dev server with a made-up id: it refused with
+      `User not found`, and six seconds later the toast said the server was
+      too old. Gryt does the same, because the hook only listens for its
+      two answers. See `findings/report-user.md`.
+      Two gaps. The field is one line where Gryt's wraps over three rows, and
+      nothing opens the dialog until the member card's Report button is
+      ported.
+- [x] `reportDialog` as `bug_report.rs` in Core and in the desktop crate,
+      with `buildReport` and `describeAttached` from `@gryt/core` and the
+      status messages from `submit.ts`. Both kinds, the two folds, the log
+      box with its changing line, the error box and the thanks screen.
+      `http.rs` gained `post_with_headers` for `X-Gryt-App` and reads
+      `Retry-After`.
+      11 tests. `node scripts/gq.mjs bugreport open|fill|logs|attached|json|send|url|close`
+      drives it, and `url` points it somewhere other than the real service.
+      Checked against a local stand-in answering 429, 413 and 202.
+      Nothing went to the real service. See `findings/bug-report.md`.
+      Four gaps. Reports go unsigned, since the port can't derive the
+      reports key yet. The field is one line where Gryt's has five rows. The
+      log box attaches nothing, because the port keeps no log. And nothing
+      opens the form until the sidebar, About and game-detection rows that
+      do are ported.
+- [x] `ServerNoticePanel` as `server_notice.rs` in Core and in the desktop
+      crate, with `useServerNotice` behind it. `ServerDoctor` was already
+      ticked further up. The server sends a kind and a version, and every
+      word shown is in the client. The version is checked against `x.y.z`
+      again on the way in, and anything else is dropped without a word.
+      6 tests. `node scripts/gq.mjs notice <json>|off` hands it a payload.
+      Checked with a version carrying a hostname, which was dropped, and
+      with `1.4.2`, which drew. See `findings/server-notice.md`.
+      One gap. Dismissals last until the app closes, like the security
+      banner's.
+- [x] `ServerReleaseNotes`, with `useVersionStatus` behind it. Opening
+      Server settings sends `server:version:check` when you hold
+      `view_server_status`, and `server:version:status` comes back into
+      `Shared`. The version lines under the rail show the server, the SFU
+      and the media worker the way Gryt's do, with a warning chip for each
+      one that has an update. The server's chip opens What's new on the
+      releases between the running version and the newest, on that
+      server's channel. How to update sits under them, with three routes:
+      Gryt CLI, Docker Compose and the desktop app. The commands are in a
+      raised code block. The foot links to the server changelog. The copy is in
+      Core's `whats_new.rs`. Checked against the dev server, which runs
+      0.0.0 with 1.12.7 out. `node scripts/gq.mjs whatsnew server` does
+      what the chip does, and the snapshot now carries the version status.
+      Not done: the spinner while the check is out. The notes come from
+      the changelog fetched at launch. Gryt fetches it again when the
+      newest release isn't in it, so here "loading" and "didn't load" never
+      show. The port hosts no server, so the "nothing to do" text for a
+      hosted one never shows either. The commands can't be selected with a
+      click, since GPUI has no `user-select: all`.
+- [x] `ServerPluginsModal`, `PluginPanels` as `server_plugins.rs` in Core
+      and in the desktop crate, with `pluginCapabilityWording.ts`, the
+      `server_info.plugins` parsing and `readPanel`. The dialog lists every
+      plugin and what it may do, in words. It marks a `messaging` plugin
+      with no copy here and drops a homepage that isn't http(s). Panels draw
+      under the member list, sorted by addon id.
+      7 tests. `node scripts/gq.mjs plugins open|close|set|panel|nopanels`
+      drives both.
+      Checked against the dev server, which names no plugins, then with four
+      fake ones and two fake panels on Bokhylla, where the member list is
+      short enough to see them. See `findings/server-plugins.md`.
+      Three gaps. The server header menu that opens the dialog isn't ported.
+      The list is read on the first `server:details` only. And nothing fills
+      the panels but the debug verb, because the port has no plugin host.
+- [x] `EmoteImport`, `EmoteRow` — the same row as the ticked one under
+      emoji, which has the details.
+- [x] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt` as
+      `discord_import.rs` in Core and in the desktop crate, with the
+      formatting from `utils/discordImport.ts`. All three steps, the card's
+      five states in the DM panel's import slot, and the receipt. "Import
+      from Discord" in the DM panel opens the dialog now.
+      8 tests. `node scripts/gq.mjs discord open|dms [expired]|next|job <state>|receipt|close`
+      puts it in each state.
+      Checked with `fakedms` on Carlo's DM: each step, the expired links
+      turning red, and the running, missing and done cards and the receipt.
+      See `findings/discord-import.md`.
+      Blocked in part. Core's `zip.rs` and `discord_package.rs` can open the
+      package and read its DMs now, but nothing in the desktop opens one
+      yet. The import itself sends
+      into the DM's MLS group, which is blocked with the DM section. Dates
+      are UTC in en-US words, since the port has no locale or timezone yet.
+      Fixed on the way: the DM panel showed whenever a DM was selected, so
+      it stayed beside a server channel after the Messages space closed.
+      Gryt only shows it inside the space.
+- [x] The Messages space's layout. Gryt swaps the channel column for the
+      conversation list, and the info panel takes the member list's place.
+      The port had drawn the list beside the chat and kept the channels, so
+      a selected DM sat next to `#General`. Now the list takes the channel
+      column's slot. The middle is `MessagesHome` until a DM is picked. The
+      right is the DM's info panel, or nothing.
+      With a DM picked, the middle says the conversation isn't ported yet,
+      since its `ChatView` needs MLS. It used to show the last server
+      channel.
+      Fixed on the way: the empty stand-ins for the voice panel and its grip
+      each took a `gap-4`, so every view had 48px between the left column and
+      the chat where Gryt has 16.
+      Checked with `fakedms`: the space empty, with Carlo open, and closed
+      again.
+
+## Client — identity, devices and onboarding
+
+- [x] `MainIdentity`, `identityClaimPrompt`, `keyResetDialog`, `saveWordsDialog`
+      as `identity_prompts.rs` in Core and in the desktop crate.
+      `MainIdentity` draws nothing, so it's `main_identity_changes` with
+      tests. The three dialogs draw with their copy and widths: 36rem with
+      the buttons in a row, 28rem, and 30rem with the words panel.
+      7 tests. `node scripts/gq.mjs identity claim|reset [elsewhere]|words [shown]|off`.
+      Checked each dialog, and that a reset on a device without the key
+      shows nothing. See `findings/identity-prompts.md`.
+      Blocked in part. The port has no account sign-in, MLS or account key,
+      so moving a guest, stopping a reset and reading the words say they
+      aren't ported. And there's no stored profile for `MainIdentity` to
+      write into.
+- [x] `handoverRequestDialog`, `signInApproval`, `approveThisDevice` and
+      `linkedDeviceToast` as `pairing.rs` in Core and in the desktop crate.
+      Core also has the words `linkDevice` and `approveDevice` use:
+      `newDeviceWords`, `approverWords`, `deviceCap`, `useSecondsLeft`, and
+      the line and grouping from `linkedDevices`. The three dialogs are 28rem.
+      The toast stays up 30 seconds, with Close and Your devices. 8 tests.
+      `node scripts/gq.mjs pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [servers]|off`.
+      Checked the handover dialog, sign-in with a reset date and the words
+      open, waiting on another device, and the toast on 3 servers.
+      Blocked in part. Every answer needs an account, MLS or the linking
+      relay, so approving, restoring from the words and resetting say they
+      aren't ported. Gryt's words field is a password field. The port's
+      field can't mask, so the words show as you type them. And Use these
+      words isn't greyed out while the field's empty.
+- [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with
+      their copy in Core's `pairing.rs`. The QR code is `qr.rs` in Core, our
+      own encoder. It picks the same version and mask as `uqr`.
+      `tests/qr_matches_uqr.rs` checks it against 320 codes from
+      `scripts/qr-fixtures.ts`, at all four ECC levels.
+      `parsePairingCode` is ported too. The dialogs are 26rem and 28rem.
+      12 tests in `pairing.rs`.
+      `node scripts/gq.mjs link new <phase> | link approve <phase> | link off`.
+      Checked the code with a renewed note, the emoji compare, linked with
+      history and a restart, a wrong code, and the confirm step on a server
+      that's at 5 devices.
+      Blocked in part. The states come from the debug socket: the pairing
+      state machines and the relay aren't ported, so every answer says so.
+      The emoji are four fixed ones from the SAS list. The code has no
+      letter spacing, since GPUI has no tracking. Progress with no total
+      sits at a third where Gryt's slides.
+- [x] `AuthLoadingOverlay` and `welcome` as `first_run.rs` in Core and in
+      the desktop crate, with Gryt's `logo.svg` copied into the assets. The
+      splash covers the window on `--gryt-bg`. It shows the wordmark and the
+      48px owl, a 168px hairline with a runner crossing it every 1.4
+      seconds, and one line under it. That line turns into the slow one
+      after 5 seconds, or names the account service when it's down or
+      you're offline. The welcome is 27rem: Sivert's message in a bubble,
+      the two buttons, and the link to another device, which opens the
+      linking dialog. 1 test.
+      `node scripts/gq.mjs firstrun splash [slow|down|offline]|welcome|off`.
+      Checked the welcome and the splash with accounts down and with the
+      runner moving.
+      `Dialog.Popup`'s 16px gap between children was missing from the
+      shared popup. It's in now, so the identity, pairing and linking
+      dialogs got it too.
+      Blocked in part. There's no account sign-in to wait for and no stored
+      setting for having seen the welcome, so both open from the debug
+      socket. Show me around says the tour isn't ported. The splash line
+      swaps where Gryt crossfades it, and it doesn't fade out. The Norway
+      flag shows as the letters NO, since Windows has no flag emoji.
+- [x] `OnboardingTour`, `TourCursor` and the tour's `steps.ts` as `tour.rs`
+      in Core and in the desktop crate. Core has the six steps, the clock
+      (260ms fade, 650ms settle, 675ms trip, 2.5 seconds to wait for a
+      control) and where the card goes. A control the tour points at carries
+      an `anchor` that records where it was drawn, the way `data-tour` lets
+      Gryt find it. Only the profile avatar and the add-server button have
+      one. The other four controls live in settings and the add-server
+      dialog, which aren't ported, so those steps wait 2.5 seconds and skip
+      themselves the way Gryt's do. The spotlight is 8px round the control
+      with a 2px accent ring. The 320px card fades in over 500ms, and the red
+      cursor travels from the middle of the window. Show me around in the
+      welcome starts it. 3 tests. `node scripts/gq.mjs tour [n|off]`.
+      Checked the cursor's trip, steps 1 and 4, and the tour ending by itself
+      after steps 5 and 6.
+      Blocked in part. The route isn't walked, so the cursor doesn't press
+      the avatar or open settings on the way. The scrim is four panes, so its
+      corners are square where Gryt's shadow follows the ring's radius. The
+      cursor glides on an ease-out where Gryt's springs, and it doesn't
+      bounce on a press. Escape doesn't end the tour yet.
+- [x] `termsPrompt` as `terms.rs` in Core and in the desktop crate, with
+      `@gryt/core`'s `termsAgreement` from the published 0.32.0. Sending
+      from the composer waits on it, the way `ChatEditor` does: the draft
+      stays in the box while the 32rem dialog asks. Agree stores the
+      agreement in `gryt-rs/terms-agreement.json` next to the install id,
+      then sends and empties the box. Not now leaves the draft. Newer terms
+      cover older ones. 2 tests. `node scripts/gq.mjs terms [off]`, and
+      Agree there really sends "hello". Checked the dialog.
+      `whatsNewSince` is `whats_new.rs` in Core, using the
+      `compare_versions` that `security_notices.rs` already had. It covers
+      which releases to show after an update, betas folded into one entry,
+      and a server's releases ahead. 4 tests.
+      `vaultUpgradePrompt` draws nothing and only acts for a signed-in
+      account, so there's nothing to port until accounts are.
+      Blocked in part. The terms dialog doesn't focus Not now when it
+      opens. Search isn't gated, the same as in Gryt.
+- [x] `whatsNew` and `WhatsNewDialog` as `whats_new.rs` in Core and in the
+      desktop crate. The releases are the `app` and `server` lists from the
+      `changelog.json` fetch the security notice already made. Core has the
+      kind order with security first, the labels, the area headings in the
+      site's order with Other last, the dates, and every line the dialog
+      says. The dialog is 28.75rem and at most 38rem tall, with the body
+      scrolling between the greeting and the foot. It has the logo mark,
+      the newest release's picture when it's on gryt.chat, a pill per
+      change, the security block in danger red, and an area heading with
+      its icon. Read the post sits inline at the end of the line, and the
+      foot has Read more or Full changelog with Done. The same dialog does a server
+      that's behind. 3 tests, on top of `whatsNewSince`'s 4.
+      `node scripts/gq.mjs whatsnew [version [seen]] | whatsnew ahead <server version> | whatsnew off`.
+      Checked 1.15.5 alone, 1.15.5 since 1.15.2, and a server on 1.12.4,
+      all with the real changelog.
+      Blocked in part. The port's own version is 0.1.0, which has no line,
+      so it never opens by itself after an update. The area headings don't
+      stick while you scroll, since GPUI has no sticky positioning. The pill
+      column is sized from a table of label widths, not from the widest
+      pill. The pills don't stack under 380px.
+- [x] `updateAnnouncement` and `serviceStatusBanner` as `update_toast.rs`
+      and `service_status.rs` in Core, and `service_banner.rs` in the
+      desktop crate. Core has the toast's state machine from
+      `updateToastState.ts`: Announced raises the toast, the other statuses
+      only move it along, and a dismissed one stays down until a retry. It
+      also has `serviceStatus.ts`'s picking of the newest live announcement,
+      the reach check and the choice of banner. The strip runs across the
+      top above the panels, tinted with the tone's 9 step at 10%, with its
+      glyph, the Status page link and a dismiss keyed on the text. The
+      toast has the version pill, the progress bar while it downloads, and
+      the subtitle with its action. 4 tests.
+      `node scripts/gq.mjs banner outage|warning|information <message>|unreachable|offline|off`
+      and `node scripts/gq.mjs update announce <v> [store|waiting]|download <pct>|ready|installing|failed|uptodate|off`.
+      Checked the unreachable and outage strips, and the toast downloading
+      and ready.
+      `browserBanner` only shows in a web browser, so the desktop app never
+      draws it, the same as Gryt's Electron build.
+      Blocked in part. Gryt only watches the status page for a signed-in
+      account or after a bad launch check, and the port has neither, so the
+      strip comes from the debug socket. There's no updater, so the toast
+      does too and its actions say they aren't ported. A dismissed strip
+      comes back on the next run, where Gryt keeps it in `localStorage`.
+- [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
+      and `invite_accept.rs` in the desktop crate. Core has
+      `inviteDialogView`: which line to say, when the code field and the note
+      show, and whether the button is Accept Invite, Ask to join, Join, Sign
+      in to join or Go to Server. It also reads `/info` and has every line
+      both dialogs say. The invite dialog is 26.25rem and looks the server up
+      for real. It tries plain first, and the other scheme only when nothing
+      answered, with Gryt's 8 second ceiling. A 404 reads as private. It shows the
+      96px server picture, round, with the generated planet when there's no
+      icon. Under that come the name, the description, the address in mono
+      and the member count. Go to Server switches to it when it's already in
+      the rail. The leave dialog is 28rem, with the danger button for a
+      leave and the primary one for a remove. 5 tests.
+      `node scripts/gq.mjs accept <host> [code|-] [refused] [asked] [guest] | accept off`
+      and `node scripts/gq.mjs leaveserver leave|remove|off`. Checked an
+      invite with a code, one to a server you're in, one to an address
+      that never answers, and the leave dialog.
+      Join does one join first, like the add-server dialog's. Getting in
+      adds the server with the code and switches to it. A refusal shows
+      the server's message under the code field. An approval wait shows
+      Gryt's alert. Checked with a wrong code against an invite-only
+      server, which answered "Invalid invite code." `node scripts/gq.mjs
+      accept join` presses Join. Blocked in part.
+      Signing in says it isn't ported, since there are no accounts. Leaving and removing say so as well, because a leave is a
+      real emit. Nothing opens these yet: Gryt opens the invite from a link
+      and the leave from the server's menu, and neither is ported. The code
+      field doesn't normalise as you type, only when it's read.
+- [x] `discovery` and `useLanDiscovery`, with the raw mDNS browse from
+      `electron/lanDiscovery.ts`, as `lan_discovery.rs` in Core and
+      `discovery.rs` in the desktop crate. Core builds the `_gryt._tcp` PTR
+      query and reads replies, compression pointers included, into servers
+      from their PTR, SRV, TXT and A records. One instance seen on loopback
+      and on the LAN keeps the LAN address. The desktop binds 5353 with
+      SO_REUSEADDR, set through a few lines of Winsock since std can't, and
+      joins the multicast group. It queries every 15 seconds. The broadcast
+      button under the rail's + opens the pane, with a count of new servers
+      on it. The pane takes the server view's place and has the header with
+      Look again and the intro. It searches for 4 seconds before the empty
+      state. Each card has the server's icon at radius-md, the name, a New
+      chip for this visit, the address and Join. Servers already in the
+      rail are left out by address, the way Gryt does. 4 tests, and the
+      parser read a real capture from Bokhylla. `node scripts/gq.mjs discovery`.
+      Checked it live: both local servers turned up over mDNS. They show
+      as not joined, since the port reaches them on 127.0.0.1 and mDNS
+      gives the LAN address. Gryt compares addresses the same way.
+      Join looks the server up, then does one join first. Getting in adds
+      the server and switches to it. A refusal shows on that card. When
+      it's about an invite, Use an invite next to it opens the add-server
+      dialog. Checked against an invite-only server on the LAN, and the
+      card said "Invite required to join this server." `node
+      scripts/gq.mjs discoveryjoin <name>` presses it. Add a server opens
+      the add-server dialog. Blocked in part. There's no IPv6 browse,
+      and none of macOS's `dns-sd` path. The cards wrap on a 280px basis,
+      so a short last row stretches where Gryt's grid keeps the column
+      width.
+- [x] `lanServerMemory.ts`: the servers on this network you've already
+      looked at, kept per device in `%APPDATA%/gryt-rs/lan-servers.json`
+      under Gryt's own `lanServersSeen` key. A server seen once isn't New
+      again after a restart, and one that drops off the network and comes
+      back isn't either. Before this, the seen set lived in memory, so
+      every launch counted every server as new. The port has no dismiss
+      button yet, so `lanServersDismissed` is kept as it is and not used.
+      Gryt's move from the old per-user keys has nothing to move here.
+      Checked: opening Discovery saved both dev servers' LAN addresses, and
+      after a relaunch neither card was New.
+
+## Client — settings (52 components)
+
+- [x] `settings`, the user settings dialog's shell, as `user_settings.rs`
+      in Core and in the desktop crate. Core has the destinations as the
+      desktop release build has them, how a saved tab resolves (a bare
+      destination, a bare page name like "audio", or "account/security"),
+      and `settingAnchorId`. It also has the 73-entry search index, which
+      `scripts/settings-index.ts` writes from Gryt's own `settingsSearch.ts`,
+      and `matchSettings` with its typo tolerance. The fixture test runs 20
+      queries through Gryt's matcher and checks the order matches. The
+      dialog is 60rem wide and at most 700px tall. It has the close button,
+      a search field with its clear button, and the 220px rail with You,
+      App and Servers headings. A category opens to show its pages, with
+      the rule down the left, and Support Gryt is pinned at the bottom in
+      the accent. Typing searches, and a hit lands on its page. The New
+      device linked toast and the approve dialog's Your devices button open
+      it on Security. 2 tests in Core plus the fixture test.
+      `node scripts/gq.mjs usersettings [tab]|off`, and `type` writes into
+      its search while it's open. Checked Security, a search for "mic", and
+      Support.
+      Blocked in part. Every page is a row of its own, so the pane names
+      the page and says it isn't ported. A hit lands on the page but has
+      nothing to scroll to or highlight yet. Enter doesn't jump to the
+      first hit. A category's pages open without the 180ms slide.
+- [x] `SettingsPicker`, in `user_settings.rs`. Below
+      `useRoomForSettingsRail`'s width the rail becomes one select, with
+      each category's pages under its name and the category's icon on each.
+      Search results then take the page's place, until one is picked. The
+      port's `window_width()` now reads the real window each frame. It used
+      to fall back to a fixed 1282, so every narrow-layout check ran as if
+      the window were 1282 wide. 1 test.
+      `node scripts/gq.mjs width 650` with `usersettings account/security open`.
+      Checked the picker open on Security.
+      `settingsComponents` moves to the account and profile row below,
+      since nothing uses it until a page does.
+- [x] `yourDevicesSettings`, `serverIdentitySettings`, and the parts of
+      `settingsComponents` they use, `SettingsContainer` and `SettingGroup`,
+      in `user_settings.rs`. Your devices has its heading and Add a device,
+      whose Link a device opens the approve dialog. `MessageKeySection` only
+      shows for a signed-in account, so it doesn't show here. Server
+      identities has its heading, the line about remembering keys, Known
+      servers with its count, and the dashed empty state. `fingerprint`
+      groups a key id by eight the way the page does. 1 test. Checked both
+      pages with `usersettings devices` and `usersettings servers/identities`.
+      Blocked in part. The device list under Add a device is
+      `OwnDevicesSection`, which reads MLS. Server identities reads the pins
+      now. That has its own row under Known gaps.
+      See `findings/settings-components.md` for why Gryt's advanced settings
+      aren't cyan, which the port copies.
+- [ ] `profileSettings`, in `profile.rs`. The page has the All Servers tab
+      and one per server, the 96px owl with its camera badge and hint,
+      Nickname with its line for each tab, Sync to all servers, What you are
+      doing, and the user ID with a copy button. Saving a name on All
+      Servers changes the name new servers get and tells every server with
+      `profile:update`. A server's tab tells that one only. The activity
+      goes to every server with `presence:activity`. Both save on Enter and
+      when the box loses focus. The user ID is `device:ephemeral`, which is
+      what Gryt shows when it can't store anything, and the port can't.
+      Checked on both dev servers: a Bokhylla rename reached only Bokhylla
+      and was put back, and an activity reached server A.
+      Changing and removing an avatar work now, as `processAndUpload` and
+      `handleRemoveAvatar` do. The camera badge opens the file picker. A
+      picture over the limit is cover-cropped to 256px and stepped down
+      until it fits. It goes to every server the tab covers that lets you
+      upload one. Each of those then gets `avatarWorn: null`,
+      `avatar:updated` and `members:fetch`. The limit is Gryt's: the
+      smallest a server states, and never over 5 MB. Gryt tries WebP before
+      JPEG, and `image` only writes lossless WebP, so the port goes straight
+      to JPEG. Checked on both dev servers. A 96px green PNG came back from
+      server A as 40,200,90 at 256px. A 10.8 MB one went out as a 35 KB
+      JPEG, and Remove cleared both servers. Still not done: video avatars,
+      the owl designer and Use this avatar everywhere. Sync sends the
+      name only, since the port has no designed owl to send with it. The
+      select for five or more servers, the tooltip on the copy button and
+      What you're playing aren't here. The tab and the activity live in
+      memory. `profile:media-refused` is handled as
+      `registerServerSocketEvents` does. A refused avatar or banner shows
+      "That avatar couldn't be processed, so you still have your old one.
+      Try a different file." Then the port sends `avatar:updated`, and the
+      server sends the member list again. `profile:updated` needs nothing
+      here. The server sends the member list right after it, and that's
+      where the port reads your own name and avatar. `profile:error` waits
+      for the card page, the only place Gryt shows it. Built and tested, not
+      run yet, since the local servers have no image worker to refuse a
+      file.
+- [ ] `cardSettings`, `CardPresetTile`. The Core half is in.
+      `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it
+      reads a member's card style, checks it again, and turns it into the
+      codes people share and back. `card_patterns_data.rs` holds the 306
+      tile ids, generated from `cardPatterns.json`. 9 tests, taken from
+      `check-member-card.ts`. JavaScript's `Number()`, `Math.round` and
+      `URLSearchParams` each have a small Rust copy, so a pasted code reads
+      the same way. `card_colour.rs` is `colour.ts`: the card's colours
+      from the member's pick, with whichever ink keeps muted text at 5:1
+      while moving the pick least. It gives what Gryt's own file gives for
+      20 colours and 6 gradients, all 92 lines of
+      `card_colour_fixtures.tsv`. Those came from running that file under
+      bun. `card_vars.rs` is `cardVars.ts`: the card's attributes and
+      variables, the pattern's ink and layers, and how strong the pattern
+      can be before muted text drops under 4.5:1. It matches Gryt's for 12
+      styles, 3 owls and both appearances, the 72 cases in
+      `card_vars_fixtures.jsonl`. It also matches the 55 patterned cards in
+      `card_vars_pattern_fixtures.jsonl`: dots, weave, contours, the two
+      gradients, 3 tiles and 3 marks, over five colourings.
+      `card_builtins.rs` is
+      `builtinStyles.ts`: the five ready-made styles, the swatch, and
+      Surprise me. `banner_colours.rs` is the pixel half of
+      `bannerColours.ts`. Gryt's own files under bun wrote the 70 lines of
+      `card_extras_fixtures.jsonl`: the five styles, 60 Surprise me cards
+      from a seeded mulberry32, and 5 test banners. The Rust matches all of
+      them. Surprise me draws its numbers in the same order, so a seed gives
+      the same card on both. `card_pattern.rs` is `patternSvg.ts` and
+      `scatter.ts`: the SVG each pattern draws, as the CSS layers the card
+      puts over its banner. It reads the 306 tiles from
+      `data/card_tiles.json`. That's Gryt's `tiles.generated.ts` written out
+      as JSON, with pattern.monster's licence beside it. Gryt's own files
+      under bun wrote the 109 lines of `card_pattern_fixtures.jsonl`: 6
+      draws over the classic patterns, 7 tiles and 3 kinds of mark, plus 3
+      scatters and 4 seeds. The Rust gives the same strings for all of them.
+      `card_marks.rs` is `marks.ts` and `grytMark.ts`: the Gryt mark, a
+      member's own owl head and a unicode emoji, the three things a scatter
+      pattern strews. They match Gryt's for those 70 codes and 5 emoji. An
+      image emoji needs a fetch, so it's left out, as it is in `marks.ts`.
+      Not done: the page, the editor and presets. The member card draws the
+      style's colours and its pattern.
+- [ ] account and profile: `ToggleSetting` and `SliderSetting` from
+      `settingsComponents`, `accountSettings`, `BannerCropDialog`,
+      `localIdentitySection`, `messageKeySection`, `recoveryWords`,
+      `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
+      24 with an 18px thumb. `ToggleSetting` is `user_settings::toggle`.
+- [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
+      slider is a 6px track on surface-raised with the accent filled to the
+      value and a 16px thumb in the text colour, inside `py-2`. A press
+      jumps to where it lands and a drag follows the pointer. The page has
+      two sliders. Chat font size goes from 10 to 24, with a preview line in
+      that size. Standalone emoji size goes from 12 to 96 in steps of 4,
+      with a 😀 preview. Both reach the chat. Messages are set in the chat font size, with headings
+      at 1.4, 1.2 and 1.1 times it and code at 0.85, as Gryt's ems are. A
+      message that's only emoji is drawn at the emoji size, line height
+      1.25, the way `.emoji-only` does. `is_emoji_only` has 1 test.
+      `node scripts/gq.mjs display <font> <emoji>` sets both. Checked the
+      page and the chat at 20px.
+      Not done: UI scale, since the port draws in fixed pixels rather than
+      rems. The slider stops following a drag once the pointer leaves it.
+      `is_emoji_only` asks the port's emoji catalogue. Gryt tests
+      `\p{Extended_Pictographic}` instead. A glyph the catalogue lacks
+      doesn't count here. Both sizes are stored between runs, in
+      `local-storage.json` under Gryt's `theme.*` keys. No emoji-only message was on the
+      dev server to look at.
+- [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
+      `themePreview`, `importThemeDialog`. These pages need `@gryt/theme`,
+      which is coming to Core as `theme/`. `theme/oklch.rs` is its
+      `oklch.ts`: OKLCH to and from hex, the dark and light hue and neutral
+      scales, the alpha overlays and WCAG contrast. Gryt's own file under
+      bun wrote 189 rows, and the Rust gives the same numbers and strings
+      for all of them. `theme/create.rs` is `createGrytTheme.ts`: the
+      tokens Gryt ships, and every CSS variable a theme turns into, with the
+      scales and the motion and font overrides. `theme/motion.rs` is
+      `motion.ts`. 32 rows from Gryt's own code match, the default dark and
+      light themes among them. `theme/document.rs` is `theme.ts`: a theme
+      as a document, and the link and JSON it travels as. It reads and
+      writes them the way Gryt does, down to a JSON key like `toString`
+      counting as a colour, because JS's `in` finds it on every object. 149
+      rows from Gryt's own file match: 54 links and JSON documents, 25
+      random themes encoded, read back and turned into variables, and the
+      small checks for names, hex and font stacks. `Number()`, `String()`
+      for numbers and `URLSearchParams` now live in Core's `js.rs`, where
+      the theme and the card share them. `theme/presets.rs` is
+      `presets.ts`: Gryt's 47 presets in its ten collections, with the data
+      in `data/theme_presets.json`. Each one's link and CSS variables match
+      Gryt's in both appearances, 94 cases. That's all of `@gryt/theme` in
+      Core. `theme/editor.rs` is the theme editor's logic from `@gryt/ui`:
+      the contrast report, generating a theme and repairing one, with the
+      labels the editor shows. `theme/share.rs` writes a theme out as code
+      or JSON and reads one back. Gryt's own code wrote 117 rows: 20
+      generated themes, the 47 presets and three broken links, each
+      checked, repaired and shared, plus 40 contrast fixes and 7 imports.
+      The Rust matches all of them. Contrast ratios are compared to ten
+      places, since JavaScriptCore's `pow` and the CRT's differ by an ulp on
+      some inputs. `theme/fonts.rs` is the editor's font list.
+      `theme/saved.rs` is the client's `useCustomThemes`: the saved list,
+      its storage, and which theme is in use. Gryt's own hook ran under bun
+      with stand-ins for React and `localStorage` and gave 30 rows. The
+      Rust matches all of them. That includes a bug in `@gryt/theme`. A
+      theme with `lightHue: null` comes back from storage or a link with
+      Gryt's violet light hues, so a saved Ember is violet in light mode. 39
+      of the 47 presets have a null `lightHue`. The port keeps the bug,
+      since the fix belongs in `@gryt/theme`. `theme/settings.rs` is the
+      client's `useTheme`: appearance, accent, grey, radius, the emoji and
+      chat font sizes, message style and UI scale. It reads from any store,
+      with Gryt's defaults and clamps. 67 rows from Gryt's own hook match,
+      odd stored values among them. An appearance of `blue` stays `blue`,
+      and an emoji size of 500 stays 500 until somebody moves the slider.
+      Not done: the pages, and the window itself. Its colours are still the
+      constants in `theme.rs`, so picking a theme has nothing to change yet.
+      The two sizes, the message style and its side are stored between
+      runs now. The rest wait for their pages.
+- [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
+      Appearance > Messages, with both groups of cards and Gryt's drawn
+      previews. Compact is in the chat. The time sits in a 60.58px column,
+      which is 8.5ch of Atkinson Hyperlegible Next at 11px, measured on
+      app.gryt.chat. The name and the message follow on the text's
+      baseline. A system line puts its time in the same column.
+      `node scripts/gq.mjs msgstyle <style> [left|right]` sets both.
+      Checked the page and the chat in compact. With yours on the right,
+      cozy flips the avatar and the name line, right-aligns the text and
+      indents a continuation from the right. Compact reverses its row and
+      puts its time on the far side. Bubbles hug their text, at most 85% of
+      the row or 680px, with 10px of padding. Yours are accent-4 and
+      everyone else's neutral-4, a step lighter on hover. Your own bubbles
+      on the right have no avatar. Checked all three styles on both sides
+      on server A.
+      Both choices are stored between runs the same way.
+      Not done: mini mode's compact row isn't here, since the port has no
+      mini mode.
+      In a right-aligned message, a poll's question and footer go right with
+      it. Its options stay left, since `.poll-option` sets `text-align:
+      left`. A link card and an attachment go right, because nothing in
+      them resets the alignment.
+- [x] `twoPersonLayoutPicker`, in `tile_picker.rs`, under the tile layout
+      and only for the two grids, since Fill the view places two people
+      itself. One large, one small is the hero with you in the corner,
+      which is what the voice view always did. Same size now hands two
+      people to the grid instead. Each swatch comes from the layout code
+      under the grid rule that's picked, with the corner tile ringed so it
+      shows at that size. Checked the page under Biggest tiles. The tile
+      picker uses the same card for its options now.
+- [x] `tileLayoutPicker`, in `tile_picker.rs`, on the Voice page under
+      Voice & video. It offers Fill the view, Match Google Meet and Biggest
+      tiles. Each one has a swatch drawn by the layout code the voice view
+      runs. The grids show nine tiles at 880 by 495, and bento shows a
+      share, two cameras and three people. Picking one sets the voice view's
+      layout. Biggest tiles is new to the port. It's Gryt's `large` rule,
+      the area rule at every size. `compute_grid_layout` and
+      `grid_capacity` take it now. 1 new test, 15 in all. Checked the page
+      with Meet picked: four tiles over five, as Gryt's comment says.
+      Not done: the rest of `voiceSettings`. eSports mode, the AFK timeout
+      and the connect and disconnect sounds need engine settings, idle
+      tracking and sound playback the port doesn't have.
+- [x] `SmileySettings` and the smiley half of `remarkEmoji.ts`, as Core's
+      `smileys.rs`, with the 137 smileys in `smileys_data.rs` generated from
+      Gryt's own `SMILEY_MAP` by `scripts/smileys.ts`. A smiley becomes its
+      shortcode before the message is parsed. The longest one wins at each
+      place. It needs whitespace or the edge on both sides, and code spans
+      and fences are left alone. The Chat page has the switch, on by
+      default, then Enable All, Disable All and a chip for each smiley in
+      Gryt's ten categories. A chip shows the emoji and its first smiley of
+      three characters or fewer. A switched-off chip is dimmed, and that
+      smiley stays as typed. The same
+      script ran Gryt's `preprocessSmileys` on 14 cases, and the Rust
+      matches all of them. A reply's preview line converts them too, the
+      way `ReplyPreviewText` does. Both settings live in memory.
+- [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
+      `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
+      Started: `audioSettings`'s first two sections are in
+      `audio_settings.rs`. The voice preset select shows Core's `preset_of`.
+      Picking one does what `choosePreset` does: it sets auto gain and the
+      compressor through the helper's `effects`, and for low latency also
+      the gate and volume. eSports holds push to talk while it's on. The
+      input mode is the pill tabs. The rows land within 1px of Gryt's.
+      The helper now gets the full effects line once it starts, with the
+      compressor on as `AUDIO_DEFAULTS` has it.
+      Then Input, Voice Processing and Output. Microphone volume, the noise
+      gate and its release, the three switches with their status lines, the
+      auto gain target, the compression amount and output volume. The gate
+      block is at body size like Gryt's. The settings are Core's
+      `voice_effects::Audio`, and `transport_effects` turns them into the
+      helper's line as `@gryt/voice` does. eSports and a path with no stage
+      on are lean, with no limiter, and eSports gate smoothing is 0.3. 128
+      rows from Gryt's own `transportEffects` and `effectValues` match.
+      Not done: the devices, the levels meter, the Raw and Processed line
+      and its GATED or OPEN, Test microphone, the silent-microphone warning,
+      and pushing the key itself. The helper reports the mic in dBFS, and
+      Gryt's percentages come from its own analyser. Noise
+      reduction is a setting only, since the native helper has no
+      noise reduction. Push to talk is only a setting so far, and the mic
+      still sends. eSports doesn't switch to 10 ms frames. The engine's
+      settings are stored now, in `%APPDATA%/gryt-rs/user-store.json`:
+      volume, the gate and its release, auto gain and its target, and the
+      compressor and its amount. They're loaded at launch and saved on
+      every change, under the keys Gryt's `userStorage.ts` uses. Core's
+      `user_store.rs` is that store and `loadAudioFromCache`. 8 rows from
+      Gryt's own function match, a blank `micID` and a stored null among
+      them. Gryt keeps one store per signed-in user, and the port has one
+      identity, so it has one file. The other audio settings, the presets'
+      eSports switch and the output volume aren't stored yet. Checked
+      across a relaunch. With the volume at 80, the gate at 12 and the
+      compressor at 20, the next launch sent the engine
+      `effects 80 12 200 0.8 0 -20 1 20 1`. The engine used to start on
+      Gryt's defaults, so the stored values only reached it after a slider
+      moved. It gets the stored ones at start now. Clicking a preset
+      or a tab hasn't been driven yet,
+      because the debug socket can't press them.
+- [x] notifications: `notificationSettings`, `notificationOverrideList`
+      and `serverNotificationList`, on `notificationPrefs.ts` as Core's
+      `notification_prefs.rs`. The store has the global ceiling and a level
+      for each server, folder and channel. The most specific one wins, and
+      a channel's default from the server only quietens. The page in
+      `notify_prefs.rs` has the level as a toggle group. Under it, each
+      server has its picture and a Default / Everything / Only mentions /
+      Nothing select. Then come the channels and folders set differently.
+      A server the ceiling beats says "Limited to mentions by your global
+      level". A
+      muted channel now drops its badge, and the rail leaves it out of both
+      counts (GRYT-1465). 3 tests. `node scripts/gq.mjs notify global|
+      server|channel|folder ...` sets levels. Checked by muting Random with
+      3 mentions on it: its badge went and the rail fell from 4 to 1.
+      Blocked in part. Desktop notifications, the taskbar badge and the two
+      sounds need OS notifications and sound playback the port doesn't
+      have, so they're not drawn. The prefs live in memory. Gryt keeps them
+      in local storage. Nothing makes a noise yet, so the level only
+      changes what's drawn. The right-click level menu on a channel and a
+      folder is in the channel-menu row.
+- [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
+      Adding servers heading and one switch, which hides the offer in the
+      add-server dialog. Gryt keeps that in local storage, and here it
+      lives in memory. Checked with `usersettings servers/adding-servers`.
+- [x] `chatSettings`, with `ToggleSetting` from `settingsComponents` and
+      `@gryt/ui`'s `Switch` as `ui::switch`, in `user_settings.rs`. The
+      switch is Gryt's: 40 by 24 with a 1px border on surface-raised and an
+      18px thumb, which moves 16px and takes the background colour when on.
+      Blur profanity is on by default, as in Gryt, and turning it off stops
+      the chat blurring flagged words. Load link embeds automatically is the
+      flag the embed cards already read. With it off, the sites you chose to
+      always load from are listed, each with Forget. Checked the page with
+      gryt.chat and youtube.com trusted, via
+      `node scripts/gq.mjs embed trust <host>` and `usersettings chat-notifications/chat`.
+      `SmileySettings` under the divider has its own row. Like the rest of
+      the port's settings, these two live in memory for the server on
+      screen. Gryt saves them for every server.
+- [x] `privacySettings`, with `@gryt/ui`'s `Toggle` and `ToggleGroup` as
+      `ui::toggle` and `ui::toggle_group`, in `user_settings.rs`. Who can
+      send me messages and Who can call me set the global rule in
+      `contact_prefs`, the same one the contact filter already reads. Nobody
+      for messages pins calls to Nobody and greys the other two out at 50%,
+      the way `disabledState` does. Checked Friends and Nobody, with
+      `node scripts/gq.mjs contact messages <rule>` and `usersettings account/privacy`.
+      The rule is still held in memory only. Gryt keeps it on the device.
+      It goes to every server now, on connect and on each change, as
+      `contact:prefs:set`.
+- [x] `supportSettings` in `user_settings.rs`. Three cards, for GitHub,
+      GitHub Sponsors and Ko-fi, each with buttons that open the page in the
+      browser and carry the out-arrow. The GitHub and Ko-fi marks aren't
+      Phosphor's. They're Gryt's own from `lib/brandIcons.tsx`, copied into
+      `assets/icons/brand-*.svg` and listed in `icons::BRANDS`. Checked the
+      page with `usersettings support`.
+- [x] `hotkeySettings`, with `lib/hotkeys.ts`'s combo grammar as
+      `hotkeys.rs` in Core and the bindings in the desktop crate's
+      `hotkeys.rs`. Gryt ships with every hotkey unset, so the port does
+      too: its own Ctrl+Shift+M and Ctrl+Shift+D are gone. The page shows
+      Toggle mute, Toggle deafen and Disconnect, each with its combo in a
+      mono chip ("Not set", or "Ctrl + K"), Edit and Clear. Edit listens and
+      the next key press becomes the combo, while Escape cancels. A combo
+      turns into a window key binding, rebuilt with the composer's on every
+      change. Disconnect is a new action that leaves the voice channel. 3
+      tests. `node scripts/gq.mjs hotkey listen|set|clear <action>`, and
+      `press <keystroke>` sends a key through the window. Checked it end to
+      end: Ctrl+K caught as the mute combo, then mute and unmute, and the
+      old Ctrl+Shift+M doing nothing.
+      Blocked in part. GPUI has no global shortcut, so the hotkeys only work
+      while the window has focus, where Gryt's work in the background. Mouse
+      buttons can't be bound, and a modifier on its own isn't caught. Push
+      to Talk Key isn't there, since the port has no push-to-talk mode. The
+      bindings live in memory and go when the window closes.
+- [x] `AboutSettings` from `aboutSettings.tsx`, in `user_settings.rs`. It
+      shows the wordmark in bold at 20px, this port's version in mono, the
+      copyright and the licence link, with Terms of use and Privacy policy
+      as underlined links. GitHub opens the repo. Give feedback and Report a bug close
+      settings and open the bug report dialog on that kind. Show me around
+      closes settings and starts the tour. Checked the page with
+      `usersettings about`.
+      Blocked in part. The version is 0.1.0, the port's own. The Updates
+      page beside it needs an updater, so it stays on the list below.
+- [x] `developerSettings`, in `developer.rs`, as Settings > Developer.
+      Gryt shows it in a dev build, and this port is one. It has the Dev
+      build only chip, both groups and the query-string note. A bare `h2`
+      measured 16px at weight 400 on app.gryt.chat, and the title's drawn
+      that way. Fake participants drives `fake_participants.rs`: people in
+      voice, people in the server across online, AFK and offline, how many
+      are muted, the last one deafened, and whether they talk.
+      `node scripts/gq.mjs dev <field> <value>` changes one the way the page
+      does. Checked with 4 in voice, 6 in the server, 1 muted and one
+      deafened.
+      Fake chat plays Gryt's nine scripts with the fakes as the cast, into
+      the channel on screen. `Command::Deliver` hands each line to the
+      session's own message handler, so nothing reaches the server. Checked
+      for 20 seconds with 5 fakes: a link preview, two lines landing
+      together, and no `chat:send` in the server's log. `dev chat on|off`
+      starts and stops it.
+      Not done: a custom emoji line shows as `:no:`, the gap the custom
+      emoji row describes.
+      Muted and deafened fakes only go silent, since the voice tiles draw nobody's mute badge but yours. Fake
+      screen share does nothing, because screen share is blocked. The query
+      string doesn't apply, since the port has no URL. The choices live in
+      memory.
+- [ ] the rest: `securitySettings`, `desktopSettings`, `advancedSettings`,
+      `addonsSettings`, `UpdatesSettings` from `aboutSettings`.
+      `gameDetectPrompt` was ported with its own row. The add-ons page's
+      logic is in Core as `addons.rs`: `capabilities.ts` with its labels,
+      risks and grants, and the manifest checks and release-tag reading
+      from Electron's `addonManager.ts`. 67 rows from Gryt's own files match.
+      Not done: the pages. The update check's logic is in Core now.
+      `semver.rs` is our own, and does only the five things Gryt's updater
+      asks of npm's `semver`: `valid`, `prerelease`, `compare`, `gt` and
+      `rcompare`. `update_feed.rs` is `updateFeedPin.ts`: which release a
+      Check for Updates points at, the tags newer than what's held,
+      GitHub's rate-limit reset and the message for a failed lookup.
+      `semver` 7.7.4 and Gryt's own file ran under node and gave 56
+      versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
+      sets and 5 messages. The Rust matches all of them. Not done: the page,
+      and the updater itself, since the port has no installer to update.
+      Running a plugin needs a JavaScript engine the port doesn't have.
+- [x] Settings helpers with no page of their own, in Core and not wired in
+      yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
+      `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
+      add up to. `last_view.rs` is `lastView.ts`, the page to open at
+      launch. `hosted_servers.rs` is `hostedServers.ts`. `scope.rs` has
+      `folderMoveAction` now, for dragging a channel into a folder. 135 rows
+      from Gryt's own files match, `normalizeHost` among them. Gryt keeps a
+      host dragged twice in the rail order twice, and so does the port.
+      Where each stands now: `voice_preset.rs` feeds the audio page's
+      preset. `hosted_servers.rs` is for an embedded server, which the port
+      doesn't run. `server_order.rs` is in, with dragging in the rail as
+      Gryt's `Reorder.Group` has it. Drop a server on another and it takes
+      that place, and the server on screen stays on screen. The order is
+      saved in `%APPDATA%/gryt-rs/server-order.json` and put back at launch,
+      with any server not in it after. Checked with the debug socket's
+      `railorder`, which calls the same drop: Bokhylla moved above server A,
+      the saved order said so, and a relaunch opened Bokhylla at the top.
+      A real mouse drag hasn't been tried, since the port isn't driven by
+      the mouse here.
+      `last_view.rs` is wired in now, as `useRememberView`, through the
+      desktop's `last_view.rs`. At launch the port reads
+      `%APPDATA%/gryt-rs/last-view.json` once and opens that server, its
+      Messages space and the conversation, or Discovery. A server since
+      removed falls through to the top of the rail. After that it writes
+      the view whenever it changes, checked twice a second. An open DM
+      with no messages is saved as none, as Gryt does. Checked: switching
+      to Bokhylla wrote it, opening Discovery wrote `discovery` and closing
+      it wrote Bokhylla again, and the relaunch opened on Bokhylla rather
+      than the top of the rail.
+- [ ] `richPresence`, `presenceHelper`, `watchedPrograms`, `howItWorks`.
+      Blocked. The pages front two things the port doesn't have. One is
+      Discord's local IPC connection, which Gryt takes over to hear what
+      games report. The other is a scan of the programs running. Testing
+      the first on this machine would also take the connection from the
+      Discord that's running on it. `howItWorks` is only used by these
+      pages.
+- [x] `myServersSettings`, as the page Gryt shows on a build with no server
+      bundled, which this port is. It has the "My servers" heading and the
+      line saying there's nothing to run here and joining somebody else's
+      works as normal.
+      Checked with `usersettings servers/my-servers`.
+- [ ] `createServer`, `embeddedServerLogs`. Blocked. Both are about the
+      server Gryt can run on this machine, and the port has none.
+- [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
+      straight to it on a build with no server bundled, which this port
+      is. The rail's + and discovery's Add a server open it. The field
+      takes an invite link or an address. It rotates its four examples
+      every 3 seconds while it's empty and looks the server up 450ms after
+      the last change. The preview shows the name, the server's own
+      description, the account chip and the member count, or Joined for a
+      server already in the rail. `node scripts/gq.mjs adddialog <address>
+      [refused] | join | off` drives it, and `parse_server_input` has
+      tests. When the field's empty, it offers community.gryt.chat, the
+      server Gryt runs, once that answers `/info`. Picking it fills the
+      field in, and Hide forever hides it. A lookup that's redirected on
+      http tries https, which is where `fetch` ends up. Checked: the offer
+      showed Gryt Chat with 42 members.
+      Join does one join first, with the key the session will use, like
+      `joinServerOnce`. A server that lets you in goes in the rail, and the
+      window switches to it. A refusal stays in the dialog. If the server
+      turns you away for having no code, the dialog shows the code field
+      and the server's message. If you're waiting for approval, it shows
+      Gryt's alert and puts the server in the rail without switching.
+      What's typed in Say who you are goes out with the join.
+      `describe_join_error` turns the server's errors into Gryt's lines,
+      with tests. Checked by starting on server A alone and joining
+      Bokhylla from the dialog. Also checked against a third server that's
+      invite-only and owned by another key. The dialog showed the code
+      field and "Invite required to join this server." A server waiting
+      for approval is greyed in the rail at 0.4 with no ring, and asks
+      again every minute. Once it gets in, a toast says "You were let in
+      to" and its name. Checked against a second throwaway server set to
+      admit by request. Approving the request in its database let the
+      next ask in.
+      Not done: the Create step is blocked with `createServer`. Added servers live in memory, and every session uses
+      `--secure` as given at start.
+
+## Client — the shell around it
+
+- [x] `titlebar`, in `titlebar.rs`. The OS titlebar is hidden the way
+      Electron's `titleBarStyle: "hidden"` hides it. In its place is a 36px
+      strip on `neutral-1` with a `neutral-a3` line under it and "gryt.chat"
+      centred in 12px semibold mono at `neutral-a9`. The strip is the drag
+      region. Minimise, maximise and close sit on the right as 46px buttons
+      with Segoe Fluent glyphs. They stand in for the ones `titleBarOverlay`
+      draws. Close goes red on hover. The window opens at Gryt's 1600x900
+      again, with a 300x300 floor. The app and every overlay sit under the
+      strip. That keeps dialogs and the splash off the drag region, like
+      `--titlebar-inset` does in Gryt. The two context menus and the tour
+      place things by window position, so they take the 36px back off.
+      With a dialog open, the strip stays clear.
+      It isn't checked side by side yet. The button width, the hover colour
+      and the glyphs are guesses at what Electron draws. The 0.5px letter
+      spacing isn't there, since GPUI has none.
+- [ ] `trayVoiceState`, `MobileServerView`. The port has no tray icon for
+      the first to update, and GPUI has none to offer, so it needs a tray of
+      its own first.
+- [x] `FullscreenChrome` and the voice view's fullscreen. The corner button
+      shows when the grid is at least 424px wide. It puts the window into
+      fullscreen with the voice panel alone in it, as `requestFullscreen` on
+      the panel does. `FullscreenLabel` takes the header's place, with a
+      green dot, the channel, the server and how many people, and "Esc to
+      exit". "Leave fullscreen" sits beside the controls. The label and the
+      bar fade after three seconds with no pointer or key, as `useIdle` has
+      it. Esc, that button, or the call going away ends it. The glow behind
+      a tile now uses one disc per 8px of radius, from 24 up to 96, because
+      a fullscreen tile showed rings with 24. Not done: hiding the cursor
+      while idle, since GPUI has no hidden cursor style. Checked with the
+      debug socket's new `fullscreen`: on, idle after three seconds, then
+      off. The label's text was black at first and is the theme's now. Esc
+      and the two buttons haven't been pressed, since nothing here drives
+      the port's mouse or keyboard.
+- [x] `ConfirmDialog`, in `confirm_dialog.rs`, on `@gryt/ui`'s
+      AlertDialog. It's a 512px popup with 20px padding and a 16px gap, over
+      black at 60%. The TSX's `mt-2` and `mt-4` add to that gap, so the
+      description sits 8px further down and the extra fields and buttons
+      16px further. Cancel, an optional second answer and the
+      confirm button wrap to the right, and the confirm button can be
+      danger or primary. The typed phrase is there too. `phraseMatches`
+      moved to Core's `confirm_phrase.rs` with 2 tests. A click outside does
+      nothing, as in Gryt. The reports confirmations used their own copy and
+      now use this one. Checked with `reports confirm ban m-spam`.
+      Not done: the backdrop blur, since GPUI has none.
+- [ ] `ErrorBoundary`, `NoticeDialog`, `ServerConfirmDialogs`. Blocked.
+      `ErrorBoundary` catches a render error and offers Reload. In GPUI a
+      panic ends the process, and nothing can catch it. Both of
+      `NoticeDialog`'s callers are the notification and voice settings
+      pages, which aren't ported yet, so it waits for them.
+      `ServerConfirmDialogs` confirms a kick, ban, voice disconnect, channel
+      delete or folder move, and the port sends none of those. The menu
+      that opens most of them is `UserContextMenu`, which has its own row.
+- [x] `connectionToasts`, `friendRequestToast`. The connect loop now
+      gives up the way `useSockets` does. The wait doubles up to 10s, and
+      after 15 misses in a row it stops. Then a red toast says "Gave up
+      reconnecting to Bokhylla. Open it to try again." for 8 seconds. Only
+      Try now or Retry starts it again. Once it connects, the count starts
+      over. The friend request toast already existed. It now stays
+      10 seconds, says "Somebody" when there's no nickname, and shows once
+      per person per server, the way `firstNoticeOf` does. The copy is in
+      Core's `connection.rs`, with 1 test. Checked by stopping server B and
+      waiting the tries out.
+      Blocked in part. Gryt also tries again when the app comes back into
+      view or the network returns, and the port has neither hook. The seen
+      list for friend requests lives in memory. Gryt saves it with the
+      friend book. A toast belongs to its server here, so a background
+      server's toast shows when you open that server.
+- [x] `debugOverlay` and `microphoneDebugOverlay`, in `debug_overlay.rs`,
+      and the Advanced page that turns it on. The page has Show advanced
+      settings, and under Diagnostics, Show microphone debug overlay. The
+      overlay is Gryt's 320px panel, 20px in from the right, with the green
+      title, the sections and the level bar. It reads the voice engine:
+      your own level, the noise gate and volume, mute and deafen, the
+      call's state, the server ping and the engine's round trip. Gryt's
+      WebRTC numbers have no counterpart, so they're left out. Gryt's panel
+      is `neutral-a3` behind a 12px blur, and GPUI has no backdrop blur, so
+      this one is that tint laid over the background, opaque. It doesn't
+      drag. `networkDebugOverlay` isn't mounted anywhere in Gryt and its
+      numbers are made up, so there's nothing to port. `callStatsRecorder`
+      is `call_stats.rs`. Checked in a screenshot with the debug socket's
+      new `overlay`.
+- [ ] `videoDebugOverlay`, which waits on video. The Advanced page's
+      latency panel, Experimental voice connection, its bitrate slider and
+      Show peer latency aren't here either.
+- [x] `ServerStatusRing`, with the geometry in Core's `server_ring.rs`
+      and the drawing in `server_ring` in `main.rs`. It's a 22% dash that
+      sweeps round the icon's rounded square every 1.6s, 3px outside it.
+      It's grey (`neutral-10`) while connecting and amber (`warning-9`)
+      while reconnecting. The connect loop now keeps a link state per server:
+      connecting, up, reconnecting, or down once it gives up. The rail
+      reads it the way `iconOpacity` does. A server that's reconnecting
+      shows at full strength, and one that gave up is greyed at 0.45. 3
+      tests. Checked by stopping server B. The rail icon's picture also had
+      square corners sticking out past its border, and it's rounded now.
+      Not ported: `starting` and `settling`. The port has no embedded
+      server, and it sets a server's status the moment it's added, so
+      neither state can happen. The dash has square ends where the SVG's
+      are round. GPUI's stroke has no cap option.
+- [x] `LabelledDivider`. Already drawn where Gryt uses it: the date
+      separator in the chat and the separator in the channel list.
+- [x] `UserContextMenu`, in `user_menu.rs`, with the item list in Core's
+      `user_menu.rs`. A right-click on a member row opens it at the
+      pointer, in the same popup as the channel menu. For someone else it's
+      their name, their role underneath, then Message, the friend step,
+      Mention, Copy ID, Block or Unblock, and Report. Block and Report are
+      red, and Unblock isn't. Message needs `send_direct_messages` and
+      Report needs `report_messages`. For you it's your name, a rule, Edit
+      Profile and Copy ID. Copy ID shows a "Copied user ID" toast. Unblock
+      is a new `user:unblock` emit. 3 tests. `node scripts/gq.mjs usermenu
+      <id>` opens it from the debug socket, and both versions were checked
+      that way.
+      The volume came later, once the slider was ported. Under a rule
+      there's "Volume" and the percent, with the slider from 0 to 200 under
+      that. Once it's moved off 100 there's another rule and Reset volume.
+      The volume is kept per person and sent to the voice engine as that
+      person's gain. `node scripts/gq.mjs volume <id> <n>` sets one, and
+      the menu was checked at 150%.
+      Blocked in part. The engine knows people by their slot in the member
+      list rather than by id, so a volume follows the slot if the list
+      reorders. Pop out video and
+      Disconnect from voice aren't there, since the port has no popout and
+      sends no disconnect. The moderator section isn't there either: server
+      mute and deafen, the Roles submenu, Kick and Ban. Only the member
+      list opens it so far. Gryt also opens it from voice tiles and from a name in the
+      chat. The popup doesn't flip at the window's edge the way Base UI's
+      positioner does.
+- [ ] `ServerChip`. Blocked with the DM section. Its only caller is the
+      DM conversation header, and the port has no DM conversation view.
+
+## Core — the logic the client and the phone share
+
+`@gryt/core` is the package both apps read. Everything here is a port into
+`gryt-core` so the Rust client and a future Rust mobile core agree.
+
+- [x] identity — P-256, the certificate and the assertion
+- [x] the Socket.IO subset and the Gryt protocol
+- [x] the SFU's own signalling
+- [x] signed file URLs — `utils/fileUrl.ts`
+- [x] `voiceLayout.ts`
+- [x] `groupMembersByRole` and the role colour band. The grouping was
+      ported with `MemberSidebar`. The band is `readableRoleColor`, as
+      Core's `role_color.rs`. Gryt writes it as CSS: the colour in OKLCH,
+      its lightness clamped to 0.68 to 0.95 on the dark theme (0 to 0.48 on
+      light) and its chroma capped at 0.16. Here it's the same maths, from
+      sRGB to OKLab and back, with each channel clipped. Names in the member
+      list and in the chat go through it. To check it, 15 colours went
+      through the same CSS on app.gryt.chat, on both themes. Chrome's
+      results are in `tests/role_color_fixtures.tsv`. Lightness and chroma match to
+      0.0001, hue to 0.05 degrees, and the painted pixel to one step per
+      channel. The port only has the dark theme, so the light band isn't
+      used yet.
+- [x] `useUnreadTracker` and GRYT-2047, with `useMentionTracker`, as
+      Core's `unread.rs`. Every join asks `read:list` and `mentions:list`.
+      A conversation the server holds a read marker for takes its count,
+      and one without keeps what this window counted. Mention counts are
+      replaced by each answer, and `mention:new` adds one. A mention in the
+      conversation on screen counts as read as it lands, and
+      `mentions:seen` goes out. Opening a channel does the same. The badge is
+      `UnreadIndicator`'s: the larger of unread and mentions, in the accent
+      when any of it named you. The rail, the channel rows and the scroller
+      pill all use it. Mark as read clears both. 4 tests.
+      `node scripts/gq.mjs mentions <channel> <n>` sets a count, and the
+      snapshot carries both maps. Checked on the dev server, where both
+      lists come back empty, then with 3 and 1 mentions set by hand.
+      Not checked with a live mention, since the test people's keys weren't
+      kept and a new one would be another member. Muted channels still
+      count in the rail. Gryt leaves them out, and the port has no
+      notification prefs to know which are muted. Thread mentions aren't
+      kept apart, so opening a channel clears those too. "Suppress
+      @everyone" isn't there either.
+- [x] mentions: parsing, rendering and counting. Parsing and the pills were
+      ported with `mentionTokens.ts` and the composer, and counting is the
+      row above.
+- [x] the permission catalogue and `mayHere`, as Core's `permissions.rs`
+      from `lib/permissions.ts` and `usePermissions`. `can` says yes unless
+      the server listed what you hold and knows the permission. A server
+      that sent no catalogue is checked against the frozen pre-catalogue
+      list.
+      `can_in` takes a channel's `myPermissions` for the fourteen channel
+      permissions, and an older server's `canSend` and `canJoin` narrow the
+      server-wide answer. `held_role_ids` falls back to the one role. The
+      channel fields and `role_ids` are parsed now. The composer's
+      placeholder, the forum's post gate and deleting someone else's
+      message ask `may_here`, so an allow on one channel works for a role
+      that can't post elsewhere (GRYT-1418). 4 tests. Checked on the dev
+      server: `general` carries 14 answers, and the snapshot's `mayHere`
+      reads them. The client's other permission checks stay server-wide,
+      since none of them is one of the fourteen.
+- [x] the voice tile's colour, `tileColor.ts` and the colour half of
+      `speakingIndicator.ts`, as `tile_tint.rs`. A tile takes the designed
+      owl's colour first, then the avatar's, then the owl the id would get,
+      then a hue hashed from the id. The avatar's colour is banded, and its
+      lightness is capped so white text keeps 4.5:1. It matches Gryt's own
+      functions for 305 members in `tests/tile_tint_fixtures.jsonl`, hues
+      and the gradient's CSS included. `TILE_HUES` is in it too, which the
+      voice view's comments said was missing.
+- [x] The desktop's voice tiles take `tile_tint` now. The tile's gradient,
+      the speaking ring and the halo are all in the person's own hue. GPUI
+      has no radial gradient, so the tile is 24 stacked discs, with alphas
+      picked so the blend is straight along the radius. For Sivert that's
+      hsl(170 60% 33%) in the middle to hsl(170 67% 16%) at 75%. In a
+      screenshot the corners read 14,68,59 where the CSS gives 13,68,59.
+      Points along the radius are within 5 levels of a straight blend. The
+      port's members don't carry an avatarColor, so a tile takes the owl's
+      colour, then the hashed hue. It hasn't been put next to Gryt's own
+      window, since the dev Electron isn't running.
+- [x] `MutedBadge`, in the tile's top-right corner for anybody muted or
+      deafened, a step darker than the tile. Other people's state comes off
+      `isMuted` and `isDeafened` in `server:clients`, and yours is local. It
+      replaces the microphone that sat next to your own name, which Gryt
+      only draws on a compact tile. Measured on a 555px tile: 28px across,
+      12px in from the top and right, 22,80,71 against 22,80,70 from
+      hsl(170 57% 20%). The debug snapshot's `voiceClients` showed the
+      server echoing the mute back.
+- [x] `server-pins.ts` and the messages in `serverAuth.ts`, as
+      `server_pins.rs`. A server's identity key is pinned the first time it
+      proves itself, and it's filed under the key, so it follows the server
+      to a new address. A later proof is checked against the pin. A
+      different key at a known address is refused and blocked, unless the
+      server hands over vouches signed by the key it had, up to 16 hops. An
+      address that proved itself before and stops is refused too. Gryt's
+      own file ran under node through 131 steps: first joins, a server
+      moving address, rotations one and three keys behind, broken vouch
+      chains, and about 45 malformed or forged proofs. Every decision,
+      refusal message and stored pin matches. In six of them Gryt's code
+      throws instead of deciding, on a null header or a curve that isn't
+      P-256 for example, and its connection then hangs. `server_pins.rs`
+      returns `Thrown` there, so the session can refuse instead.
+- [x] `chatEditorMentions.ts` and `findMentionLinks`, as `edit_mentions.rs`:
+      a message being edited, split into plain runs and mention pills, and
+      the text the pills send back. It matches Gryt's own code for 300
+      random messages in `tests/edit_mentions_fixtures.jsonl`, with every
+      mention kind, broken links, code spans and fences. It skips links
+      inside code and won't take a `]` into a label, as Gryt's does.
+      `mentions.rs`' own link finder does neither.
+- [x] The composer draws mentions as pills now, as Gryt's `MentionNode`
+      does. Before, a picked mention showed as raw `[@Name](mention:id)`
+      text, both while writing and while editing. Picking a member writes
+      `@Name`, with the name tag when two members share it, and picking a
+      channel writes `#name`. What's sent is the link, through
+      `reserialize_edit_segments`. The caret steps over a pill. Backspace at
+      its end and Delete at its start take it whole, and an edit that still
+      lands inside one turns it back into text. Editing a message loads its
+      mentions as pills through `parse_edit_segments`. They're drawn in
+      accent-11 on accent-a3 at 600, without Gryt's rounded corners and 2px
+      padding, which a GPUI text run can't have. Checked with the debug
+      socket's new `composer`. Echo picked into `hi @Ech` sent
+      `hi [@Echo](mention:…)`, and `#Ran` sent `[#channel](channel:random)`.
+      Backspace at the pill's end took `@Echo` whole. A stored message with
+      two mentions loaded as two pills, and its wire text matched the
+      message byte for byte. The composer wasn't painting run backgrounds
+      at all, so the pills had no tint until it called `paint_background`.
+      On screen the tint is 43,44,67, which is accent-a3 over the field's
+      26,29,36.
+- [x] `heldVoicePresence.ts`, as `held_presence.rs`. A member whose socket
+      changed, after a server restart or a reconnect, keeps the voice state
+      they had until the new socket says where they are or their media
+      stops. A second socket for the same person loses to the one in voice.
+      It also finds your own entry by your serverUserId once your socket's
+      gone from the roster. It matches Gryt's own code for 300 rosters in
+      `tests/held_presence_fixtures.jsonl`, key order included, both alone
+      and with `preserve_order` on.
+- [x] The voice view draws from the roster now, as `VoiceView`'s
+      `visibleClients` does. A channel shows whoever `server:clients` puts
+      in it, one tile a person, plus your own while you're joining. Each
+      roster goes through `hold_voice_presence` first, as
+      `useHeldVoicePresence` does. The port can't see anyone else's stream,
+      so only your own presence is held. Before, it drew everyone whose
+      member presence said `in_voice`, which put every voice user on the
+      server in every voice channel. It also missed Echo, whose member
+      presence stays `online` while it's in voice. Checked on server A with
+      Echo. Its tile showed about 9 seconds after `gryt-connect` started,
+      which is how long it takes to join, and it stayed with me in the call
+      and after I left. A unit test covers two channels. `call_members` is
+      still unused, since only a DM call reads it and the port has none.
+      The roster's order is serde_json's map order. That's the server's
+      order while `preserve_order` is on, and GPUI turns it on in the app. A
+      Core-only build sorts the ids.
+- [x] `linkPreviewRetry.ts`, as `preview_retry.rs`: what to do after a link
+      preview fails. A 4xx is refused for good. A 429 backs off from 5s,
+      doubling, under a 60s cap, for up to eight tries, and takes
+      `Retry-After` when it asks for longer. A 5xx or a dropped request gets
+      two more tries, after 2s and 8s. Each wait gets up to a quarter on top
+      so a screenful of cards spreads out. It matches Gryt's own code for 400
+      failures in `tests/preview_retry_fixtures.jsonl`, with the clock and
+      the jitter pinned. There's one gap. V8 reads junk like `abc 12` in
+      `Retry-After` as a date in 2001 and waits 0, and the port takes it as
+      no hint.
+- [x] The desktop's `previews.rs` uses `preview_retry` now. A 4xx is
+      remembered as a refusal. A 429 backs off for up to eight tries, and
+      a 5xx or a request with no answer in 25 seconds gets two more, after
+      2 and 8 seconds with jitter. Running out of tries stops the skeleton
+      too. Before this, a 5xx or a network error was never asked again:
+      the URL stayed in the asked set, so the card stayed a skeleton for
+      good. Checked through a stub that answered 503 twice: the port asked
+      again after 2.2 and 8.2 seconds, and the third ask went through.
+- [x] `streamQuality.ts`, as `stream_quality.rs`, with the three tables it
+      reads from `@gryt/voice`: the quality sizes, the 30fps bitrates and the
+      camera rates. That covers the screen and camera presets and their names
+      ("Smooth · 60", "full, 30 fps"), Native's frame rate snapped to what the
+      camera reaches, and what each shared window's sender is told. It matches
+      Gryt's own code for 300 cases in `tests/stream_quality_fixtures.jsonl`,
+      an unknown quality's NaN bitrate included. Nothing draws it yet, since
+      screen share and the camera are still blocked.
+- [x] `lib/reports/callTimeline.ts`, as `call_timeline.rs`: a line a second
+      about the call, which a bug report adds to its logs. Each line has the
+      socket ping, the round trip, jitter, the jitter buffer, packets lost
+      since the last line, the bitrate, the estimated round trip and whether
+      the window was visible and focused. It keeps the first line and the
+      newest 299. It matches Gryt's own module for 60 runs of starts, samples
+      and ends in `tests/call_timeline_fixtures.jsonl`, three of them past
+      the cap. The clock is passed in. Gryt reads `Date.now` itself.
+- [x] The port's bug report carries the call timeline now, through
+      `call_stats.rs`, which is `CallStatsRecorder`. Joining a call starts
+      it and leaving ends it. Every second between gets a line with the
+      voice server's socket ping and the engine's round trip, averaged over
+      the members. The port now pings the voice server every second during
+      a call to get that.
+      The engine reports no jitter, buffer, loss or bitrate, so those read
+      `?`. GPUI can't tell a hidden window from one behind others, so
+      `visible` is always set, and only `focused` is real. Ticking "include
+      logs" captures the lines. The port keeps no console tail, so they're
+      all it holds. Checked in a call on the dev server: six lines a second
+      apart, then "call ended after 6s", all in the report's logs.
+- [x] `messageSearch.ts`' snippet marks and filter token, as
+      `message_search.rs`. `snippetParts` splits a search hit on the
+      server's `\u{2}`…`\u{3}` marks. A start with no end after it now reads
+      as plain text with the marks dropped, as Gryt does. `SearchHit::runs`
+      used to highlight everything after it. `activeFilterToken` finds the
+      `from:`, `in:`, `has:`, `before:` or `after:` being typed at the end of
+      the box. Both match Gryt's own code for 400 cases in
+      `tests/message_search_fixtures.jsonl`. The date helpers read local
+      time, so they aren't here yet. The port's search box has no filter
+      chips to use the token.
+- [x] `lib/callMembers.ts`, as `call_members.rs`. The server leaves a DM
+      call's id off the clients in it. `voice:call:members` only goes to the
+      call's room, so hearing it proves who's in the call. This writes each
+      call's id back onto the members the server still has in a channel, and
+      forgets a call once its list comes back empty. It matches Gryt's own
+      code for 300 runs in `tests/call_members_fixtures.jsonl`.
+- [x] `lightboxGallery.ts` and `memberInvite.ts`, as `gallery.rs`.
+      `gallery_of` is a message's pictures and videos in the order they were
+      sent, for the lightbox. It leaves out anything still processing,
+      refused, or sealed and not decrypted yet. Gryt keeps SVGs and videos in
+      it. The desktop's own gallery in `chat.rs` doesn't. `invite_state` is
+      how a member's invite reads on the Members tab: its note or code, dead
+      when revoked or deleted, and "3 of 10 used" while it still exists.
+      `Attachment` reads `open_sealed` and `local_url` now. Both match Gryt's
+      own code for 200 cases each in `tests/gallery_fixtures.json`.
+- [x] The desktop's lightbox pages through `gallery_of` now. A sealed file
+      that isn't open yet stays out, and so does everything when there's no
+      server to load from. Videos stay out too until the port can play one.
+      A click opens at that file's place in the gallery, and a single
+      picture pages through the message's others, where it used to open on
+      its own. Checked with a message holding a picture and a text file: the
+      lightbox had just the picture. A test covers three pictures with a
+      video, a text file and a processing one between them.
+- [x] The Members tab in server settings shows how each member got in,
+      from `server:members:invites`. It's asked for when the tab opens or
+      refreshes, and only when the server says you hold `manage_invites`.
+      A member who came in on one gets "Joined with" and the note or code,
+      struck through once the invite is dead, then "revoked" or "deleted".
+      A live one has Revoke beside it. A revoke from anywhere marks the
+      row dead straight away. Checked as the owner on server A: the server
+      answered with nobody, which is right, since nobody on any dev server
+      joined with an invite. So the line itself hasn't been seen yet. A
+      session test covers a live invite and a deleted one. The code and
+      use count Gryt puts in a tooltip aren't shown, since the port has no
+      tooltip.
+- [x] `soundPresets.ts`, `soundPresetValue.ts` and `audioVolume.ts`, as
+      `sound.rs`. It has the seven message sounds and six ringtones. A
+      preset is stored as `preset:<id>` in the same setting as an uploaded
+      file. A setting plays the file, the preset, or the list's first for
+      anything else. The volume curves are there too: the cubic
+      `sliderToGain`, its inverse, and the linear output gain the port's own
+      slider already uses. All of it matches Gryt's own code in
+      `tests/sound_fixtures.json`, NaN included. The port can't play a sound
+      yet, so nothing picks one.
+- [x] `utils/recentReactions.ts`, as `recent_reactions.rs`. It reads and
+      writes the stored string and leaves where it's kept to the caller.
+      Recent sorts by last use and frequent by count, and the later use wins
+      a tie. Both are padded with the six defaults. A record bumps every copy
+      of that reaction, since the older string list can hold one twice. It
+      keeps the 30 most used. All of it matches Gryt's own code in
+      `tests/reactions_fixtures.json`, broken storage and the older list
+      included. The desktop uses it now, through `reactions.rs`. Every
+      reaction you add is recorded per server in
+      `%APPDATA%/gryt-rs/recent-reactions.json`, under Gryt's own keys. The
+      hover bar and the right-click menu show your four most used, and the
+      picker's Recently used row shows up to 16 by last use, custom emoji
+      included. Checked by reacting 🔥, 🦉, 🔥 on server A: the menu then
+      read 🔥 🦉 👍 ❤️.
+- [x] `utils/desktopAway.ts`, as `desktop_away.rs`. You're away after a
+      minute out of focus or five minutes with no input, and coming back to
+      the window counts as input. Gryt sends whether you're away to each
+      server as `push:presence { background }`, so a message you're reading
+      here doesn't buzz your phone too. The caller feeds in focus changes,
+      input and a 15-second tick. It matches Gryt's own `watchAway` in
+      `tests/away_fixtures.json`. The desktop feeds it now, in `away.rs`:
+      window activation, mouse moves, clicks, the wheel and keys at the
+      root, and the 15-second tick. A flip goes to every server as
+      `push:presence { background }`, with no token, the way Gryt sends it.
+      Each new connection sends the current value on join, and the contact
+      prefs again too. Before this, a reconnect dropped the contact prefs
+      until you changed them, since every connection is a new session.
+      Checked through a proxy that unmasks the frames: `false` on join,
+      `true` 60 seconds after starting unfocused, and `true` again after a
+      cut and rejoin. Coming back by focus or input isn't checked yet,
+      since that needs the mouse.
+- [x] `lib/identityClaimOutcome.ts`, as `claim_outcome.rs`. It's what the
+      server did with a yes to moving this device's guest onto your
+      account: the toast for each `identityClaim` answer, and whether the
+      guest is gone. Only a join within 20 seconds of the click gets the
+      toast, since every rejoin reports the stored yes again. Gryt keeps
+      that in a module-level map, and here it's a `ClaimWaits` the caller
+      owns. The port has no claim flow yet, so nothing calls it.
+- [x] `utils/memberKeyWording.ts`, as `key_wording.rs`: "Same key since
+      yesterday", "for 12 days", or the date once it's past a month, and
+      the three sentences for a key change. The date is the local one, so
+      the caller passes its UTC offset. Both match Gryt's own code in
+      `tests/claim_outcome_fixtures.json`, including dates either side of
+      Oslo's summer time. Nothing calls it yet.
+- [x] `utils/reconnectGrace.ts`, as `reconnect_grace.rs`. A drop that's
+      back within 3 seconds never shows: no amber ring, no banner, no
+      toast. A close on purpose is reported straight away, and a socket
+      put down during the grace shows nothing. Gryt's `setTimeout` is a
+      deadline here, which the caller ticks. It matches Gryt's own
+      `watchReconnects` on 300 runs in `tests/reconnect_grace_fixtures.json`.
+      The connect loop uses it now. When a live session drops, the amber
+      ring, the "Can't reach it" card and forgetting its DM and friend
+      rows all wait 3 seconds. A retry that fails inside that time waits too.
+      A first connect that fails, or giving up, still shows straight away.
+      Before this, every blip flashed the unreachable card for at least
+      the 1 second backoff. Checked through a proxy that cuts the socket
+      (`state` now reports `link`): a 1 second cut stayed Up the whole
+      time, and an 8 second one showed at 3.15 seconds and was back at 15.
+- [x] `bannerCrop.ts`, as `banner_crop.rs`. It's the profile banner's crop:
+      zoom over cover between 1 and 4, no edge of the picture pulled inside
+      the frame, zooming about the cursor, and the source rectangle a 960 by
+      492 render draws from. `is_still_picture` says which uploads get
+      cropped: PNG, JPEG and a WebP whose VP8X flags don't say animated. It
+      matches Gryt's own code in `tests/banner_crop_fixtures.json`, a
+      zero-sized picture or frame and its NaNs included. The port has no
+      banner editor yet, so nothing calls it. Rendering and encoding the WebP
+      wait until it does.
+- [x] `utils/zipReader.ts`, as `zip.rs`, with our own raw deflate in place
+      of the browser's `DecompressionStream`. The inflate is about 200 lines
+      and needs no new crate. It follows zlib, since that's what Chrome
+      runs. So it refuses an incomplete code, a distance too far back, or
+      whole bytes after the last block. The reader takes a byte
+      slice or a `File`, so a big data package is read in pieces the way
+      Gryt slices its `Blob`. Stored entries sniff a UTF-16 BOM, because
+      Chrome's `Blob.text()` does. Deflated ones go through
+      `Response.text()` in Gryt, which doesn't. It matches Chrome on 120
+      deflate streams and Gryt's `openZip` on 90 zips, damaged ones
+      included, in `tests/zip_fixtures.json`. Nothing in the desktop opens
+      a zip yet.
+- [x] `@gryt/core`'s `import/discordPackage.ts`, as `discord_package.rs`.
+      It finds the DMs in a Discord data package and reads one, with
+      mentions, emoji and channel links made readable. It reads the JSON
+      the way Discord writes it, raw newlines and trailing commas
+      included, and reads CSV messages too. A wrapping folder, old and new
+      folder names and Windows slashes all work. Field lookups follow JS
+      key order, so it keeps its own JSON value that holds that order.
+      V8 also reads `+0100` with no colon and a bare `2023-04-12Z`, so
+      those work too. A bare number, which V8 reads as a month of 2001,
+      isn't read as a time here. It matches Gryt's own code on 120 made-up packages
+      in `tests/discord_package_fixtures.json`. Nothing in the desktop
+      calls it yet.
+- [x] `extractImagesFromZip` from `emojiFileUtils.ts`, as `images_from_zip`
+      in `emoji_files.rs`, on `zip.rs` in place of fflate's `unzipSync`.
+      `zip.rs` gained `read_bytes` for it. Every entry is unpacked first,
+      the way fflate does, so one broken entry refuses the whole zip.
+      `__MACOSX/` copies and folders are passed over, and the rest are kept
+      or counted as not a picture, empty or too large. It matches Gryt's own function on
+      80 zips in `tests/emoji_zip_fixtures.json`, cut and damaged ones
+      included. The emoji tab doesn't call it yet.
+- [ ] MLS — the whole of `packages/crypto`
+
+## Services
+
+Nothing here is in the POC's scope, and the plan says no existing repo is
+replaced. Listed so the shape of a full Rust Gryt is written down.
+
+- [ ] `packages/server` — 116 TypeScript files. Socket handlers, the REST
+      routes, SQLite, object storage, the auth middleware. Review-required.
+- [ ] `packages/sfu` — 21 Go files. Already a compiled service; a Rust port
+      buys less here than anywhere else.
+- [ ] `packages/auth` — Keycloak and its realm. Not code to port.
+- [ ] `packages/crypto` — published to npm, and the one place where getting
+      the bytes wrong makes messages already sent unreadable.
+- [ ] `packages/image-worker` — 4 files, and it hands stranger-uploaded files
+      to an image decoder. See `findings/avif-avatars.md`.
+- [ ] `packages/reports` — 27 files, a public POST endpoint.
+- [ ] `packages/push` — the APNs and FCM keys.
+- [ ] `packages/bot` — 8 files, the bot SDK.
+- [ ] `packages/cli` — 33 Go files.
+- [ ] `packages/voice` — 47 TypeScript files over a C engine. The engine is
+      already native and this client drives it over its pipe.
+- [ ] `packages/mobile` — 122 files. The plan splits it: the UI becomes Swift
+      and Kotlin, the logic joins `core-rs`.
+
+## Known gaps that are not UI
+
+- [x] Voice packets cross the SFU both ways. A route only answers once
+      someone else is in the call, because the SFU forwards a member's
+      packets and probes to the others and never back to them. So the old
+      check, alone in the room, could never route. With Echo as a second
+      member, through a second `gryt-voice` and a UDP relay, about 4,000
+      packets went each way in 10 seconds and both engines took route 0.
+      The port's window then read "voice engine live" and Connected. The
+      engine's `started 0|1` answer is logged now. One earlier run had an
+      engine with no UDP socket at all, which that line would have
+      explained. It didn't happen again.
+- [x] The port asks servers to prove who they are now, as `guardSocket`
+      does. Each connection sends `server:identify` first and holds the
+      join until `server_pins.rs` has checked the answer. Five seconds of
+      silence counts as no proof. Pins are kept in
+      `%APPDATA%/gryt-rs/server-pins.json`, one file for every server.
+      Removing a server forgets its pin, as `removeServers` does. A refusal
+      shows Gryt's wording on the failure card and in a 12-second toast,
+      and the server waits for Retry, which asks again. Adding a server
+      checks too, as `joinServerOnce` does. Where Gryt's check throws and
+      the connection hangs, the port refuses instead. Checked on the dev
+      servers: both were pinned on first join and trusted on a relaunch.
+      With their two pins swapped, both were refused as a different server
+      and blocked. Retry was refused again with the "Blocked:" wording, and
+      with the pins put back both joined.
+- [x] The Server identities page reads the pins. Blocked servers come
+      first, newest first. Each shows the reason, the fingerprint it
+      expected and the one it got, Gryt's advice and Unblock. Known servers
+      follow, most recently seen first, with the date they were first
+      trusted, the fingerprint and Forget. A click on a fingerprint copies
+      it. Both buttons ask first, with Gryt's wording. Unblocking also
+      retires the key it expected, unless another address still expects
+      it. The port has no tooltips, so "Click to copy" and "Forget this
+      server" aren't shown. Checked on the dev servers with the debug
+      socket's `identities`: a blocked 5099 was unblocked, kept the key
+      5098 still uses, and joined on Retry. Forgetting 5099 dropped its
+      pin, and the next launch pinned it again.
+- [x] Five switches are stored between runs now, under Gryt's keys in
+      `user-store.json`: blur profanity, load embeds automatically, show
+      advanced settings, the microphone overlay and hiding the official
+      server. The first two lived on each server's own state, so turning
+      one off on server A left it on for server B. They're app-wide now, as
+      Gryt has them. Per-person volumes are still per server and not
+      stored. Checked across a relaunch with all five flipped, using the
+      debug socket's `switch <key> on|off`.
+- [x] The message style, its side and the two Display sizes are stored
+      between runs now. Gryt keeps them in `localStorage`, which belongs to
+      the device. So the port has a second file for them,
+      `local-storage.json`, next to `user-store.json`. They're written
+      through `ThemeSettings`' setters, so the keys and clamps are Gryt's.
+      Checked across a relaunch with bubbles on the right, a 20px chat font
+      and 40px emoji.
+- [ ] Nobody has heard sound through the port yet. Levels stayed at
+      -120 dBFS here, because Windows' default recording device is Steam
+      Streaming Microphone, which is silent. Every headset was unplugged.
+      It needs a call with a real microphone and someone on the other end.
+- [x] Avatars draw on real servers now. Every Gryt server re-encodes
+      avatars to AVIF, which GPUI can't read, so the port turns on
+      `image`'s `avif-native`. That's Mozilla's `mp4parse` for the
+      container and VideoLAN's dav1d for the picture, the decoder Chrome
+      and Firefox ship. The pixels go to GPUI as PAM, a header in front of
+      the raw RGBA, so nothing is compressed a second time. On Windows
+      dav1d comes from vcpkg, and `scripts/restart.sh` points the build at
+      it. A test decodes a thumbnail a dev server wrote and lands within 2
+      levels of what sharp reads from it. On server A, Sivert #1's avatar
+      decoded live. `findings/avif-avatars.md` has the history.
+- [x] Access tokens are refreshed now. The port read `token:refreshed` but
+      never sent `token:refresh`, so an expired token was never replaced.
+      Each connection has a timer on Gryt's `tokenRefreshSchedule.ts`, in
+      Core as `token_refresh.rs`. It fires six minutes before the token's
+      `exp`, give or take a per-host offset, then every four minutes until
+      an answer plans it again. It sends the refresh token, or the access
+      token when there's none. 69 rows from Gryt's own files match, with the
+      real `jwt-decode` under `getTokenExpiryTime`. With no token at all
+      Gryt sends `server:join` there, and the port leaves that to its own
+      join. Run on the dev servers, whose tokens last 15 minutes. Server B
+      refreshed 7.5 minutes after launch and server A a little later, the
+      per-host offset apart, and each did again on the new token. After the
+      first tokens' expiry a message went out and came back, and neither
+      server dropped. The port logs each refresh as `token    refreshed on
+      <host>` now. `token:error` is handled too, as
+      `useSocketEvents` does. The access token goes, and a refresh follows
+      when there's a refresh token. For `refresh_token_invalid`,
+      `refresh_token_expired`, `membership_required` and `banned` the
+      refresh token goes as well, with a toast, since sending it back would
+      loop. `token:revoked` is handled with Gryt's `sessionRecovery.ts`, in
+      Core as `session_recovery.rs`. 353 steps over 60 runs match Gryt's own
+      `planRecovery`. After a revocation the port retries after 1, 2, 4, 8
+      and 16 seconds. It uses the refresh token, or a fresh join when there's
+      none or the reason is `identity_merged`. A sixth revocation within two
+      minutes of the fifth retry gives up. `signed_out_elsewhere` and
+      `user_token_version_mismatch` stop at once, with "Your session was
+      ended". `signedOut.ts` is in Core as `signed_out.rs`. 1213 rows from
+      Gryt's own file match, with its `in` quirks and key order. A deliberate
+      end of the session marks the server. A challenge from a marked server
+      goes unanswered, with "You signed this device out." The card has
+      Gryt's "Use this server here again" button. Gryt's other button, "Sign
+      in", needs a Gryt account, which the port doesn't have. The mark lives
+      in memory until the port stores anything, so it lasts through a
+      reconnect but not a restart. The desktop's copy of the access token
+      and file key follows `token:refreshed` now. It only took them at join,
+      so after a refresh it kept the old ones. `token:invalid` drops both
+      tokens and shows Gryt's toast. Gryt then reloads the page after two
+      seconds. The port sends a fresh join to that server instead, which is
+      what the reload does for it.
+- [x] The port signed any challenge, whatever host it named. Gryt's
+      `challengeHostMatches` is in Core as `challenge_host.rs` now. 1332
+      rows from Gryt's own file match. A challenge for another host goes
+      unanswered, as in `useSocketEvents`. Adding a server shows
+      `joinServerOnce`'s "This server identified itself as" error.
+      `gryt-connect` still gets through to the local test server, so the
+      host the server names is the one the port dials.
+- [ ] Settings has no counterpart in Gryt, whose own is a modal. What is here
+      drives the voice engine.
+- [x] No custom titlebar, so the window wears the OS one. Fixed by the
+      `titlebar` row.
+- [x] Tables, rules and images in a message's Markdown. Tables and rules
+      go through Core's `md_blocks.rs`, which splits a message the way
+      `remark-gfm` and `remark-breaks` do in `MarkdownRenderer`. A table
+      needs a delimiter row as wide as its header. It can interrupt a
+      paragraph and runs until a blank line or another block. Each row is
+      padded or cut to the header's width. `---` or `===` under a paragraph
+      makes it a heading, and `***`, `- - -` and `___` are rules. 59
+      messages through Gryt's own remark plugins match. The table is drawn
+      as columns, each as wide as its widest cell, and cells don't wrap.
+      Gryt's is as wide as the message and wraps. Headings were never bold,
+      since every run named the regular face. They are now, and so is a
+      table's header row. Run on server A. `![alt](src)` follows
+      `MarkdownRenderer`'s `img`, in Core as `md_image.rs`. A picture on the
+      message's own server draws under its line, at most 420px wide and
+      300px tall, and opens in the browser on a click. One anywhere else is
+      a link with its alt text, so reading the message doesn't show your
+      address to that host. 501 rows from Gryt's own `imageIsLocal` and
+      `isGrytEmojiUrl` match, run under node so `new URL` reads each
+      address. A custom emoji's image reads as its `:name:`, since the port
+      draws no picture inside a line yet. Run on server A.
+
+Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
+and every one of them is silent rather than an error.
+
+## Comparing with Gryt
+
+Gryt's own Electron client runs beside the port on the same dev server, as
+the same member, at the same 1600×900 client size. The two are compared
+pixel by pixel, state by state.
+
+- Run Electron from a client worktree at origin/main, in the scratchpad. Its
+  `main.ts` gets a local guard: with `GRYT_COMPARE_USER_DATA` set it uses that
+  folder and opens debugging port 9333. Without it the dev build shares the
+  installed Gryt Chat's data and single-instance lock.
+- Join the port as the same member: Gryt's own `exportLocalIdentities` gives
+  the key, and `d` goes to `--secret`.
+- `scripts/cdp.mjs` drives Electron and reads its DOM (`rects` for positions
+  and sizes). `scripts/compare.sh <name>` sizes the port, captures both and
+  writes a diff sheet. `bounds.ps1`, `pair.ps1` and `zoom.ps1` measure and
+  crop.
+
+The first pass, on General, found and fixed these. Six of the nine font
+names were wrong, so plain text, semibold, extra bold, bold italic and both
+mono faces fell back to Segoe UI Emoji. The port never sent `members:fetch`,
+so a rejoin had no member list until somebody else joined. The server header
+was 6px short, the channel list had no 6px scrollbar, and the send button
+showed with an empty box. `shot.ps1` was cropping 8px off the wrong side,
+which made everything look 8px out.
+
+Still open from that pass:
+
+- [x] The voice channel row draws Gryt's badges after its name: a gamepad
+  for eSports mode, a keyboard for push to talk, a "RAW" tag with noise
+  suppression off, and a gauge for a bitrate cap. The SVGs came off Gryt's
+  own DOM. The name truncates, and every row keeps Gryt's empty unread slot,
+  which takes a gap. The row's ink now covers x 100 to 235, as Gryt's does.
+- [x] A message with a thread says how many replies it has. `useThreads`'
+  summaries are in Core as `thread_summaries.rs`, filled from each
+  `chat:history` page and merged from `thread:created`, `thread:updated` and
+  `thread:deleted` the way Gryt spreads them.
+- [x] The composer sits within 2px of Gryt's. The typing line was a 13px
+  strip under it all the time. It's above the composer now, only while
+  someone types, as `TypingIndicator` has it, with the first typer's avatar
+  and their `#2`.
+- [x] A join line's text is `--gryt-neutral-11`, as Gryt's is. Markdown in a
+  system row came out at full brightness.
+- [x] Text sat low everywhere. Atkinson asks for its typo metrics: ascender
+  796, descender 251, line gap 150. Chrome centres the first two in the line
+  box. DirectWrite also counts the gap and puts it above the baseline, so
+  GPUI's text lands 0.075em lower, about 1px at 14px. The 0.145em measured
+  before was that plus the line-height bug. The font's licence allows no
+  changes, so `ui::lift` takes it back. It reads the inherited font size and
+  moves the text up at paint time, so layout doesn't move. It's on button
+  labels (83 of them), channel and member rows, the headers, message text, the
+  date separator and the member card. On General the member list and message
+  text now sit on Gryt's exact pixel rows. Text drawn anywhere else still sits
+  low until it's wrapped too.
+- [x] Mention pills are rounded now, in the chat and in the composer. GPUI
+  paints a run's background as a plain rectangle. So the tint comes off the
+  highlight and goes behind the text instead. It has an 8px radius and
+  reaches 2px past each side, as Gryt's padding has it. In the chat it covers
+  the font's ascender and descender, 1.047em, centred in the line. That's how
+  Chrome draws an inline span's background. Gryt's composer pill is
+  `inline-flex`, so there it's the full line tall. A pill that wraps gets a
+  piece on each row. A test covers that, but nobody has seen one yet. Checked
+  on server A with a message from Echo naming Sivert #2, Druid, #General and
+  a hidden channel, and with two pills in the composer.
+- [x] A user pill says the member's name as it is now, the way
+  `MarkdownRenderer` reads it from the member list. When somebody else here
+  has the same name, it adds their `#1` or `#2`. The tag is mono, medium and
+  neutral-10 inside the pill. Gryt also draws it at 0.85em, which a run
+  can't. A message that names you rests on accent-a3, as `MessageRow`'s
+  `restingBg` does, and hovering it still gives neutral-4. Core's
+  `mentions_viewer` and `mass_mention_hits` are Gryt's `mentionsViewer` and
+  `massMentionHits`. Code spans and fences don't count, and a mass mention
+  only counts from a person. 600 cases from Gryt's own files match, emoji and
+  accented text among them. The first try panicked on a message starting
+  with 📊, because the code scan stepped by bytes. It steps by characters
+  now. Found beside Gryt's own client on Echo's message, where the pixels
+  that differ went from 5.45% to 4.27%.
+- [x] Deleting the last character in the composer froze the port.
+  `stop_typing` held the target's lock through an `if let` and locked it
+  again inside. Sending never hit it, since a send clears the field another
+  way. Checked by typing and deleting back to empty over the debug socket.
+- [x] The members column lines up with Gryt's to within 1px, section labels
+  and rows both. Gryt puts its sections in one column with no gap of its
+  own, inside the list's `gap-1`. The port put them straight in the list, so
+  that 4px landed between sections too.
+- [x] The pinned-messages button draws Gryt's icon: the speech bubble with a
+  circle cut out of its corner and a smaller pin in the gap. The first copy
+  dropped the mask and the pin's offset, so the two overlapped.
+- [x] The member card is Gryt's own now: the banner in their card's colours,
+  a 64px picture over it, the tier chip, the fingerprint and icon buttons.
+  Someone with no card gets the one `generatedCard.ts` rolls from their name.
+  That's `card_generated.rs` in Core, checked against 198 names run through
+  Gryt's own code. It opens 8px left of the row, level with the row's top,
+  and stays on screen. On Jonas's card the chip, the fingerprint box, the
+  buttons and the bottom edge land on the same pixel rows as Gryt's.
+- [x] GPUI squashes a gradient's angle to the box's shape and only spans the
+  short side, so a 187deg banner came out diagonal. The card paints its
+  gradients from a canvas that knows the box's size and corrects both.
+- [x] A member row under the pointer, or with its card open, is drawn on
+  their card the way `.member-row-card` has it. The card's banner colours sit
+  under a shade that's darker on the left, and a name with no role colour
+  turns white. Jonas's open card went from 4.56% different to 4.01%.
+- [x] `Avatar`'s `ring-1` is a box-shadow outside the circle. The port drew a
+  1px border inside it, which took a pixel off the picture all round and showed
+  as a dark ring on a coloured row. It's an outside ring now, on every avatar.
+- [x] The card's ••• menu has Gryt's three items: Copy ID, Block or Unblock
+  (not on your own card), and Copy card style under a rule. The two copies
+  show Gryt's toasts. The menu hangs 4px under the button, 190px wide, in the
+  card's colours. The card stops clipping while it's open, as
+  `.gmc.menu-open` does. A click outside shuts it.
+  `node scripts/gq.mjs card more|id|block|style` drives it. Checked on Echo's
+  card: the ID and the style's share code reached the clipboard, and Block
+  went to the server and turned the item into Unblock, then back. Sivert #1's
+  card shows the violet circle from the AVIF picture. Escape shuts the menu,
+  the arrows move round its items and wrap, and Enter picks one. The first
+  item has the keyboard when it opens. It isn't marked until a key moves it,
+  the way Chrome's `:focus-visible` stays off after a click. Checked with
+  `press`: two downs and Enter copied the style, up from the top went to the
+  last item, and Escape shut the menu and left the card open.
+- [x] "Who they are" opens now and shuts with the card, as Gryt's `<details>`
+  does. It lists the account, the join date and how often they've changed
+  their name and when, never the old name. Core's `describe_renames` matches
+  Gryt's `describeRenames` on 19 cases run under node with the clock fixed.
+  Bad dates and a future time are among them. `node scripts/gq.mjs card who`
+  opens it. Checked on Echo's card. Not done: the message key rows, the
+  key-change warning and "Check this is really them", which all need MLS.
+- [x] The banner draws the card's pattern. Core's `pattern_assets` is
+  `usePatternAssets`: a tile from the 306, the Gryt faces, the member's own
+  owl, or a unicode emoji. The pattern's SVG has no size of its own, so the
+  port wraps it in one the banner's size, 318 by 164 or 96. It's drawn at the
+  window's scale, since GPUI draws an SVG at one pixel per unit. On a card
+  coloured whole it fades out like Gryt's `--fade` mask, done here as an SVG
+  mask. `gryt-connect --card <json>` sets a card style, as `profile:update`
+  with `cardStyle`. Checked on Echo's card with `waves-1` and `my-owl`. Not
+  compared side by side with Gryt yet. A pattern that covers the whole card
+  goes over the card's colour, unfaded. Its height follows what's on the
+  card. So the layer measures itself and asks for one more frame when that
+  changes, like when the drawer opens. Checked with `waves-1` covering Echo's
+  card. Not done: the icon pattern needs Gryt's icon set. A server emoji
+  draws the default ✨, where Gryt fetches the picture.
+- [x] The message menu has Gryt's items and rules now. Quick reactions need
+  `add_reactions`. Open thread or Start thread comes after Reply, and Report
+  needs `report_messages`, sent as `chat:report` with a toast for either
+  answer. Pin needs `manage_messages` in a channel, edit needs
+  `edit_own_messages`, and deleting your own needs `delete_own_messages`. The
+  emoji are plain text at 14px, the picker button carries Base UI's submenu
+  caret, and items are 36px tall. Every label lands within 1px of Gryt's.
+  Report hasn't been tried against a server yet.
+- [x] `cdp.mjs rclick x,y` right-clicks for real. Gryt leaves the reaction
+  row out of a menu opened by a synthetic event, since that's how the hover
+  bar's ••• opens it, so a dispatched `contextmenu` shows the wrong menu.
+- [x] The emoji picker floats where Gryt's does. "Above" mode is
+  right-aligned to the message box, 6px above it when there's room, else
+  below, and kept 8px inside the window. The port drew it inline under the
+  message. It's one scrolling list now, as `EmojiPickerContent` has it:
+  This server, Recently used, then every category with its heading. Recently
+  used is Gryt's six defaults, because the port records no use yet. The rail
+  takes the clock for it, follows the scroll and jumps to a section on click.
+  The footer counts what's listed, 1883 here like Gryt's. Glyph emoji sat 4px
+  low at 28px, so they take `EMOJI_LIFT_EM` on top of the 28px line Gryt's
+  `leading-none` gives them. The picker went from 6.34% different to 4.63%.
+  The rail's jump and highlight haven't been driven yet, since the debug
+  socket can't click or scroll the picker.
+- [x] The format bar sits where Gryt's does. Its anchor is inside
+  `.chat-editor-wrapper`, which starts after the 44px attach button and its
+  10px gap, 1px in past the border. The port anchored it to the whole
+  composer, 55px to the left and 1px high. The composer's own line now takes
+  the text lift. A selection is Chromium's default highlight, `#05379b` as
+  measured here, since Gryt styles no `::selection`. That colour comes from
+  the system, so it may differ on another machine. With "this" selected, the
+  state went from 5.95% different to 3.44%.
+- [x] `cdp.mjs shot` finishes every running animation before it captures.
+  Electron's window sits behind the port, hidden, so its entrance animations
+  barely move and a capture caught the format bar at 0.93 scale.
+- [x] Settings, on the Profile page, lands on Gryt's rows from the heading to
+  Sync to all servers. The server switcher is `@gryt/ui`'s `Tabs` now: a pill
+  list on surface-raised, with the chosen tab on the accent in on-accent
+  text. They're `ui::tab_list` and `ui::tab`, for the DM panel to use too.
+  The labels take Gryt's 20px and 16px lines instead of the inherited 1.5.
+  A plain field is `TextField`'s medium size, `min-h-11 px-4 py-2.5
+  text-sm`, so every plain field in the app is 44px now. The search field
+  keeps the picker's 40px. Page headings go through one `heading` helper,
+  which takes the text lift. The page went from 6.17% different to 4.90%.
+- [x] The settings rail and page draw Gryt's 6px scrollbar once they
+  overflow, and give it the room `::-webkit-scrollbar` takes. The chosen
+  sub-page's highlight was already right, and it now ends at x 554 like
+  Gryt's. Profile went down to 4.61% different.
+- [x] Every settings page shares `group` and `toggle`, and they let the
+  line height default to 1.5. Titles are 20px lines now and descriptions
+  16px, with the text lift. The Enable row is Gryt's 24px. Smiley groups
+  are labelled at 16px on 24px, and a chip's emoji gets its 1.4 line as a
+  ratio, so a chip is 30.4px tall. Chat & notifications went from 7.84%
+  different to 5.40%, with its rows within 1px of Gryt's.
+- [x] The small select every settings page shares has Gryt's 16px up-down
+  caret instead of a triangle, a 20px line and the text lift. A
+  notification row is 20px and 16px lines, so the rows under it stop
+  drifting down 4px. Five pages had a plain 16px `h2` drawn by hand, and they
+  share `plain_heading` now. Notifications went from 5.97% different to
+  5.09%, every row within 1px or 2px of Gryt's. Its Desktop notifications
+  and sounds sections still aren't here, as that row says.
+- [x] The message style cards take Gryt's 20px and 16px lines, so they're
+  182px tall like Gryt's and Your messages no longer sits 6px low.
+  Appearance › Messages went from 6.38% different to 4.56%, every row
+  within 1px. Gryt's cards are `flex: 1 1 180px`, so Compact comes out 10px
+  wider than the other two, where the port's three are equal.
+- [x] Privacy's two toggle groups run the full width of the page, as
+  Gryt's do. A `flex` wrapper around each made them hug their buttons. The
+  rows were already within 1px. The page went from 5.68% different to
+  5.12%.
+- [x] Voice & video › Voice opens with Gryt's eSports mode switch and its
+  status line. It's the same state the Audio page's eSports preset sets, so
+  turning it on there or here does the same thing. The block lands within
+  1px of Gryt's. The AFK timeout and the connect and disconnect sounds
+  between it and Tile layout aren't here yet. The port has no idle
+  tracking and no sound playback.
+- [x] About's text takes the lift and lands within 1px of Gryt's. A link
+  in running text on the settings pages is `--gryt-accent-11`, `#c3c1ff`,
+  as Gryt's is. It was the accent. About went from 4.97% different to
+  4.35%. The two show different version numbers, since they're different
+  builds.
+- [x] A channel's right-click menu takes Gryt's 20px and 16px lines and the
+  text lift, so it's 152px tall like Gryt's and every row lands within 1px.
+  Gryt's menus have no shadow, so the channel menu, its Notifications
+  submenu and the message menu don't draw one any more. The submenu opens
+  2px right of its row and level with it. Its check comes after the label,
+  in 14px accent-11, as Gryt's radio items have it. It sat 6px further
+  right and 8px higher. GPUI paints a border after the children, so the
+  parent menu's edge drew a line down the submenu. It paints deferred now.
+  The channel menu went from 3.76% different to 3.67%, and the submenu from
+  3.61% to 3.45%. The submenu comes out 1px wider, since its longest label
+  renders 1px wider. `gq rowmenu <id> @x,y` opens the menu where a pointer
+  would. A trusted right-click from `cdp.mjs` doesn't reach Gryt's hidden
+  page after a reload. A synthetic `contextmenu` does, and the channel menu
+  takes either.
+- [x] The server name at the top of the channel list opens Gryt's server
+  menu now. It has Copy invite link on an open server, Copy server address,
+  the server's Notifications submenu and Mark as read. Below those come
+  Create channel, Create folder and Server settings for whoever's allowed
+  them, and last Plugins, Remove from sidebar and Leave server. It opens 8px
+  under the name, centred on it, and lands within 1px of Gryt's. The menu
+  is 1px wider, from its longest label. Manage server isn't here, since the
+  port hosts no server. Server settings has no update or report chip yet.
+  Copy invite link reads the join policy, which only reaches the port
+  through `gq overview join`, the same as the invites page.
+  `gq servermenu [notify|off]` opens it. Gryt's opens from ArrowDown on the
+  focused trigger, since Base UI's menu ignores a synthetic click.
+- [x] Your avatar at the foot of the rail opens Gryt's settings-and-account
+  menu: Settings, then Give feedback and Report a bug. It's 176px wide, 8px
+  above the avatar and 8px in from the window edge, as Gryt's is. Every edge
+  lands on Gryt's, and its text sits 1px low. The avatar sits in Gryt's 32px
+  button now, with the 40px picture spilling 4px over each side. That puts
+  it 4px lower than it was, and the menu anchors to the button. Sign in
+  isn't there. Gryt shows the account items once Keycloak answers. The port
+  has no Keycloak session, so it looks like Gryt before that answer.
+  `gq accountmenu [off]` opens it.
+- [x] A right-click on a server in the rail opens Gryt's menu for it. It
+  has the server's name, Invite to server, Copy invite link on an open
+  server, the server's Notifications submenu and Mark as read. Then Server
+  settings, Doctor, Remove from sidebar and Leave server, with Copy server
+  address last. It opens 2px off the pointer, as Gryt's does, and the rows
+  it shares with Gryt's land within 1px. Settings, invites and Doctor work
+  on the server on screen, so for another server they switch to it first.
+  Gryt opens that server's settings without switching. Mark as read only
+  works on the server on screen. `gq railmenu <ix> [@x,y]` opens it.
+- [x] The rail menu has Merge now. Entries whose pins name the same server, by
+  the key it was first pinned under, get "Merge with the other entry…" after
+  Doctor. The confirm is Gryt's, with "Keep {host}". Merging drops the others
+  the way Remove from sidebar does, pins included. The kept entry takes the
+  group's earliest place in the rail, and a last channel if it had none. If
+  you were looking at a dropped one, you end up on the kept one. "I've used
+  this server before" needs a signed-in account, which the port doesn't have,
+  so Gryt wouldn't show it either. Checked with `localhost:5099` beside
+  `127.0.0.1:5099`. The second address was trusted as the same server, Merge
+  offered it, and the merge left one entry, in second place and on screen,
+  with the other pin gone. Gryt's confirm has `\u2014` in JSX text, so it
+  shows those six characters. The port shows the dash it meant.
+- [x] Suppress @everyone and @here is on the rail's right-click menu now,
+  under Hide muted channels. With it on, an @everyone or @here no longer
+  counts toward a mention badge, and the pill in the message draws plain.
+  The port's session passes each mention's kind up now, so `mentions:list`
+  is counted again from the rows that are left, as Gryt does. Flipping the
+  switch asks the server for that list again. The rule is `suppressed` and
+  `mention_counts` in Core's `unread.rs`. It has unit tests rather than
+  fixtures, since Gryt keeps `suppressed` private to its module. It isn't
+  checked against a live @everyone. The port only has Druid's key, and
+  Druid's own @everyone doesn't mention Druid. The rail menu now lands
+  within 1px of Gryt's width. `gq suppress on|off` drives it.
+- [x] Hide muted channels is on the rail's right-click menu now.
+  `hidden_muted_rows` in Core is `hiddenMutedRows`, and it matches Gryt's
+  own for 200 random sidebars in `tests/muted_rows_fixtures.jsonl`. It
+  leaves out a muted channel, unless it's the one open, the call you're in
+  or one naming you. It also leaves out a folder whose channels all went.
+  The rest of the list closes up, and Gryt's Hidden line sits under it with
+  the count. Pressing that line shows them all again. It lands within 2px
+  of Gryt's. The switch keeps the menu open, as Base UI's checkbox items do.
+  The setting is held in memory, like the port's notification levels. A
+  sidebar spacer used to shrink to nothing once the list overflowed, so the
+  rows under it sat 48px high. It's `flex_none` now. `gq hidemuted on|off`
+  and `gq sidebar scroll <px>` drive it.
+- [x] A right-click on the channel list itself, between or under the rows,
+  opens Gryt's menu for the whole server. It has This server, the
+  Notifications submenu, Hide muted channels and Suppress @everyone and
+  @here. With `manage_channels` it adds Add channel and Add folder, then
+  Add separator and Add spacer. A separator or spacer goes after the last
+  item as stored. Core's `palette_position` does that, ported from Gryt's
+  `getInsertPosition`. A spacer starts at 16px. It opens 2px off the
+  pointer and lands within 1px of Gryt's. It's 1px wider. A right-click
+  on a row stops there now, so the row's own menu still opens. That part is
+  checked in code only, since the port takes no real pointer from a script.
+  `gq listmenu [@x,y]` opens it.
+- [x] Who can send me messages and Who can call me are on the rail's and
+  the channel list's right-click menus, as this server's own answer or
+  Default. Default names what it follows, as in "Default (friends)".
+  Picking one leaves the menu open, as Base UI's radio items do. The
+  Notifications choices do the same now. They used to close it. The port
+  now sends `contact:prefs:set` to each server, which it never did before.
+  It goes on every join and on every change, with that server's answer
+  resolved. The server log shows it arrive and come back. The global answer
+  from Settings → Privacy is written to every server's copy, since each
+  server keeps its own state here. The submenu lands within 1px of Gryt's.
+  `set_server_rule` and `menu_choices` are in Core's `contact_prefs.rs`.
+  `gq listmenu @x,y messages|calls` opens it.
+- [x] With GPUI in the build, serde_json has `preserve_order` on, and two
+  of Core's theme tests failed when `gryt-desktop` was built alongside. The
+  app was never affected. `theme_json`, `theme_code` and the share links
+  write their keys in an order the code sets. The tests compared presets
+  and saved themes by reading the JSON back into a `Value` and printing it.
+  That sorts the keys only while `preserve_order` is off. They sort
+  explicitly now. Core passes 872 of 872 alone, and Core and the desktop
+  pass 971 of 971 together. This row said the app's theme links might not
+  match Gryt's. That was wrong.
+- [ ] Rows higher up the message list are still about 2px off each, and that
+  adds up going up. The root now sets 1.5 like Gryt's, and the name line,
+  date separator and section labels carry their own 16px or 20px.
+- [ ] The hover toolbar shows wherever the real pointer is over the port's
+  window, so a capture can carry it.
+
+## How to work on it
+
+```bash
+GRYT_SECRET=<b64> ./scripts/restart.sh   # rebuild and relaunch
+node scripts/gq.mjs state                # read the window
+node scripts/gq.mjs help                 # drive it
+powershell -ExecutionPolicy Bypass -File scripts/shot.ps1 shots/x.png
+```
+
+On Windows, AVIF needs dav1d from vcpkg, once per machine:
+
+```powershell
+git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:LOCALAPPDATA\vcpkg"; & "$env:LOCALAPPDATA\vcpkg\bootstrap-vcpkg.bat" -disableMetrics; & "$env:LOCALAPPDATA\vcpkg\vcpkg.exe" install dav1d:x64-windows-static-md --disable-metrics
+```
+
+`scripts/restart.sh` finds it under `%LOCALAPPDATA%\vcpkg`, or `VCPKG_ROOT`.
+A plain `cargo build` needs the four `SYSTEM_DEPS_DAV1D_*` variables the script
+sets. On macOS it's `brew install dav1d`, on Linux `libdav1d-dev`, and
+pkg-config finds it.

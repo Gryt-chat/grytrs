@@ -1,0 +1,326 @@
+//! `ServerRolesTab.tsx`: who holds which role.
+//!
+//! A column at `gap-4`: the heading, a search beside Refresh, then one
+//! `Surface` per member. Each row is `items-center justify-between gap-3`
+//! wrapping, with the name, the identity chip and the join date on the left
+//! and the role chips, the picker and the actions menu on the right.
+//!
+//! Rank decides who may be acted on and permissions decide what the action
+//! is. The server enforces both again, so nothing here is the only check.
+//!
+//! Three gaps. The search draws its text rather than taking the caret. The
+//! actions menu is a `Menu` with Kick and Ban behind a confirm, and this
+//! port has neither. And the invite's code-and-uses hint has no tooltip.
+
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+
+use gryt_core::member_facts::{self as mf, RoleSummary};
+use gryt_core::server_roles as sr;
+
+use crate::{emoji, icons, theme as t, ui, Client, Shared};
+
+pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let roles: Vec<RoleSummary> = view
+        .roles
+        .iter()
+        .map(|r| RoleSummary {
+            id: r.id.clone(),
+            name: r.name.clone(),
+            rank: r.rank,
+        })
+        .collect();
+    let my_role = (!view.role.is_empty()).then(|| view.role.clone());
+    let query = view.roles_query.clone();
+
+    let shown: Vec<&crate::Row> = view
+        .members
+        .iter()
+        .filter(|m| sr::matches(&m.name, &m.id, &query))
+        .collect();
+
+    let may_kick = view.permissions.iter().any(|p| p == sr::KICK);
+    let may_ban = view.permissions.iter().any(|p| p == sr::BAN);
+
+    let mut page = div()
+        .flex()
+        .w_full()
+        .flex_col()
+        .gap_4()
+        .child(
+            div()
+                .w_full()
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(t::TEXT_SM * 1.5))
+                .text_color(rgb(t::MUTED))
+                .child(sr::HEADING),
+        )
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .items_end()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .items_center()
+                        .h(px(36.0))
+                        .px_3()
+                        .rounded(px(t::RADIUS_CONTROL))
+                        .bg(rgb(t::NEUTRAL_3))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_6))
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(if query.is_empty() { t::MUTED } else { t::TEXT }))
+                        .child(if query.is_empty() {
+                            sr::search_placeholder(view.members.len())
+                        } else {
+                            query.clone()
+                        }),
+                )
+                .child(
+                    ui::button("roles-refresh", ui::Tone::Neutral, ui::Size::Small)
+                        .flex_none()
+                        .child(crate::ui::lift(sr::REFRESH))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.refresh_roles();
+                                cx.notify();
+                            }),
+                        ),
+                ),
+        );
+
+    if shown.is_empty() {
+        return page
+            .child(
+                div()
+                    .text_size(px(t::TEXT_SM))
+                    .text_color(rgb(t::MUTED))
+                    .child(if query.trim().is_empty() {
+                        sr::NO_MEMBERS.to_string()
+                    } else {
+                        sr::no_match(&query)
+                    }),
+            )
+            .into_any_element();
+    }
+
+    page = page.child(
+        div().flex().w_full().flex_col().gap_2().children(
+            shown
+                .into_iter()
+                .map(|m| row(view, m, &roles, my_role.as_deref(), may_kick, may_ban, cx))
+                .collect::<Vec<_>>(),
+        ),
+    );
+    page.into_any_element()
+}
+
+fn row(
+    view: &Shared,
+    m: &crate::Row,
+    roles: &[RoleSummary],
+    my_role: Option<&str>,
+    may_kick: bool,
+    may_ban: bool,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    let held: Vec<String> = view
+        .member_roles
+        .get(&m.id)
+        .cloned()
+        .unwrap_or_else(|| if m.role.is_empty() { Vec::new() } else { vec![m.role.clone()] });
+    let is_owner = held.iter().any(|r| r == sr::OWNER_ROLE);
+    let outranked = sr::outranked(roles, my_role, &held);
+    let can_act = (may_kick || may_ban) && outranked;
+    let offered = sr::available(roles, &held);
+    let name_of = |id: &str| {
+        roles
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| r.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let tier = mf::Tier::parse(&m.tier);
+
+    // `Surface`: a card at `--gryt-radius-lg` on `--gryt-surface`.
+    div()
+        .flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .rounded(px(t::RADIUS_LG))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .p_3()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(t::TEXT_SM))
+                                .font_family(t::FONT_BODY_BOLD)
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(t::TEXT))
+                                .child(emoji::shortcodes(&m.name).to_string()),
+                        )
+                        // Amber marks "no account" and nothing else, so it
+                        // stays worth noticing.
+                        .children(tier.map(|tier| {
+                            chip(
+                                tier.label(),
+                                if tier.amber() { t::WARNING_9 } else { t::MUTED },
+                            )
+                        })),
+                )
+                .child(
+                    div()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::NEUTRAL_10))
+                        .child(m.id.clone()),
+                )
+                .children(joined_with(view, &m.id, cx)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .children(held.is_empty().then(|| {
+                    div()
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(t::MUTED))
+                        .child(sr::NO_ROLE)
+                }))
+                .children(
+                    held.iter()
+                        .map(|r| role_chip(&name_of(r), r == sr::OWNER_ROLE))
+                        .collect::<Vec<_>>(),
+                )
+                .children(sr::shows_picker(&held, &offered).then(|| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .rounded(px(t::RADIUS_CONTROL))
+                        .bg(rgb(t::NEUTRAL_3))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_6))
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::MUTED))
+                        .child(sr::GIVE_A_ROLE)
+                        .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED))
+                }))
+                // Rank decides who may be acted on: no menu where somebody
+                // is not outranked, whatever permissions are held.
+                .children(can_act.then(|| {
+                    let _ = is_owner;
+                    div()
+                        .id(gpui::SharedString::from(format!("roles-menu-{}", m.id)))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(28.0))
+                        .rounded(px(t::RADIUS_CONTROL))
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                        .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 16.0, t::MUTED))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                // Kick and Ban live behind a `Menu` and a
+                                // confirm there; neither has a row here.
+                                this.say_not_ported("Kick and ban");
+                                cx.notify();
+                            }),
+                        )
+                })),
+        )
+        .into_any_element()
+}
+
+/// How they got in (GRYT-923): the note or the code, struck through once the
+/// invite is dead. Nobody who joined without one gets a line at all.
+fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let may = view.permissions_known && view.permissions.iter().any(|p| p == "manage_invites");
+    let invite = view.member_invites.as_ref()?.get(member).filter(|_| may)?.clone();
+    let state = gryt_core::gallery::invite_state(&invite);
+    let label = div()
+        .font_family(t::FONT_MONO)
+        .text_color(rgb(if state.dead { t::NEUTRAL_10 } else { t::TEXT }))
+        .when(state.dead, |d| d.line_through())
+        .child(state.label.clone());
+    let code = invite.code.clone();
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .text_size(px(t::TEXT_XS))
+            .child(div().text_color(rgb(t::MUTED)).child("Joined with"))
+            .child(label)
+            .children(state.reason.map(|r| div().text_color(rgb(t::MUTED)).child(format!("\u{b7} {r}"))))
+            .children((!state.dead).then(|| {
+                ui::button(gpui::SharedString::from(format!("revoke-{member}")), ui::Tone::Ghost, ui::Size::XSmall)
+                    .child("Revoke")
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.revoke_invite(&code);
+                            cx.notify();
+                        }),
+                    )
+            }))
+            .into_any_element(),
+    )
+}
+
+fn chip(label: &str, colour: u32) -> AnyElement {
+    div()
+        .flex_none()
+        .rounded(px(t::RADIUS_FULL))
+        .border_1()
+        .border_color(rgb(colour))
+        .px_2()
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(colour))
+        .child(label.to_string())
+        .into_any_element()
+}
+
+fn role_chip(label: &str, owner: bool) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .rounded(px(t::RADIUS_FULL))
+        .px_2()
+        .py(px(2.0))
+        .bg(rgb(if owner { t::ACCENT_9 } else { t::NEUTRAL_4 }))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(if owner { t::ON_ACCENT } else { t::TEXT }))
+        .child(label.to_string())
+        // The owner's chip has no remove: ownership lives in the server's
+        // configuration rather than in this list.
+        .children((!owner).then(|| icons::icon(icons::X_BOLD, 10.0, t::MUTED)))
+        .into_any_element()
+}
