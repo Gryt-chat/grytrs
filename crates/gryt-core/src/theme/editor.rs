@@ -41,6 +41,65 @@ pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
 
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
 
+/// How far each radius slider travels. `full` goes to 40, and the far end means pill.
+pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.0), ("xl", 64.0), ("full", 40.0)];
+pub const PILL: f64 = 999.0;
+pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
+pub const TEXT_KEYS: [&str; 2] = ["text", "muted"];
+/// The editor's groups of hues: the group, its anchors, and the label one auto labels fill.
+pub const HUE_GROUPS: [(&str, &[&str], &[&str]); 3] = [
+    ("Accent", &["accent", "accentLight", "onAccent"], &["accent"]),
+    ("Secondary", &["secondary", "secondaryLight", "onSecondary"], &["secondary"]),
+    ("Status", &["success", "danger", "dangerLight", "onDanger", "warning"], &["success", "danger", "warning"]),
+];
+pub const AUTO_LABEL_KEYS: [&str; 3] = ["onAccent", "onSecondary", "onDanger"];
+
+pub const EDITOR_TITLE: &str = "Theme editor";
+pub const REVERT: &str = "Revert";
+pub const REVERT_TITLE: &str = "Back to the theme this opened on";
+pub const LINK: &str = "Link";
+pub const COPIED: &str = "Copied";
+pub const NOT_SAVED: &str = "Not saved";
+pub const SAVED: &str = "Saved";
+pub const SAVE_NEW: &str = "Save as new theme";
+pub const CUSTOM_NAME: &str = "Custom theme";
+pub const GENERATE: &str = "Generate";
+pub const UNTITLED: &str = "Untitled theme";
+pub const OWN_HUES: &str = "Light has its own hues";
+pub const AUTO_LABELS: &str = "Pick label colours automatically";
+pub const OPEN_EDITOR: &str = "Open editor";
+pub const OPEN_EDITOR_TEXT: &str = "The editor floats over Gryt and follows every change as you make it. Drag it out of the way to see what a colour does to the part underneath.";
+
+/// The line under the editor's top row.
+pub fn editing_line(a: Appearance, split: bool) -> String {
+    format!(
+        "Editing the {} half. The neutrals below belong to it{}",
+        half(a),
+        if split { " and so do the hues." } else { "; the hues are shared, because step 9 is the same colour in both." }
+    )
+}
+
+/// The radius slider's place for a value, and the value for a place.
+pub fn radius_position(key: &str, value: f64) -> f64 {
+    let max = RADIUS_MAX.iter().find(|(k, _)| *k == key).map_or(PILL, |(_, m)| *m);
+    (if key == "full" && value >= PILL { max } else { value }).min(max)
+}
+
+pub fn radius_value(key: &str, position: f64) -> f64 {
+    if key == "full" && position >= 40.0 { PILL } else { position }
+}
+
+/// `{label}: {ratio}, needs {min}` for each colour a failing check blames, first check first.
+pub fn warnings(checks: &[ContrastCheck]) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for c in checks.iter().filter(|c| !c.advisory && c.level == Level::Fail) {
+        for p in &c.paths {
+            out.entry(p.clone()).or_insert_with(|| format!("{}: {:.1}, needs {}", c.label, c.ratio, crate::js::number_to_string(c.min)));
+        }
+    }
+    out
+}
+
 fn half(a: Appearance) -> &'static str {
     if a == Appearance::Light { "light" } else { "dark" }
 }
@@ -318,5 +377,20 @@ pub fn generate_draft(random: &mut dyn FnMut() -> f64) -> GrytTheme {
         radius: ["sm", "md", "lg", "xl", "full"].iter().zip(radius).map(|(k, v)| (k.to_string(), v)).collect(),
         fonts: None,
         motion: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_and_the_pill() {
+        assert_eq!(editing_line(Appearance::Dark, false), "Editing the dark half. The neutrals below belong to it; the hues are shared, because step 9 is the same colour in both.");
+        assert_eq!(editing_line(Appearance::Light, true), "Editing the light half. The neutrals below belong to it and so do the hues.");
+        assert_eq!(radius_position("full", 999.0), 40.0);
+        assert_eq!(radius_position("lg", 80.0), 48.0);
+        assert_eq!(radius_value("full", 40.0), 999.0);
+        assert_eq!(radius_value("sm", 24.0), 24.0);
     }
 }
