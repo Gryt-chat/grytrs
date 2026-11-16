@@ -687,6 +687,11 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "update" => send(Request::Update(rest.trim().into())),
         // accept <host> [code|-] [refused] [asked] [guest] | accept join | accept off: InviteAcceptModal, looked up for real
         "accept" => send(Request::InviteAccept(rest.trim().into())),
+        // tray toggle|mute|deafen|quit|hide|visible: what the tray's menu would do
+        "tray" => {
+            crate::tray::verb(rest.trim());
+            json!({"ok": true}).to_string()
+        }
         // leaveserver leave|remove|off: LeaveServer for the server on screen
         "leaveserver" => send(Request::LeaveServer(rest.trim().into())),
         // discovery: the rail's broadcast button, opening or closing the pane
