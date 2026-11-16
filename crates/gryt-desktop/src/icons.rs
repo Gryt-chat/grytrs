@@ -49,6 +49,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/caret-up-fill.svg", include_bytes!("../assets/icons/caret-up-fill.svg")),
     ("icons/arrow-right-bold.svg", include_bytes!("../assets/icons/arrow-right-bold.svg")),
     ("icons/shuffle-bold.svg", include_bytes!("../assets/icons/shuffle-bold.svg")),
+    ("icons/eyedropper-bold.svg", include_bytes!("../assets/icons/eyedropper-bold.svg")),
     ("icons/eyes-fill.svg", include_bytes!("../assets/icons/eyes-fill.svg")),
     ("icons/eyeglasses-fill.svg", include_bytes!("../assets/icons/eyeglasses-fill.svg")),
     ("icons/baseball-cap-fill.svg", include_bytes!("../assets/icons/baseball-cap-fill.svg")),
@@ -459,3 +460,4 @@ pub const DOWNLOAD_SIMPLE_BOLD: &str = "icons/download-simple-bold.svg";
 pub const TRASH_FILL: &str = "icons/trash-fill.svg";
 /// `BowtieIcon`, which Gryt draws itself since Phosphor has no tie.
 pub const BOWTIE: &str = "icons/bowtie.svg";
+pub const EYEDROPPER_BOLD: &str = "icons/eyedropper-bold.svg";
