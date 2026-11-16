@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod banner;
 mod card_presets;
+mod appearance;
 mod call_devices;
 mod card_page;
 mod tile_picker;
@@ -1772,6 +1773,7 @@ impl Client {
                     "card close" => self.card_edit.open = false,
                     "card save" => card_page::save(self, cx),
                     "card game" => self.card_edit.no_game = !self.card_edit.no_game,
+                    "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
                     "presets" => {
                         for (i, p) in card_presets::list().iter().enumerate() {
                             println!("preset   {i} {} banner {:?}", gryt_core::card_style::for_wire(&p.style).map(|v| v.to_string()).unwrap_or_default(), p.banner);
@@ -10329,6 +10331,7 @@ impl Client {
 
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        appearance::follow(window.appearance());
         self.drain_debug(window, cx);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the

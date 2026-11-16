@@ -2223,8 +2223,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       with Gryt's defaults and clamps. 67 rows from Gryt's own hook match,
       odd stored values among them. An appearance of `blue` stays `blue`,
       and an emoji size of 500 stays 500 until somebody moves the slider.
-      Not done: the pages, and the window itself. Its colours are still the
-      constants in `theme.rs`, so picking a theme has nothing to change yet.
+      The window takes the theme now. Every colour goes through
+      `theme::rgb` and `rgba`. They look the dark default up in a table
+      built from `create_gryt_theme` for the theme and mode in use. A tint
+      written as `(token << 8) | alpha` keeps its alpha. Every alpha step is
+      in the table, so the components' own copies of them follow too. Three
+      steps share a dark value with another but part from it in light, so
+      each is nudged by one to be its own key. The Theme page has Mode, with
+      System following Windows, and Typefaces from Google, stored under
+      `googleFontsEnabled`. Checked: Light recoloured the whole window,
+      survived a relaunch, and the title bar's text stayed readable. Not
+      done: the theme library, the editor and imports. Fonts and radii don't
+      change with a theme yet either.
       The two sizes, the message style and its side are stored between
       runs now. The rest wait for their pages.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
