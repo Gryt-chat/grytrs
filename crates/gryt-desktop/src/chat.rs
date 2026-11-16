@@ -3948,6 +3948,25 @@ fn mute_line(view: &Shared) -> Option<AnyElement> {
     )
 }
 
+/// The thread box's placeholder and lock: "Reply to thread…" where the channel takes posts, and
+/// shut by a mute as the channel's is.
+pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) {
+    let Some(open) = view.thread.as_ref() else { return };
+    let channel = view.channels.iter().find(|c| c.id == open.thread.conversation_id);
+    let answers = channel.map(|c| &c.answers);
+    let may_post = gryt_core::permissions::can_in(answers, |p| view.can(p), "send_messages");
+    let may_send = may_post && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
+    let text = if may_post { gryt_core::chat_view::THREAD_PLACEHOLDER } else { gryt_core::chat_view::READ_ONLY_LINE };
+    let current = composer.read(cx);
+    if current.placeholder() != text || current.disabled() == may_send {
+        composer.update(cx, |c, cx| {
+            c.set_placeholder(text);
+            c.set_disabled(!may_send);
+            cx.notify();
+        });
+    }
+}
+
 /// `placeholderFor`, pushed into the composer when it changes.
 fn set_placeholder(
     view: &Shared,

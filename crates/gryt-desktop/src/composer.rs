@@ -96,6 +96,8 @@ pub const PLUS_GAP: f32 = 10.0;
 
 pub struct Composer {
     role: Role,
+    /// The thread panel's own box: it posts to the open thread, and the channel's never does.
+    thread: bool,
     pub focus_handle: FocusHandle,
     content: SharedString,
     /// `MentionNode`s: a mention or channel drawn as `@Name` and sent as its link. Gryt's node
@@ -272,8 +274,17 @@ impl Composer {
         &self.content
     }
 
+    /// `renderThreadComposer`: the reply box under a thread.
+    pub fn thread(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
+        let mut it = Self::new(cx, target);
+        it.thread = true;
+        it.placeholder = gryt_core::chat_view::THREAD_PLACEHOLDER.into();
+        it
+    }
+
     pub fn new(cx: &mut Context<Self>, target: Arc<Mutex<crate::ActiveTarget>>) -> Self {
         Self {
+            thread: false,
             focus_handle: cx.focus_handle(),
             content: "".into(),
             pills: Vec::new(),
@@ -615,7 +626,15 @@ impl Composer {
         let command = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
-            if st.panel == crate::Panel::Search {
+            if self.thread {
+                st.thread.as_ref().map(|o| Command::Send {
+                    thread_id: Some(o.thread.thread_id.clone()),
+                    conversation_id: o.thread.conversation_id.clone(),
+                    text,
+                    reply_to: None,
+                    attachments: Vec::new(),
+                })
+            } else if st.panel == crate::Panel::Search {
                 st.search_query = text.clone();
                 let conversation_id = None;
                 Some(Command::Search { query: text, conversation_id, limit: 25 })
@@ -629,9 +648,7 @@ impl Composer {
                         None => {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
                             Some(Command::Send {
-                                // A reply typed in the panel belongs to the
-                                // thread it is open on.
-                                thread_id: st.thread.as_ref().map(|o| o.thread.thread_id.clone()),
+                                thread_id: None,
                                 conversation_id,
                                 text,
                                 reply_to,
