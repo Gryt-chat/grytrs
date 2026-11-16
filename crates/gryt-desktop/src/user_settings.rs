@@ -863,6 +863,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("account", Some("security")) => return security(view, cx),
+        ("extensions", _) => return crate::addons_page::page(cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
         ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
