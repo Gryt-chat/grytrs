@@ -2096,10 +2096,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the strength gets turned down. Gradient stops with a position read now,
       which the Gradient and Dusk patterns need. Dusk's middle stop is left
       out, so it's drawn from its two ends. It's only been checked on
-      screen, not saved with a pattern yet. Not done: the icon and emoji
-      choosers, Pattern sits, colours from the banner and the avatar, the
-      banner upload and its crop, presets, the Light and Dark preview
-      switch, and With a game.
+      screen, not saved with a pattern yet. From your avatar is in as well.
+      An owl is drawn 64 wide with GPUI's own SVG renderer, and an uploaded
+      picture is fetched and decoded on its own thread. Both are then read
+      by `banner_colours.rs`. A swatch makes the card solid in that colour
+      across the whole card. Checked on server A with Sivert's owl and with
+      an uploaded picture, which was removed again. Not done: the icon and
+      emoji choosers, Pattern sits, From your banner, the banner upload and
+      its crop, presets, the Light and Dark preview switch, and With a
+      game. The port doesn't read `bannerFileId` yet, so From your banner
+      waits for the banner.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
