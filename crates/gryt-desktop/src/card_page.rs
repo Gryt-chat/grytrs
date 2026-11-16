@@ -556,7 +556,7 @@ fn colour_chip(id: String, hex: &str, label: String) -> gpui::Stateful<gpui::Div
         .hover(|s| s.bg(rgb(t::SURFACE_HOVER)))
         .cursor_pointer()
         .text_size(px(12.5))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(div().size(px(18.0)).rounded_full().border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(hex).unwrap_or_else(|| rgb(t::SURFACE))))
         .child(label)
@@ -790,7 +790,7 @@ fn icon_chooser(c: &Client, picked: Option<&str>, cx: &mut Context<Client>) -> A
                         this.card_edit.icon_open = false;
                         cx.notify();
                     }))
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(ci::TITLE))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ci::TITLE))
                     .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ci::TEXT))
                     .child(
                         div()
@@ -859,7 +859,7 @@ fn used_before(cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 div()
                     .text_size(px(10.4))
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t::MUTED))
                     .child(gryt_core::card_presets::USED_BEFORE.to_uppercase()),
@@ -908,7 +908,7 @@ fn group(title: &str, description: &str) -> gpui::Div {
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(title.to_string()))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title.to_string()))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(description.to_string())),
         )
 }
@@ -1139,9 +1139,9 @@ fn range(id: &'static str, label: &'static str, (min, max, step): (u32, u32, u32
         .flex_wrap()
         .items_center()
         .gap(px(10.0))
-        .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(label))
+        .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(label))
         .child(div().flex_1().min_w(px(120.0)).child(crate::display::slider(id, value, min, max, step, set, cx)))
-        .child(div().min_w(px(42.0)).font_family(t::FONT_MONO).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{value}{unit}")))
+        .child(div().min_w(px(42.0)).font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{value}{unit}")))
         .into_any_element()
 }
 
@@ -1200,7 +1200,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
-                .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group))
+                .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(group))
                 .child(div().flex().flex_wrap().gap(px(2.0)).children(tiles)),
         );
     }
@@ -1271,7 +1271,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
                     .flex_wrap()
                     .items_center()
                     .gap(px(10.0))
-                    .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Fade"))
+                    .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Fade"))
                     .child(div().flex_1().min_w(px(160.0)).child(select("card-pfade", ce::fade_label(style.p_fade), fade_options, cx))),
             );
         let small = |id: &'static str, label: &'static str| ui::button(id, ui::Tone::Neutral, ui::Size::Small).child(label);
@@ -1281,7 +1281,7 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             .flex_wrap()
             .items_center()
             .gap(px(10.0))
-            .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Colour"))
+            .child(div().w(px(80.0)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child("Colour"))
             .child(swatch(Some(&ink)))
             .child(div().w(px(110.0)).child(field(&c.card_ink)));
         if style.p_ink.is_some() {
@@ -1423,7 +1423,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .py_3()
         .border_b_1()
         .border_color(rgb(t::BORDER))
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(ce::TITLE))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(ce::TITLE))
         .child(
             div()
                 .flex()

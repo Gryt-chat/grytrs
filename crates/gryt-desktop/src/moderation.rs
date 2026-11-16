@@ -66,7 +66,7 @@ fn ban_row(ban: &protocol::Ban, cx: &mut Context<Client>) -> AnyElement {
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .text_size(px(t::TEXT_SM))
-                                        .font_family(t::FONT_BODY_MEDIUM)
+                                        .font_family(t::font_body_medium())
                                         .child(who),
                                 )
                                 .child(length_chip(&ban.expires_at)),
@@ -153,7 +153,7 @@ fn audit_row(entry: &protocol::AuditEntry) -> AnyElement {
                     div()
                         .w_full()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(md::audit_title(&entry.action, entry.target.as_deref())),
                 )
@@ -242,7 +242,7 @@ fn request_row(
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .text_size(px(t::TEXT_SM))
-                                .font_family(t::FONT_BODY_MEDIUM)
+                                .font_family(t::font_body_medium())
                                 .child(request.nickname.clone()),
                         )
                         // `overflowWrap: anywhere`: a note is whatever they
@@ -350,7 +350,7 @@ fn chip(label: &str, border: u32, fill: u32, text: u32) -> AnyElement {
         .px_3()
         .py_1()
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .text_color(rgb(text))
         .child(label.to_string())
         .into_any_element()

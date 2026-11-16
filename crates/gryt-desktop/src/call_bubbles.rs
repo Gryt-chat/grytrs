@@ -131,7 +131,7 @@ fn one(
         .when(!glass, |d| d.bg(rgb(fill)))
         .shadow_lg()
         .text_size(px(14.0))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(ink))
         .children(b.quote.as_ref().map(|q| {
@@ -321,7 +321,7 @@ fn link_card(
                             .text_ellipsis()
                             .whitespace_nowrap()
                             .text_size(px(13.0))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::EXTRA_BOLD)
                             .text_color(rgb(INK))
                             .child(title),

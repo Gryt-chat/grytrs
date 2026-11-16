@@ -152,7 +152,7 @@ fn row(
                         .items_center()
                         .justify_center()
                         .text_size(px(10.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(0xffffff))
                         .child(label),
@@ -300,7 +300,7 @@ pub fn pane(
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
                         .child("Upload new emojis"),
@@ -423,7 +423,7 @@ pub fn queue(view: &Shared) -> Option<AnyElement> {
             .child(
                 div()
                     .text_size(px(t::TEXT_SM))
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(t::TEXT))
                     .child(format!(
@@ -461,7 +461,7 @@ pub fn queue(view: &Shared) -> Option<AnyElement> {
                             .border_color(rgb(t::BORDER))
                             .bg(rgb(t::SURFACE_RAISED))
                             .text_size(px(t::TEXT_XS))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(rgb(t::TEXT))
                             .child(job.status),

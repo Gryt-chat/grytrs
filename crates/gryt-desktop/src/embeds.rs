@@ -170,7 +170,7 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
                         .child(
                             div()
                                 .text_size(px(13.5))
-                                .font_family(t::FONT_BODY_SEMIBOLD)
+                                .font_family(t::font_body_semibold())
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(rgb(t::TEXT))
                                 .child(provider.name.clone()),
@@ -241,7 +241,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .child(
             div()
                 .text_size(px(t::TEXT_LG))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child("Remove embed?"),
         )

@@ -210,7 +210,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .child(
                         div()
                             .text_size(px(18.0))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(ask.title.clone()),
                     )
@@ -283,7 +283,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
         .child(
             div()
                 .text_size(px(18.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(fb::request_title(member.map(|m| m.name.as_str()))),
         )
@@ -326,7 +326,7 @@ pub fn request_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
                         .child(
                             div()
                                 .text_size(px(17.0))
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(crate::emoji::shortcodes(&m.name).to_string()),
                         )

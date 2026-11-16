@@ -65,7 +65,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     div()
                         .text_size(px(18.0))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::WARNING_9))
                         .child(TITLE),
@@ -90,7 +90,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::MUTED))
                         .child("New connection from:"),
@@ -98,7 +98,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     div()
                         .text_size(px(16.0))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .child(who.clone()),
                 )

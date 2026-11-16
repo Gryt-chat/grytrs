@@ -149,7 +149,7 @@ fn token_card(nickname: &str, token: &str, cx: &mut Context<Client>) -> AnyEleme
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .text_size(px(t::TEXT_XS))
-                                .font_family(t::FONT_MONO)
+                                .font_family(t::font_mono())
                                 .child(token.to_string()),
                         )
                         .child(
@@ -226,7 +226,7 @@ fn more_card(view: &Shared, bot: &protocol::BotEntry, cx: &mut Context<Client>) 
                             div()
                                 .w_full()
                                 .text_size(px(t::TEXT_XS))
-                                .font_family(t::FONT_MONO)
+                                .font_family(t::font_mono())
                                 .text_color(rgb(t::MUTED))
                                 .child(id)
                         })),
@@ -510,7 +510,7 @@ fn settled_card(view: &Shared, bot: &protocol::BotEntry, cx: &mut Context<Client
                                 .child(
                                     div()
                                         .text_size(px(t::TEXT_SM))
-                                        .font_family(t::FONT_BODY_BOLD)
+                                        .font_family(t::font_body_bold())
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .child(bot.nickname.clone()),
                                 )
@@ -585,7 +585,7 @@ fn heading(text: &str) -> AnyElement {
     div()
         .w_full()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text.to_string())
         .into_any_element()

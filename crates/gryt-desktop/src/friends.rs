@@ -282,7 +282,7 @@ fn heading(title: &str, count: usize) -> AnyElement {
         .pb_1()
         .pt_3()
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::MUTED))
         .child(title.to_string())
@@ -365,7 +365,7 @@ fn who(view: &Shared, r: &Row, server_name: &str) -> AnyElement {
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(t::TEXT))
                         .child(emoji::shortcodes(&r.name).to_string()),
@@ -502,7 +502,7 @@ fn who_for_request(r: &Row, server_name: &str, cx: &mut Context<Client>) -> AnyE
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(t::TEXT))
                         .child(emoji::shortcodes(&r.name).to_string()),
@@ -576,7 +576,7 @@ fn friend(
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(t::TEXT))
                         .child(emoji::shortcodes(&r.name).to_string()),

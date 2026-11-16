@@ -194,7 +194,7 @@ fn no_member_header(view: &Shared, who: &Participant, name: &str) -> gpui::Div {
                 .min_w(px(0.0))
                 .flex_col()
                 .text_size(px(17.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(emoji::shortcodes(name).to_string()),
         )
@@ -244,7 +244,7 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                                 .items_center()
                                 .gap(px(6.0))
                                 .text_size(px(17.0))
-                                .font_family(t::FONT_BODY_SEMIBOLD)
+                                .font_family(t::font_body_semibold())
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .text_color(rgb(t::TEXT))
                                 .child(
@@ -357,7 +357,7 @@ fn heading(title: &str, detail: Option<String>) -> AnyElement {
         .child(
             div()
                 .text_size(px(13.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(title.to_string()),
@@ -540,7 +540,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                 .child(
                     div()
                         .text_size(px(20.0))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::TEXT))
                         .child(emoji::shortcodes(&named).to_string()),
@@ -592,7 +592,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         .py(px(6.0))
                         .cursor_pointer()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(t::ACCENT_LIGHT))
                         .hover(|d| d.text_color(rgb(t::TEXT)))
@@ -686,7 +686,7 @@ fn member_row(view: &Shared, p: &Participant) -> AnyElement {
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::TEXT))
                 .child(emoji::shortcodes(&name).to_string()),

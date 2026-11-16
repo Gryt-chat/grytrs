@@ -240,7 +240,7 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
                 .border_color(rgb(t::NEUTRAL_1))
                 .text_color(rgb(t::ON_ACCENT))
                 .text_size(px(10.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(count.to_string())
         }))
@@ -358,7 +358,7 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).overflow_hidden().text_ellipsis().whitespace_nowrap().child(s.name.clone()))
+                                .child(div().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).overflow_hidden().text_ellipsis().whitespace_nowrap().child(s.name.clone()))
                                 .children(new.then(|| {
                                     // `Chip tone="primary"`.
                                     div()
@@ -370,7 +370,7 @@ fn card(i: usize, s: &LanServer, new: bool, cx: &mut Context<Client>) -> AnyElem
                                         .border_color(rgb(t::ACCENT_6))
                                         .bg(rgb(t::ACCENT_3))
                                         .text_size(px(t::TEXT_XS))
-                                        .font_family(t::FONT_BODY_MEDIUM)
+                                        .font_family(t::font_body_medium())
                                         .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(rgb(t::ACCENT_11))
                                         .child("New")

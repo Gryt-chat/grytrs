@@ -111,7 +111,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
         .rounded(px(t::radius_control()))
         .text_size(px(size.text()))
         .line_height(px(size.line()))
-        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(text))
         .cursor_pointer();
     if let Some(fill) = fill {
@@ -188,7 +188,7 @@ pub fn with_bold(before: &str, bold: &str, after: &str, bold_colour: u32) -> gpu
                 ..Default::default()
             },
         )])
-        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_BOLD))])
+        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::font_body_bold()))])
 }
 
 /// The same with an italic stretch, which is its own family too.
@@ -200,7 +200,7 @@ pub fn with_italic(before: &str, italic: &str, after: &str) -> gpui::StyledText 
             range.clone(),
             gpui::HighlightStyle { font_style: Some(gpui::FontStyle::Italic), ..Default::default() },
         )])
-        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::FONT_BODY_ITALIC))])
+        .with_font_family_overrides(vec![(range, gpui::SharedString::from(t::font_body_italic()))])
 }
 
 /// `Spinner`: Phosphor's CircleNotch in bold, accent-11, turning once a
@@ -276,7 +276,7 @@ pub fn toggle(id: impl Into<gpui::ElementId>, label: impl Into<gpui::SharedStrin
         .px(px(10.0))
         .rounded(px(t::radius_control()))
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if pressed { t::ON_ACCENT } else { t::MUTED }))
         .when(pressed, |d| d.bg(rgb(t::ACCENT)))
@@ -309,7 +309,7 @@ fn tab_base(id: impl Into<gpui::ElementId>, on: bool) -> Stateful<Div> {
         .cursor_pointer()
         .text_size(px(t::TEXT_SM))
         .line_height(px(20.0))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(if on { t::ON_ACCENT } else { t::MUTED }))
         .when(on, |d| d.bg(rgb(t::ACCENT_9)))
@@ -434,7 +434,7 @@ pub fn avatar_frame(side: f32) -> Div {
             inset: false,
         }])
         .text_color(rgb(t::TEXT))
-        .font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM)
+        .font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM)
 }
 
 /// `Avatar` filled: the uploaded picture when there is one, otherwise this
@@ -502,7 +502,7 @@ pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
         .bg(rgb(fill))
         // 0.65rem at a 16px root.
         .text_size(px(10.4))
-        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(ink));
     if ring {
         d = d.border_2().border_color(rgb(t::BG));
@@ -530,7 +530,7 @@ impl gpui::Render for Tip {
             .bg(rgb(t::SURFACE_RAISED))
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::TEXT))
-            .font_family(t::FONT_BODY)
+            .font_family(t::font_body())
             .child(self.0.clone())
     }
 }

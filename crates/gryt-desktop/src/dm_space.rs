@@ -122,7 +122,7 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
         .child(
             div()
                 .text_size(px(20.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::TEXT))
                 .child("Messages"),
@@ -236,7 +236,7 @@ fn group_label(text: &str) -> AnyElement {
         .pt(px(14.0))
         .pb(px(6.0))
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::MUTED))
         .child(text.to_string())
@@ -274,7 +274,7 @@ fn groups(
                     .text_color(rgb(t::MUTED))
                     .child(
                         div()
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child("Pinned"),
                     )
@@ -302,7 +302,7 @@ fn groups(
                     .py_1()
                     .cursor_pointer()
                     .text_size(px(t::TEXT_XS))
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t::MUTED))
                     .hover(|d| d.text_color(rgb(t::TEXT)))
