@@ -829,7 +829,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("account", Some("privacy")) => return privacy(view, cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
-        ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(cx),
+        ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
         ("behaviour", Some("hotkeys")) => return hotkey_page(cx),
         ("devices", _) => return your_devices(cx),
         ("servers", Some("identities")) => return server_identities(cx),

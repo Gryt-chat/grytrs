@@ -4,9 +4,32 @@ pub const ADVANCED_TITLE: &str = "Advanced";
 pub const SHOW_ADVANCED: &str = "Show advanced settings";
 pub const SHOW_ADVANCED_TEXT: &str = "Reveals diagnostics and internals across every section. They appear in a different colour so you can tell them apart.";
 pub const DIAGNOSTICS: &str = "Diagnostics";
+pub const SHOW_PEER_LATENCY: &str = "Show peer latency";
+pub const SHOW_PEER_LATENCY_TEXT: &str = "Show each person's latency (ping) next to them in the voice view.";
 pub const SHOW_MIC_OVERLAY: &str = "Show microphone debug overlay";
 pub const SHOW_MIC_OVERLAY_TEXT: &str = "A floating overlay with live microphone information.";
 pub const MIC_TITLE: &str = "Microphone Debug";
+pub const VOICE_QUALITY_TEXT: &str = "How much data your voice uses on the new connection. 510 is the most Opus can send, and the default. Turn it down on phone data or weak Wi-Fi. 96 is the lowest that still sounds good.";
+/// The voice quality slider's `min`, `max` and `step`, in kbps.
+pub const VOICE_QUALITY_RANGE: (u32, u32, u32) = (96, 510, 6);
+
+/// `latencyColor`, on a peer's round trip halved.
+pub fn latency_level(rtt_ms: f64) -> Level {
+    match rtt_ms / 2.0 {
+        ms if ms < 30.0 => Level::Low,
+        ms if ms < 80.0 => Level::Warm,
+        _ => Level::Hot,
+    }
+}
+
+/// The badge: the round trip in whole ms, as `Math.round` gives it.
+pub fn latency_label(rtt_ms: f64) -> String {
+    format!("{}ms", (rtt_ms + 0.5).floor() as i64)
+}
+
+pub fn voice_quality_title(kbps: u32) -> String {
+    format!("Voice quality: {kbps} kbps")
+}
 
 /// `volumeColour`: red over 80, amber over 50, green below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,5 +96,16 @@ mod tests {
         assert!(!transmitting(30.0, 20.0, true, false));
         assert!(!transmitting(10.0, 20.0, false, false));
         assert_eq!(status(true, "running"), "Active - running");
+    }
+
+    #[test]
+    fn a_peers_badge_is_coloured_by_half_its_round_trip() {
+        assert_eq!(latency_level(59.9), Level::Low);
+        assert_eq!(latency_level(60.0), Level::Warm);
+        assert_eq!(latency_level(159.9), Level::Warm);
+        assert_eq!(latency_level(160.0), Level::Hot);
+        assert_eq!(latency_label(41.5), "42ms");
+        assert_eq!(latency_label(41.49), "41ms");
+        assert_eq!(voice_quality_title(510), "Voice quality: 510 kbps");
     }
 }
