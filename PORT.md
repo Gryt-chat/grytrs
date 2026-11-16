@@ -2511,11 +2511,23 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `press <keystroke>` sends a key through the window. Checked it end to
       end: Ctrl+K caught as the mute combo, then mute and unmute, and the
       old Ctrl+Shift+M doing nothing.
-      Blocked in part. GPUI has no global shortcut, so the hotkeys only work
-      while the window has focus, where Gryt's work in the background. Mouse
-      buttons can't be bound, and a modifier on its own isn't caught. Push
-      to Talk Key isn't there, since the port has no push-to-talk mode. The
-      bindings live in memory and go when the window closes.
+      The hotkeys work in the background now, as Gryt's do through
+      `uiohook-napi`. `global_hotkeys.rs` runs a low-level keyboard and mouse
+      hook on its own thread. It only watches, and passes every event on.
+      `hotkey_match.rs` in Core is the matching from `electron/main.ts` and
+      `parseCombo`. A key is matched by its scan code, which is what uiohook's
+      keycodes are, so `KeyA` stays the same physical key on any layout. A
+      press matches exactly, once per hold, and a release ignores modifiers.
+      The middle and side mouse buttons can be bound, caught by the hook
+      while Edit listens. While the hook runs, the window binds no hotkeys
+      of its own, so a press fires once. The bindings are kept in the user
+      store as `muteHotkey`, `deafenHotkey` and `disconnectHotkey`, as
+      `useAudioSettings` keeps them. Checked: mute bound to F24, two injected
+      F24 presses muted and unmuted once each with the tray following, and
+      after a restart the stored F24 still muted. Not checked: a mouse
+      button, since injecting a side button would go to whatever app is in
+      front. Push to Talk Key isn't there, since the port has no
+      push-to-talk mode, and a modifier on its own isn't caught.
 - [x] `AboutSettings` from `aboutSettings.tsx`, in `user_settings.rs`. It
       shows the wordmark in bold at 20px, this port's version in mono, the
       copyright and the licence link, with Terms of use and Privacy policy

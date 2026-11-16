@@ -55,6 +55,7 @@ pub mod card_style;
 pub mod card_vars;
 pub mod fake_chat;
 pub mod fake_participants;
+pub mod hotkey_match;
 pub mod profile_settings;
 pub mod files;
 pub mod first_run;
