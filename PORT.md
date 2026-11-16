@@ -2088,9 +2088,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       other people get and wires none. The colours are typed as hex, since
       GPUI has no colour input. Checked on server A: the saved card opened
       in the editor, and pronouns saved, reached the server and cleared
-      again. Not done: the Pattern pane, colours from the banner and the
-      avatar, the banner upload and its crop, presets, the Light and Dark
-      preview switch, and With a game.
+      again. The Pattern pane is in too. Every pattern is a swatch in your
+      card's colours under its group, with Selected: above them, and Pattern
+      covers picks the banner or the whole card. Customise pattern has Size,
+      Rotation, Line weight, Strength, the fade, and the pattern's colour
+      with Use the card's own, Shuffle and Reset. The Held at line shows when
+      the strength gets turned down. Gradient stops with a position read now,
+      which the Gradient and Dusk patterns need. Dusk's middle stop is left
+      out, so it's drawn from its two ends. It's only been checked on
+      screen, not saved with a pattern yet. Not done: the icon and emoji
+      choosers, Pattern sits, colours from the banner and the avatar, the
+      banner upload and its crop, presets, the Light and Dark preview
+      switch, and With a game.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`, `BannerCropDialog`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
