@@ -14,6 +14,12 @@ const CIRCLE: &str = "<circle cx='512' cy='512' r='512'/>";
 /// `usePatternAssets`: the tile or mark a card's pattern draws with. An icon needs Gryt's
 /// icon set and a server emoji its picture, so those two draw the default emoji or nothing.
 pub fn pattern_assets(style: &CardStyle, nickname: &str, worn: Option<&str>) -> (Option<&'static Tile>, Option<Mark>) {
+    pattern_assets_with(style, nickname, worn, &|_| None)
+}
+
+/// The same, with `server_emoji` handing over a `server:<name>` pick's picture as a data URL
+/// once it has one. Until then, and for a name the server lacks, the default emoji draws.
+pub fn pattern_assets_with(style: &CardStyle, nickname: &str, worn: Option<&str>, server_emoji: &dyn Fn(&str) -> Option<String>) -> (Option<&'static Tile>, Option<Mark>) {
     let id = crate::card_style::pattern_id(&serde_json::json!(style.pattern));
     if let Some(tile) = crate::card_pattern::tile(&id) {
         return (Some(tile), None);
@@ -25,7 +31,7 @@ pub fn pattern_assets(style: &CardStyle, nickname: &str, worn: Option<&str>) -> 
         "icon" => crate::card_icons::mark(style.p_icon.as_deref().unwrap_or(crate::card_icons::DEFAULT_ICON)).or_else(|| crate::card_icons::mark(crate::card_icons::DEFAULT_ICON)),
         "emoji" => Some(match style.p_emoji.as_deref().unwrap_or(DEFAULT_EMOJI).strip_prefix("unicode:") {
             Some(text) => unicode_emoji_mark(text),
-            None => fallback(),
+            None => style.p_emoji.as_deref().and_then(server_emoji).map_or_else(fallback, |url| image_emoji_mark(&url)),
         }),
         _ => None,
     };
@@ -60,6 +66,17 @@ fn xml(value: &str) -> String {
 }
 
 /// `unicodeEmojiMark`: drawn in its own colours.
+/// `imageEmojiMark`: a server's own emoji, from its picture, in its own colours.
+pub fn image_emoji_mark(data_url: &str) -> Mark {
+    Mark {
+        view_box: "0 0 100 100".into(),
+        body: format!("<image href='{}' width='100' height='100' preserveAspectRatio='xMidYMid meet'/>", xml(data_url)),
+        clip: None,
+        mono: false,
+        tint: false,
+    }
+}
+
 pub fn unicode_emoji_mark(emoji: &str) -> Mark {
     Mark {
         view_box: "0 0 100 100".into(),
@@ -92,6 +109,12 @@ mod tests {
         assert_eq!(picked.body, unicode_emoji_mark("🦉").body);
         let server = pattern_assets(&with("emoji", Some("srv:party")), "Echo", None).1.unwrap();
         assert_eq!(server.body, unicode_emoji_mark("✨").body, "a server emoji falls back to the default");
+        let party = |id: &str| (id == "server:party").then(|| "data:image/png;base64,AAAA".to_string());
+        let found = pattern_assets_with(&with("emoji", Some("server:party")), "Echo", None, &party).1.unwrap();
+        assert_eq!(found.body, "<image href='data:image/png;base64,AAAA' width='100' height='100' preserveAspectRatio='xMidYMid meet'/>");
+        assert!(!found.mono && !found.tint);
+        let missing = pattern_assets_with(&with("emoji", Some("server:gone")), "Echo", None, &party).1.unwrap();
+        assert_eq!(missing.body, unicode_emoji_mark("✨").body);
         let star = pattern_assets(&with("icon", None), "Echo", None).1.unwrap();
         assert_eq!(star.body, crate::card_icons::mark("star").unwrap().body);
         let coffee = CardStyle { p_icon: Some("coffee".into()), ..with("icon", None) };

@@ -2149,8 +2149,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       under the button, with no Recently used group. A pick goes on the
       card rather than on a message. Checked on server A: the default ✨
       drew, and 🦉 strewed owls with the button reading Choose emoji · 🦉.
-      Also not done: this server's own emoji in the chooser, which Gryt
-      draws from their pictures.
+      Server emoji are in the chooser now too, under This server, picked
+      as `server:<name>`. The card draws one from its picture, looked up on
+      the server on screen as Gryt does. The picture is shrunk to 128px and
+      sent to the SVG renderer as a PNG data URL. Checked on server A with
+      an emoji uploaded for the test and deleted after. It strewed over the
+      banner, and the emoji swatch showed it too.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
