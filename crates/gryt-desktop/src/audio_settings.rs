@@ -175,7 +175,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     .line_height(px(24.0))
                     .child(medium(format!("Noise gate: {}%", a.noise_gate.round())))
                     .child(muted("Audio below this level will be muted. The indicator shows your raw microphone input level."))
-                    .child(crate::display::slider("noise-gate", a.noise_gate.round() as u32, 0, 100, 1, |c, v| c.set_effect(1, v as f64), cx))
+                    .child(gate_meter(c, a.noise_gate as f32, cx))
                     .child(
                         div()
                             .flex()
@@ -188,6 +188,14 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                     ),
             )
         })
+        .child(crate::user_settings::toggle(
+            "test-mic",
+            gryt_core::audio_levels::TEST_MIC,
+            gryt_core::audio_levels::TEST_MIC_TEXT,
+            c.test_mic,
+            |c, on| c.test_mic = on,
+            cx,
+        ))
         .child(rule())
         .child(section("Voice Processing"))
         .child(div().text_size(px(t::TEXT_BASE)).line_height(px(24.0)).text_color(rgb(t::MUTED)).child(ui::lift(
@@ -355,6 +363,65 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
         .child(div().flex().items_center().justify_between().child(medium(title.to_string())).child(refresh))
         .child(div().relative().child(trigger).children(list.map(|l| gpui::deferred(l).with_priority(1))))
         .into_any_element()
+}
+
+/// The gate's slider with the meter over it: an 8px fill under the track up to the level and a
+/// 3px marker on it, green once the gate would open. Then the readout and the gate's word.
+fn gate_meter(c: &Client, threshold: f32, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::audio_levels as al;
+    let view = c.shared.lock().expect("ui state");
+    let (level, shown) = (view.gate_level, view.meter_shown);
+    let processed = al::percent(view.mic_db);
+    drop(view);
+    let slider = crate::display::slider("noise-gate", threshold.round() as u32, 0, 100, 1, |c, v| c.set_effect(1, v as f64), cx);
+    let Some(raw) = level else {
+        return slider;
+    };
+    let live = raw > threshold;
+    let f = (shown / 100.0).clamp(0.0, 1.0);
+    let meter = div()
+        .relative()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(px(7.0))
+                .h(px(8.0))
+                .w(gpui::relative(f))
+                .rounded(px(4.0))
+                .bg(if live { gpui::rgba((t::SUCCESS_9 << 8) | 0x1a) } else { gpui::rgba(t::NEUTRAL_A4) }),
+        )
+        .child(slider)
+        .child(
+            div()
+                .absolute()
+                .top(px(1.0))
+                .left(gpui::relative(f))
+                .ml(px(-1.5))
+                .w(px(3.0))
+                .h(px(20.0))
+                .rounded(px(2.0))
+                .bg(rgb(if live { t::SUCCESS_9 } else { t::NEUTRAL_9 })),
+        );
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(meter)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(muted_owned(al::readout(raw, processed)))
+                // `color` on a plain span does nothing in Gryt, so the word is in the text colour.
+                .child(medium(al::gate_label(al::gate(raw, threshold)).to_string())),
+        )
+        .into_any_element()
+}
+
+fn muted_owned(text: String) -> gpui::Div {
+    div().text_color(rgb(t::MUTED)).child(ui::lift(text))
 }
 
 fn medium(text: String) -> gpui::Div {
