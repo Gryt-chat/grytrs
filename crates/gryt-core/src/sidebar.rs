@@ -221,6 +221,50 @@ pub fn reorder_payload(
     out
 }
 
+/// `restoreHiddenRows`: puts each hidden row back after the row it followed before the move,
+/// or at the start of its folder. The moved row is no anchor, so what followed it stays put.
+pub fn restore_hidden_rows(order: &[Item], before: &[Item], hidden: &[String], moved_id: &str) -> Vec<Item> {
+    let folders = folder_ids(before);
+    let start_of = |parent: Option<&str>| format!("start:{}", parent.unwrap_or(""));
+    let mut anchored: Vec<(String, Vec<Item>)> = Vec::new();
+    let mut last_shown: Vec<(Option<String>, String)> = Vec::new();
+    for item in before {
+        let parent = effective_parent(item, &folders).map(str::to_string);
+        if hidden.iter().any(|h| h == &item.id) {
+            let key = last_shown.iter().find(|(p, _)| *p == parent).map_or_else(|| start_of(parent.as_deref()), |(_, id)| id.clone());
+            match anchored.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, list)) => list.push(item.clone()),
+                None => anchored.push((key, vec![item.clone()])),
+            }
+        } else if item.id != moved_id {
+            match last_shown.iter_mut().find(|(p, _)| *p == parent) {
+                Some((_, id)) => *id = item.id.clone(),
+                None => last_shown.push((parent, item.id.clone())),
+            }
+        }
+    }
+    fn place(item: &Item, anchored: &[(String, Vec<Item>)], out: &mut Vec<Item>, start_of: &dyn Fn(Option<&str>) -> String) {
+        out.push(item.clone());
+        if item.kind == Kind::Folder {
+            place_after(&start_of(Some(&item.id)), anchored, out, start_of);
+        }
+        place_after(&item.id, anchored, out, start_of);
+    }
+    fn place_after(key: &str, anchored: &[(String, Vec<Item>)], out: &mut Vec<Item>, start_of: &dyn Fn(Option<&str>) -> String) {
+        if let Some((_, list)) = anchored.iter().find(|(k, _)| k == key) {
+            for item in list {
+                place(item, anchored, out, start_of);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    place_after(&start_of(None), &anchored, &mut out, &start_of);
+    for item in order {
+        place(item, &anchored, &mut out, &start_of);
+    }
+    out
+}
+
 /// `moveAmongDrawn`: the drawn order after Move up or Move down, swapping
 /// with the next drawn sibling so hidden rows are stepped over. None when
 /// there is none that way.

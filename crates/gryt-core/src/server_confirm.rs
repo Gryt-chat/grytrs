@@ -22,6 +22,20 @@ pub const MESSAGES_STAY: &str = "Their messages stay. Unbanning restores access 
 /// `banDuration`'s default when the dialog opens.
 pub const DEFAULT_DURATION: usize = 4;
 
+pub const DELETE: &str = "Delete";
+pub const DELETE_ITEM_TEXT: &str = "This will remove this item from the sidebar. This action cannot be undone.";
+
+/// `Delete channel?` for a channel, `Delete item?` for anything else.
+pub fn delete_title(channel: bool) -> &'static str {
+    if channel { "Delete channel?" } else { "Delete item?" }
+}
+
+/// A channel with no name it can be found by reads as "this channel".
+pub fn delete_channel_text(name: &str) -> String {
+    let name = if name.is_empty() { "this channel" } else { name };
+    format!("This will permanently delete the channel \"{name}\" and all associated data. This action cannot be undone.")
+}
+
 pub fn disconnect_title(name: &str) -> String {
     format!("Disconnect {name}?")
 }
@@ -151,6 +165,8 @@ mod tests {
         assert_eq!(disconnect_title("Echo"), "Disconnect Echo?");
         assert_eq!(disconnect_text("Echo"), "This will disconnect Echo from the voice channel.");
         assert_eq!(ban_title("Echo"), "Ban Echo?");
+        assert_eq!(delete_title(false), "Delete item?");
+        assert_eq!(delete_channel_text(""), "This will permanently delete the channel \"this channel\" and all associated data. This action cannot be undone.");
         assert_eq!(reason("  "), None);
         assert_eq!(reason(" spam "), Some("spam".into()));
         assert_eq!(crate::member_facts::BAN_DURATIONS[DEFAULT_DURATION].0, "permanent");
