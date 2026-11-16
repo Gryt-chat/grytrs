@@ -453,11 +453,20 @@ here, ahead of everything else, against the TSX.
       height clamped 0 to 500. Clicking a folder shuts it, and the unread
       pills measure the drawn rows rather than the channel list, since a
       separator is a row too.
-      Two gaps: `folderRollup`, so a shut folder wears its children's unread
-      and mention state and shows how many it holds, and the drag itself.
-      `drop_parent`, `reorder_payload`, `move_among_drawn`, `regroup_folder`
-      and `order_below` are all ported and tested, with nothing calling them
-      until there is a drag to call them from.
+      One gap: `folderRollup`, so a shut folder wears its children's unread
+      and mention state and shows how many it holds. The drag is in, for
+      whoever can manage channels. A row dropped on another row lands where
+      that row was. Gryt moves the rows under the pointer as it goes. GPUI
+      has no drag that does that, so the port moves on the drop. Dragged
+      24px or more to the right, a channel joins the folder above, as
+      `resolveDropParent` decides. A folder carries its channels with it.
+      Into a different folder, the channel's scope decides whether it
+      follows the folder, keeps its own, or asks, with Gryt's Follow folder,
+      Keep its own and Cancel. Checked on server A with `serverconfirm
+      drop`: Random went above General, Announcements joined Build log and
+      followed it, a channel joined Games, and everything went back. The
+      question was drawn with `serverconfirm askmove`, since no channel
+      there has permissions of its own.
 - [x] `CreateChannelDialog`, `ChannelKindPicker`, `ChannelDescription`, and
       `channelKind.ts` in Core. The 32rem dialog with its name field, the four
       kind cards two to a row, the folder and notification `Select`s, the
@@ -2489,8 +2498,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sends `server:deafen` and `server:ban` now. Ban has no Revoke the
       invite they joined with, since the port doesn't ask
       `server:member:invite`. And the menu has no Roles submenu. Channel
-      delete is in, from the sidebar menu. The folder move waits on dragging
-      in the sidebar, which the port doesn't have yet. Checked on server A: Echo's menu showed all
+      delete is in, from the sidebar menu. The folder move is in, with the
+      sidebar's drag. Checked on server A: Echo's menu showed all
       four items, and a kick with a reason reached the server, which kicked
       Echo. The Roles tab's menu is built but not seen, since the port's
       member there doesn't hold manage_roles.

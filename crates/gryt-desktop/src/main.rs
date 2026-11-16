@@ -108,6 +108,7 @@ mod rail_order;
 mod reactions;
 mod reports;
 mod server_confirm;
+mod sidebar_drag;
 mod role_grid;
 mod server_roles;
 mod server_settings;
@@ -704,6 +705,10 @@ pub struct Shared {
     pub server_confirm: Option<server_confirm::Pending>,
     /// The Roles tab's actions menu, by member id.
     pub roles_menu: Option<String>,
+    /// A dragged channel going into another folder: waiting on its scope, or on the answer.
+    pub folder_move: Option<sidebar_drag::FolderMove>,
+    /// The scope's verdict on it, set where the reply lands and acted on by the next frame.
+    pub folder_move_action: Option<&'static str>,
     /// `RolePermissionGrid`: the role definitions it draws and saves from,
     /// the permissions the server knows, a draft per role, and how many
     /// saves are still out. Drafts aren't reset while any are.
@@ -1309,6 +1314,8 @@ struct Client {
     /// The `devices` answer being read, capture then playback, and the mics the menu last saw.
     listing: (Vec<String>, Vec<String>),
     mics_seen: Option<Vec<String>>,
+    /// When the pending folder move asked for its channel's scope.
+    folder_move_asked: i64,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -1652,6 +1659,29 @@ impl Client {
                             let (id, dir) = arg.split_once(' ').unwrap_or((arg, "down"));
                             self.move_sidebar_item(id, dir == "up");
                         }
+                        "drop" => {
+                            let parts: Vec<&str> = arg.split_whitespace().collect();
+                            if let [moved, target, dx] = parts[..] {
+                                self.drop_sidebar_item(moved, target, dx.parse().unwrap_or(0.0));
+                            }
+                        }
+                        // askmove <channel id> <folder item id>: the question as if that channel had its own permissions
+                        "askmove" => {
+                            let (channel_id, folder_id) = arg.split_once(' ').unwrap_or((arg, ""));
+                            self.shared.lock().expect("ui state").folder_move = Some(sidebar_drag::FolderMove {
+                                order: Vec::new(),
+                                item_id: String::new(),
+                                channel_id: channel_id.into(),
+                                folder_id: folder_id.into(),
+                                from: None,
+                                asking: true,
+                            });
+                        }
+                        "foldermove" => self.answer_folder_move(match arg {
+                            "follow" => Some(true),
+                            "keep" => Some(false),
+                            _ => None,
+                        }),
                         "deleteitem" => {
                             let channel = {
                                 let st = self.shared.lock().expect("ui state");
@@ -3276,6 +3306,25 @@ impl Client {
             if !st.call_bubbles.bubbles.is_empty() || !st.call_bubbles.typing.is_empty() {
                 st.call_bubbles.expire(now_ms());
             }
+        }
+        // `fetchChannelScopes` gives up after 4 seconds, and then a move goes as it is.
+        let verdict = {
+            let mut st = self.shared.lock().expect("ui state");
+            let waiting = st.folder_move.as_ref().is_some_and(|m| !m.asking);
+            let action = st.folder_move_action.take().or_else(|| (waiting && now_ms() - self.folder_move_asked > 4000).then_some("none"));
+            match action {
+                Some("ask") => {
+                    if let Some(m) = st.folder_move.as_mut() {
+                        m.asking = true;
+                    }
+                    None
+                }
+                Some(a) if waiting => Some(a == "follow"),
+                _ => None,
+            }
+        };
+        if let Some(follow) = verdict {
+            self.answer_folder_move(Some(follow));
         }
         // The Audio page reads the devices once each time it opens, as `getDevices` on mount.
         let on_audio = {
@@ -5312,6 +5361,37 @@ impl Client {
         let order = Self::sidebar_move(&self.shared.lock().expect("ui state"), item_id, up);
         if let Some(order) = order {
             let _ = self.commands.send(Command::SidebarReorder(order));
+        }
+    }
+
+    /// `handleDragEnd` then `moveSidebarItem`: into a different folder, a channel's scope decides
+    /// whether it follows the folder, keeps its own, or asks.
+    pub fn drop_sidebar_item(&mut self, moved: &str, target: &str, dx: f32) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some((order, parent)) = sidebar_drag::plan(&st, moved, target, dx) else { return };
+        let item = st.sidebar.iter().find(|i| i.id == moved).cloned();
+        let from = gryt_core::sidebar::folder_of(&st.sidebar, moved);
+        let into_folder = item.as_ref().is_some_and(|i| i.kind == gryt_core::sidebar::Kind::Channel) && parent.is_some() && parent != from;
+        let (Some(item), Some(folder_id), true) = (item, parent, into_folder) else {
+            drop(st);
+            let _ = self.commands.send(Command::SidebarReorder(order));
+            return;
+        };
+        let channel_id = item.channel_id.clone().unwrap_or_else(|| item.id.clone());
+        st.folder_move = Some(sidebar_drag::FolderMove { order, item_id: item.id, channel_id: channel_id.clone(), folder_id, from, asking: false });
+        st.folder_move_action = None;
+        self.folder_move_asked = now_ms();
+        drop(st);
+        let _ = self.commands.send(Command::GetScope { channel_id: Some(channel_id), folder_id: None });
+    }
+
+    /// `answerFolderMove`. Follow sends the move, then the follow, on the same socket.
+    pub fn answer_folder_move(&self, follow: Option<bool>) {
+        let Some(mv) = self.shared.lock().expect("ui state").folder_move.take() else { return };
+        let Some(follow) = follow else { return };
+        let _ = self.commands.send(Command::SidebarReorder(mv.order));
+        if follow {
+            let _ = self.commands.send(Command::FollowFolder { channel_id: mv.channel_id });
         }
     }
 
@@ -8892,6 +8972,7 @@ fn sidebar(
     let in_voice = view.in_voice.clone();
     let channels = view.channels.clone();
     let collapsed = view.collapsed.clone();
+    let may_drag = view.permissions.iter().any(|p| p == "manage_channels");
     let name = if view.server.is_empty() {
         "Gryt".to_string()
     } else {
@@ -9015,7 +9096,12 @@ fn sidebar(
                 .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx)
+                    let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, cx);
+                    if !(may_drag && !from_channels) {
+                        return drawn;
+                    }
+                    let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
+                    sidebar_drag::wrap(drawn, &row.item, label, n, cx)
                 }))
                 .children(hidden_line),
                 )
@@ -10427,6 +10513,7 @@ impl Render for Client {
             .children(rail_menu::merge_confirm(&view, cx))
             .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
             .children(call_devices::menu(&view, self, cx))
+            .children(server_confirm::folder_move(&view, cx))
             .children(server_confirm::dialog(
                 &view,
                 server_confirm::Fields { kick_reason: &self.kick_reason.clone(), ban_reason: &self.ban_reason.clone(), ban_phrase: &self.ban_phrase.clone() },
@@ -10887,6 +10974,13 @@ fn spawn_session(
                             let want = st.edit_item.as_ref().map(|item| {
                                 item.channel_id.clone().unwrap_or_else(|| item.id.clone())
                             });
+                            if let Some(mv) = st.folder_move.as_ref().filter(|m| !m.asking && about.as_deref() == Some(m.channel_id.as_str())) {
+                                st.folder_move_action = Some(gryt_core::scope::folder_move_action(
+                                    mv.from.as_deref(),
+                                    Some(mv.folder_id.as_str()),
+                                    Some((state.scope_id.as_deref(), Some(state.follows_folder))),
+                                ));
+                            }
                             if about.is_some() && about == want {
                                 st.scope.choice = gryt_core::scope::choice_value(
                                     state.scope_id.as_deref(),
@@ -12198,6 +12292,7 @@ fn main() {
                     senders_applied: 0,
                     listing: (Vec::new(), Vec::new()),
                     mics_seen: None,
+                    folder_move_asked: 0,
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
