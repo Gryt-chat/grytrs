@@ -1747,6 +1747,7 @@ impl Client {
                 R::Profile(rest) => match rest.trim() {
                     "save name" => profile::save_name(self, cx),
                     "save activity" => profile::save_activity(self, cx),
+                    "copy" => avatar_change::copy_everywhere(self, &profile::current_tab()),
                     "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
                     other => match other.split_once(' ') {
                         Some(("tab", to)) => profile::set_tab(self, to.trim()),
