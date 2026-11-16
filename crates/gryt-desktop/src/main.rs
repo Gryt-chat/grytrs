@@ -1317,6 +1317,9 @@ struct Client {
     mics_seen: Option<Vec<String>>,
     /// When the pending folder move asked for its channel's scope.
     folder_move_asked: i64,
+    /// The voice AFK watch, while in a call, and its timeout from `afkTimeoutMinutes`.
+    voice_afk: Option<gryt_core::voice_afk::VoiceAfk>,
+    pub(crate) afk_minutes: u32,
     /// Drained once a frame, so everything the debug socket asks for happens
     /// on the UI thread like a click would.
     debug: tokio::sync::mpsc::UnboundedReceiver<debug::Request>,
@@ -3315,6 +3318,17 @@ impl Client {
                 st.call_bubbles.expire(now_ms());
             }
         }
+        // The voice AFK watch runs only while in a call, and joining counts as activity.
+        let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
+        match (in_call, self.voice_afk.is_some()) {
+            (true, false) => self.voice_afk = Some(gryt_core::voice_afk::VoiceAfk::joined(now_ms())),
+            (false, true) => self.voice_afk = None,
+            _ => {}
+        }
+        let minutes = self.afk_minutes;
+        if self.voice_afk.as_mut().and_then(|w| w.check(now_ms(), minutes)).is_some() {
+            self.push_voice_state();
+        }
         // `fetchChannelScopes` gives up after 4 seconds, and then a move goes as it is.
         let verdict = {
             let mut st = self.shared.lock().expect("ui state");
@@ -3375,6 +3389,9 @@ impl Client {
                 }
             };
             self.shared.lock().expect("ui state").mic_db = r.mic_db;
+            if r.mic_speaking {
+                self.voice_activity();
+            }
             // Route >= 0 is the engine saying one of the offered addresses
             // answered, which is the only honest signal that this is audio.
             if r.route >= 0 && self.real_voice && !self.routed {
@@ -8533,9 +8550,16 @@ impl Client {
             let st = self.shared.lock().expect("ui state");
             (st.muted, st.deafened)
         };
-        let _ = self
-            .commands
-            .send(Command::VoiceState { muted, deafened, afk: false });
+        let afk = self.voice_afk.is_some_and(|w| w.afk());
+        let _ = self.commands.send(Command::VoiceState { muted, deafened, afk });
+    }
+
+    /// `markActivity` for the voice AFK watch: input in the window, or the engine hearing you.
+    fn voice_activity(&mut self) {
+        let flipped = self.voice_afk.as_mut().and_then(|w| w.activity(now_ms()));
+        if flipped.is_some() {
+            self.push_voice_state();
+        }
     }
 
     fn load_older(&self) {
@@ -10592,10 +10616,22 @@ impl Render for Client {
             .flex_col()
             .size_full()
             // `browserAwayDeps`' input: only the time of the last one matters, so nothing redraws.
-            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| this.away_flip(away::input())))
-            .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| this.away_flip(away::input())))
-            .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, _, _| this.away_flip(away::input())))
-            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| this.away_flip(away::input())))
+            .on_mouse_move(cx.listener(|this, _: &gpui::MouseMoveEvent, _, _| {
+                this.away_flip(away::input());
+                this.voice_activity();
+            }))
+            .capture_any_mouse_down(cx.listener(|this, _: &gpui::MouseDownEvent, _, _| {
+                this.away_flip(away::input());
+                this.voice_activity();
+            }))
+            .on_scroll(cx.listener(|this, _: &gpui::ScrollEvent, _, _| {
+                this.away_flip(away::input());
+                this.voice_activity();
+            }))
+            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| {
+                this.away_flip(away::input());
+                this.voice_activity();
+            }))
             .child(titlebar::bar(window))
             .child(app)
             .into_any_element()
@@ -12323,6 +12359,8 @@ fn main() {
                     listing: (Vec::new(), Vec::new()),
                     mics_seen: None,
                     folder_move_asked: 0,
+                    voice_afk: None,
+                    afk_minutes: user_store_file::afk_minutes(),
                     debug: debug_rx,
                     actions: debug_tx,
                     new_below: 0,
