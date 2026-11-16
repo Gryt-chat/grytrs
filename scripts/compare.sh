@@ -13,6 +13,8 @@ W=${CMP_W:-1600}
 H=${CMP_H:-900}
 mkdir -p shots/cmp
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/size.ps1 -Process gryt-desktop -X 0 -Y 0 -Width "$W" -Height "$H" -Client >/dev/null
+# Off the window, so a hover state the real pointer left behind isn't in the capture.
+node scripts/gq.mjs "pointer -100 -100" >/dev/null
 node -e "setTimeout(()=>{}, ${CMP_SETTLE_MS:-800})"
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/shot.ps1 "shots/cmp/$name-port.png" -Client >/dev/null
 node scripts/cdp.mjs shot "shots/cmp/$name-gryt.png" >/dev/null
