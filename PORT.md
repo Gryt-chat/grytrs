@@ -84,7 +84,7 @@ here, ahead of everything else, against the TSX.
       message showed once, with no id twice among the 30. Asking for an
       older page then found nothing, since the first message shown was
       already the oldest in the server's database.
-- [ ] Server mutes and deafens, as `useSocketEvents` and `textMute.ts`
+- [x] Server mutes and deafens, as `useSocketEvents` and `textMute.ts`
       have them. `server:muted` and `server:deafened` used to be ignored, so
       the call bar's server mute only moved from the debug socket. Now both
       set it and show Gryt's toast. The spam filter's mute says when it
@@ -120,8 +120,15 @@ here, ahead of everything else, against the TSX.
       or post, it goes to half opacity, takes no typing or clicks and shows
       no caret. A rate limit only changes the placeholder. Run on the dev
       servers. The owner's mute locked it, it stayed locked across a
-      restart, and the unmute opened it again. The port has no thread
-      composer yet, so Gryt's thread half isn't here.
+      restart, and the unmute opened it again. The thread panel has its own
+      box now, as `renderThreadComposer` has it. It says "Reply to thread…",
+      or the read-only line where the channel takes no posts. A mute locks
+      it the way it locks the channel's. It posts to the open thread, and
+      the channel's box never does. Before this the panel drew the
+      channel's own box, which sent into the thread whenever the panel was
+      open, even for a line typed beside the chat. Checked on server A: with a thread
+      open, a line from each box queued behind the terms dialog, one with
+      the thread's id and one with none.
 - [x] `MessageRow` again. Times are `formatMessageTime` in en-US, which is
       how Sivert's Gryt renders them: "1:05 PM", "Yesterday at 9:30 AM",
       "3 days ago", then "Oct 30, 2026". Each new local day gets
