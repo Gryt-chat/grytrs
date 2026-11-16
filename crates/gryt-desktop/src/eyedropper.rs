@@ -23,12 +23,7 @@ pub fn take() -> Option<String> {
 
 #[cfg(windows)]
 mod gdi {
-    #[repr(C)]
-    #[derive(Default)]
-    pub struct Point {
-        pub x: i32,
-        pub y: i32,
-    }
+    pub use crate::tray::win::{GetCursorPos, Point};
     #[repr(C)]
     #[derive(Default, Clone, Copy)]
     pub struct Rect {
@@ -62,7 +57,6 @@ mod gdi {
     }
     #[link(name = "user32")]
     unsafe extern "system" {
-        pub fn GetCursorPos(p: *mut Point) -> i32;
         pub fn MonitorFromPoint(p: Point, flags: u32) -> isize;
         pub fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
         pub fn GetDC(window: isize) -> isize;
