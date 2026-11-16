@@ -1203,6 +1203,21 @@ fn pattern_pane(c: &Client, card: &CardProfile, cx: &mut Context<Client>) -> Vec
             .flex_col()
             .gap(px(10.0))
             .when(current.0 == "icon", |d| d.child(icon_chooser(c, style.p_icon.as_deref(), cx)))
+            .when(current.0 == "emoji", |d| {
+                d.child(
+                    div().flex().child(
+                        ui::button("card-emoji-choose", ui::Tone::Neutral, ui::Size::Small)
+                            .relative()
+                            .child(crate::probe::probe(crate::chat::CARD_EMOJI))
+                            .child(ce::choose_emoji(style.p_emoji.as_deref()))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.toggle_picker(crate::chat::CARD_EMOJI, window, cx);
+                                cx.notify();
+                            })),
+                    ),
+                )
+            })
             .child(range("p-scale", "Size", (P_SCALE.0 as u32, P_SCALE.1 as u32, 1), style.p_scale as u32, "%", |c, v| c.card_edit.draft.card_style.p_scale = i64::from(v), cx))
             .child(range("p-rotate", "Rotation", (P_ROTATE.0 as u32, P_ROTATE.1 as u32, 1), style.p_rotate as u32, "\u{b0}", |c, v| c.card_edit.draft.card_style.p_rotate = i64::from(v), cx));
         if !scatter {

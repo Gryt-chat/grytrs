@@ -951,7 +951,12 @@ fn emoji_cell(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, window, cx| {
-                this.react(&on, &src);
+                if on == CARD_EMOJI {
+                    this.card_edit.draft = crate::card_page::draft_now(this, cx);
+                    this.card_edit.draft.card_style.p_emoji = Some(format!("unicode:{src}"));
+                } else {
+                    this.react(&on, &src);
+                }
                 this.toggle_picker("", window, cx);
                 cx.notify();
             }),
@@ -960,8 +965,25 @@ fn emoji_cell(
 
 /// `EmojiPicker` in "above" mode: right-aligned to the message box, 6px above it when
 /// there's room or more room than below, else 6px under it, and kept 8px inside the window.
+/// `picking_for` while the picker chooses the card's pattern emoji rather than a reaction.
+pub const CARD_EMOJI: &str = "card-emoji";
+
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.picking_for.clone()?;
+    if id == CARD_EMOJI {
+        let anchor = crate::probe::bounds(CARD_EMOJI)?;
+        return Some(
+            gpui::deferred(
+                gpui::anchored()
+                    .position(gpui::point(anchor.left(), anchor.bottom() + px(4.0)))
+                    .anchor(gpui::Anchor::TopLeft)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(picker(&id, view, search, scroll, cx)),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        );
+    }
     let probe_id: String = id.chars().take(6).collect();
     let anchor = crate::probe::bounds(&format!("msg-box:{probe_id}"))?;
     let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
@@ -986,7 +1008,8 @@ fn picker(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let id = message_id.to_string();
-    let customs = crate::custom_emoji::cache().get(&view.http_base());
+    let card = message_id == CARD_EMOJI;
+    let customs = if card { Default::default() } else { crate::custom_emoji::cache().get(&view.http_base()) };
     // `filterEmojiItems`: with a query the grid is the hits under one heading.
     let query = search.read(cx).text().trim().to_string();
     let searching = !query.is_empty();
@@ -1013,7 +1036,9 @@ fn picker(
                 None => crate::emoji::GROUPS.iter().flat_map(|grp| grp.items.iter()).find(|e| e.emoji == *src).map(Cell::Glyph),
             })
             .collect();
-        all.push(("Recently used", icons::CLOCK_BOLD, recent));
+        if !card {
+            all.push(("Recently used", icons::CLOCK_BOLD, recent));
+        }
         all.extend(crate::emoji::GROUPS.iter().map(|g| (g.label, g.icon, g.items.iter().map(Cell::Glyph).collect())));
         all
     };

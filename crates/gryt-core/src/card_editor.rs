@@ -160,6 +160,15 @@ pub const UPLOAD_BANNER: &str = "Upload a banner";
 pub const CHANGE_BANNER: &str = "Change banner";
 pub const REMOVE_BANNER: &str = "Remove banner";
 
+/// `emojiLabel` in `Choose emoji · ✨`: the character, or `server emoji` for one of a server's own.
+pub fn choose_emoji(picked: Option<&str>) -> String {
+    let label = match picked {
+        Some(p) => p.strip_prefix("unicode:").unwrap_or("server emoji"),
+        None => &crate::card_marks::DEFAULT_EMOJI["unicode:".len()..],
+    };
+    format!("Choose emoji \u{b7} {label}")
+}
+
 pub const WITH_A_GAME: &str = "With a game";
 pub const SHOW_YOUR_GAME: &str = "Show your game";
 
@@ -300,6 +309,13 @@ mod tests {
         assert_eq!(banner_swatches(&flat), vec![("#102030".to_string(), Fade::Bottom), ("#ff0000".to_string(), Fade::Banner)]);
         let busy = BannerColours { flat: false, ..flat };
         assert_eq!(banner_swatches(&busy)[0].1, Fade::Banner);
+    }
+
+    #[test]
+    fn the_emoji_button_names_the_pick() {
+        assert_eq!(choose_emoji(None), "Choose emoji \u{b7} \u{2728}");
+        assert_eq!(choose_emoji(Some("unicode:\u{1f989}")), "Choose emoji \u{b7} \u{1f989}");
+        assert_eq!(choose_emoji(Some("server:party")), "Choose emoji \u{b7} server emoji");
     }
 
     #[test]
