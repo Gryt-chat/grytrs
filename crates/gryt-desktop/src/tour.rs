@@ -4,7 +4,8 @@
 //! settings or the add-server dialog, which aren't ported.
 
 use crate::{theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Bounds, Context, MouseButton, Pixels};
+use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels};
+use crate::theme::{rgb, rgba};
 use gryt_core::tour::{self as tr, Rect};
 use std::collections::HashMap;
 use std::sync::Mutex;

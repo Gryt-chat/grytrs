@@ -24,7 +24,8 @@
 
 use std::collections::BTreeMap;
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::messages_home::{self as home, Line, Where};
 

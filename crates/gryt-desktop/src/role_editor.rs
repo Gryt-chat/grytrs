@@ -17,7 +17,8 @@
 //! text rather than taking the caret, and so do the two auto-grant fields.
 //! Creating a role isn't ported, so "Create role" never draws.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::role_order as ro;
 

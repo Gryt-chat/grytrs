@@ -3,7 +3,8 @@
 //! which the port has neither of, so those say so.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::identity_prompts as ip;
 
 pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {

@@ -135,9 +135,10 @@ mod voice;
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    div, prelude::*, px, rgb, rgba, size, App, Bounds, Context, ListAlignment,
+    div, prelude::*, px, size, App, Bounds, Context, ListAlignment,
     ListState, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
+use crate::theme::{rgb, rgba};
 use gpui_platform::application;
 use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
@@ -8977,7 +8978,7 @@ fn sidebar_row(
                         .h(px(1.0))
                         .min_w(px(8.0))
                         .flex_1()
-                        .bg(if holds_selected { gpui::rgba((t::ACCENT << 8) | 0x73) } else { rgb(t::BORDER).into() }),
+                        .bg(if holds_selected { crate::theme::rgba((t::ACCENT << 8) | 0x73) } else { rgb(t::BORDER).into() }),
                 )
                 .children((collapsed && inside.children > 0).then(|| div().flex_none().opacity(0.7).child(inside.children.to_string())))
                 .children(indicator.map(|(count, named)| div().flex_none().child(ui::badge(count, named))))

@@ -4,7 +4,8 @@
 
 use crate::identity_prompts::{backdrop, popup, title};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::invite_dialog::{self as id, Action, Lookup};
 use std::sync::{Arc, Mutex};
 

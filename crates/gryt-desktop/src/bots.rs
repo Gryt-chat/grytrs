@@ -8,7 +8,8 @@
 
 use std::collections::BTreeSet;
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::{bots as b, permission_labels, protocol};
 

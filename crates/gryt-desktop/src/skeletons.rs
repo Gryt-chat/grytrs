@@ -12,7 +12,8 @@
 //! clock, so a pulsing skeleton would sit at whatever value the last frame
 //! left it on. Still at full is the honest one of the two.
 
-use gpui::{div, prelude::*, px, rgba, AnyElement};
+use gpui::{div, prelude::*, px, AnyElement};
+use crate::theme::{rgba};
 
 use crate::theme as t;
 
@@ -65,7 +66,7 @@ pub fn channels() -> AnyElement {
                 .rounded(px(t::RADIUS_LG))
                 .bg(rgb_neutral_3())
                 .border_1()
-                .border_color(gpui::rgb(t::NEUTRAL_4))
+                .border_color(crate::theme::rgb(t::NEUTRAL_4))
                 .child(bar(Variant::Circular, 16.0, Some(16.0)))
                 .child(bar(
                     Variant::Text,
@@ -77,7 +78,7 @@ pub fn channels() -> AnyElement {
 }
 
 fn rgb_neutral_3() -> gpui::Rgba {
-    gpui::rgb(t::NEUTRAL_3)
+    crate::theme::rgb(t::NEUTRAL_3)
 }
 
 /// `UserSkeleton`: a 24px face, a name, and the status mark on the other end.
@@ -171,7 +172,7 @@ pub fn voice_view() -> AnyElement {
                         .rounded(px(t::RADIUS_LG))
                         .bg(rgb_neutral_3())
                         .border_1()
-                        .border_color(gpui::rgb(t::NEUTRAL_4))
+                        .border_color(crate::theme::rgb(t::NEUTRAL_4))
                         .child(bar(Variant::Circular, 48.0, Some(48.0)))
                         .child(bar(
                             Variant::Text,

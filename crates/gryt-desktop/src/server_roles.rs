@@ -12,7 +12,8 @@
 //! actions menu is a `Menu` with Kick and Ban behind a confirm, and this
 //! port has neither. And the invite's code-and-uses hint has no tooltip.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::member_facts::{self as mf, RoleSummary};
 use gryt_core::server_roles as sr;

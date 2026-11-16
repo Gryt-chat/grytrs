@@ -4,7 +4,8 @@
 use std::rc::Rc;
 use std::sync::Mutex;
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{icons, theme as t, Client};
 

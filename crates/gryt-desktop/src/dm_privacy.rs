@@ -13,7 +13,8 @@
 //! under the card in the info panel instead — the same conversation, a
 //! different place on screen.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement};
+use gpui::{div, prelude::*, px, AnyElement};
+use crate::theme::{rgb};
 
 use gryt_core::dm_privacy as dp;
 
