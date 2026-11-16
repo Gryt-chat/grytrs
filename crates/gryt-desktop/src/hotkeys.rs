@@ -1,6 +1,6 @@
 //! `HotkeySettings` and the bindings behind it. Gryt ships with every hotkey
-//! unset, so this does too. A binding is a window key binding here: GPUI has
-//! no global shortcut, so they only work while the window has focus.
+//! unset, so this does too. The background hook in `global_hotkeys` fires them;
+//! only where it couldn't start do they fall back to window key bindings.
 
 use gpui::{App, KeyBinding};
 use gryt_core::hotkeys as hk;
@@ -25,6 +25,19 @@ fn intern(keys: String) -> &'static str {
     leaked
 }
 
+/// Where `useAudioSettings` keeps each one in the user store, in `hk::ACTIONS`' order.
+const STORE_KEYS: [&str; 3] = ["muteHotkey", "deafenHotkey", "disconnectHotkey"];
+
+/// The stored combos, at launch.
+pub fn load() {
+    let store = crate::user_store_file::read();
+    let mut held = BINDINGS.lock().expect("hotkeys");
+    for (slot, key) in held.iter_mut().zip(STORE_KEYS) {
+        *slot = store.get(key, serde_json::json!("")).as_str().unwrap_or_default().to_string();
+    }
+    crate::global_hotkeys::set_bindings(&*held);
+}
+
 pub fn binding(i: usize) -> String {
     BINDINGS.lock().expect("hotkeys")[i].clone()
 }
@@ -43,6 +56,9 @@ pub fn apply(cx: &mut App) {
     cx.clear_key_bindings();
     crate::composer::bind_keys(cx);
     crate::bind_keys(cx);
+    if crate::global_hotkeys::running() {
+        return;
+    }
     let set = BINDINGS.lock().expect("hotkeys").clone();
     let mut extra = Vec::new();
     for (i, combo) in set.iter().enumerate() {
@@ -57,7 +73,13 @@ pub fn apply(cx: &mut App) {
 }
 
 pub fn set(i: usize, combo: String, cx: &mut App) {
-    BINDINGS.lock().expect("hotkeys")[i] = combo;
+    crate::user_store_file::set(STORE_KEYS[i], serde_json::json!(combo));
+    let all = {
+        let mut held = BINDINGS.lock().expect("hotkeys");
+        held[i] = combo;
+        held.clone()
+    };
+    crate::global_hotkeys::set_bindings(&all);
     apply(cx);
 }
 
