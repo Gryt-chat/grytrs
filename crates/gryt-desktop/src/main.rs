@@ -1259,6 +1259,7 @@ struct Client {
     card_c1: gpui::Entity<composer::Composer>,
     card_c2: gpui::Entity<composer::Composer>,
     card_ink: gpui::Entity<composer::Composer>,
+    card_icon_search: gpui::Entity<composer::Composer>,
     /// The pattern ink the field was last filled with, so leaving it alone sets nothing.
     card_ink_shown: std::sync::Mutex<Option<String>>,
     /// The emoji picker's own search box. One field for whichever message's
@@ -1787,6 +1788,22 @@ impl Client {
                             }
                         }
                         Some(("crop", verb)) => card_page::crop_verb(self, verb),
+                        Some(("pattern", id)) => {
+                            self.card_edit.draft = card_page::draft_now(self, cx);
+                            self.card_edit.draft.card_style.pattern = id.trim().to_string();
+                            self.card_edit.pane = card_page::Pane::Pattern;
+                        }
+                        Some(("icon", verb)) => match verb.trim() {
+                            "open" => self.card_edit.icon_open = !self.card_edit.icon_open,
+                            name => {
+                                self.card_edit.draft = card_page::draft_now(self, cx);
+                                self.card_edit.draft.card_style.p_icon = Some(name.to_string());
+                            }
+                        },
+                        Some(("icon-search", q)) => {
+                            let q = q.trim().to_string();
+                            self.card_icon_search.update(cx, |f, cx| f.set_text(q, window, cx));
+                        }
                         Some(("preset", n)) => {
                             let list = card_presets::list();
                             if let Some(p) = n.trim().parse::<usize>().ok().and_then(|n| list.get(n)) {
@@ -12265,6 +12282,7 @@ fn main() {
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
+                let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
                 let emoji_search = cx.new(|cx| {
                     composer::Composer::search(cx, target.clone(), "Search emoji")
                 });
@@ -12459,6 +12477,7 @@ fn main() {
                     card_c1,
                     card_c2,
                     card_ink,
+                    card_icon_search,
                     card_ink_shown: std::sync::Mutex::new(None),
                     emoji_search,
                     emoji_name,
