@@ -3823,6 +3823,7 @@ impl Client {
                 println!("engine   stop, {host} ended the call");
                 self.routed = false;
                 self.engine.send("stop");
+                close_sfu();
                 let _ = self.servers[ix].commands.send(Command::VoiceJoined(false));
             }
             if ix != self.active {
@@ -3948,6 +3949,7 @@ impl Client {
             if gryt_core::voice_lifecycle::should_end_on_server_gone(state, Some(&host), viewing.as_deref(), false) {
                 self.routed = false;
                 self.engine.send("stop");
+                close_sfu();
             }
         }
     }
@@ -8175,6 +8177,7 @@ impl Client {
         // The engine stops regardless of what the server does with it, so the
         // microphone closes even if the socket is already gone.
         self.engine.send("stop");
+        close_sfu();
         let _ = self.commands.send(Command::VoiceJoined(false));
     }
 
@@ -10294,21 +10297,36 @@ fn parse() -> Result<Args, String> {
     Ok(out)
 }
 
+static SFU_LEAVE: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> = std::sync::OnceLock::new();
+
+/// Drops the SFU signalling socket along with the engine, which is how the SFU hears we left.
+fn close_sfu() {
+    if let Some(tx) = SFU_LEAVE.get() {
+        let _ = tx.send(());
+    }
+}
+
 /// Turns a voice grant into a running session: connect to the SFU, join the
 /// room, hand the engine its start line, then hold the signalling socket open
-/// because the SFU sweeps a session whose signalling has gone.
+/// because the SFU sweeps a session whose signalling has gone. Leaving, or a
+/// grant for another call, drops it.
 fn spawn_voice_joiner(
     mut grants: tokio::sync::mpsc::UnboundedReceiver<gryt_core::protocol::VoiceGrant>,
     engine: std::sync::mpsc::Sender<String>,
     shared: Arc<Mutex<Shared>>,
 ) {
+    let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
+    let _ = SFU_LEAVE.set(leave_tx);
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("runtime");
         rt.block_on(async move {
-            while let Some(grant) = grants.recv().await {
+            let mut next = grants.recv().await;
+            while let Some(grant) = next.take() {
+                // Leaves from before this grant were for calls already gone.
+                while leaves.try_recv().is_ok() {}
                 match gryt_core::sfu::join(&grant).await {
                     Ok((udp, link)) => {
                         let line = udp.start_line(gryt_core::sfu::PERIOD_FRAMES);
@@ -10323,20 +10341,33 @@ fn spawn_voice_joiner(
                         let _ = engine.send("sending 1".into());
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
-                        link.keep_alive_with(|senders| {
+                        let held = link.keep_alive_with(|senders| {
                             let mut st = shared.lock().expect("ui state");
                             st.voice_senders = senders;
                             st.senders_seen += 1;
-                        })
-                        .await;
+                        });
+                        let replaced = tokio::select! {
+                            _ = held => {
+                                shared.lock().expect("ui state").status = "voice signalling closed".into();
+                                false
+                            }
+                            _ = leaves.recv() => false,
+                            g = grants.recv() => {
+                                next = g;
+                                true
+                            }
+                        };
                         let mut st = shared.lock().expect("ui state");
-                        st.status = "voice signalling closed".into();
                         st.voice_senders.clear();
                         st.senders_seen += 1;
+                        drop(st);
+                        if !replaced {
+                            next = grants.recv().await;
+                        }
                     }
                     Err(e) => {
-                        let mut st = shared.lock().expect("ui state");
-                        st.status = e.to_string();
+                        shared.lock().expect("ui state").status = e.to_string();
+                        next = grants.recv().await;
                     }
                 }
             }
