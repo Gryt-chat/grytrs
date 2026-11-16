@@ -40,7 +40,7 @@ pub(crate) fn popup(width: f32) -> gpui::Div {
 pub(crate) fn title(text: impl Into<gpui::SharedString>) -> gpui::Div {
     div()
         .text_size(px(t::TEXT_BASE))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .child(text.into())
 }
@@ -200,7 +200,7 @@ fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div
                 .p_3()
                 .rounded(px(t::radius_md()))
                 .bg(rgb(t::SURFACE_RAISED))
-                .font_family(t::FONT_MONO)
+                .font_family(t::font_mono())
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(t::TEXT_SM * 1.625))
                 .child(words.to_string()),

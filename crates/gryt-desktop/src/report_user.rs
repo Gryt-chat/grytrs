@@ -76,7 +76,7 @@ pub fn dialog(
                     .child(
                         div()
                             .text_size(px(t::TEXT_LG))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(ru::title(&nick)),
                     )

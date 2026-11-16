@@ -91,7 +91,7 @@ fn chip(label: String, border: u32, bg: u32, ink: u32) -> AnyElement {
         .bg(rgb(bg))
         .text_color(rgb(ink))
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(label)
         .into_any_element()
@@ -112,7 +112,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
         };
         div()
             .flex()
-            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
+            .child(div().px_2().py(px(2.0)).rounded(px(6.0)).bg(rgb(bg)).text_color(rgb(ink)).text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(format!("Risk: {}", ad::risk_label(r))))
     });
     let rows = declared.iter().map(|&c| {
         let on = granted.contains(&c);
@@ -140,7 +140,7 @@ fn capabilities(addon: &Addon, id: &str, cx: &mut Context<Client>) -> Option<Any
             .flex_col()
             .gap_1()
             .children(risk)
-            .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
+            .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(ASKS))
             .children(rows)
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ASKS_NOTE))
             .into_any_element(),
@@ -195,7 +195,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                                         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("v{}", addon.text("version").unwrap_or_default())))
                                         .children((!theme && addon.manifest.get("requiresReloadOnDisable").and_then(Value::as_bool) == Some(true)).then(|| chip("Reload on disable".into(), t::WARNING_6, t::WARNING_3, t::WARNING_11))),
                                 )
-                                .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
+                                .child(div().truncate().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(addon.text("name").unwrap_or_default().to_string())),
                         )
                         .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&format!("{ENABLED_PREFIX}{key}"), (!on).to_string());

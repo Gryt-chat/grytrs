@@ -136,7 +136,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(28.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::TEXT))
                         .child(home::TITLE),
@@ -247,7 +247,7 @@ fn section(title: &str, count: usize, items: Vec<AnyElement>) -> AnyElement {
                 .gap_2()
                 .px(px(2.0))
                 .text_size(px(13.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(title.to_string())
@@ -357,7 +357,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(15.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(emoji::shortcodes(&f.name).to_string()),
                 )
@@ -366,7 +366,7 @@ fn mini_card(view: &Shared, f: &Friend, cx: &mut Context<Client>) -> AnyElement 
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(t::TEXT_XS))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(colour))
                         .child(text),
@@ -447,7 +447,7 @@ fn voice_tile(
                                 .items_center()
                                 .gap(px(6.0))
                                 .text_size(px(t::TEXT_SM))
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, t::ACCENT))
                                 .child(
@@ -510,7 +510,7 @@ fn voice_tile(
                                                 .overflow_hidden()
                                                 .text_ellipsis()
                                                 .text_size(px(13.0))
-                                                .font_family(t::FONT_BODY_SEMIBOLD)
+                                                .font_family(t::font_body_semibold())
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(emoji::shortcodes(&f.name).to_string()),
                                         )

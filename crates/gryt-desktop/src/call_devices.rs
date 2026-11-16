@@ -78,7 +78,7 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
 }
 
 fn header(text: &'static str) -> gpui::Div {
-    div().px(px(10.0)).pt_2().pb_1().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(text)
+    div().px(px(10.0)).pt_2().pb_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::MUTED)).child(text)
 }
 
 fn rule() -> gpui::Div {
@@ -161,7 +161,7 @@ fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>,
                     .text_size(px(t::TEXT_SM))
                     .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
                     .children(fresh.then(|| {
-                        div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::SUCCESS_9)).text_size(px(10.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::SUCCESS_1)).child(cd::NEW)
+                        div().ml_auto().px(px(6.0)).rounded_full().bg(rgb(t::SUCCESS_9)).text_size(px(10.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::SUCCESS_1)).child(cd::NEW)
                     }))
                     .children(on.then(|| div().ml_auto().child(icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT))))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {

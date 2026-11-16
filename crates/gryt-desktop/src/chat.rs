@@ -98,8 +98,8 @@ fn block(
         _ => {}
     }
     let heavy = match blk.kind {
-        Kind::Heading(1) | Kind::Heading(2) => Some(t::FONT_BODY_BOLD),
-        Kind::Heading(_) => Some(t::FONT_BODY_SEMIBOLD),
+        Kind::Heading(1) | Kind::Heading(2) => Some(t::font_body_bold()),
+        Kind::Heading(_) => Some(t::font_body_semibold()),
         _ => None,
     };
     let body = line_element((ix * 64 + b) as u64, &blk.line, heavy, message, actions);
@@ -111,8 +111,8 @@ fn block(
         // `.md-p` and the list items: `line-height: 1.5`.
         .when(matches!(blk.kind, Kind::Body | Kind::Quote | Kind::Bullet), |d| d.line_height(gpui::relative(1.5)));
     row = match blk.kind {
-        Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD),
-        Kind::Heading(_) => row.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD),
+        Kind::Heading(1) | Kind::Heading(2) => row.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD),
+        Kind::Heading(_) => row.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD),
         _ => row,
     };
 
@@ -128,7 +128,7 @@ fn block(
             .bg(rgb(t::NEUTRAL_2))
             .border_1()
             .border_color(rgb(t::NEUTRAL_5))
-            .font_family(t::FONT_MONO)
+            .font_family(t::font_mono())
             .child(row.child(body))
             .into_any_element(),
         // A 3px `--gryt-accent-9` rule, 12px of indent, `--gryt-neutral-11`.
@@ -207,7 +207,7 @@ fn table(
                     .whitespace_nowrap()
                     .when(r > 0, |d| d.border_t_1().border_color(rgb(t::NEUTRAL_6)))
                     .when(head, |d| d.bg(rgb(t::NEUTRAL_3)))
-                    .child(line_element(id, cell, head.then_some(t::FONT_BODY_SEMIBOLD), message, actions)),
+                    .child(line_element(id, cell, head.then_some(t::font_body_semibold()), message, actions)),
             );
         }
         grid = grid.child(column);
@@ -303,8 +303,8 @@ fn line_element(
     actions: &tokio::sync::mpsc::UnboundedSender<crate::debug::Request>,
 ) -> AnyElement {
     let face = |f: &'static str| match heavy {
-        Some(h) if f == t::FONT_BODY => h,
-        Some(_) if f == t::FONT_BODY_ITALIC => t::FONT_BODY_BOLD_ITALIC,
+        Some(h) if f == t::font_body() => h,
+        Some(_) if f == t::font_body_italic() => t::font_body_bold_italic(),
         _ => f,
     };
     let text = StyledText::new(line.text.clone())
@@ -446,7 +446,7 @@ fn grid_tile(
                 .justify_center()
                 .bg(rgba(0x000000b8))
                 .text_size(px(24.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(0xffffff))
                 .child(format!("+{more}"))
@@ -516,7 +516,7 @@ pub(crate) fn file_card(
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
                         .child(file.name().to_string()),
@@ -758,7 +758,7 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> 
             .text_size(px(12.0))
             .line_height(px(12.0 * 1.4))
             .italic()
-            .font_family(t::FONT_BODY_ITALIC)
+            .font_family(t::font_body_italic())
             .opacity(0.6)
             .text_color(rgb(t::NEUTRAL_12))
             .text_ellipsis()
@@ -829,7 +829,7 @@ fn thread_button(m: &Message, view: &Shared, cx: &mut Context<Client>) -> Option
             .text_size(px(12.5))
             .line_height(gpui::relative(1.5))
             .self_start()
-            .font_family(t::FONT_BODY_BOLD)
+            .font_family(t::font_body_bold())
             .font_weight(gpui::FontWeight::BOLD)
             .text_color(rgb(t::NEUTRAL_11))
             .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, t::NEUTRAL_11))
@@ -1160,7 +1160,7 @@ fn picker(
                                         .pb(px(6.0))
                                         .text_size(px(t::TEXT_XS))
                                         .line_height(px(16.0))
-                                        .font_family(t::FONT_BODY_BOLD)
+                                        .font_family(t::font_body_bold())
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .text_color(rgb(t::MUTED))
                                         .child(crate::ui::lift(label.to_uppercase()))
@@ -1393,7 +1393,7 @@ fn poll_card(
         .child(
             div()
                 .text_size(px(16.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(poll.question.clone()),
         );
@@ -1491,7 +1491,7 @@ fn poll_card(
                 let mut text = div().flex_1().min_w(px(0.0)).py_2().child(o.text.clone());
                 if winner {
                     text = text
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD);
                 }
                 inner = inner.child(text);
@@ -1499,7 +1499,7 @@ fn poll_card(
                     inner = inner
                         .child(
                             div()
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(format!("{pct}%")),
                         )
@@ -1722,7 +1722,7 @@ fn webhook_card(
                 .gap_2()
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(20.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(if card_url.is_some() { t::ACCENT_11 } else { t::TEXT }))
                 .when(card_url.is_some(), |d| d.cursor_pointer())
@@ -1973,7 +1973,7 @@ fn link_card(
             div()
                 .text_size(px(14.0))
                 .line_height(px(14.0 * 1.35))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::ACCENT_11))
                 .child(title),
@@ -1996,7 +1996,7 @@ fn link_card(
             div()
                 .text_size(px(12.5))
                 .italic()
-                .font_family(t::FONT_BODY_ITALIC)
+                .font_family(t::font_body_italic())
                 .text_color(rgb(t::NEUTRAL_10))
                 .child(failure),
         );
@@ -2596,7 +2596,7 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .cursor_pointer()
         .hover(|d| d.bg(rgb(t::NEUTRAL_4)).text_color(rgb(t::NEUTRAL_12)))
         .text_size(px(12.0))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::NEUTRAL_11))
         .child(icons::icon(
@@ -2631,7 +2631,7 @@ pub fn name_tag(tag: &str, em: f32) -> AnyElement {
         .id("name-tag")
         .tooltip(crate::ui::tip(gryt_core::name_tags::TAG_TIP))
         .flex_none()
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .text_size(px(em * 0.85))
         .line_height(gpui::relative(1.5))
         .font_weight(gpui::FontWeight::MEDIUM)
@@ -2657,7 +2657,7 @@ fn bot_tag() -> AnyElement {
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_size(px(9.92))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(rgb(t::TEXT))
         .child("BOT")
@@ -2727,7 +2727,7 @@ fn date_separator(label: &str) -> AnyElement {
                 .flex_none()
                 .text_size(px(t::TEXT_XS))
                 .line_height(px(16.0))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::MUTED))
                 .child(crate::ui::lift(label.to_string())),
@@ -2987,7 +2987,7 @@ fn row_inner(
                     div()
                         .text_size(px(t::TEXT_SM))
                         .line_height(px(20.0))
-                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                        .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                         // Role colour first, then the accent for your own and
                         // `neutral-12` for everyone else.
                         .text_color(rgb(role_colour(view, m.sender_id.as_deref()).unwrap_or(if mine {
@@ -3158,7 +3158,7 @@ fn row_inner(
                 div()
                     .flex_none()
                     .text_size(px(t::TEXT_SM))
-                    .font_family(t::FONT_BODY_BOLD)
+                    .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(name_colour))
                     .child(m.who().to_string()),
@@ -3266,7 +3266,7 @@ fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElemen
                             .cursor_pointer()
                             .child(
                                 div()
-                                    .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(t::ACCENT_11))
                                     .child(format!(
                                         "{} new",
@@ -3346,7 +3346,7 @@ fn welcome(view: &Shared) -> AnyElement {
                         .child(
                             div()
                                 .text_size(px(30.0))
-                                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                                .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
                                 .child(format!(
                                     "{}{name} is open.",
@@ -3369,7 +3369,7 @@ fn welcome(view: &Shared) -> AnyElement {
                 .ml(px(64.0))
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
-                .font_family(t::FONT_MONO)
+                .font_family(t::font_mono())
                 .child("The first message begins the history."),
         )
         .into_any_element()
@@ -3425,7 +3425,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .text_size(px(t::TEXT_LG))
-                .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(crate::ui::lift(title)),
         )
@@ -3523,7 +3523,7 @@ fn mention_suggestions(
                     .px(px(10.0))
                     .pb(px(2.0))
                     .text_size(px(11.0))
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t::NEUTRAL_9))
                     .child(title.to_uppercase())
@@ -3556,7 +3556,7 @@ fn mention_suggestions(
                             .overflow_hidden()
                             .bg(rgb(t::ACCENT_5))
                             .text_size(px(12.0))
-                            .font_family(t::FONT_BODY_SEMIBOLD)
+                            .font_family(t::font_body_semibold())
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(t::ACCENT_11))
                             .child(match picture {
@@ -3808,7 +3808,7 @@ fn composing_banner(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
                         div()
                             .flex_none()
                             .text_size(px(t::TEXT_SM))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(who)
                     }))

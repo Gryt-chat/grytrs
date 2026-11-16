@@ -80,7 +80,7 @@ pub fn dialog(
         .child(
             div()
                 .text_size(px(18.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(ss::TITLE),
         )
@@ -165,7 +165,7 @@ fn rail(
                     .px_3()
                     .when(i > 0, |d| d.mt_3())
                     .text_size(px(t::TEXT_XS))
-                    .font_family(t::FONT_BODY_BOLD)
+                    .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(t::MUTED))
                     .child(group.label()),
@@ -215,7 +215,7 @@ fn rail(
             .gap_1()
             .px_4()
             .py_3()
-            .font_family(t::FONT_MONO)
+            .font_family(t::font_mono())
             .text_size(px(t::TEXT_XS))
             .text_color(rgb(t::MUTED))
             .children(version_lines(view, cx)),
@@ -271,7 +271,7 @@ fn warning_chip(text: String) -> gpui::Div {
         .border_color(rgb(t::WARNING_6))
         .bg(rgb(t::WARNING_3))
         .text_color(rgb(t::WARNING_11))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_size(px(t::TEXT_XS))
         .child(text)

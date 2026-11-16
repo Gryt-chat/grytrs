@@ -230,7 +230,7 @@ fn game_prompt(id: &str, name: Option<&str>, cx: &mut Context<Client>) -> AnyEle
                 .items_center()
                 .gap_2()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .children(icon.map(|image| gpui::img(image).flex_none().size(px(20.0)).rounded(px(4.0))))
                 .child(gd::title(&game)),

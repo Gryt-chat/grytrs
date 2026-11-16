@@ -72,7 +72,7 @@ fn shell(
                 .child(
                     div()
                         .text_size(px(t::TEXT_BASE))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(title),
                 )
@@ -181,7 +181,7 @@ fn toggle(
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_SEMIBOLD)
+                        .font_family(t::font_body_semibold())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::TEXT))
                         .child(name.to_string()),

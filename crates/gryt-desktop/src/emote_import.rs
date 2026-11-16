@@ -158,7 +158,7 @@ fn row(
                         .items_center()
                         .justify_center()
                         .text_size(px(10.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(0xffffff))
                         .child(label),
@@ -257,7 +257,7 @@ fn chip(text: impl Into<String>, primary: bool) -> AnyElement {
         .border_color(rgb(border))
         .bg(rgb(fill))
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(ink))
         .child(text.into())
@@ -291,7 +291,7 @@ pub fn pane(
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::TEXT))
                 .child("Import from a link"),
@@ -364,7 +364,7 @@ pub fn pane(
                                 .border_color(rgb(t::SUCCESS_6))
                                 .bg(rgb(t::SUCCESS_3))
                                 .text_size(px(t::TEXT_XS))
-                                .font_family(t::FONT_BODY_SEMIBOLD)
+                                .font_family(t::font_body_semibold())
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(rgb(t::SUCCESS_11))
                                 .child(format!("{picked} selected")),

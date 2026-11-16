@@ -293,7 +293,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                         .border_color(rgb(t::WARNING_6))
                         .bg(rgb(t::WARNING_3))
                         .text_size(px(t::TEXT_XS))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(t::WARNING_11))
                         .child(ds::CHIP),
@@ -307,8 +307,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(divider())
         .child(
             muted(ds::QUERY_LEAD)
-                .child(div().font_family(t::FONT_MONO).child(ds::QUERY_FAKE))
-                .child(div().flex().flex_wrap().child(div().font_family(t::FONT_MONO).child("?fakedms")).child(ds::QUERY_DMS_TAIL)),
+                .child(div().font_family(t::font_mono()).child(ds::QUERY_FAKE))
+                .child(div().flex().flex_wrap().child(div().font_family(t::font_mono()).child("?fakedms")).child(ds::QUERY_DMS_TAIL)),
         )
         .into_any_element()
 }

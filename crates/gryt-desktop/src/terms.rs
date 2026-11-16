@@ -66,7 +66,7 @@ pub fn prompt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .border_1()
         .border_color(rgb(t::BORDER))
         .text_color(rgb(t::TEXT))
-        .child(div().text_size(px(t::TEXT_LG)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(tm::TITLE))
+        .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(tm::TITLE))
         .child(
             div()
                 .text_size(px(t::TEXT_SM))

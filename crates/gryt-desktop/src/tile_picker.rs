@@ -118,7 +118,7 @@ fn choice(id: &'static str, selected: bool, swatch: gpui::Div, label: &'static s
         .when(selected, |d| d.bg(rgba(ACCENT_A3)))
         .cursor_pointer()
         .child(swatch)
-        .child(div().text_size(px(t::TEXT_XS)).when(selected, |d| d.font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)).child(label))
+        .child(div().text_size(px(t::TEXT_XS)).when(selected, |d| d.font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)).child(label))
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).text_center().child(hint))
 }
 

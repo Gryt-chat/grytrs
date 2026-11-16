@@ -250,7 +250,7 @@ fn list(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             .child(
                                 div()
                                     .text_size(px(t::TEXT_SM))
-                                    .font_family(t::FONT_BODY_BOLD)
+                                    .font_family(t::font_body_bold())
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .child(invite.code.clone()),
                             )
@@ -368,7 +368,7 @@ fn select(current: &str) -> AnyElement {
 fn label(content: &str) -> AnyElement {
     div()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .child(content.to_string())
         .into_any_element()

@@ -71,7 +71,7 @@ fn well(glyph: &'static str, size: f32, colour: u32, tint: u32) -> AnyElement {
 fn heading(text: String) -> AnyElement {
     div()
         .text_size(px(t::TEXT_LG))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text)
         .into_any_element()
@@ -306,7 +306,7 @@ fn unreachable(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                             div()
                                 .mt(px(6.0))
                                 .text_size(px(t::TEXT_LG))
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(format!("{name} isn\u{2019}t answering")),
                         )

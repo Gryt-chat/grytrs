@@ -8840,7 +8840,7 @@ fn unread_pill(above: bool, mentions: usize, cx: &mut Context<Client>) -> gpui::
         t::NEUTRAL_12,
     );
     let body = div()
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(colour))
         .child(label);
@@ -8899,7 +8899,7 @@ fn channel_badges(c: &ChannelRow) -> Option<gpui::AnyElement> {
                     div()
                         .text_size(px(9.0))
                         .line_height(px(9.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::NEUTRAL_9))
                         .px(px(3.0))
@@ -9000,7 +9000,7 @@ fn sidebar_row(
                 .rounded(px(t::radius_md()))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_XS))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 // `folderTone`: accent holding the open channel, the text colour with something
                 // waiting, and otherwise muted until the pointer is over it.
@@ -9274,7 +9274,7 @@ fn sidebar(
                                 .gap(px(2.0))
                                 .child(
                                     div()
-                                        .font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_size(px(t::TEXT_BASE))
                                         .line_height(px(24.0))
                                         .text_color(rgb(t::TEXT))
@@ -9429,7 +9429,7 @@ fn hidden_muted_line(count: usize, host: String, cx: &mut Context<Client>) -> gp
         .py_1()
         .text_size(px(t::TEXT_XS))
         .line_height(px(16.0))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(t::MUTED))
         .cursor_pointer()
@@ -9514,14 +9514,14 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                 .child(
                     div()
                         .text_size(px(12.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::ACCENT_11))
                         .child(verb),
                 )
                 .children(time.map(|time| {
                     div()
-                        .font_family(t::FONT_MONO)
+                        .font_family(t::font_mono())
                         .text_size(px(24.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .line_height(px(24.0))
@@ -9545,7 +9545,7 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                         .child(
                             div()
                                 .text_size(px(20.0))
-                                .font_family(t::FONT_BODY_EXTRABOLD)
+                                .font_family(t::font_body_extrabold())
                                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                 .line_height(px(23.0))
                                 .child(game.name.clone()),
@@ -9602,7 +9602,7 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                 .rounded(px(t::radius_sm()))
                 .bg(rgb(t::ACCENT_9))
                 .text_size(px(13.0))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::ON_ACCENT))
                 .cursor_pointer()
@@ -9613,7 +9613,7 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .font_family(t::FONT_BODY)
+                        .font_family(t::font_body())
                         .font_weight(gpui::FontWeight::NORMAL)
                         .opacity(0.8)
                         .child(host),
@@ -9859,7 +9859,7 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                                         .pb(px(6.0))
                                         .text_size(px(t::TEXT_XS))
                                         .line_height(px(16.0))
-                                        .font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD)
+                                        .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                                         .text_color(rgb(t::MUTED))
                                         .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase()))),
                                 )

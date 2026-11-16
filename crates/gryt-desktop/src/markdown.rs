@@ -303,7 +303,7 @@ impl Out {
         // slant. A plain run takes the body face, which it would inherit
         // anyway — naming it keeps the overrides contiguous.
         let face = if marks.code || marks.name_tag {
-            t::FONT_MONO
+            t::font_mono()
         } else {
             t::face(marks.bold, marks.italic)
         };
@@ -588,7 +588,7 @@ mod tests {
             assert!(range.start >= last, "{:?} out of order", l.faces);
             last = range.end;
         }
-        assert_eq!(l.faces.last().map(|(_, f)| *f), Some(t::FONT_MONO));
+        assert_eq!(l.faces.last().map(|(_, f)| *f), Some(t::font_mono()));
     }
 
     #[test]

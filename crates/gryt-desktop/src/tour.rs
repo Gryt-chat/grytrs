@@ -131,13 +131,13 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
             .bg(rgb(t::SURFACE))
             .opacity(f.focus)
             .when(f.focus > 0.0, |d| d.occlude())
-            .child(div().font_family(t::FONT_MONO).text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT)).child(tr::step_label(tour.index)))
+            .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::ACCENT)).child(tr::step_label(tour.index)))
             .child(
                 div()
                     .mt_2()
                     .mb_1()
                     .text_size(px(t::TEXT_BASE))
-                    .font_family(t::FONT_BODY_SEMIBOLD)
+                    .font_family(t::font_body_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(t::TEXT))
                     .child(step.title),

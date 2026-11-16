@@ -78,7 +78,7 @@ fn chip(kind: &str) -> gpui::Div {
         .border_color(rgb(border))
         .bg(rgb(bg))
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(ink))
         .child(wn::kind_label(kind).to_string())
@@ -103,7 +103,7 @@ fn rows(changes: &[Change], column: f32, line: u32) -> gpui::Div {
                     .flex_1()
                     .min_w_0()
                     .child(text_14(c.text.clone()))
-                    .children(c.thanks.clone().map(|th| text_14(th).mt(px(6.0)).italic().font_family(t::FONT_BODY_ITALIC).text_color(rgb(t::NEUTRAL_11)))),
+                    .children(c.thanks.clone().map(|th| text_14(th).mt(px(6.0)).italic().font_family(t::font_body_italic()).text_color(rgb(t::NEUTRAL_11)))),
             )
     }))
 }
@@ -115,7 +115,7 @@ fn area_heading(icon: &'static str, label: impl Into<gpui::SharedString>, ink: u
         .gap(px(7.0))
         .h(px(24.0))
         .text_size(px(11.0))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(rgb(ink))
         .child(icons::icon(icon, 15.0, icon_ink))
@@ -159,7 +159,7 @@ fn release_body(r: &Release, cx: &mut Context<Client>) -> gpui::Div {
     if !r.line.is_empty() {
         body = body.child(
             div().text_size(px(14.4)).line_height(px(14.4 * 1.52))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::TEXT))
                 .child(line_with_post(&r.version, &r.line, r.post.as_deref())),
@@ -205,7 +205,7 @@ fn command(text: &str) -> gpui::Div {
         .bg(rgb(t::SURFACE_RAISED))
         .border_1()
         .border_color(rgb(t::BORDER))
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .text_size(px(12.8))
         .line_height(px(12.8 * 1.6))
         .children(text.lines().map(|l| div().child(l.to_string())))
@@ -216,7 +216,7 @@ fn command(text: &str) -> gpui::Div {
 fn update_steps() -> gpui::Div {
     let small = |s: &str| div().mt_1().text_size(px(13.44)).line_height(px(13.44 * 1.5)).text_color(rgb(t::MUTED)).child(s.to_string());
     let routes = wn::ROUTES.iter().map(|(name, lead, cmd, after)| {
-        let mut li = div().child(div().text_size(px(13.44)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
+        let mut li = div().child(div().text_size(px(13.44)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(name.to_string()));
         if let Some(lead) = lead {
             li = li.child(small(lead));
         }
@@ -230,7 +230,7 @@ fn update_steps() -> gpui::Div {
                     .flex()
                     .text_size(px(13.44))
                     .text_color(rgb(t::MUTED))
-                    .child(div().font_family(t::FONT_MONO).text_size(px(12.8)).child(code.to_string()))
+                    .child(div().font_family(t::font_mono()).text_size(px(12.8)).child(code.to_string()))
                     .child(wn::SHOWS_THE_NAME),
             );
         }
@@ -254,7 +254,7 @@ fn release_list(releases: &[Release], cx: &mut Context<Client>) -> gpui::Div {
             .child(
                 div()
                     .mt(px(20.0))
-                    .font_family(t::FONT_MONO_SEMIBOLD)
+                    .font_family(t::font_mono_semibold())
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_size(px(12.48))
                     .text_color(rgb(t::MUTED))
@@ -288,8 +288,8 @@ fn head(title: String, meta: String) -> gpui::Div {
             div()
                 .flex()
                 .flex_col()
-                .child(div().text_size(px(15.52)).line_height(px(15.52 * 1.3)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(title))
-                .child(div().mt(px(3.0)).font_family(t::FONT_MONO).text_size(px(11.52)).text_color(rgb(t::MUTED)).child(meta)),
+                .child(div().text_size(px(15.52)).line_height(px(15.52 * 1.3)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title))
+                .child(div().mt(px(3.0)).font_family(t::font_mono()).text_size(px(11.52)).text_color(rgb(t::MUTED)).child(meta)),
         )
 }
 

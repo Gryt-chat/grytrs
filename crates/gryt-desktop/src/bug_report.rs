@@ -119,7 +119,7 @@ pub fn dialog(
 fn title() -> gpui::Div {
     div()
         .text_size(px(t::TEXT_BASE))
-        .font_family(t::FONT_BODY_SEMIBOLD)
+        .font_family(t::font_body_semibold())
         .font_weight(gpui::FontWeight::SEMIBOLD)
 }
 
@@ -344,7 +344,7 @@ fn list(lines: &[(&'static str, String)]) -> AnyElement {
         .gap_1()
         .flex_1()
         .min_w_0()
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .children(lines.iter().map(|(_, v)| div().child(v.clone())));
     div()
         .flex()
@@ -365,7 +365,7 @@ fn json(text: &str) -> AnyElement {
         .flex_col()
         .text_size(px(t::TEXT_XS))
         .line_height(px(t::TEXT_XS * 1.625))
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .children(text.lines().map(|l| {
             let indent = l.len() - l.trim_start().len();
             div().pl(px(indent as f32 * 3.6)).child(l.trim_start().to_string())

@@ -93,7 +93,7 @@ fn heading(text: &str) -> AnyElement {
     div()
         .mb_1()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text.to_string())
         .into_any_element()
@@ -283,7 +283,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(
             div()
                 .text_size(px(t::TEXT_LG))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(ur::CONFIRM_TITLE),
         )
