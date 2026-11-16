@@ -2882,9 +2882,7 @@ fn row_inner(
     // shadow. Reactions first, then a 1px divider, then reply and the rest -
     // the Teams order, which GRYT-1722 settled.
     let mut toolbar = div()
-        .absolute()
-        .top(px(-18.0))
-        .right(px(8.0))
+        .relative()
         .flex()
         .items_center()
         .gap(px(2.0))
@@ -2895,9 +2893,6 @@ fn row_inner(
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
         .shadow_lg()
-        .when(!held, |d| {
-            d.invisible().group_hover(group.clone(), |s| s.visible())
-        })
         .children(crate::reactions::frequent(&view.host, 4).into_iter().enumerate().map(|(i, src)| {
             let src = src.to_string();
             let on = id_react.clone();
@@ -3075,7 +3070,21 @@ fn row_inner(
                 .when(held, |d| d.bg(rgb(t::NEUTRAL_4)))
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
         })
-        .child(toolbar)
+        .child({
+            // `hoverBarPlacement`: just above the highlight's far end, or its start when a
+            // message on the left is narrower than the bar. Widths are last frame's.
+            let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
+            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(200.0);
+            let short = !align_right && width(format!("msg-box:{probe_id}")).is_some_and(|w| w < bar);
+            div()
+                .absolute()
+                .bottom(gpui::relative(1.0))
+                .pb(px(4.0))
+                .when(short, |d| d.left_0())
+                .when(!short, |d| d.right_0())
+                .when(!held, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
+                .child(toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}"))))
+        })
         .children(reply_quote(&m, messages, &seen))
         .children(body)
         // A row around it, because the toggle is `inline-flex` and the column
