@@ -42,6 +42,8 @@ pub const RADIUS_LABELS: [(&str, &str, &str); 5] = [
 pub const SCALE_FAMILIES: [&str; 6] = ["neutral", "accent", "secondary", "success", "danger", "warning"];
 
 /// How far each radius slider travels. `full` goes to 40, and the far end means pill.
+/// The eyedropper's tooltip, which is what Chromium's chooser calls it.
+pub const EYEDROPPER: &str = "Pick a colour from the screen";
 pub const RADIUS_MAX: [(&str, f64); 5] = [("sm", 24.0), ("md", 32.0), ("lg", 48.0), ("xl", 64.0), ("full", 40.0)];
 pub const PILL: f64 = 999.0;
 pub const SURFACE_KEYS: [&str; 5] = ["bg", "surface", "surfaceRaised", "surfaceHover", "border"];
