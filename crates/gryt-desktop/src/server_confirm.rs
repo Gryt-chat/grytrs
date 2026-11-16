@@ -117,6 +117,24 @@ fn duration(current: usize, open: bool, cx: &mut Context<Client>) -> AnyElement 
         .into_any_element()
 }
 
+/// `ServerConfirmDialogs`' folder move: follow the folder, keep its own, or call the move off.
+pub fn folder_move(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let mv = view.folder_move.as_ref().filter(|m| m.asking)?;
+    let channel = view.channels.iter().find(|c| c.id == mv.channel_id).map(|c| c.name.clone()).unwrap_or_default();
+    let folder = view.sidebar.iter().find(|i| i.id == mv.folder_id).and_then(|i| i.label.clone());
+    let answer = |follow: Option<bool>| {
+        cx.listener(move |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
+            this.answer_folder_move(follow);
+            cx.notify();
+        })
+    };
+    let mut c = Confirm::new("folder-move", sc::FOLDER_MOVE_TITLE, sc::FOLLOW_FOLDER, Box::new(answer(Some(true))), Box::new(answer(None)));
+    c.description = Some(div().child(sc::folder_move_text(&channel, folder.as_deref())).into_any_element());
+    c.tone = ui::Tone::Primary;
+    c.secondary = Some((sc::KEEP_ITS_OWN.into(), Box::new(answer(Some(false)))));
+    Some(confirm(c))
+}
+
 pub fn dialog(view: &Shared, fields: Fields, cx: &mut Context<Client>) -> Option<AnyElement> {
     let pending = view.server_confirm.clone()?;
     let on_cancel = Box::new(cx.listener(|this, _, _, cx| {

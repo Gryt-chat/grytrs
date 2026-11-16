@@ -22,6 +22,18 @@ pub const MESSAGES_STAY: &str = "Their messages stay. Unbanning restores access 
 /// `banDuration`'s default when the dialog opens.
 pub const DEFAULT_DURATION: usize = 4;
 
+pub const FOLDER_MOVE_TITLE: &str = "Follow the folder's permissions?";
+pub const FOLLOW_FOLDER: &str = "Follow folder";
+pub const KEEP_ITS_OWN: &str = "Keep its own";
+
+pub fn folder_move_text(channel: &str, folder: Option<&str>) -> String {
+    let channel = if channel.is_empty() { "channel" } else { channel };
+    match folder.filter(|f| !f.is_empty()) {
+        Some(f) => format!("#{channel} has its own permissions. Replace them with the {f} folder's?"),
+        None => format!("#{channel} has its own permissions. Replace them with the folder's?"),
+    }
+}
+
 pub const DELETE: &str = "Delete";
 pub const DELETE_ITEM_TEXT: &str = "This will remove this item from the sidebar. This action cannot be undone.";
 
@@ -165,6 +177,8 @@ mod tests {
         assert_eq!(disconnect_title("Echo"), "Disconnect Echo?");
         assert_eq!(disconnect_text("Echo"), "This will disconnect Echo from the voice channel.");
         assert_eq!(ban_title("Echo"), "Ban Echo?");
+        assert_eq!(folder_move_text("design", Some("Build log")), "#design has its own permissions. Replace them with the Build log folder's?");
+        assert_eq!(folder_move_text("", None), "#channel has its own permissions. Replace them with the folder's?");
         assert_eq!(delete_title(false), "Delete item?");
         assert_eq!(delete_channel_text(""), "This will permanently delete the channel \"this channel\" and all associated data. This action cannot be undone.");
         assert_eq!(reason("  "), None);
