@@ -1768,6 +1768,7 @@ impl Client {
                     "activity" => self.profile_activity.update(cx, |f, cx| f.set_text(String::new(), window, cx)),
                     other => match other.split_once(' ') {
                         Some(("tab", to)) => profile::set_tab(self, to.trim()),
+                        Some(("card-colour", hex)) => card_page::use_colour(self, hex.trim(), window, cx),
                         Some(("pronouns", text)) => {
                             let text = if text.trim() == "-" { String::new() } else { text.trim().to_string() };
                             self.card_pronouns.update(cx, |f, cx| f.set_text(text, window, cx));
