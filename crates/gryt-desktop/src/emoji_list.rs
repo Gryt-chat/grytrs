@@ -9,7 +9,8 @@
 //! an emoji.gg importer — is not here. It wants a file picker, a multipart
 //! body and a progress socket, which is three rows of its own.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use crate::custom_emoji::Custom;
 use crate::theme as t;

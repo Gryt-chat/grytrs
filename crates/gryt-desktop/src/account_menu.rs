@@ -5,7 +5,8 @@
 //! Sign in and Sign out aren't here. Gryt shows them once Keycloak answers,
 //! and the port has no Keycloak session, so it shows what Gryt does before that.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::sidebar_menu::{item_in, rule};
 use crate::{icons, theme as t, Client, Shared};

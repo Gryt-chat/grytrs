@@ -3,7 +3,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
+use gpui::{div, prelude::*, px, AnyElement, Context};
+use crate::theme::{rgb};
 use gryt_core::debug_overlay as dbg;
 
 use crate::{icons, theme as t, Client, Shared};

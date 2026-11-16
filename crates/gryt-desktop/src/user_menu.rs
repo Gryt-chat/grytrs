@@ -1,7 +1,8 @@
 //! `UserContextMenu.tsx`, on a member row's right-click. The same popup as
 //! the channel menu, `min-w-55` for someone else and `min-w-45` for you.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 use gryt_core::server_confirm as sc;
 use gryt_core::session::Command;
 use gryt_core::user_menu::{self as um, Item};

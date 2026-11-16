@@ -14,11 +14,12 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{
     AnyElement,
-    actions, div, fill, point, prelude::*, px, relative, rgb, size, App, Bounds,
+    actions, div, fill, point, prelude::*, px, relative, size, App, Bounds,
     ClipboardItem, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
     ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
+use crate::theme::{rgb};
 use gryt_core::session::Command;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -1391,7 +1392,7 @@ impl Element for Line {
         for p in &prepaint.pills {
             let (x0, x1) = (line.x_for_index(p.start), line.x_for_index(p.end));
             let pill = Bounds::new(point(bounds.origin.x + x0 - px(2.0), bounds.origin.y - lift), gpui::size(x1 - x0 + px(4.0), window.line_height()));
-            window.paint_quad(gpui::fill(pill, gpui::rgba(0x968aff24)).corner_radii(px(t::RADIUS_SM)));
+            window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::RADIUS_SM)));
         }
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);

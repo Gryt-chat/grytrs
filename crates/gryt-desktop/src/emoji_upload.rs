@@ -10,7 +10,8 @@
 
 use std::path::PathBuf;
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::emoji_files::{self, NameCheck};
 

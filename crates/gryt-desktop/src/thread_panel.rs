@@ -3,7 +3,8 @@
 //! The rows are the channel's own `row_of`. The reply box is a composer of the
 //! thread's own, so its draft and its sends stay out of the channel's.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::forum_tags::Tag;
 use gryt_core::protocol::{Message, Thread};

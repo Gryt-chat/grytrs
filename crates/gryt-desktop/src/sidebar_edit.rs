@@ -5,7 +5,8 @@
 //! with server administration. Nor is the Tags block, which is
 //! `ForumTagsField`.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::channel_kind::{self as kinds, Level};
 use gryt_core::sidebar::Kind;

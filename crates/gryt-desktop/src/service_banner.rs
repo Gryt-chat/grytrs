@@ -4,7 +4,8 @@
 //! from the debug socket.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::service_status::{self as ss, Banner, Glyph, Tone};
 use gryt_core::update_toast::{self as ut, Phase};
 

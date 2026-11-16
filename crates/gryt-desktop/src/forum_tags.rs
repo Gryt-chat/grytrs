@@ -4,7 +4,8 @@
 //! Shared by the create dialog and the channel edit dialog, so tags can be
 //! set when a forum is made and changed after.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::forum_tags::{chip_label, Tag};
 

@@ -14,7 +14,8 @@
 //! card, then Accept and Decline sharing a row. A request already answered
 //! still opens, and says so rather than offering the two buttons again.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::friend_button::{self as fb, Icon, Step, Tone};
 use gryt_core::friend_list::State;

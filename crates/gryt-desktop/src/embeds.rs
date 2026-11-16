@@ -13,7 +13,8 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::embeds::Provider;
 

@@ -16,7 +16,8 @@
 //! button is reachable from the debug socket rather than by resizing —
 //! `findings/narrow-layout.md` has what the steps are.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use crate::{icons, theme as t, Client, Shared};
 

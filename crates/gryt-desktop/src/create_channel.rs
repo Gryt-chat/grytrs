@@ -3,7 +3,8 @@
 //! The Tags block is not here: `ForumTagsField` is its own row, so a forum
 //! channel is created without any and they are added afterwards.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::channel_kind::{self as kinds, Kind, Level};
 

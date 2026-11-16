@@ -8,7 +8,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::doctor::{self, Check, CheckId, Status};
 
 use crate::{icons, theme as t, ui, Client, Shared};
