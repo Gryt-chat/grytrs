@@ -2322,6 +2322,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sets and 5 messages. The Rust matches all of them. Not done: the page,
       and the updater itself, since the port has no installer to update.
       Running a plugin needs a JavaScript engine the port doesn't have.
+      Desktop is blocked. Minimize to tray needs a tray, which the port
+      doesn't have. GPUI can't draw without the GPU, so Hardware acceleration
+      has nothing to turn off. Start with Windows only shows in a packaged
+      Gryt, and the port has no installer. Updates is blocked for the same
+      reason: there's no installer to update and no release to check against.
 - [x] Settings helpers with no page of their own, in Core and not wired in
       yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
       `voice_preset.rs` is `voicePreset.ts`, which preset the voice switches
@@ -2482,9 +2487,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       numbers are made up, so there's nothing to port. `callStatsRecorder`
       is `call_stats.rs`. Checked in a screenshot with the debug socket's
       new `overlay`.
-- [ ] `videoDebugOverlay`, which waits on video. The Advanced page's
-      latency panel, Experimental voice connection, its bitrate slider and
-      Show peer latency aren't here either.
+- [ ] `videoDebugOverlay`, which waits on video. The rest of the Advanced
+      page is in. Voice quality is Gryt's slider, 96 to 510 kbps in steps of
+      6. It's stored as `voiceBitrateKbps` and sent to the engine at launch
+      and on every move. Gryt's default went from 192 to 510 on main, and the
+      store's fixtures were made again from it. Show peer latency is the
+      sixth stored switch, on by default. A peer's tile shows the round trip
+      to them after their name. Its colour comes from half that time, as
+      `LatencyBadge` does it on the own transport. Your own tile shows none,
+      and neither does a tile under 110px. The tiles know who's who from the
+      SFU's `audio_senders` now, as `useSFU` does. Before that the port
+      matched the engine's sender numbers to the member list by position, so
+      levels and volumes could land on the wrong person. The latency panel
+      isn't here, because it reads WebRTC stats the engine doesn't keep. The
+      Experimental voice connection switch isn't either, since the port has
+      no WebRTC to go back to. Checked in a call with Echo on server A:
+      Echo's tile read 20ms in green, and mine read nothing.
 - [x] `ServerStatusRing`, with the geometry in Core's `server_ring.rs`
       and the drawing in `server_ring` in `main.rs`. It's a 22% dash that
       sweeps round the icon's rounded square every 1.6s, 3px outside it.
