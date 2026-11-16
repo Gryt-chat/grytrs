@@ -2017,11 +2017,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       JPEG, and `image` only writes lossless WebP, so the port goes straight
       to JPEG. Checked on both dev servers. A 96px green PNG came back from
       server A as 40,200,90 at 256px. A 10.8 MB one went out as a 35 KB
-      JPEG, and Remove cleared both servers. Still not done: video avatars,
-      the owl designer and Use this avatar everywhere. Sync sends the
+      JPEG, and Remove cleared both servers. Use this avatar everywhere is in
+      on a server's tab, when that server has a picture of its own. Like
+      `asUploadableAvatar`, it fetches the picture, draws anything but a GIF
+      or WebP as PNG, since the server hands back AVIF, and sends it to
+      every server. Checked: a picture put on server A only went to both,
+      and Remove cleared both again. With five or more servers the tabs
+      become a select, as `SERVERS_BEFORE_DROPDOWN` has it. That one's built
+      and not seen, with only two dev servers. Still not done: video
+      avatars and the owl designer. Sync sends the
       name only, since the port has no designed owl to send with it. The
-      select for five or more servers, the tooltip on the copy button and
-      What you're playing aren't here. The tab and the activity live in
+      tooltip on the copy button isn't here, and What you're playing waits
+      on rich presence, which is blocked. The tab and the activity live in
       memory. `profile:media-refused` is handled as
       `registerServerSocketEvents` does. A refused avatar or banner shows
       "That avatar couldn't be processed, so you still have your old one.

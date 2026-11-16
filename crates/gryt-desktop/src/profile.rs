@@ -103,10 +103,85 @@ fn refill(c: &Client, tab: &str, cx: &mut Context<Client>) {
     }
 }
 
+static SELECT_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Past a handful of servers the tabs run off the panel, so a `Select` holds them instead.
+fn server_select(list: Vec<(String, String)>, active: &str, cx: &mut Context<Client>) -> AnyElement {
+    use std::sync::atomic::Ordering;
+    let open = SELECT_OPEN.load(Ordering::Relaxed);
+    let current = list.iter().find(|(v, _)| v == active).map(|(_, l)| l.clone()).unwrap_or_else(|| ps::WHICH_SERVER.into());
+    let trigger = div()
+        .id("profile-server-select")
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .min_w(px(220.0))
+        .h(px(44.0))
+        .px_4()
+        .rounded(px(t::RADIUS_FIELD))
+        .bg(rgb(t::SURFACE_RAISED))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .cursor_pointer()
+        .text_size(px(t::TEXT_SM))
+        .child(current)
+        .child(icons::icon(icons::CARET_UP_DOWN, 16.0, t::MUTED))
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            SELECT_OPEN.fetch_xor(true, Ordering::Relaxed);
+            cx.notify();
+        }));
+    let menu = open.then(|| {
+        div()
+            .absolute()
+            .top(px(48.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded(px(t::RADIUS_MD))
+            .bg(rgb(t::SURFACE))
+            .border_1()
+            .border_color(rgb(t::BORDER))
+            .shadow_lg()
+            .children(list.into_iter().enumerate().map(|(i, (value, label))| {
+                let on = value == active;
+                div()
+                    .id(("profile-server-option", i))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(t::RADIUS_SM))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                    .text_size(px(t::TEXT_SM))
+                    .child(label)
+                    .children(on.then(|| icons::icon(icons::CHECK_BOLD, 14.0, t::TEXT)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        SELECT_OPEN.store(false, Ordering::Relaxed);
+                        set_tab(this, &value);
+                        cx.notify();
+                    }))
+            }))
+    });
+    div()
+        .flex()
+        .justify_center()
+        .py_1()
+        .child(div().relative().child(trigger).children(menu.map(|m| gpui::deferred(m).with_priority(1))))
+        .into_any_element()
+}
+
 /// `Tabs.List` with a tab per server, centred.
 fn tabs(c: &Client, active: &str, cx: &mut Context<Client>) -> AnyElement {
     let mut list: Vec<(String, String)> = vec![("all".into(), ps::ALL_SERVERS.into())];
     list.extend(c.servers.iter().map(|s| (s.host.clone(), server_name(c, &s.host))));
+    if c.servers.len() >= ps::SERVERS_BEFORE_DROPDOWN {
+        return server_select(list, active, cx);
+    }
     div()
         .flex()
         .justify_center()
@@ -207,6 +282,46 @@ fn editor(c: &Client, tab: &str, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// "Use this avatar everywhere", on a server's tab when that server has a picture of its own and
+/// there's somewhere else to put it.
+fn copy_outward(c: &Client, tab: &str, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if tab == "all" || c.servers.len() < 2 {
+        return None;
+    }
+    let server = c.servers.iter().find(|s| s.host == tab)?;
+    let has_own = {
+        let st = server.shared.lock().expect("ui state");
+        st.members.iter().find(|m| m.id == st.me).is_some_and(|m| m.avatar.is_some())
+    };
+    if !has_own {
+        return None;
+    }
+    let busy = crate::avatar_change::UPLOADING.load(std::sync::atomic::Ordering::Relaxed);
+    let host = tab.to_string();
+    let button = ui::button("profile-copy-avatar", ui::Tone::Primary, ui::Size::Small)
+        .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 16.0, t::ON_ACCENT))
+        .child(crate::ui::lift(if busy { ps::COPYING } else { ps::USE_EVERYWHERE }));
+    let button = if busy {
+        button.opacity(0.5)
+    } else {
+        button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            crate::avatar_change::copy_everywhere(this, &host);
+            cx.notify();
+        }))
+    };
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .pt_1()
+            .child(button)
+            .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ps::NAME_STAYS))
+            .into_any_element(),
+    )
+}
+
 pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let tab = tab();
     refill(c, &tab, cx);
@@ -215,6 +330,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
         .child(crate::user_settings::heading(ps::TITLE))
         .children((!c.servers.is_empty()).then(|| tabs(c, &tab, cx)))
         .child(editor(c, &tab, cx))
+        .children(copy_outward(c, &tab, cx))
         .children((tab == "all" && !c.servers.is_empty()).then(|| {
             div().flex().justify_center().pt_1().child(
                 ui::button("profile-sync", ui::Tone::Primary, ui::Size::Small)
