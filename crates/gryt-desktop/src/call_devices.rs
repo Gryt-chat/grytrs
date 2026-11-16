@@ -186,7 +186,8 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
         Menu::Mic => {
             let current = cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).unwrap_or("").to_string();
             let options = view.mic_devices.iter().map(|d| (d.clone(), Some(d.clone()), view.fresh_mics.contains(d))).collect();
-            let level = if view.in_voice.is_some() { cd::level(view.mic_db) } else { 0.0 };
+            // Before the gate and the mute, so it moves whenever the mic hears you.
+            let level = if view.in_voice.is_some() { cd::level(view.mic_raw_db) } else { 0.0 };
             let muted = view.muted || view.server_muted;
             let rnnoise = c.rnnoise;
             vec![

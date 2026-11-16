@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod actor;
 pub mod banner_crop;
+pub mod audio_levels;
 pub mod bento_layout;
 pub mod bots;
 pub mod bug_report;

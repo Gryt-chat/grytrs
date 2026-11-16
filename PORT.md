@@ -768,8 +768,8 @@ here, ahead of everything else, against the TSX.
       time a menu opens. A pick sends `mic` or `speaker`, which moves a
       running call. The pick is stored as `micID` and `outputDeviceID`, by
       the device's name, since the engine has no browser device ids. The
-      engine reports the mic as silent while muted, where Gryt's bar still
-      moves. And Noise suppression is a setting only, since the engine has
+      level bar reads the mic before the gate and the mute, so it moves
+      while muted, as Gryt's does. Noise suppression is a setting only, since the engine has
       no noise reduction. Checked in a call on server A: both menus drew,
       the list showed every capture device, and picking another mic moved
       the call without the engine restarting. Until voice#139 is merged and
@@ -2227,10 +2227,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       opens. A pick does what it does in the call bar's menus. With no mic
       stored, Gryt stores the first one. The port shows it without storing
       it, so opening the page never moves anyone's mic.
-      Not done: the levels meter, the Raw and Processed line
-      and its GATED or OPEN, Test microphone, the silent-microphone warning,
-      and pushing the key itself. The helper reports the mic in dBFS, and
-      Gryt's percentages come from its own analyser. Noise
+      The meter is in too. The page runs the engine's mic with no call, as
+      `useMicrophone(true)` does, and a call takes over from it. The gate's
+      slider has the level under it and a marker on it, green once the gate
+      would open, with Gryt's attack and release. Under it is the Raw Input
+      and Processed line and GATED, OPEN or QUIET. Raw Input is the gate's
+      own 0 to 100 level, as `getGateLevel` gives Gryt. Processed is the
+      engine's level after the effects on that scale, where Gryt measures it
+      with an analyser, so the two can read a little differently. Test
+      microphone plays your voice back through the engine. All of it comes
+      from Gryt-chat/voice#139's monitor mode. Not here: the spectrum box,
+      which needs the engine to hand over a spectrum, the silent-microphone
+      warning, and pushing the key itself. Noise
       reduction is a setting only, since the native helper has no
       noise reduction. Push to talk is only a setting so far, and the mic
       still sends. eSports doesn't switch to 10 ms frames. The engine's
