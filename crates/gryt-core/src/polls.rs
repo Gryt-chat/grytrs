@@ -39,6 +39,17 @@ pub struct PollOption {
     pub voters: Option<Vec<String>>,
 }
 
+/// `PollCard`'s tooltip on a row: who picked it, you as "You" and anyone not in the list as
+/// "Someone". Empty for an anonymous poll or a row nobody picked.
+pub fn voter_line(voters: Option<&[String]>, me: &str, name_of: impl Fn(&str) -> Option<String>) -> String {
+    voters
+        .unwrap_or_default()
+        .iter()
+        .map(|id| if id == me { "You".to_string() } else { name_of(id).unwrap_or_else(|| "Someone".into()) })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 pub const POLL_OPTIONS_MAX: usize = 10;
 pub const POLL_QUESTION_MAX: usize = 300;
 pub const POLL_OPTION_MAX: usize = 100;
@@ -136,6 +147,14 @@ mod tests {
         assert_eq!(next_picks(true, &[0, 2], 2), vec![0]);
         // Sorted, so the server sees the same list whatever order they came in.
         assert_eq!(next_picks(true, &[2], 0), vec![0, 2]);
+    }
+
+    #[test]
+    fn the_voters_are_named() {
+        let voters = vec!["me".to_string(), "kari".to_string(), "gone".to_string()];
+        let name = |id: &str| (id == "kari").then(|| "Kari".to_string());
+        assert_eq!(voter_line(Some(&voters), "me", name), "You, Kari, Someone");
+        assert_eq!(voter_line(None, "me", |_| None), "");
     }
 
     #[test]
