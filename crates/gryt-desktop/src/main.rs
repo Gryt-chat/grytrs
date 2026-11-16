@@ -16,6 +16,7 @@ mod call_bubbles;
 mod banner;
 mod card_presets;
 mod appearance;
+mod theme_library;
 mod call_devices;
 mod card_page;
 mod tile_picker;
@@ -1774,6 +1775,8 @@ impl Client {
                     "card save" => card_page::save(self, cx),
                     "card game" => self.card_edit.no_game = !self.card_edit.no_game,
                     "mode system" | "mode light" | "mode dark" => appearance::set_mode(&rest.trim()[5..]),
+                    "theme gryt" => theme_library::use_theme(None),
+                    other if other.starts_with("theme ") => theme_library::use_theme(Some(&other[6..])),
                     "presets" => {
                         for (i, p) in card_presets::list().iter().enumerate() {
                             println!("preset   {i} {} banner {:?}", gryt_core::card_style::for_wire(&p.style).map(|v| v.to_string()).unwrap_or_default(), p.banner);
@@ -10746,6 +10749,7 @@ impl Render for Client {
             .children(card_page::crop_dialog(self, cx))
             // Over the settings dialog it was opened from.
             .children(user_settings::identity_confirm(&view, cx))
+            .children(theme_library::delete_dialog(cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
             .children(invite_accept::leave(&view, cx))

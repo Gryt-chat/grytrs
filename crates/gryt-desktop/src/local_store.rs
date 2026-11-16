@@ -27,6 +27,16 @@ pub fn set_item(key: &str, value: String) {
     }
 }
 
+/// `localStorage.removeItem`.
+pub fn remove_item(key: &str) {
+    let mut all = read();
+    if all.remove(key).is_some() {
+        if let (Some(p), Ok(text)) = (path(), serde_json::to_string(&all)) {
+            let _ = std::fs::write(p, text);
+        }
+    }
+}
+
 /// `localStorage.getItem`.
 pub fn get_item(key: &str) -> Option<String> {
     read().remove(key)
