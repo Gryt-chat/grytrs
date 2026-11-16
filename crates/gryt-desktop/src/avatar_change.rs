@@ -108,10 +108,52 @@ pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
         say(c, "That file couldn't be read.", toasts::Tone::Bad);
         return;
     };
-    let Some(mime) = mime_of(&bytes) else {
+    if mime_of(&bytes).is_none() {
         c.say_not_ported("A video avatar");
         return;
+    }
+    start(c, tab, move || Ok(bytes));
+}
+
+/// `handleSyncFromServer`: that server's own picture, fetched and put on every server. Names stay.
+pub fn copy_everywhere(c: &Client, host: &str) {
+    if UPLOADING.load(Ordering::Relaxed) || REMOVING.load(Ordering::Relaxed) {
+        return;
+    }
+    let source = c.servers.iter().find(|s| s.host == host).and_then(|s| {
+        let st = s.shared.lock().expect("ui state");
+        let avatar = st.members.iter().find(|m| m.id == st.me)?.avatar.clone()?;
+        Some((st.file_url(&avatar, false)?, st.token.clone()))
+    });
+    let Some((url, token)) = source else {
+        say(c, ps::NOTHING_TO_COPY, toasts::Tone::Bad);
+        return;
     };
+    start(c, "all", move || {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+        let r = rt.block_on(gryt_core::http::send("GET", &url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token.as_str()), None)).map_err(|e| e.to_string())?;
+        if !(200..300).contains(&r.status) {
+            return Err(format!("the server answered {}", r.status));
+        }
+        as_uploadable(r.body)
+    });
+}
+
+/// `asUploadableAvatar`: GIF and WebP go as they are, anything else is drawn and sent as PNG. A
+/// server hands avatars back as AVIF, which no server takes as an upload.
+fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if matches!(mime_of(&bytes), Some("image/gif" | "image/webp")) {
+        return Ok(bytes);
+    }
+    let picture = image::load_from_memory(&bytes).map_err(|_| "it isn't a picture".to_string())?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut out, image::ImageFormat::Png).map_err(|_| "could not re-encode that avatar".to_string())?;
+    Ok(out.into_inner())
+}
+
+/// The upload itself, on its own thread: `fetch` gives the picture, then each server the tab
+/// covers that takes one gets it.
+fn start(c: &Client, tab: &str, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
     let all = targets(c, tab);
     let permitted: Vec<Target> = all.iter().filter(|t| t.permitted).map(|t| Target { commands: t.commands.clone(), host: t.host.clone(), base: t.base.clone(), token: t.token.clone(), permitted: true, limit: t.limit }).collect();
     if permitted.is_empty() {
@@ -119,11 +161,22 @@ pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
         return;
     }
     let limit = ps::avatar_max_bytes(&permitted.iter().map(|t| t.limit).collect::<Vec<_>>());
-    let animated = matches!(mime, "image/gif" | "image/webp");
     let shared = c.shared.clone();
     UPLOADING.store(true, Ordering::Relaxed);
     crate::wake();
     std::thread::spawn(move || {
+        let fetched = fetch().and_then(|b| mime_of(&b).map(|m| (b, m)).ok_or_else(|| "it isn't a picture".to_string()));
+        let (bytes, mime) = match fetched {
+            Ok(got) => got,
+            Err(why) => {
+                UPLOADING.store(false, Ordering::Relaxed);
+                let mut st = shared.lock().expect("ui state");
+                toasts::push(&mut st, toasts::line("avatar", ps::copy_failed(&why), toasts::Tone::Bad, crate::now_ms()));
+                crate::wake();
+                return;
+            }
+        };
+        let animated = matches!(mime, "image/gif" | "image/webp");
         let (bytes, mime) = if animated || bytes.len() as u64 <= limit { (bytes, mime) } else { fit(bytes, limit) };
         let ext = mime.trim_start_matches("image/");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
