@@ -54,7 +54,7 @@ fn nav(id: String, label: &'static str, icon: Option<&'static str>, active: bool
         .text_size(px(t::TEXT_SM))
         .line_height(px(21.0))
         .text_color(rgb(ink))
-        .when(active || open, |d| d.font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD))
+        .when(active || open, |d| d.font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(active, |d| d.bg(rgba(ACCENT_A3)))
         .when(!active, |d| d.hover(|h| h.bg(rgba(NEUTRAL_A3))))
         .children(icon.map(|i| icons::icon(i, 16.0, ink)))
@@ -83,7 +83,7 @@ fn subnav(d: &Destination, page: &us::Page, active: bool, cx: &mut Context<Clien
         .text_size(px(13.0))
         .line_height(px(19.5))
         .text_color(rgb(if active { t::ACCENT_11 } else { t::NEUTRAL_11 }))
-        .when(active, |x| x.bg(rgba(ACCENT_A3)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD))
+        .when(active, |x| x.bg(rgba(ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
         .when(!active, |x| x.hover(|h| h.bg(rgba(NEUTRAL_A3))))
         .child(page.label)
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -105,7 +105,7 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
                         .when(i > 0, |x| x.mt_3())
                         .text_size(px(t::TEXT_XS))
                         .line_height(px(18.0))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(rgb(t::MUTED))
                         .child(section),
@@ -140,7 +140,7 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
                 .text_size(px(t::TEXT_SM))
                 .line_height(px(21.0))
                 .text_color(rgb(t::ON_ACCENT))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(icons::icon(glyph(d.value), 16.0, t::ON_ACCENT))
                 .child(d.label)
@@ -298,7 +298,7 @@ pub(crate) fn group(title: impl Into<gpui::SharedString>, description: impl Into
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title.into())))
+        .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(title.into())))
         .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ui::lift(description.into())))
 }
 
@@ -435,7 +435,7 @@ fn support_card(icon: &'static str, title: &'static str, text: &'static str, but
                 .items_center()
                 .gap_2()
                 .child(icons::icon(icon, 18.0, t::TEXT))
-                .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(title)),
+                .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(title)),
         )
         .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(text))
         .child(buttons)
@@ -473,7 +473,7 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
+            .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(hk::SHORTCUTS))
             .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(hk::SHORTCUTS_TEXT)),
     );
     for (i, (_, title, text)) in hk::ACTIONS.iter().enumerate() {
@@ -487,7 +487,7 @@ fn hotkey_page(cx: &mut Context<Client>) -> AnyElement {
             .border_1()
             .border_color(rgb(t::BORDER))
             .bg(rgb(t::SURFACE_RAISED))
-            .font_family(t::FONT_MONO)
+            .font_family(t::font_mono())
             .text_size(px(t::TEXT_XS))
             .text_center()
             .child(if on { hk::LISTENING.to_string() } else { hk::format_combo(&combo) });
@@ -538,8 +538,8 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_size(px(20.0)).line_height(px(28.0)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(ui::lift("Gryt")))
-                .child(div().font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ui::lift(concat!("v", env!("CARGO_PKG_VERSION"))))),
+                .child(div().text_size(px(20.0)).line_height(px(28.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(ui::lift("Gryt")))
+                .child(div().font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(ui::lift(concat!("v", env!("CARGO_PKG_VERSION"))))),
         )
         .child(
             div()
@@ -625,7 +625,7 @@ fn muted_xs(text: impl Into<gpui::SharedString>) -> gpui::Div {
 }
 
 fn chip(text: impl Into<gpui::SharedString>, danger: bool) -> gpui::Div {
-    let base = div().px_3().py_1().rounded_full().border_1().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM);
+    let base = div().px_3().py_1().rounded_full().border_1().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM);
     if danger {
         base.border_color(rgb(t::DANGER_6)).bg(rgb(t::DANGER_3)).text_color(rgb(t::DANGER_11)).child(text.into())
     } else {
@@ -638,7 +638,7 @@ fn label_row(label: &'static str, count: usize, danger: bool) -> gpui::Div {
         .flex()
         .items_center()
         .justify_between()
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(label))
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(label))
         .child(chip(count.to_string(), danger))
 }
 
@@ -649,7 +649,7 @@ fn fingerprint(id: String, key_id: &str, cx: &mut Context<Client>) -> gpui::Stat
         .id(gpui::SharedString::from(id))
         .tooltip(ui::tip(us::CLICK_TO_COPY))
         .cursor_pointer()
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .text_size(px(t::TEXT_XS))
         .text_color(rgb(t::MUTED))
         .child(us::fingerprint(key_id))
@@ -689,7 +689,7 @@ fn blocked_row(i: usize, entry: &gryt_core::server_pins::BlockedServer, first_se
                 .items_center()
                 .gap_2()
                 .child(icons::icon(icons::WARNING_FILL, 18.0, t::DANGER_11))
-                .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(entry.host.clone()))
+                .child(div().flex_1().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(entry.host.clone()))
                 .child(chip(us::blocked_on(&date(entry.blocked_at)), true)),
         )
         .child(muted_xs(if entry.reason == BlockReason::KeyMismatch { us::KEY_MISMATCH_TEXT } else { us::PROOF_WITHDRAWN_TEXT }))
@@ -722,7 +722,7 @@ fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context
                 .gap_1()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(pin.last_host.clone()))
+                .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(pin.last_host.clone()))
                 .child(muted_xs(us::trusted_since(&date(pin.first_seen_at))))
                 .child(fingerprint(format!("known-{i}"), &pin.key_id, cx)),
         )
@@ -909,7 +909,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(label))
+        .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(label))
         .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(format!("{label} is its own row in PORT.md, not ported yet.")))
         .into_any_element()
 }

@@ -86,7 +86,7 @@ fn fullscreen_label(channel_name: &str, server: &str, people: usize, hidden: boo
         .bg(rgba(0x111318d9))
         .opacity(if hidden { 0.0 } else { 1.0 })
         .child(div().size(px(8.0)).rounded_full().bg(rgb(t::SUCCESS_9)))
-        .child(div().font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(crate::emoji::shortcodes(channel_name).into_owned()))
+        .child(div().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(crate::emoji::shortcodes(channel_name).into_owned()))
         .child(div().text_color(rgb(t::MUTED)).child(format!("{server} \u{b7} {}", gryt_core::voice_call::people_line(people))))
         .child(div().text_color(rgb(t::MUTED)).child("Esc to exit"))
         .into_any_element()
@@ -233,7 +233,7 @@ fn header(
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .text_size(px(17.0))
-                .font_family(t::FONT_BODY_SEMIBOLD)
+                .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::EXTRA_BOLD)
                 .text_color(rgb(t::TEXT))
                 .child(crate::emoji::shortcodes(channel_name).into_owned()),
@@ -610,7 +610,7 @@ impl Render for Ghost {
                     .bottom(px(9.0))
                     .left(px(12.0))
                     .text_size(px(16.0))
-                    .font_family(t::FONT_BODY_MEDIUM)
+                    .font_family(t::font_body_medium())
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(0xffffff))
                     .child(self.name.clone()),
@@ -761,7 +761,7 @@ fn tile(
                         .text_ellipsis()
                         .whitespace_nowrap()
                         .text_size(px(16.0))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(0xffffff))
                         .child(m.name.clone()),
@@ -819,7 +819,7 @@ fn overflow(hidden: usize, w: f32, h: f32) -> AnyElement {
         .child(
             div()
                 .text_size(px(20.0))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(count),

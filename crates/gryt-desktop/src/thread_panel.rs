@@ -104,7 +104,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .text_size(px(14.0))
-                    .font_family(t::FONT_BODY_BOLD)
+                    .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(t::NEUTRAL_12))
                     .child(crate::emoji::shortcodes(&title).into_owned()),

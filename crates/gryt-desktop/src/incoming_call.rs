@@ -83,7 +83,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
-                                    .font_family(t::FONT_BODY_MEDIUM)
+                                    .font_family(t::font_body_medium())
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(rgb(t::TEXT))
                                     .child(call.title.clone()),

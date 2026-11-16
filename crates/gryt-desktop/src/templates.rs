@@ -41,7 +41,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .child(
                             div()
                                 .text_size(px(t::TEXT_SM))
-                                .font_family(t::FONT_BODY_MEDIUM)
+                                .font_family(t::font_body_medium())
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(tp::TITLE),
                         )
@@ -181,7 +181,7 @@ fn editor(view: &Shared, is_new: bool, channel_count: Option<i64>, cx: &mut Cont
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
-                        .font_family(t::FONT_BODY_MEDIUM)
+                        .font_family(t::font_body_medium())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .child(tp::NAME),
                 )

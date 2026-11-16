@@ -118,7 +118,7 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
+                .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Mode"))
                 .child(div().flex().flex_col().gap_2().children(radios)),
         )
         .child(

@@ -393,7 +393,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
                 .justify_between()
                 .gap_2()
                 .child(small_label(ed::SPEED))
-                .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ed::speed_value(m.scale))),
+                .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(ed::speed_value(m.scale))),
         )
         .child(crate::display::slider("theme-motion-speed", (m.scale * 100.0).round() as u32, 0, (gryt_core::theme::document::MOTION_SCALE_MAX * 100.0) as u32, 5, move |_: &mut Client, v| {
             set_motion(Motion { scale: v as f64 / 100.0, ..m });
@@ -426,7 +426,7 @@ fn motion_field(draft: &GrytTheme, window: &mut Window, cx: &mut Context<Client>
             .flex_col()
             .gap(px(6.0))
             .child(graph(Some(b), &[], Some(&SPRING_SAMPLES), handle, cx))
-            .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(ed::bezier_text(b)))
+            .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(ed::bezier_text(b)))
             .child(div().text_size(px(11.0)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ed::CURVE_NOTE))
             .into_any_element(),
         Curve::Smooth => graph(None, &SPRING_TIGHT_SAMPLES, None, None, cx),
@@ -483,7 +483,7 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
                     .flex_none()
                     .items_baseline()
                     .text_size(px(11.0))
-                    .font_family(t::FONT_MONO)
+                    .font_family(t::font_mono())
                     .text_color(rgb(t::MUTED))
                     .child(div().text_color(rgb(if level == ed::Level::Pass { t::TEXT } else { tone })).child(format!("{:.1}", c.ratio)))
                     .child(format!(" / {}", gryt_core::js::number_to_string(c.min)))
@@ -499,7 +499,7 @@ fn contrast_report(checks: &[ed::ContrastCheck], cx: &mut Context<Client>) -> An
                 .justify_between()
                 .gap_2()
                 .pb_2()
-                .child(div().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::CONTRAST.to_uppercase()))
+                .child(div().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::CONTRAST.to_uppercase()))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(if failing { t::DANGER_11 } else { t::MUTED })).child(count)),
         )
         .child(div().flex().flex_col().gap_1().children(rows))
@@ -527,7 +527,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                 .items_center()
                 .gap(px(6.0))
                 .text_size(px(t::TEXT_XS))
-                .font_family(t::FONT_BODY_MEDIUM)
+                .font_family(t::font_body_medium())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(t::MUTED))
                 .child(div().truncate().child(label.to_string()))
@@ -540,7 +540,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
                 .gap_2()
                 .when(disabled, |d| d.opacity(0.6))
                 .child(div().flex_none().size(px(32.0)).rounded(px(t::radius_sm())).border_1().border_color(rgb(t::BORDER)).bg(crate::member_card::css_colour(value).unwrap_or_else(|| rgb(t::SURFACE))))
-                .child(div().flex_1().min_w(px(0.0)).font_family(t::FONT_MONO).children(field)),
+                .child(div().flex_1().min_w(px(0.0)).font_family(t::font_mono()).children(field)),
         )
         .into_any_element()
 }
@@ -549,7 +549,7 @@ fn colour_field(c: &Client, key: &'static str, label: &str, value: &str, warning
 fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
     div()
         .min_w(px(0.0))
-        .child(div().mb_1().text_size(px(11.0)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label.to_string()))
+        .child(div().mb_1().text_size(px(11.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label.to_string()))
         .child(
             div()
                 .flex()
@@ -566,7 +566,7 @@ fn scale_strip(label: &str, steps: Vec<String>) -> AnyElement {
 fn group(title: &str, children: Vec<AnyElement>) -> AnyElement {
     div()
         .min_w(px(0.0))
-        .child(div().pb_2().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(title.to_uppercase()))
+        .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(title.to_uppercase()))
         .child(div().flex().flex_col().gap_3().children(children))
         .into_any_element()
 }
@@ -684,8 +684,8 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
                         .items_baseline()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label))
-                        .child(div().text_size(px(11.0)).font_family(t::FONT_MONO).text_color(rgb(t::MUTED)).child(if value >= ed::PILL { "pill".to_string() } else { format!("{}px", gryt_core::js::number_to_string(value)) })),
+                        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(label))
+                        .child(div().text_size(px(11.0)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(if value >= ed::PILL { "pill".to_string() } else { format!("{}px", gryt_core::js::number_to_string(value)) })),
                 )
                 .child(crate::display::slider(id, ed::radius_position(key, value) as u32, 0, max, 1, move |_: &mut Client, v| commit(|d| {
                     d.radius.insert(key.into(), ed::radius_value(key, v as f64));
@@ -706,14 +706,14 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
     groups.push(
         div()
             .min_w(px(0.0))
-            .child(div().pb_2().text_size(px(11.0)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::LOAD_TITLE.to_uppercase()))
+            .child(div().pb_2().text_size(px(11.0)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::LOAD_TITLE.to_uppercase()))
             .child(div().pb_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ed::LOAD_TEXT))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).font_family(t::FONT_MONO).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
+                    .child(div().w_full().overflow_hidden().rounded(px(t::radius_field())).font_family(t::font_mono()).child(c.theme_fields[FIELDS.iter().position(|k| *k == "load").expect("load field")].clone()))
                     .child(div().flex().child(ui::button("theme-editor-load", ui::Tone::Neutral, ui::Size::Medium).child(ed::LOAD).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         load(this, cx);
                         cx.refresh_windows();
@@ -731,7 +731,7 @@ fn body(c: &Client, draft: &GrytTheme, auto_labels: bool, window: &mut Window, c
 }
 
 fn small_label(text: &'static str) -> AnyElement {
-    div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(text).into_any_element()
+    div().text_size(px(t::TEXT_XS)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(t::MUTED)).child(text).into_any_element()
 }
 
 fn copy_link(cx: &mut Context<Client>) {
@@ -789,7 +789,7 @@ pub fn panel(c: &Client, window: &mut Window, cx: &mut Context<Client>) -> Optio
             with(|ed| ed.grab = Some((mx - x, my - y)));
             cx.notify();
         }))
-        .child(div().text_size(px(t::TEXT_XS)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::EDITOR_TITLE.to_uppercase()))
+        .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(t::MUTED)).child(ed::EDITOR_TITLE.to_uppercase()))
         .child(
             div()
                 .ml_auto()

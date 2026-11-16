@@ -261,7 +261,7 @@ fn chip(icon: Option<&'static str>, text: &'static str, green: bool) -> gpui::Di
         .bg(rgb(fill))
         .px_2()
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .text_color(rgb(ink))
         .children(icon.map(|i| icons::icon(i, 12.0, ink)))
         .child(text)
@@ -312,7 +312,7 @@ fn preview(s: &AddServer, already_member: bool) -> AnyElement {
                         .child(if loading {
                             bar(128.0, 16.0).into_any_element()
                         } else {
-                            div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).truncate().child(name).into_any_element()
+                            div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).truncate().child(name).into_any_element()
                         })
                         .child(line),
                 )
@@ -375,7 +375,7 @@ fn official_offer(info: Option<gryt_core::invite_dialog::Info>, cx: &mut Context
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .child(div().text_size(px(t::TEXT_BASE)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(name))
+                        .child(div().text_size(px(t::TEXT_BASE)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
                         .child(div().text_size(px(t::TEXT_SM)).truncate().child(line)),
                 )
                 .child(div().flex().ml_auto().child(icons::icon(icons::CARET_RIGHT_BOLD, 14.0, t::MUTED)))
@@ -392,7 +392,7 @@ fn labelled(label: &'static str, field: &Field, gap: f32) -> gpui::Div {
         .flex()
         .flex_col()
         .gap(px(gap))
-        .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(label))
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(label))
         .child(field.clone())
 }
 
@@ -550,7 +550,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
                 .flex_col()
                 .gap_1()
                 .items_center()
-                .child(div().text_size(px(t::TEXT_XL)).font_family(t::FONT_BODY_BOLD).font_weight(gpui::FontWeight::BOLD).child(a::TITLE))
+                .child(div().text_size(px(t::TEXT_XL)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(a::TITLE))
                 .child(div().text_size(px(t::TEXT_SM)).text_center().child(a::DESCRIPTION)),
         )
         .child(body);

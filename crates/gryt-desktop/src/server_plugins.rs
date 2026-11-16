@@ -69,7 +69,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             .child(
                                 div()
                                     .text_size(px(t::TEXT_BASE))
-                                    .font_family(t::FONT_BODY_SEMIBOLD)
+                                    .font_family(t::font_body_semibold())
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(sp::title(&view.host)),
                             )
@@ -105,7 +105,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 fn bold_sm(text: String) -> gpui::Div {
     div()
         .text_size(px(t::TEXT_SM))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .child(text)
 }
@@ -136,7 +136,7 @@ fn card(ix: usize, p: &sp::Announced, missing: bool, cx: &mut Context<Client>) -
                 gpui::HighlightStyle { color: Some(rgb(t::MUTED).into()), ..Default::default() },
             ),
         ])
-        .with_font_family_overrides(vec![(0..bold_end, t::FONT_BODY_BOLD.into())]);
+        .with_font_family_overrides(vec![(0..bold_end, t::font_body_bold().into())]);
 
     let homepage = p.homepage.clone();
     ui::surface(false)
@@ -188,13 +188,13 @@ pub fn panels(view: &Shared) -> impl Iterator<Item = AnyElement> + '_ {
                     .text_color(rgb(t::MUTED))
                     .child(
                         div()
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(panel.title.to_uppercase()),
                     )
                     .child(
                         div()
-                            .font_family(t::FONT_BODY_MEDIUM)
+                            .font_family(t::font_body_medium())
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .opacity(0.7)
                             .child(name.to_string()),

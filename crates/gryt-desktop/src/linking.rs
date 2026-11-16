@@ -209,7 +209,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(description(p::LINK_SHOWING).self_stretch())
             .child(qr_code(&p::link_url(&qr)))
             .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(p::LINK_OR_TYPE))
-            .child(div().font_family(t::FONT_MONO).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
+            .child(div().font_family(t::font_mono()).text_size(px(24.0)).line_height(px(32.0)).text_color(rgb(t::TEXT)).child(code))
             .children(renewed.then(|| muted_xs(p::LINK_RENEWED)))
             .child(waiting("link-waiting", p::LINK_WAITING))
             .into_any_element(),

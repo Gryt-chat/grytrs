@@ -121,7 +121,7 @@ fn section(text: &str, gap_above: bool) -> AnyElement {
     div()
         .when(gap_above, |d| d.mt_2())
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_BOLD)
+        .font_family(t::font_body_bold())
         .font_weight(gpui::FontWeight::BOLD)
         .text_color(rgb(t::MUTED))
         .child(text.to_string())
@@ -161,7 +161,7 @@ fn header(name: &str, count: i64, unverified: bool) -> AnyElement {
         .child(
             div()
                 .text_size(px(t::TEXT_SM))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
                 .child(name.to_string()),
@@ -309,7 +309,7 @@ fn message_card(
             div()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .font_family(t::FONT_BODY_ITALIC)
+                .font_family(t::font_body_italic())
                 .italic()
                 .child(rp::EMPTY_MESSAGE),
         );
@@ -408,7 +408,7 @@ fn chip(text: &str, danger: bool) -> AnyElement {
         .px_3()
         .py_1()
         .text_size(px(t::TEXT_XS))
-        .font_family(t::FONT_BODY_MEDIUM)
+        .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(ink))
         .child(text.to_string())
@@ -496,8 +496,8 @@ fn two_bold(parts: &[String; 5]) -> gpui::StyledText {
     gpui::StyledText::new(text)
         .with_highlights(vec![(first.clone(), bold), (second.clone(), bold)])
         .with_font_family_overrides(vec![
-            (first, gpui::SharedString::from(t::FONT_BODY_BOLD)),
-            (second, gpui::SharedString::from(t::FONT_BODY_BOLD)),
+            (first, gpui::SharedString::from(t::font_body_bold())),
+            (second, gpui::SharedString::from(t::font_body_bold())),
         ])
 }
 

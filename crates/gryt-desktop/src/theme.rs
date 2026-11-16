@@ -197,23 +197,41 @@ pub const ICON_LG: f32 = 48.0;
 /// Each static TTF is its own family, so a run picks its face by family name; a
 /// weight alone finds nothing. The names are what GPUI registers, in full:
 /// `GRYT_FONT_NAMES=1` prints them. A name that misses falls back silently.
-pub const FONT_BODY: &str = "AtkinsonHyperlegibleNext-Regular";
-pub const FONT_BODY_MEDIUM: &str = "AtkinsonHyperlegibleNext-Medium";
-pub const FONT_BODY_SEMIBOLD: &str = "AtkinsonHyperlegibleNext-SemiBold";
-pub const FONT_BODY_BOLD: &str = "AtkinsonHyperlegibleNext-Bold";
-pub const FONT_BODY_EXTRABOLD: &str = "AtkinsonHyperlegibleNext-ExtraBold";
-pub const FONT_BODY_ITALIC: &str = "AtkinsonHyperlegibleNext-Italic";
-pub const FONT_BODY_BOLD_ITALIC: &str = "AtkinsonHyperlegibleNext-BoldItalic";
-pub const FONT_MONO: &str = "AtkinsonHyperlegibleMono-Regular";
-pub const FONT_MONO_SEMIBOLD: &str = "AtkinsonHyperlegibleMono-SemiBold";
+pub fn font_body() -> &'static str {
+    "AtkinsonHyperlegibleNext-Regular"
+}
+pub fn font_body_medium() -> &'static str {
+    "AtkinsonHyperlegibleNext-Medium"
+}
+pub fn font_body_semibold() -> &'static str {
+    "AtkinsonHyperlegibleNext-SemiBold"
+}
+pub fn font_body_bold() -> &'static str {
+    "AtkinsonHyperlegibleNext-Bold"
+}
+pub fn font_body_extrabold() -> &'static str {
+    "AtkinsonHyperlegibleNext-ExtraBold"
+}
+pub fn font_body_italic() -> &'static str {
+    "AtkinsonHyperlegibleNext-Italic"
+}
+pub fn font_body_bold_italic() -> &'static str {
+    "AtkinsonHyperlegibleNext-BoldItalic"
+}
+pub fn font_mono() -> &'static str {
+    "AtkinsonHyperlegibleMono-Regular"
+}
+pub fn font_mono_semibold() -> &'static str {
+    "AtkinsonHyperlegibleMono-SemiBold"
+}
 
 /// The face for a weight and slant, since the weight alone cannot pick one.
 pub fn face(bold: bool, italic: bool) -> &'static str {
     match (bold, italic) {
-        (true, true) => FONT_BODY_BOLD_ITALIC,
-        (true, false) => FONT_BODY_BOLD,
-        (false, true) => FONT_BODY_ITALIC,
-        (false, false) => FONT_BODY,
+        (true, true) => font_body_bold_italic(),
+        (true, false) => font_body_bold(),
+        (false, true) => font_body_italic(),
+        (false, false) => font_body(),
     }
 }
 
@@ -223,7 +241,7 @@ pub fn face(bold: bool, italic: bool) -> &'static str {
 /// All three platform families are listed; a missing one is skipped.
 pub fn font() -> gpui::Font {
     gpui::Font {
-        family: FONT_BODY.into(),
+        family: font_body().into(),
         features: gpui::FontFeatures::default(),
         fallbacks: Some(gpui::FontFallbacks::from_fonts(vec![
             "Segoe UI Emoji".into(),

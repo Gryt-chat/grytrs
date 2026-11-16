@@ -40,7 +40,7 @@ pub fn section(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .child(
                 div()
                     .text_size(px(t::TEXT_SM))
-                    .font_family(t::FONT_BODY_BOLD)
+                    .font_family(t::font_body_bold())
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(rg::SECTION_TITLE),
             )
@@ -194,7 +194,7 @@ fn matrix(
                 .px_3()
                 .py_2()
                 .text_size(px(t::TEXT_XS))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .child(rg::PERMISSION_HEADER),
         );
@@ -216,7 +216,7 @@ fn matrix(
                     div()
                         .text_size(px(t::TEXT_XS))
                         .line_height(px(t::TEXT_XS * 1.2))
-                        .font_family(t::FONT_BODY_BOLD)
+                        .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
                         .child(role.name.clone()),
                 )
@@ -244,7 +244,7 @@ fn matrix(
                 .px_3()
                 .py(px(6.0))
                 .text_size(px(t::TEXT_XS))
-                .font_family(t::FONT_BODY_BOLD)
+                .font_family(t::font_body_bold())
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::MUTED))
                 .child(group.title.to_uppercase()),
@@ -349,7 +349,7 @@ fn ladder(groups: &[rg::Group], roles: &[rg::GridRole], cx: &mut Context<Client>
                     .child(
                         div()
                             .text_size(px(t::TEXT_SM))
-                            .font_family(t::FONT_BODY_BOLD)
+                            .font_family(t::font_body_bold())
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(step.role.name.clone()),
                     )

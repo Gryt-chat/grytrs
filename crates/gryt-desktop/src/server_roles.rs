@@ -175,7 +175,7 @@ fn row(
                         .child(
                             div()
                                 .text_size(px(t::TEXT_SM))
-                                .font_family(t::FONT_BODY_BOLD)
+                                .font_family(t::font_body_bold())
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::TEXT))
                                 .child(emoji::shortcodes(&m.name).to_string()),
@@ -318,7 +318,7 @@ fn joined_with(view: &Shared, member: &str, cx: &mut Context<Client>) -> Option<
     let label = div()
         .id(gpui::SharedString::from(format!("joined-{member}")))
         .tooltip(ui::tip(state.hint.clone()))
-        .font_family(t::FONT_MONO)
+        .font_family(t::font_mono())
         .text_color(rgb(if state.dead { t::NEUTRAL_10 } else { t::TEXT }))
         .when(state.dead, |d| d.line_through())
         .child(state.label.clone());

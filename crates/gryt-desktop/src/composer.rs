@@ -1317,7 +1317,7 @@ impl Element for Line {
         cuts.retain(|c| *c <= display.len());
         cuts.sort_unstable();
         cuts.dedup();
-        let pill_font = gpui::Font { family: t::FONT_BODY_SEMIBOLD.into(), weight: gpui::FontWeight::SEMIBOLD, ..run.font.clone() };
+        let pill_font = gpui::Font { family: t::font_body_semibold().into(), weight: gpui::FontWeight::SEMIBOLD, ..run.font.clone() };
         let runs: Vec<TextRun> = cuts
             .windows(2)
             .map(|w| {

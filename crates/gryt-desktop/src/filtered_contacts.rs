@@ -37,7 +37,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .py_1()
             .cursor_pointer()
             .text_size(px(t::TEXT_XS))
-            .font_family(t::FONT_BODY_SEMIBOLD)
+            .font_family(t::font_body_semibold())
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(rgb(t::MUTED))
             .hover(|d| d.text_color(rgb(t::TEXT)))

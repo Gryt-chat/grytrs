@@ -102,7 +102,7 @@ fn preview(theme: &GrytTheme, light: bool) -> AnyElement {
             .bg(rgb(t::DANGER_3))
             .text_color(rgb(t::DANGER_11))
             .text_size(px(t::TEXT_XS))
-            .font_family(t::FONT_BODY_MEDIUM)
+            .font_family(t::font_body_medium())
             .font_weight(gpui::FontWeight::MEDIUM)
             .child("3");
         let bubbles = BUBBLES.iter().map(|&(text, mine)| {
@@ -173,7 +173,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child(PREVIEW))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(PREVIEW))
                     .child(
                         div()
                             .id("import-light")
@@ -197,7 +197,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::FONT_BODY_MEDIUM).font_weight(gpui::FontWeight::MEDIUM).child("Name"))
+                    .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Name"))
                     .child(c.theme_import_name.clone()),
             )
     });
@@ -227,7 +227,7 @@ pub fn dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             div()
                 .flex()
                 .flex_col()
-                .child(div().text_size(px(t::TEXT_LG)).font_family(t::FONT_BODY_SEMIBOLD).font_weight(gpui::FontWeight::SEMIBOLD).child(TITLE))
+                .child(div().text_size(px(t::TEXT_LG)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD).child(TITLE))
                 .child(div().mt_2().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(TEXT)),
         )
         .child(
