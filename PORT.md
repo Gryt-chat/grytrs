@@ -2133,8 +2133,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Saves kept three presets. The same card saved again with a banner
       replaced its copy without one. Picking it brought the banner back.
       The banner picture is also rounded at the card's top corners now.
-      Also not done: the icon and emoji choosers, the Light and Dark
-      preview switch, and With a game.
+      With a game is in too, ticked by default as in Gryt. The preview
+      shows your own game, or Gryt's sample Minecraft one when you aren't
+      playing. The label says Show your game while you are. The Light and
+      Dark preview switch waits for a light theme, which the port doesn't
+      have yet. It comes with the appearance row. Also not done: the icon
+      and emoji choosers.
 - [ ] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
