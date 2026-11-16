@@ -89,7 +89,7 @@ pub fn save(c: &mut Client, cx: &mut Context<Client>) {
 /// The dialog's `ThemePreview`: buttons, a chip and two bubbles, in the incoming theme.
 fn preview(theme: &GrytTheme, light: bool) -> AnyElement {
     let vars = create_gryt_theme(&theme_to_options(theme, if light { Appearance::Light } else { Appearance::Dark }));
-    t::scoped(&vars, || {
+    t::scoped(&vars, light, || {
         let button = |id: &'static str, tone, label: &'static str| ui::button(id, tone, ui::Size::Small).child(label);
         let chip = div()
             .flex()

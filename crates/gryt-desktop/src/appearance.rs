@@ -39,6 +39,14 @@ pub fn follow(system: WindowAppearance) {
     }
 }
 
+/// The theme in use, as variables in either appearance.
+pub fn vars(light: bool) -> std::collections::BTreeMap<String, String> {
+    let get = |k: &str| crate::local_store::get_item(k);
+    let saved = SavedThemes::load(get(THEMES_KEY).as_deref(), get(ACTIVE_KEY).as_deref());
+    let theme = saved.active_theme().cloned().unwrap_or_else(|| gryt_theme().clone());
+    create_gryt_theme(&theme_to_options(&theme, if light { Appearance::Light } else { Appearance::Dark }))
+}
+
 /// The stored mode and theme, turned into the colours every `rgb` call draws with.
 pub fn refresh() {
     let get = |k: &str| crate::local_store::get_item(k);

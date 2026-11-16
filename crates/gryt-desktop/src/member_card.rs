@@ -138,7 +138,8 @@ pub(crate) fn owl_of(row: &crate::Row) -> String {
 
 fn vars_of(row: &crate::Row, base: &str) -> gryt_core::card_vars::CardVars {
     let (tile, mark) = gryt_core::card_marks::pattern_assets_with(&row.profile.card_style, &row.name, row.worn.as_deref(), &|id| crate::custom_emoji::data_url(base, id));
-    card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance: Appearance::Dark, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile, mark: mark.as_ref() })
+    let appearance = if t::is_light() { Appearance::Light } else { Appearance::Dark };
+    card_vars(&row.profile.card_style, &owl_of(row), &VarsOptions { appearance, seed: gryt_core::card_pattern::seed_from_id(&row.id), tile, mark: mark.as_ref() })
 }
 
 /// `--pat-img` over the banner, as one picture the banner's size. GPUI draws an SVG at one
