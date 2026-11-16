@@ -19,7 +19,8 @@
 //! the rest of this port's inputs do, and the icon is an upload with no
 //! file picker here.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::server_overview as so;
 

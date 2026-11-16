@@ -11,7 +11,8 @@
 //! saves. The channel `Select` draws its current option, with the menu its
 //! own row. And the avatar upload is `uploadWebhookAvatar`, not ported.
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::webhooks as wh;
 

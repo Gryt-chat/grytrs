@@ -4,7 +4,8 @@
 
 use crate::identity_prompts::{backdrop, title};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, Entity, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::user_settings::{self as us, Destination};
 
 const NEUTRAL_A2: u32 = 0xbed4ff0d;

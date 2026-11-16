@@ -429,6 +429,6 @@ pub fn icon(path: &'static str, size: f32, colour: u32) -> AnyElement {
         .path(path)
         .size(px(size))
         .flex_none()
-        .text_color(gpui::rgb(colour))
+        .text_color(crate::theme::rgb(colour))
         .into_any_element()
 }

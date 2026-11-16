@@ -22,7 +22,8 @@
 
 use std::collections::BTreeSet;
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::new_message::{self as nm, Candidate, Mode};
 

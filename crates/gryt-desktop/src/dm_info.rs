@@ -30,7 +30,8 @@
 //! absent rather than empty, because a message sent over MLS cannot be
 //! pinned and since 1.12 that is every new one in a DM.
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::dm::{conversation_title, Conversation, Participant};
 use gryt_core::dm_info as info;

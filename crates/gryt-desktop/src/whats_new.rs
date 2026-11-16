@@ -2,7 +2,8 @@
 //! `changelog.json` fetch the security notice uses.
 
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 use gryt_core::whats_new::{self as wn, Change, Release};
 use std::sync::{Arc, OnceLock};
 

@@ -10,7 +10,8 @@
 //! toasts, which share this corner — one covered Decline in testing
 //! (GRYT-1759).
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::{icons, images, theme as t, ui, Client, Shared};
 

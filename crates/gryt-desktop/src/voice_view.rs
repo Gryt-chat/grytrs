@@ -27,7 +27,8 @@
 //! buttons this client already has rather than the camera and share
 //! controls.
 
-use gpui::{div, img, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton, Render, Window};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton, Render, Window};
+use crate::theme::{rgb, rgba};
 
 use crate::{icons, images, theme as t, ui, voice_layout, Client, Shared};
 

@@ -3,7 +3,8 @@
 
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, App, Context, Entity, MouseButton, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, MouseButton, Window};
+use crate::theme::{rgb, rgba};
 use gryt_core::add_server::{self as a, Join};
 use gryt_core::invite_dialog::Lookup;
 use std::sync::atomic::{AtomicBool, Ordering};

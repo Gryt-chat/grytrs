@@ -11,7 +11,8 @@
 //! the two role `Select`s draw their current option, with the menus their
 //! own row. The info mark has no tooltip, because GPUI here has none.
 
-use gpui::{div, prelude::*, px, rgb, rgba, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb, rgba};
 
 use gryt_core::role_grid as rg;
 

@@ -22,7 +22,8 @@
 //! contact rule dropped, and the New button opens `NewMessageDialog`. The
 //! tab, the search and the groups are the column.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use gryt_core::dm_rows::{self, Panel};
 
@@ -163,7 +164,7 @@ fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
             .border_color(if active {
                 rgb(t::ACCENT_9)
             } else {
-                gpui::rgba(0x00000000)
+                crate::theme::rgba(0x00000000)
             })
             .child(label)
             .on_mouse_down(

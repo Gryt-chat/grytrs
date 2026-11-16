@@ -14,7 +14,8 @@
 //! components. What is here drives the voice engine and says what this client
 //! cannot decode, and it is this port's own.
 
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use crate::theme::{rgb};
 
 use crate::icons;
 use crate::theme as t;

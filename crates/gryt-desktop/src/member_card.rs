@@ -3,9 +3,10 @@
 //! fingerprint, the row of actions and the "Who they are" drawer.
 
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, rgb, AnyElement, Background, Context,
+    div, linear_color_stop, linear_gradient, prelude::*, px, AnyElement, Background, Context,
     FontWeight, MouseButton, Rgba,
 };
+use crate::theme::{rgb};
 use gryt_core::card_style::Fill;
 use gryt_core::card_vars::{card_vars, Appearance, VarsOptions};
 
