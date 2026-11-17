@@ -10500,7 +10500,7 @@ fn start_frames(cx: &mut Context<Client>) {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
             let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
             let alive = this.update(cx, |client, cx| {
-                if now != last {
+                if now != last || client.in_call() {
                     cx.notify();
                 }
             });
@@ -10514,8 +10514,15 @@ fn start_frames(cx: &mut Context<Client>) {
 }
 
 impl Client {
-    /// What changes on screen with no event behind it: toasts expiring, a
-    /// call's clock and levels, a spinner, a deadline being waited out.
+    /// A call's clock and voice levels move on their own, and this timer's 60 a second is plenty for them.
+    /// Video doesn't wait for GPUI, so a call needn't redraw at the display's rate.
+    fn in_call(&self) -> bool {
+        let st = self.shared.lock().expect("ui state");
+        st.in_voice.is_some() || st.call_since.is_some()
+    }
+
+    /// What changes on screen with no event behind it, at the display's rate: toasts expiring,
+    /// a spinner, a deadline being waited out.
     fn animating(&self) -> bool {
         let ringing = self.servers.iter().any(|s| {
             gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link) != gryt_core::server_ring::Ring::None
@@ -10524,8 +10531,6 @@ impl Client {
         ringing
             || now_ms() < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
-            || st.in_voice.is_some()
-            || st.call_since.is_some()
             || st.new_message_deadline.is_some()
             || !st.report_waiting.is_empty()
             || st.reports_loading
