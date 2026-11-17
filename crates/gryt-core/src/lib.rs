@@ -128,6 +128,7 @@ pub mod tray;
 pub mod update_toast;
 pub mod user_settings;
 pub mod video_assembly;
+pub mod video_link;
 pub mod video_pixels;
 pub mod video_seal;
 pub mod video_wire;

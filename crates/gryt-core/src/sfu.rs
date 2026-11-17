@@ -232,11 +232,10 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
         match env.event.as_str() {
             events::ROOM_JOINED => {
                 let joined: RoomJoined = env.payload().unwrap_or_default();
-                let udp = joined
-                    .audio_transport
-                    .and_then(|t| t.udp)
-                    .ok_or(Error::NoUdpOffer)?;
-                return Ok((udp, SfuLink { stream }));
+                let transport = joined.audio_transport.ok_or(Error::NoUdpOffer)?;
+                let video = transport.video.and_then(|v| v.udp);
+                let udp = transport.udp.ok_or(Error::NoUdpOffer)?;
+                return Ok((udp, SfuLink { stream, video }));
             }
             events::ROOM_ERROR => {
                 return Err(Error::Refused(if env.data.is_empty() {
@@ -276,6 +275,8 @@ pub struct SfuLink {
     stream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
+    /// The video hub's UDP session, when the SFU runs with VIDEO_TRANSPORT on.
+    pub video: Option<AudioUdp>,
 }
 
 impl SfuLink {
