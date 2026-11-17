@@ -197,6 +197,13 @@ pub fn motion_ease_in_out(t: f32) -> f32 {
 /// How long a channel row takes to fade in or out (`ChannelList`'s `opacity`/`y` transition).
 pub const ROW_FADE_MS: u64 = 200;
 
+/// `.gryt-message-enter`: a new message fades in over 160ms on `cubic-bezier(0.2, 0.8, 0.2, 1)`.
+pub const MESSAGE_FADE_MS: u64 = 160;
+
+pub fn message_fade_ease(t: f32) -> f32 {
+    cubic_bezier(0.2, 0.8, 0.2, 1.0, t.clamp(0.0, 1.0))
+}
+
 /// How much lower than Chrome GPUI puts Atkinson's text; `ui::lift` takes it back. DirectWrite adds the
 /// typo line gap above (150/2), CoreText centres hhea's shorter descent ((251-161)/2).
 pub const TEXT_LIFT_EM: f32 = if cfg!(target_os = "macos") { 0.045 } else { 0.075 };
