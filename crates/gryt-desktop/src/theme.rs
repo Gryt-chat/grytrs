@@ -162,6 +162,22 @@ pub const fn space(steps: f32) -> f32 {
     steps * 4.0
 }
 
+/// `--gryt-dur-spring`: how long @gryt/ui's dialogs, popovers, menus and button presses take.
+pub const DUR_SPRING_MS: u64 = 500;
+
+/// `--ease-spring`, @gryt/ui's CSS `linear()` curve: it overshoots to 1.12 and settles.
+const EASE_SPRING: [f32; 27] = [
+    0.0, 0.1217, 0.3812, 0.6579, 0.883, 1.0304, 1.1034, 1.12, 1.1025, 1.0705, 1.0376, 1.0115, 0.9949, 0.987, 0.9857, 0.9881, 0.992,
+    0.9959, 0.9989, 1.0008, 1.0016, 1.0017, 1.0014, 1.0009, 1.0004, 1.0001, 1.0,
+];
+
+/// `--ease-spring` at `t` in 0..=1, the way CSS reads a `linear()` list: evenly spaced, straight between points.
+pub fn ease_spring(t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0) * (EASE_SPRING.len() - 1) as f32;
+    let i = (x as usize).min(EASE_SPRING.len() - 2);
+    EASE_SPRING[i] + (EASE_SPRING[i + 1] - EASE_SPRING[i]) * (x - i as f32)
+}
+
 /// How much lower than Chrome GPUI puts Atkinson's text; `ui::lift` takes it back. DirectWrite adds the
 /// typo line gap above (150/2), CoreText centres hhea's shorter descent ((251-161)/2).
 pub const TEXT_LIFT_EM: f32 = if cfg!(target_os = "macos") { 0.045 } else { 0.075 };
@@ -638,4 +654,15 @@ fn build(vars: &std::collections::BTreeMap<String, String>) -> Table {
         }
     }
     t
+}
+
+#[cfg(test)]
+mod motion_tests {
+    #[test]
+    fn spring_starts_overshoots_and_lands() {
+        assert_eq!(super::ease_spring(0.0), 0.0);
+        assert!((super::ease_spring(7.0 / 26.0) - 1.12).abs() < 1e-6);
+        assert_eq!(super::ease_spring(1.0), 1.0);
+        assert!((super::ease_spring(0.5 / 26.0) - 0.06085).abs() < 1e-4);
+    }
 }
