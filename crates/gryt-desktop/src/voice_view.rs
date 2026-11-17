@@ -421,7 +421,17 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
     let stats = sender
         .and_then(|id| crate::video_receive::stats_of(crate::video_receive::underlay_of(id, s.track)))
         .filter(|st| st.height > 0 && st.fps > 0.0);
-    base.bg(rgb(0x000000))
+    let group: gpui::SharedString = format!("share-{}", s.id).into();
+    let (focus_id, bar_id, full_id) = (s.id.clone(), s.id.clone(), s.id.clone());
+    let (bar_user, bar_track) = (s.user.clone(), s.track);
+    base.id(gpui::ElementId::Name(format!("share-tile-{}", s.id).into()))
+        .group(group.clone())
+        .bg(rgb(0x000000))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            *FOCUSED.lock().unwrap() = Some(focus_id.clone());
+            cx.notify();
+        }))
         .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track), voice_layout::tile_radius(h))))
         .children(sender.is_none().then(|| {
             div()
@@ -434,19 +444,17 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
                 .text_color(rgb(t::MUTED))
                 .child(format!("{} is starting their screen share\u{2026}", s.nickname))
         }))
-        .child(
-            div()
-                .absolute()
-                .top(px(10.0))
-                .left(px(10.0))
-                .max_w(px(w * 0.7))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .children(stats.as_ref().map(|st| quality_pill(&s.id, st, cx)))
-                .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_XS)).text_color(rgb(0xffffff)).child(title)),
-        )
+        .child(video_card_name(&title))
+        .children(stats.as_ref().map(|st| div().absolute().top(px(10.0)).left(px(10.0)).child(quality_pill(&s.id, st, cx))))
         .children(stats.filter(|_| pill_open(&s.id)).map(|st| quality_details(&st)))
+        .child(share_tile_bar(&group, move |cx| {
+            crate::share_ui::set_watched(&bar_user, bar_track, false);
+            cx.notify();
+        }, move |this, window, cx| {
+            *FOCUSED.lock().unwrap() = Some(full_id.clone());
+            this.set_voice_fullscreen(true, window, cx);
+            cx.notify();
+        }, &bar_id, cx))
         .child(
             div()
                 .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
@@ -462,6 +470,7 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
                 .cursor_pointer()
                 .child(icons::icon(icons::X, 12.0, 0xffffff))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
                 })),
@@ -499,6 +508,7 @@ fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Con
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |_, _, _, cx| {
+                cx.stop_propagation();
                 let mut open = PILLS_OPEN.lock().unwrap();
                 match open.iter().position(|t| *t == tile) {
                     Some(i) => {
@@ -548,6 +558,218 @@ fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
         .into_any_element()
 }
 
+/// `focusedStream` for a share: the tile id of the one filling the call, if any.
+static FOCUSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The focused share while it's still here and watched; a share that went away takes the focus with it.
+fn focused_share(shares: &[ShareTile]) -> Option<&ShareTile> {
+    let mut focused = FOCUSED.lock().unwrap();
+    let id = focused.clone()?;
+    let found = shares.iter().find(|s| s.id == id && crate::share_ui::is_watched(&s.user, s.track));
+    if found.is_none() {
+        *focused = None;
+    }
+    found
+}
+
+/// `VideoCard`'s name, bottom left, with the screen mark after it.
+fn video_card_name(title: &str) -> AnyElement {
+    div()
+        .absolute()
+        .bottom(px(9.0))
+        .left(px(12.0))
+        .right(px(12.0))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(div().min_w(px(0.0)).truncate().text_size(px(16.0)).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(0xffffff)).child(title.to_string()))
+        .child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 10.0, t::SECONDARY_9))
+        .into_any_element()
+}
+
+/// `ShareTileBar`'s hover half: Stop watching and fullscreen along the bottom, shown while the tile is pointed at.
+fn share_tile_bar(
+    group: &gpui::SharedString,
+    stop: impl Fn(&mut Context<Client>) + 'static,
+    fullscreen: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
+    id: &str,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    div()
+        .absolute()
+        .left(px(10.0))
+        .right(px(10.0))
+        .bottom(px(44.0))
+        .h(px(38.0))
+        .px_3()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .rounded_full()
+        .bg(crate::theme::rgba(0x111318d9))
+        .text_size(px(13.0))
+        .text_color(rgb(0xffffff))
+        .invisible()
+        .group_hover(group.clone(), |s| s.visible())
+        .child(div().flex_1())
+        .child(
+            div()
+                .id(gpui::ElementId::Name(format!("share-bar-stop-{id}").into()))
+                .px(px(10.0))
+                .py(px(4.0))
+                .rounded_full()
+                .bg(rgb(t::NEUTRAL_5))
+                .text_size(px(t::TEXT_XS))
+                .font_weight(gpui::FontWeight::BOLD)
+                .cursor_pointer()
+                .child("Stop watching")
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    stop(cx);
+                })),
+        )
+        .child(
+            div()
+                .id(gpui::ElementId::Name(format!("share-bar-full-{id}").into()))
+                .flex()
+                .cursor_pointer()
+                .child(icons::icon(icons::CORNERS_OUT_FILL, 16.0, 0xffffff))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    fullscreen(this, window, cx);
+                })),
+        )
+        .into_any_element()
+}
+
+/// The focused share in the strip under it: one video layer can only be in one place, so here it's a card.
+fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id(gpui::ElementId::Name(format!("focused-card-{}", s.id).into()))
+        .relative()
+        .flex_none()
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(voice_layout::tile_radius(h)))
+        .overflow_hidden()
+        .bg(rgb(t::NEUTRAL_4))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 20.0, t::TEXT))
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            *FOCUSED.lock().unwrap() = None;
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+/// `FocusedVideoView` and the strip of everyone under it, as VoiceView lays them out while a share is focused.
+#[allow(clippy::too_many_arguments)]
+fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
+    const STRIP_W: f32 = 140.0;
+    const STRIP_H: f32 = STRIP_W * 9.0 / 16.0;
+    let title = match &f.name {
+        Some(n) => format!("{} \u{b7} {n}", f.nickname),
+        None => format!("{}'s Screen", f.nickname),
+    };
+    let sender = crate::video_receive::sender_of(&f.user);
+    let (user, track) = (f.user.clone(), f.track);
+    let on = view.voice_fullscreen;
+    let icon_button = |id: &str, icon: &'static str| {
+        div().id(gpui::ElementId::Name(format!("focused-{id}").into())).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
+    };
+    let main = div()
+        .id("focused-share")
+        .group("focused-share")
+        .relative()
+        .flex_1()
+        .min_h(px(0.0))
+        .rounded(px(if on { 0.0 } else { t::radius_md() }))
+        .overflow_hidden()
+        .bg(rgb(0x000000))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            *FOCUSED.lock().unwrap() = None;
+            cx.notify();
+        }))
+        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, f.track), if on { 0.0 } else { t::radius_md() })))
+        .child(
+            div()
+                .absolute()
+                .top(px(10.0))
+                .left(px(12.0))
+                .max_w(gpui::relative(0.6))
+                .truncate()
+                .text_size(px(t::TEXT_XS))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(0xffffff))
+                .invisible()
+                .group_hover("focused-share", |s| s.visible())
+                .child(title),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(12.0))
+                .right(px(12.0))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(t::radius_md()))
+                .bg(crate::theme::rgba(0x000000a6))
+                .invisible()
+                .group_hover("focused-share", |s| s.visible())
+                .child(icon_button("stop-watching", icons::EYE_SLASH_FILL).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    *FOCUSED.lock().unwrap() = None;
+                    crate::share_ui::set_watched(&user, track, false);
+                    cx.notify();
+                })))
+                .child(
+                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.set_voice_fullscreen(!on, window, cx);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                    cx.stop_propagation();
+                    *FOCUSED.lock().unwrap() = None;
+                    cx.notify();
+                }))),
+        );
+    let strip = div()
+        .id("focused-strip")
+        .flex()
+        .flex_none()
+        .gap(px(8.0))
+        .pt(px(8.0))
+        .px(px(3.0))
+        .pb(px(3.0))
+        .overflow_x_scroll()
+        .children(here.iter().map(|m| tile(view, m, STRIP_W, STRIP_H, None, cx)))
+        .children(shares.iter().map(|s| if s.id == f.id { focused_card(s, STRIP_W, STRIP_H, cx) } else { share_tile(s, STRIP_W, STRIP_H, cx) }));
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .overflow_hidden()
+        .pt(px(padding))
+        .px(px(padding))
+        .pb(px(controls))
+        .child(main)
+        .child(strip)
+        .into_any_element()
+}
+
 fn grid(
     view: &Shared,
     here: &[Tile],
@@ -566,6 +788,9 @@ fn grid(
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, false);
 
+    if let Some(f) = focused_share(shares) {
+        return focused(view, here, shares, f, padding, controls, cx);
+    }
     if view.tile_layout == TileLayout::Bento {
         return bento(view, here, shares, &slots, usable_w, area_h, padding, controls, cx);
     }
