@@ -3398,6 +3398,15 @@ impl Client {
                             window.dispatch_event(input, cx);
                         });
                     }
+                    // `x y click`: a left click there, down then up.
+                    if let ([x, y], true) = (&n[..], at.trim_end().ends_with("click")) {
+                        let position = gpui::point(px(*x), px(*y));
+                        let button = gpui::MouseButton::Left;
+                        window.defer(cx, move |window, cx| {
+                            window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                            window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() }), cx);
+                        });
+                    }
                 }
                 R::Older => self.load_older(),
                 R::JoinVoice(id) => self.join_voice(&id),
@@ -9541,7 +9550,11 @@ fn start_last_view(cx: &mut Context<Client>) {
 fn start_call_stats(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
         cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
-        let alive = this.update(cx, |client, _| {
+        let alive = this.update(cx, |client, cx| {
+            // The pills on watched shares read stats that roll over once a second.
+            if !crate::share_ui::watched().is_empty() {
+                cx.notify();
+            }
             let voice = client.servers.iter().find_map(|s| {
                 let st = s.shared.lock().expect("ui state");
                 st.in_voice.is_some().then_some((st.latency_ms, &s.commands))
@@ -12300,7 +12313,12 @@ fn spawn_session(
                             }
                         }
                         Event::Latency(ms) => st.latency_ms = Some(ms),
-                        Event::ServerClock(us) => st.server_clock_us = Some(us),
+                        Event::ServerClock(us) => {
+                            st.server_clock_us = Some(us);
+                            if st.in_voice.is_some() {
+                                video_receive::set_server_clock(us);
+                            }
+                        }
                         Event::Stale => {
                             st.status = "the server does not recognise this session".into();
                             st.failed = true;
