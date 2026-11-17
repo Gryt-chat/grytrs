@@ -1,5 +1,6 @@
-//! H.264 decoding on macOS with VideoToolbox, into the biplanar full-range CVPixelBuffers that
-//! `gpui::surface` draws. Annex B in, one picture out per access unit, no reordering.
+//! H.264 on macOS with VideoToolbox. Decoding goes into the biplanar full-range CVPixelBuffers the
+//! presenter shows; encoding takes screen frames and gives Annex B, constrained baseline, no
+//! reordering, with the SPS and PPS in front of every keyframe.
 
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
@@ -35,9 +36,14 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     static kCFBooleanTrue: CFRef;
+    static kCFBooleanFalse: CFRef;
     fn CFDictionaryCreate(alloc: CFRef, keys: *const CFRef, values: *const CFRef, n: isize, kcb: *const c_void, vcb: *const c_void) -> CFRef;
     fn CFNumberCreate(alloc: CFRef, kind: isize, value: *const c_void) -> CFRef;
     fn CFRelease(cf: CFRef);
+    fn CFArrayGetCount(array: CFRef) -> isize;
+    fn CFArrayGetValueAtIndex(array: CFRef, index: isize) -> CFRef;
+    fn CFDictionaryGetValue(dict: CFRef, key: CFRef) -> CFRef;
+    fn CFBooleanGetValue(b: CFRef) -> u8;
 }
 
 #[link(name = "CoreVideo", kind = "framework")]
@@ -53,6 +59,13 @@ unsafe extern "C" {
     fn CMBlockBufferCreateWithMemoryBlock(alloc: CFRef, block: *mut c_void, len: usize, block_alloc: CFRef, source: *const c_void, offset: usize, data_len: usize, flags: u32, out: *mut CFRef) -> OSStatus;
     fn CMBlockBufferReplaceDataBytes(src: *const c_void, dest: CFRef, offset: usize, len: usize) -> OSStatus;
     fn CMSampleBufferCreateReady(alloc: CFRef, data: CFRef, format: CFRef, samples: isize, timings: isize, timing: *const c_void, sizes: isize, size: *const usize, out: *mut CFRef) -> OSStatus;
+    fn CMSampleBufferGetDataBuffer(sample: CFRef) -> CFRef;
+    fn CMSampleBufferGetFormatDescription(sample: CFRef) -> CFRef;
+    fn CMSampleBufferGetSampleAttachmentsArray(sample: CFRef, create: u8) -> CFRef;
+    fn CMBlockBufferGetDataLength(block: CFRef) -> usize;
+    fn CMBlockBufferCopyDataBytes(block: CFRef, offset: usize, len: usize, dest: *mut c_void) -> OSStatus;
+    fn CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format: CFRef, index: usize, set: *mut *const u8, size: *mut usize, count: *mut usize, nal_length: *mut i32) -> OSStatus;
+    static kCMSampleAttachmentKey_NotSync: CFRef;
 }
 
 #[link(name = "VideoToolbox", kind = "framework")]
@@ -61,7 +74,24 @@ unsafe extern "C" {
     fn VTDecompressionSessionDecodeFrame(session: CFRef, sample: CFRef, flags: u32, frame_refcon: *mut c_void, info_out: *mut u32) -> OSStatus;
     fn VTDecompressionSessionWaitForAsynchronousFrames(session: CFRef) -> OSStatus;
     fn VTDecompressionSessionInvalidate(session: CFRef);
+    fn VTCompressionSessionCreate(alloc: CFRef, width: i32, height: i32, codec: u32, spec: CFRef, source_attrs: CFRef, data_alloc: CFRef, callback: EncodedCallback, refcon: *mut c_void, out: *mut CFRef) -> OSStatus;
+    fn VTSessionSetProperty(session: CFRef, key: CFRef, value: CFRef) -> OSStatus;
+    fn VTCompressionSessionPrepareToEncodeFrames(session: CFRef) -> OSStatus;
+    fn VTCompressionSessionEncodeFrame(session: CFRef, image: CFRef, pts: CMTime, duration: CMTime, props: CFRef, frame_refcon: *mut c_void, info_out: *mut u32) -> OSStatus;
+    fn VTCompressionSessionCompleteFrames(session: CFRef, until: CMTime) -> OSStatus;
+    fn VTCompressionSessionInvalidate(session: CFRef);
+    static kVTCompressionPropertyKey_RealTime: CFRef;
+    static kVTCompressionPropertyKey_ProfileLevel: CFRef;
+    static kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel: CFRef;
+    static kVTCompressionPropertyKey_AllowFrameReordering: CFRef;
+    static kVTCompressionPropertyKey_AverageBitRate: CFRef;
+    static kVTCompressionPropertyKey_ExpectedFrameRate: CFRef;
+    static kVTCompressionPropertyKey_MaxKeyFrameInterval: CFRef;
+    static kVTEncodeFrameOptionKey_ForceKeyFrame: CFRef;
+    static kVTVideoEncoderSpecification_EnableLowLatencyRateControl: CFRef;
 }
+
+type EncodedCallback = extern "C" fn(*mut c_void, *mut c_void, OSStatus, u32, CFRef);
 
 /// `'420f'`, the only layout GPUI's Metal surface path accepts.
 const BIPLANAR_FULL_RANGE: u32 = u32::from_be_bytes(*b"420f");
@@ -225,6 +255,139 @@ impl Drop for Decoder {
     }
 }
 
+/// One encoded frame, Annex B.
+pub struct Encoded {
+    pub data: Vec<u8>,
+    pub keyframe: bool,
+}
+
+const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
+
+extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: u32, sample: CFRef) {
+    if slot.is_null() {
+        return;
+    }
+    // SAFETY: slot is the &mut Option<Result<Encoded>> encode passed for this frame, alive until
+    // CompleteFrames returns; the sample is VideoToolbox's and only read here.
+    unsafe {
+        let out = &mut *slot.cast::<Option<Result<Encoded>>>();
+        *out = Some(if status != 0 || sample.is_null() { Err(format!("encode: OSStatus {status}")) } else { annex_b(sample) });
+    }
+}
+
+/// The sample's AVCC NAL units as Annex B, with the SPS and PPS first when it's a keyframe.
+unsafe fn annex_b(sample: CFRef) -> Result<Encoded> {
+    // SAFETY: Core Media reads on a live sample buffer; every pointer read is bounded by its length.
+    unsafe {
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, 0);
+        let keyframe = attachments.is_null() || CFArrayGetCount(attachments) == 0 || {
+            let not_sync = CFDictionaryGetValue(CFArrayGetValueAtIndex(attachments, 0), kCMSampleAttachmentKey_NotSync);
+            not_sync.is_null() || CFBooleanGetValue(not_sync) == 0
+        };
+        let mut data = Vec::new();
+        if keyframe {
+            let format = CMSampleBufferGetFormatDescription(sample);
+            for index in 0..2 {
+                let (mut set, mut size, mut count, mut nal_length) = (ptr::null(), 0, 0, 0);
+                check("parameter set", CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, index, &mut set, &mut size, &mut count, &mut nal_length))?;
+                data.extend_from_slice(&[0, 0, 0, 1]);
+                data.extend_from_slice(std::slice::from_raw_parts(set, size));
+            }
+        }
+        let block = CMSampleBufferGetDataBuffer(sample);
+        let mut avcc = vec![0u8; CMBlockBufferGetDataLength(block)];
+        check("copy", CMBlockBufferCopyDataBytes(block, 0, avcc.len(), avcc.as_mut_ptr().cast()))?;
+        let mut at = 0;
+        while at + 4 <= avcc.len() {
+            let len = u32::from_be_bytes(avcc[at..at + 4].try_into().unwrap()) as usize;
+            let Some(nal) = avcc.get(at + 4..at + 4 + len) else { break };
+            data.extend_from_slice(&[0, 0, 0, 1]);
+            data.extend_from_slice(nal);
+            at += 4 + len;
+        }
+        Ok(Encoded { data, keyframe })
+    }
+}
+
+/// H.264 for a screen share: hardware, real time, low-latency rate control, no B-frames.
+pub struct Encoder {
+    session: CFRef,
+    frame: i64,
+    fps: i32,
+}
+
+// SAFETY: the session is only used through &mut self, from the one thread that sends.
+unsafe impl Send for Encoder {}
+
+impl Encoder {
+    pub fn new(width: u32, height: u32, fps: u32, kbps: u32) -> Result<Encoder> {
+        // SAFETY: VideoToolbox and CoreFoundation calls on objects made and released here.
+        unsafe {
+            let spec_keys = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl];
+            let spec_values = [kCFBooleanTrue];
+            let spec = CFDictionaryCreate(ptr::null(), spec_keys.as_ptr(), spec_values.as_ptr(), 1, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks);
+            let mut session = ptr::null();
+            let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, ptr::null_mut(), &mut session);
+            CFRelease(spec);
+            check("encoder", made)?;
+            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32 };
+            let number = |v: i32| CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
+            let set = |key: CFRef, value: CFRef| check("encoder property", VTSessionSetProperty(session, key, value));
+            set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)?;
+            set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel)?;
+            let no: CFRef = kCFBooleanFalse;
+            set(kVTCompressionPropertyKey_AllowFrameReordering, no)?;
+            for (key, value) in [
+                (kVTCompressionPropertyKey_AverageBitRate, (kbps as i32).saturating_mul(1000)),
+                (kVTCompressionPropertyKey_ExpectedFrameRate, fps as i32),
+                (kVTCompressionPropertyKey_MaxKeyFrameInterval, i32::MAX),
+            ] {
+                let n = number(value);
+                let done = set(key, n);
+                CFRelease(n);
+                done?;
+            }
+            check("prepare", VTCompressionSessionPrepareToEncodeFrames(session))?;
+            Ok(encoder)
+        }
+    }
+
+    /// One frame in, its Annex B out. Waits for it, which at these sizes takes a few milliseconds.
+    pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Encoded> {
+        let mut out: Option<Result<Encoded>> = None;
+        // SAFETY: the frame options and the slot live until CompleteFrames returns, which runs the callback.
+        unsafe {
+            let props = if keyframe {
+                let keys = [kVTEncodeFrameOptionKey_ForceKeyFrame];
+                let values = [kCFBooleanTrue];
+                CFDictionaryCreate(ptr::null(), keys.as_ptr(), values.as_ptr(), 1, &raw const kCFTypeDictionaryKeyCallBacks, &raw const kCFTypeDictionaryValueCallBacks)
+            } else {
+                ptr::null()
+            };
+            let pts = CMTime { value: self.frame, timescale: self.fps, flags: 1, epoch: 0 };
+            self.frame += 1;
+            let image = (image as *const CVPixelBuffer).cast::<c_void>();
+            let status = VTCompressionSessionEncodeFrame(self.session, image, pts, INVALID_TIME, props, (&raw mut out).cast(), ptr::null_mut());
+            if !props.is_null() {
+                CFRelease(props);
+            }
+            check("encode frame", status)?;
+            check("complete", VTCompressionSessionCompleteFrames(self.session, INVALID_TIME))?;
+        }
+        out.unwrap_or_else(|| Err("the encoder gave nothing back".into()))
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        // SAFETY: the session was made by this encoder and is released once.
+        unsafe {
+            VTCompressionSessionInvalidate(self.session);
+            CFRelease(self.session);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::nal_units;
@@ -239,5 +402,31 @@ mod tests {
     #[test]
     fn nothing_without_a_start_code() {
         assert!(nal_units(&[0x65, 1, 2]).is_empty());
+    }
+
+    #[link(name = "CoreVideo", kind = "framework")]
+    unsafe extern "C" {
+        fn CVPixelBufferCreate(alloc: *const std::ffi::c_void, w: usize, h: usize, format: u32, attrs: *const std::ffi::c_void, out: *mut *mut std::ffi::c_void) -> i32;
+    }
+
+    #[test]
+    fn what_the_encoder_makes_the_decoder_reads() {
+        let (w, h) = (320, 180);
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: a fresh pixel buffer, owned by the CFRetained below.
+        let image = unsafe {
+            assert_eq!(CVPixelBufferCreate(std::ptr::null(), w, h, u32::from_be_bytes(*b"420f"), std::ptr::null(), &mut raw), 0);
+            objc2_core_foundation::CFRetained::from_raw(std::ptr::NonNull::new(raw.cast()).unwrap())
+        };
+        let mut encoder = super::Encoder::new(w as u32, h as u32, 60, 2000).unwrap();
+        let mut decoder = super::Decoder::new().unwrap();
+        let key = encoder.encode(&image, true).unwrap();
+        assert!(key.keyframe);
+        assert_eq!(nal_units(&key.data).iter().map(|n| n[0] & 0x1f).take(2).collect::<Vec<_>>(), vec![7, 8], "SPS and PPS lead a keyframe");
+        let pictures = decoder.decode(&key.data).unwrap();
+        assert_eq!(pictures.len(), 1);
+        let next = encoder.encode(&image, false).unwrap();
+        assert!(!next.keyframe);
+        assert_eq!(decoder.decode(&next.data).unwrap().len(), 1);
     }
 }
