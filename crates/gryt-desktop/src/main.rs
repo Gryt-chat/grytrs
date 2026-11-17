@@ -9127,6 +9127,7 @@ fn sidebar_row(
                         .flex_none()
                         .whitespace_nowrap()
                         .text_size(px(t::TEXT_XS))
+                        .line_height(px(16.0))
                         .text_color(rgb(t::MUTED))
                         .child(ui::lift(emoji::shortcodes(&label).into_owned())),
                 )
@@ -9164,6 +9165,7 @@ fn sidebar_row(
                 .rounded(px(t::radius_md()))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_XS))
+                .line_height(px(16.0))
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 // `folderTone`: accent holding the open channel, the text colour with something
@@ -9244,7 +9246,7 @@ fn sidebar_row(
             // `rowLabel`: a channel row is named by its channel.
             let (menu_item_id, menu_channel, menu_name) =
                 (row.item.id.clone(), c.id.clone(), c.name.clone());
-            ui::button(
+            let drawn = ui::button(
                 gpui::SharedString::from(c.id.clone()),
                 if selected { ui::Tone::Primary } else { ui::Tone::Ghost },
                 ui::Size::Small,
@@ -9252,7 +9254,6 @@ fn sidebar_row(
             .w_full()
             .justify_start()
             .overflow_hidden()
-            .when(inset > 0.0, |d| d.ml(px(inset)))
             .when(connected && !selected, |d| {
                 d.bg(rgba(0x968ff81f)).text_color(rgb(t::ACCENT_11))
             })
@@ -9308,7 +9309,10 @@ fn sidebar_row(
                     cx.notify();
                 }),
             )
-            .into_any_element()
+            .into_any_element();
+            // Padding, not a margin: the list centres its rows, so a full-width row pushed right by a margin
+            // overflows and gets centred back by half.
+            if inset > 0.0 { div().w_full().pl(px(inset)).child(drawn).into_any_element() } else { drawn }
         }
     }
 }
