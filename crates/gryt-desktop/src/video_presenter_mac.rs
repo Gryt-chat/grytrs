@@ -156,7 +156,8 @@ impl Presenter {
         unsafe {
             let now = CMClockGetTime(CMClockGetHostTimeClock());
             let now_ns = (now.value as i128 * 1_000_000_000 / now.timescale.max(1) as i128) as i64;
-            let at = now_ns.max((stream.last + period).min(now_ns + period));
+            // A bunched frame waits a refresh; each frame after takes a quarter back, so the wait doesn't stick.
+            let at = now_ns.max((stream.last + period - period / 4).min(now_ns + period));
             stream.last = at;
             self.ahead_us = (at - now_ns) / 1000;
             let image = objc2_core_foundation::CFRetained::as_ptr(picture).as_ptr() as CFRef;
