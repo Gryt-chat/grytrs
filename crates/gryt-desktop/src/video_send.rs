@@ -27,6 +27,8 @@ static CONVERT_US: AtomicU64 = AtomicU64::new(0);
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static CAPTURED: AtomicU64 = AtomicU64::new(0);
 static PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+/// Kept across shares: a viewer drops frame numbers at or behind the last it showed.
+static FRAME_NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static KEYS: AtomicU64 = AtomicU64::new(0);
 static KEY_BYTES: AtomicU64 = AtomicU64::new(0);
 static KEY_MAX: AtomicU64 = AtomicU64::new(0);
@@ -304,19 +306,17 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
             let epoch = Instant::now();
-            let mut frame = 0u32;
-            let mut ship = |e: crate::h264::Encoded, arrived: Instant| {
+            let ship = |e: crate::h264::Encoded, arrived: Instant| {
                 let head = Header {
                     keyframe: e.keyframe,
                     track: SCREEN_TRACK,
                     codec: Codec::H264 as u8,
-                    frame: frame as u16,
+                    frame: FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16,
                     piece: 0,
                     pieces: 1,
                     layer: 0,
                     timestamp: (arrived.duration_since(epoch).as_micros() * 9 / 100) as u32,
                 };
-                frame = frame.wrapping_add(1);
                 BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                 if e.keyframe {
                     KEYS.fetch_add(1, Ordering::Relaxed);
