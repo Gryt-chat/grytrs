@@ -768,10 +768,12 @@ here, ahead of everything else, against the TSX.
       with `share <fps> [height] [kbps]` on the debug socket for now. Windows
       Graphics Capture hands over a GPU texture, and the video processor scales
       it to NV12. AMF encodes it right there, so only the encoded frame reaches
-      the CPU. On macOS, `h264_mac.rs` decodes with VideoToolbox into a
-      CVPixelBuffer that `gpui::surface` draws, with no GPUI patch. Checked
-      through a local SFU with `gryt-connect --video-send`: the Mac watched
-      the share and the clip played. The Mac can't share yet.
+      the CPU. On macOS, `h264_mac.rs` decodes with VideoToolbox, and each
+      stream's AVSampleBufferDisplayLayer shows the frames under GPUI's
+      layer through the hole `surface(Underlay)` cuts, as on Windows. The
+      decode thread hands frames straight to it, at most one per refresh.
+      Checked on a 240 Hz Mac against the PC's 1080p 240 fps pattern: 236-239
+      fps, 7.6 ms capture to screen. The Mac can't share yet.
       Still to come: a share button and picker, a place for video in
       the call view, rounded corners, and 4K at 240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
