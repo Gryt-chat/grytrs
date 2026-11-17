@@ -553,9 +553,9 @@ pub enum Command {
     ReportMessage { conversation_id: String, message_id: String },
     Pin { conversation_id: String, message_id: String, pinned: bool },
     FetchPins { conversation_id: String },
-    /// Whole-server search. An empty query with no other narrowing comes back
+    /// Whole-server search, one tab at a time. A request with nothing to narrow by comes back
     /// empty rather than listing everything.
-    Search { query: String, conversation_id: Option<String>, limit: u32 },
+    Search(protocol::SearchRequest),
     FetchMembers,
     React { conversation_id: String, message_id: String, src: String },
     Typing { conversation_id: String, typing: bool },
@@ -1526,16 +1526,7 @@ impl Session {
                 events::CHAT_PINS,
                 &[json!({ "conversationId": conversation_id })],
             ))),
-            Command::Search { query, conversation_id, limit } => {
-                let mut payload = json!({ "query": query, "limit": limit, "kind": "messages" });
-                if let Some(id) = conversation_id {
-                    payload["conversationId"] = json!(id);
-                }
-                Some(Action::Send(socketio::encode_event(
-                    events::CHAT_SEARCH,
-                    &[payload],
-                )))
-            }
+            Command::Search(request) => Some(Action::Send(socketio::encode_event(events::CHAT_SEARCH, &[request.payload()]))),
             Command::Activity(text) => {
                 self.activity = Some(text.clone());
                 self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
