@@ -47,6 +47,7 @@ pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbp
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
     SHARING.store(true, Ordering::Relaxed);
+    sound(Some(&source));
     std::thread::Builder::new()
         .name("screen-share".into())
         .spawn(move || {
@@ -61,6 +62,42 @@ pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbp
 
 pub fn stop() {
     SHARING.store(false, Ordering::Relaxed);
+    crate::voice::command("share off".into());
+}
+
+/// `screenAudio`: everything but Gryt for a screen, the window's own app for a window, and nothing for one of
+/// ours or the test pattern. Our process tree takes in the voice helper, so nobody's voice goes out again.
+fn sound(source: Option<&crate::capture_sources::Source>) {
+    use crate::capture_sources::Source;
+    let own = std::process::id();
+    let line = match source {
+        _ if PATTERN.load(Ordering::Relaxed) => None,
+        None | Some(Source::Monitor { .. }) => Some(format!("share exclude {own}")),
+        Some(Source::Window { hwnd, .. }) => {
+            let mut pid = 0u32;
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(windows::Win32::Foundation::HWND(*hwnd as *mut _), Some(&mut pid)) };
+            (pid != 0 && pid != own).then(|| format!("share include {pid}"))
+        }
+    };
+    crate::voice::command(line.unwrap_or_else(|| "share off".into()));
+}
+
+/// A frame of the share's sound from the voice helper, on the screen track's audio twin.
+pub fn share_audio(seq: u16, opus: &[u8]) {
+    if !SHARING.load(Ordering::Relaxed) || opus.len() > gryt_core::video_wire::MAX_PIECE {
+        return;
+    }
+    let head = Header {
+        keyframe: true,
+        track: SCREEN_TRACK | gryt_core::video_wire::AUDIO_TRACK,
+        codec: Codec::Opus as u8,
+        frame: seq,
+        piece: 0,
+        pieces: 1,
+        layer: 0,
+        timestamp: crate::video_receive::server_now_us(),
+    };
+    crate::video_receive::send(head, opus.to_vec());
 }
 
 /// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
@@ -74,7 +111,7 @@ pub fn verb(line: &str) -> serde_json::Value {
     let mut words = line.split_whitespace();
     match words.next() {
         Some("stop") => {
-            SHARING.store(false, Ordering::Relaxed);
+            stop();
             serde_json::json!({ "share": "stopped" })
         }
         Some("stats") | None => stats(),
@@ -105,6 +142,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             }
             *STARTED.lock().unwrap() = Some(Instant::now());
             SHARING.store(true, Ordering::Relaxed);
+            sound(source.as_ref());
             std::thread::Builder::new()
                 .name("screen-share".into())
                 .spawn(move || {
