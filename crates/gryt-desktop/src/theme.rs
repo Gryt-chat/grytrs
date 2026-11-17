@@ -162,9 +162,9 @@ pub const fn space(steps: f32) -> f32 {
     steps * 4.0
 }
 
-/// Half Atkinson's typo line gap (150/1000). DirectWrite puts the gap above the baseline
-/// and Chrome leaves it out, so GPUI's text sits this much lower. `ui::lift` takes it back.
-pub const TEXT_LIFT_EM: f32 = 0.075;
+/// How much lower than Chrome GPUI puts Atkinson's text; `ui::lift` takes it back. DirectWrite adds the
+/// typo line gap above (150/2), CoreText centres hhea's shorter descent ((251-161)/2).
+pub const TEXT_LIFT_EM: f32 = if cfg!(target_os = "macos") { 0.045 } else { 0.075 };
 
 /// A colour emoji falls back to Segoe UI Emoji and lands further down still: 4px at the picker's 28px.
 pub const EMOJI_LIFT_EM: f32 = 0.143;
