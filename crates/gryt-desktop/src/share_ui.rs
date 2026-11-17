@@ -84,7 +84,7 @@ pub fn open_picker() {
         .ok();
 }
 
-/// `sharepicker open|cancel|go|menu|tab windows|tab screens|pick <n>`, the same steps the clicks take.
+/// `sharepicker open|cancel|go [fps height kbps]|menu|tab windows|tab screens|pick <n>`, as the clicks do.
 pub fn debug(c: &mut Client, line: &str) {
     let mut words = line.split_whitespace();
     match words.next() {
@@ -113,6 +113,9 @@ pub fn debug(c: &mut Client, line: &str) {
             }
         }
         Some("go") => {
+            let fps = words.next().and_then(|w| w.parse().ok()).unwrap_or(60);
+            let height = words.next().and_then(|w| w.parse().ok()).unwrap_or(1080);
+            let kbps = words.next().and_then(|w| w.parse().ok()).unwrap_or(8000);
             let picked = PICKER.lock().unwrap().as_ref().and_then(|p| p.picked.clone());
             if let Some(source) = picked {
                 let name = match &source {
@@ -120,7 +123,7 @@ pub fn debug(c: &mut Client, line: &str) {
                     Source::Window { title, .. } => title.clone(),
                 };
                 close_picker();
-                start(c, source, name);
+                start_at(c, source, name, fps, height, kbps);
             }
         }
         Some("stop") => stop(c),
@@ -140,8 +143,12 @@ pub fn close_picker() {
 
 /// Starts sharing `source` at Gryt's "Smooth" preset and tells the server, which tells everyone else.
 pub fn start(c: &mut Client, source: Source, name: String) {
-    let height = 1080;
-    crate::video_send::start(&source, 60, height, 8000);
+    start_at(c, source, name, 60, 1080, 8000);
+}
+
+/// `start` at a given rate and size, for measuring past what the picker offers yet.
+pub fn start_at(c: &mut Client, source: Source, name: String, fps: u32, height: u32, kbps: u32) {
+    crate::video_send::start(&source, fps, height, kbps);
     *SHARING.lock().unwrap() = Some(name.clone());
     let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: vec![(FIRST_SHARE_ID.into(), name)] });
 }
