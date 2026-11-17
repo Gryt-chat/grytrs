@@ -119,7 +119,13 @@ fn rail_list(active: &str, page: Option<&str>, cx: &mut Context<Client>) -> AnyE
             list = list.child(div().flex().flex_col().gap_1().children(d.pages.iter().map(|p| subnav(d, p, page == Some(p.value), cx))));
         }
     }
-    list = list.child(div().flex_1().min_h(px(12.0)));
+    list.into_any_element()
+}
+
+/// The pinned rows under the rail's scroll area (`PINNED_DESTINATIONS` in a `pt-3` column), so they
+/// stay in view however far the list scrolls.
+fn pinned(active: &str, cx: &mut Context<Client>) -> AnyElement {
+    let mut list = div().flex().flex_col().flex_none().pt_3();
     for d in us::DESTINATIONS.iter().filter(|d| d.pin_bottom) {
         let here = d.value == active;
         let tab = d.value.to_string();
@@ -989,6 +995,9 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
                 )
                 .children(ui::scrollbar(rail_scroll)),
         );
+        if !searching {
+            rail = rail.child(pinned(active, cx));
+        }
     }
     let scrolling = |id: &'static str, inner: AnyElement| {
         div()
