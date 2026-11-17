@@ -751,8 +751,9 @@ here, ahead of everything else, against the TSX.
       (the UDP seal, checked against bytes Go sealed). `sfu.rs` reads the video
       offer. `h264.rs` encodes on the GPU through Media Foundation (AMF here,
       NVENC or Quick Sync elsewhere), with Windows' software encoder as the
-      fallback. It decodes with Windows' own decoder. Still to come: decoding
-      on the GPU, the session itself, drawing frames, capture and sending.
+      fallback. It decodes in software, which measured faster than Windows'
+      GPU path once the frame has to come back to CPU memory for GPUI. Still
+      to come: the session itself, drawing frames, capture and sending.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
       The first two are chrome over a `<video>`: a title, a volume slider, a
       fullscreen toggle and a Stop watching over a picture that is not there.
