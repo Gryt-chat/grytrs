@@ -178,6 +178,25 @@ pub fn ease_spring(t: f32) -> f32 {
     EASE_SPRING[i] + (EASE_SPRING[i + 1] - EASE_SPRING[i]) * (x - i as f32)
 }
 
+/// A CSS `cubic-bezier(x1, y1, x2, y2)` at `t`: x solved for by bisection, then y read off.
+pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let at = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s) * (1.0 - s) + 3.0 * b * s * s * (1.0 - s) + s * s * s;
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..30 {
+        let mid = (lo + hi) / 2.0;
+        if at(x1, x2, mid) < t { lo = mid } else { hi = mid }
+    }
+    at(y1, y2, (lo + hi) / 2.0)
+}
+
+/// motion/react's easing when a transition gives only a duration: `easeInOut`.
+pub fn motion_ease_in_out(t: f32) -> f32 {
+    cubic_bezier(0.42, 0.0, 0.58, 1.0, t.clamp(0.0, 1.0))
+}
+
+/// How long a channel row takes to fade in or out (`ChannelList`'s `opacity`/`y` transition).
+pub const ROW_FADE_MS: u64 = 200;
+
 /// How much lower than Chrome GPUI puts Atkinson's text; `ui::lift` takes it back. DirectWrite adds the
 /// typo line gap above (150/2), CoreText centres hhea's shorter descent ((251-161)/2).
 pub const TEXT_LIFT_EM: f32 = if cfg!(target_os = "macos") { 0.045 } else { 0.075 };
@@ -664,5 +683,13 @@ mod motion_tests {
         assert!((super::ease_spring(7.0 / 26.0) - 1.12).abs() < 1e-6);
         assert_eq!(super::ease_spring(1.0), 1.0);
         assert!((super::ease_spring(0.5 / 26.0) - 0.06085).abs() < 1e-4);
+    }
+
+    #[test]
+    fn ease_in_out_is_symmetric() {
+        assert!(super::motion_ease_in_out(0.0).abs() < 1e-4);
+        assert!((super::motion_ease_in_out(0.5) - 0.5).abs() < 1e-4);
+        assert!((super::motion_ease_in_out(1.0) - 1.0).abs() < 1e-4);
+        assert!((super::motion_ease_in_out(0.25) + super::motion_ease_in_out(0.75) - 1.0).abs() < 1e-4);
     }
 }
