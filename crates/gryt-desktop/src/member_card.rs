@@ -587,6 +587,17 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                 }),
             ))
         })
+        // `onEdit` on your own card: quiet, first in the row, opens Edit my card.
+        .when(mine, |d| {
+            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.shared.lock().expect("ui state").card = None;
+                    crate::card_page::open(this, window, cx);
+                    cx.notify();
+                }),
+            ))
+        })
         .child(div().flex_1())
         .when(can_report, |d| {
             d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).on_mouse_down(
