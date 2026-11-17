@@ -582,6 +582,8 @@ pub enum Command {
     ServerMute { target_server_user_id: String, muted: bool },
     /// `handleDisconnectUser`: out of voice, still on the server.
     DisconnectFromVoice { target_server_user_id: String },
+    /// `voice:screen:state`: what we share, as (stream id, name) per window, first window first. Empty stops it.
+    ScreenState { shares: Vec<(String, String)> },
     /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
     /// `server:sidebar:reorder`: bare ids, or `{itemId, parentItemId}` entries where a move had
@@ -987,6 +989,7 @@ impl Session {
             Command::ServerMute { target_server_user_id, muted } => {
                 self.emit("server:mute", json!({ "targetServerUserId": target_server_user_id, "muted": muted }))
             }
+            Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
             }
@@ -2352,8 +2355,27 @@ impl Session {
     }
 }
 
+/// The payload Gryt's call bar sends: the first window as the old single pair, every window in `shares`.
+fn screen_state(shares: &[(String, String)]) -> serde_json::Value {
+    let first = shares.first().map(|(id, _)| id.as_str()).unwrap_or("");
+    let mut out = json!({ "enabled": !shares.is_empty(), "videoStreamId": first, "audioStreamId": "" });
+    if !shares.is_empty() {
+        out["shares"] = shares.iter().map(|(id, name)| json!({ "videoStreamId": id, "audioStreamId": "", "name": name })).collect();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn screen_state_carries_every_window_and_stops_empty() {
+        let on = super::screen_state(&[("gryt-video:1".into(), "Screen 1".into()), ("gryt-video:2".into(), "Notes".into())]);
+        assert_eq!(on["enabled"], true);
+        assert_eq!(on["videoStreamId"], "gryt-video:1");
+        assert_eq!(on["shares"][1]["name"], "Notes");
+        assert_eq!(super::screen_state(&[]), serde_json::json!({"enabled": false, "videoStreamId": "", "audioStreamId": ""}));
+    }
+
     use super::*;
     use crate::identity::jws_parts;
 

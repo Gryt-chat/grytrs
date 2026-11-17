@@ -37,6 +37,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/caret-down-bold.svg", include_bytes!("../assets/icons/caret-down-bold.svg")),
     ("icons/caret-down-regular.svg", include_bytes!("../assets/icons/caret-down-regular.svg")),
     ("icons/arrow-counter-clockwise-regular.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-regular.svg")),
+    ("icons/arrow-line-left-fill.svg", include_bytes!("../assets/icons/arrow-line-left-fill.svg")),
     ("icons/link-regular.svg", include_bytes!("../assets/icons/link-regular.svg")),
     ("icons/arrows-clockwise-regular.svg", include_bytes!("../assets/icons/arrows-clockwise-regular.svg")),
     ("icons/warning-regular.svg", include_bytes!("../assets/icons/warning-regular.svg")),
@@ -229,6 +230,11 @@ pub const CARET_UP_FILL: &str = "icons/caret-up-fill.svg";
 pub const ARROW_RIGHT_BOLD: &str = "icons/arrow-right-bold.svg";
 pub const SHUFFLE_BOLD: &str = "icons/shuffle-bold.svg";
 pub const SQUARES_FOUR_FILL: &str = "icons/squares-four-fill.svg";
+pub const MONITOR_ARROW_UP_FILL: &str = "icons/monitor-arrow-up-fill.svg";
+pub const MONITOR_FILL: &str = "icons/monitor-fill.svg";
+pub const ARROW_LINE_LEFT_FILL: &str = "icons/arrow-line-left-fill.svg";
+pub const X: &str = "icons/x.svg";
+pub const PLUS: &str = "icons/plus.svg";
 pub const CHART_BAR_FILL: &str = "icons/chart-bar-fill.svg";
 pub const CHAT_TEARDROP_DOTS_FILL: &str = "icons/chat-teardrop-dots-fill.svg";
 pub const CHAT_TEARDROP_TEXT_FILL: &str = "icons/chat-teardrop-text-fill.svg";
@@ -371,6 +377,10 @@ pub const XCIRCLE_FILL: &str = "icons/xcircle-fill.svg";
 pub const BRANDS: &[(&str, &[u8])] = &[
     ("icons/brand-github.svg", include_bytes!("../assets/icons/brand-github.svg")),
     ("icons/brand-kofi.svg", include_bytes!("../assets/icons/brand-kofi.svg")),
+    ("icons/monitor-arrow-up-fill.svg", include_bytes!("../assets/icons/monitor-arrow-up-fill.svg")),
+    ("icons/monitor-fill.svg", include_bytes!("../assets/icons/monitor-fill.svg")),
+    ("icons/plus.svg", include_bytes!("../assets/icons/plus.svg")),
+    ("icons/x.svg", include_bytes!("../assets/icons/x.svg")),
 ];
 pub const BRAND_GITHUB: &str = "icons/brand-github.svg";
 pub const BRAND_KOFI: &str = "icons/brand-kofi.svg";
