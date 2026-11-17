@@ -25,6 +25,8 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1.0.11"
+# rustls's own crypto, already in the tree. Seals video datagrams as the SFU's chacha20poly1305 does.
+ring = "0.17"
 
 [dev-dependencies]
 # The fixtures hold JavaScript's shortest float text; the default parser can land one ulp off it.
