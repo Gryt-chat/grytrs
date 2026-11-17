@@ -168,6 +168,7 @@ async fn main() {
         .or_else(|| args.mute.clone().map(|(t, muted)| Command::ServerMute { target_server_user_id: t, muted }))
         .or_else(|| args.card.clone().map(Command::CardStyle));
     let tx_kick = tx.clone();
+    let tx_share = tx.clone();
     let say = args.say.clone();
     let channel = args.channel.clone();
     let want_history = args.history || args.react.is_some() || on_last;
@@ -366,10 +367,17 @@ async fn main() {
             // The join is async and this callback is not, so it goes to the
             // runtime this is already running on.
             let (video_send, video_recv) = (args.video_send.clone(), args.video_recv);
+            let tx_joined = tx_share.clone();
+            let announce = video_send.is_some();
             tokio::spawn(async move {
                 match gryt_core::sfu::join(&g).await {
                     Ok((udp, link)) => {
                         println!("sfu      joined, udp session {}", udp.session);
+                        // What the window sends once the SFU has it: without it the server keeps us out of the channel.
+                        let _ = tx_joined.send(Command::VoiceJoined(true));
+                        if announce {
+                            let _ = tx_joined.send(Command::ScreenState { shares: vec![("gryt-video:1".into(), "Test clip".into())] });
+                        }
                         println!("  addrs  {}", udp.addrs.join(", "));
                         println!("  start  {}", udp.start_line(gryt_core::sfu::PERIOD_FRAMES));
                         match (&link.video, video_send.is_some() || video_recv) {

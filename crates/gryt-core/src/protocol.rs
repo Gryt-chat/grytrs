@@ -1214,6 +1214,25 @@ pub struct PublicClient {
     pub is_muted: bool,
     #[serde(rename = "isDeafened", default)]
     pub is_deafened: bool,
+    #[serde(rename = "screenShareEnabled", default)]
+    pub screen_share_enabled: bool,
+    #[serde(rename = "screenShareVideoStreamID", default)]
+    pub screen_share_video_stream_id: String,
+    #[serde(rename = "screenShareAudioStreamID", default)]
+    pub screen_share_audio_stream_id: String,
+    /// Every shared window; the first is also the pair above (GRYT-1905).
+    #[serde(rename = "screenShares", default)]
+    pub screen_shares: Vec<ScreenShare>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct ScreenShare {
+    #[serde(rename = "videoStreamID", default)]
+    pub video_stream_id: String,
+    #[serde(rename = "audioStreamID", default)]
+    pub audio_stream_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// One member's roles, as `server:roles` and `server:role:updated` carry

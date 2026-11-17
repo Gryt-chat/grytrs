@@ -152,6 +152,7 @@ pub fn panel(
             Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt }
         })
         .collect();
+    let shares = shares_here(view, open, &order);
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
 
@@ -162,7 +163,7 @@ pub fn panel(
     } else if here.is_empty() {
         empty(connected)
     } else {
-        grid(view, &here, width, height, cx)
+        grid(view, &here, &shares, width, height, cx)
     };
 
     Some(
@@ -353,9 +354,120 @@ const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
 /// against. Same guess as the grid's, for the same reason.
 pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT - 32.0;
 
+/// One shared window in the call: `screenItems` for a remote member.
+pub struct ShareTile {
+    id: String,
+    user: String,
+    nickname: String,
+    name: Option<String>,
+    track: u8,
+}
+
+/// `gridItems`' screens: every window each member here shares, in the order the people are in.
+fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile> {
+    use gryt_core::screen_items as si;
+    let mut out = Vec::new();
+    for user in order {
+        if *user == view.me {
+            continue;
+        }
+        let Some(client) = view.clients.iter().find(|c| &c.server_user_id == user && c.has_joined_channel && c.voice_channel_id == channel) else {
+            continue;
+        };
+        let nickname = view.members.iter().find(|m| &m.id == user).map(|m| m.name.clone()).unwrap_or_default();
+        for i in 0..si::share_count(client) {
+            out.push(ShareTile {
+                id: si::screen_item_id(user, i),
+                user: user.clone(),
+                nickname: nickname.clone(),
+                name: si::share_of(client, i).name,
+                track: si::track_of(i),
+            });
+        }
+    }
+    out
+}
+
+/// `VoiceParticipantCard`'s screen half: a card with Watch until watched, then the picture with a way to stop.
+fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
+    let title = match &s.name {
+        Some(n) => format!("{} \u{b7} {n}", s.nickname),
+        None => format!("{}'s Screen", s.nickname),
+    };
+    let watched = crate::share_ui::is_watched(&s.user, s.track);
+    let base = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(voice_layout::tile_radius(h))).overflow_hidden();
+    if !watched {
+        let (user, track) = (s.user.clone(), s.track);
+        return base
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .bg(rgb(t::NEUTRAL_4))
+            .child(icons::icon(icons::MONITOR_ARROW_UP_FILL, 28.0, t::TEXT))
+            .child(div().text_size(px(13.0)).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::TEXT)).child(title))
+            .child(ui::button(gpui::ElementId::Name(format!("watch-{}", s.id).into()), ui::Tone::Primary, ui::Size::Small).child("Watch").on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |_, _, _, cx| {
+                    crate::share_ui::set_watched(&user, track, true);
+                    cx.notify();
+                }),
+            ))
+            .into_any_element();
+    }
+    let sender = crate::video_receive::sender_of(&s.user);
+    let (user, track) = (s.user.clone(), s.track);
+    base.bg(rgb(0x000000))
+        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track))))
+        .children(sender.is_none().then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::MUTED))
+                .child(format!("{} is starting their screen share\u{2026}", s.nickname))
+        }))
+        .child(
+            div()
+                .absolute()
+                .top(px(10.0))
+                .left(px(12.0))
+                .max_w(px(w * 0.6))
+                .truncate()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(0xffffff))
+                .child(title),
+        )
+        .child(
+            div()
+                .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
+                .absolute()
+                .top(px(10.0))
+                .right(px(10.0))
+                .size(px(26.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(crate::theme::rgba(0x111318d9))
+                .cursor_pointer()
+                .child(icons::icon(icons::X, 12.0, 0xffffff))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    crate::share_ui::set_watched(&user, track, false);
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}
+
 fn grid(
     view: &Shared,
     here: &[Tile],
+    shares: &[ShareTile],
     width: f32,
     height: f32,
     cx: &mut Context<Client>,
@@ -371,13 +483,16 @@ fn grid(
     let slots = voice_layout::plan_slots(here.len(), capacity, false);
 
     if view.tile_layout == TileLayout::Bento {
-        return bento(view, here, &slots, usable_w, area_h, padding, controls, cx);
+        return bento(view, here, shares, &slots, usable_w, area_h, padding, controls, cx);
+    }
+    if !shares.is_empty() && usable_w > 0.0 && area_h > 0.0 {
+        return share_grid(view, here, shares, usable_w, area_h, padding, controls, large, cx);
     }
 
     // `isHeroPip`: two people, nothing shared, so the one you are talking to
     // gets the stage and you get the corner. Not under bento, which packs
     // them itself.
-    if slots.laid_out == 2 && here.len() == 2 && view.two_person == TwoPerson::Hero {
+    if slots.laid_out == 2 && here.len() == 2 && shares.is_empty() && view.two_person == TwoPerson::Hero {
         return hero_pip(view, here, usable_w, area_h, padding, controls, cx);
     }
 
@@ -438,10 +553,93 @@ pub enum TwoPerson {
 /// picture, and neither is wired in this client yet, so the kinds that carry
 /// weight never appear. What the rule still decides is the packing — rows of
 /// different sizes rather than one box per row.
+/// `computeShareLayout` at work: a strip of people above the shares at stage proportions, the shares above
+/// the grid in a sidebar.
+#[allow(clippy::too_many_arguments)]
+fn share_grid(
+    view: &Shared,
+    here: &[Tile],
+    shares: &[ShareTile],
+    usable_w: f32,
+    area_h: f32,
+    padding: f32,
+    controls: f32,
+    large: bool,
+    cx: &mut Context<Client>,
+) -> AnyElement {
+    use voice_layout::{GRID_GAP, ShareOrientation};
+    let layout = voice_layout::compute_share_layout(usable_w, area_h, 16.0 / 9.0);
+    let (pw, ph) = layout.participants;
+    let capacity = match layout.orientation {
+        ShareOrientation::StripAbove => voice_layout::SHARE_STRIP_MAX_SLOTS,
+        ShareOrientation::ShareAbove => voice_layout::grid_capacity(pw, ph, here.len(), large),
+    };
+    let slots = voice_layout::plan_slots(here.len(), capacity, false);
+    let mut faces = here.iter().take(slots.visible);
+    let rows: Vec<AnyElement> = match layout.orientation {
+        ShareOrientation::StripAbove => {
+            let n = slots.laid_out.max(1);
+            let tile_w = (pw - (n as f32 - 1.0) * GRID_GAP) / n as f32;
+            vec![div()
+                .flex()
+                .justify_center()
+                .gap(px(GRID_GAP))
+                .h(px(ph))
+                .children((0..n).map(|_| match faces.next() {
+                    Some(m) => tile(view, m, tile_w, ph, None, cx),
+                    None => overflow(slots.hidden, tile_w, ph),
+                }))
+                .into_any_element()]
+        }
+        ShareOrientation::ShareAbove => voice_layout::compute_grid_layout(pw, ph, slots.laid_out, large)
+            .rows
+            .iter()
+            .map(|row| {
+                div()
+                    .flex()
+                    .justify_center()
+                    .gap(px(GRID_GAP))
+                    .h(px(row.height))
+                    .children((0..row.count).map(|_| match faces.next() {
+                        Some(m) => tile(view, m, row.width, row.height, None, cx),
+                        None => overflow(slots.hidden, row.width, row.height),
+                    }))
+                    .into_any_element()
+            })
+            .collect(),
+    };
+    let (sw, sh) = layout.share;
+    let strip_above = layout.orientation == ShareOrientation::StripAbove;
+    let share_row = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(GRID_GAP))
+        .when(strip_above, |d| d.flex_1().min_h(px(0.0)))
+        .when(!strip_above, |d| d.h(px(sh)).flex_none())
+        .children(shares.iter().map(|s| share_tile(s, sw, sh, cx)));
+    let people = div().flex().flex_col().gap(px(GRID_GAP)).children(rows);
+    let (first, second) = if strip_above { (people.into_any_element(), share_row.into_any_element()) } else { (share_row.into_any_element(), people.into_any_element()) };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .gap(px(GRID_GAP))
+        .overflow_hidden()
+        .pt(px(padding))
+        .px(px(padding))
+        .pb(px(controls))
+        .child(first)
+        .child(second)
+        .into_any_element()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn bento(
     view: &Shared,
     here: &[Tile],
+    shares: &[ShareTile],
     slots: &voice_layout::Slots,
     usable_w: f32,
     area_h: f32,
@@ -459,6 +657,12 @@ fn bento(
             ratio: None,
         })
         .collect();
+    // A share is `kind: share` once it's watched, and an avatar-sized card until then.
+    items.extend(shares.iter().map(|s| bento::Item {
+        id: s.id.clone(),
+        kind: if crate::share_ui::is_watched(&s.user, s.track) { bento::Kind::Share } else { bento::Kind::Avatar },
+        ratio: None,
+    }));
     if slots.hidden > 0 {
         // `OVERFLOW_ITEM_ID`: no client behind it, so it falls through to an
         // avatar tile there too.
@@ -489,9 +693,10 @@ fn bento(
                 .size_full()
                 .children(rects.into_iter().map(|r| {
                     let (w, h) = (r.width as f32, r.height as f32);
-                    let inner = match here.iter().find(|m| m.id == r.id) {
-                        Some(m) => tile(view, m, w, h, None, cx),
-                        None => overflow(slots.hidden, w, h),
+                    let inner = match (here.iter().find(|m| m.id == r.id), shares.iter().find(|s| s.id == r.id)) {
+                        (Some(m), _) => tile(view, m, w, h, None, cx),
+                        (None, Some(s)) => share_tile(s, w, h, cx),
+                        (None, None) => overflow(slots.hidden, w, h),
                     };
                     div()
                         .absolute()
