@@ -19,6 +19,8 @@ mod video_presenter;
 mod video_receive;
 mod video_send;
 mod screen_capture;
+mod capture_sources;
+mod share_ui;
 mod banner;
 mod card_presets;
 mod appearance;
@@ -1910,6 +1912,7 @@ impl Client {
                         self.add_server(host, invite);
                     }
                 }
+                R::SharePicker(line) => share_ui::debug(self, &line),
                 R::Animate(ms) => {
                     let ms: i64 = ms.trim().parse().unwrap_or(1000);
                     ANIMATE_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);
@@ -8830,6 +8833,7 @@ impl Client {
     }
 
     fn leave_voice(&mut self) {
+        share_ui::stop(self);
         {
             let mut st = self.shared.lock().expect("ui state");
             st.in_voice = None;
@@ -10939,6 +10943,7 @@ impl Render for Client {
             .children(theme_library::delete_dialog(cx))
             .children(theme_import::dialog(self, cx))
             .children(ptt_modal::dialog(self, cx))
+            .children(share_ui::dialog(cx))
             .children(theme_editor::panel(self, window, cx))
             .children(whats_new::dialog(&view, cx))
             .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))

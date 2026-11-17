@@ -24,12 +24,38 @@ static WORK_US: AtomicU64 = AtomicU64::new(0);
 static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Starts sharing `source`, replacing any share already running.
+pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32) {
+    let source = source.clone();
+    SHARING.store(false, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(150));
+    for c in [&SENT, &BYTES, &WORK_US] {
+        c.store(0, Ordering::Relaxed);
+    }
+    *STARTED.lock().unwrap() = Some(Instant::now());
+    SHARING.store(true, Ordering::Relaxed);
+    std::thread::Builder::new()
+        .name("screen-share".into())
+        .spawn(move || {
+            if let Err(e) = share(fps, height, kbps, Some(source)) {
+                eprintln!("share    {e}");
+                *INFO.lock().unwrap() = Some(serde_json::json!({ "error": e.to_string() }));
+            }
+            SHARING.store(false, Ordering::Relaxed);
+        })
+        .ok();
+}
+
+pub fn stop() {
+    SHARING.store(false, Ordering::Relaxed);
+}
+
 /// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
 pub fn keyframe_wanted() {
     KEYFRAME.store(true, Ordering::Relaxed);
 }
 
-/// `share <fps> [height] [kbps]`, `share stop` and `share stats`.
+/// `share <fps> [height] [kbps] [source]`, `share stop`, `share stats`; source is an index into `capture_sources::list`.
 pub fn verb(line: &str) -> serde_json::Value {
     let mut words = line.split_whitespace();
     match words.next() {
@@ -38,10 +64,19 @@ pub fn verb(line: &str) -> serde_json::Value {
             serde_json::json!({ "share": "stopped" })
         }
         Some("stats") | None => stats(),
+        Some("sources") => serde_json::json!(crate::capture_sources::list().iter().enumerate().map(|(i, s)| s.label(i)).collect::<Vec<_>>()),
+        Some("thumb") => {
+            let i: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
+            let Some(source) = crate::capture_sources::list().into_iter().nth(i) else { return serde_json::json!({ "error": "no such source" }) };
+            let started = Instant::now();
+            let got = video_device().ok().and_then(|(d, c)| crate::capture_sources::thumbnail(&d, &c, &source, 320));
+            serde_json::json!({ "size": got.map(|(w, h, b)| (w, h, b.len())), "ms": started.elapsed().as_millis() as u64 })
+        }
         Some(fps) => {
             let fps: u32 = fps.parse().unwrap_or(60);
             let height: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(1080);
             let kbps: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(8000);
+            let source = words.next().and_then(|w| w.parse::<usize>().ok()).and_then(|i| crate::capture_sources::list().into_iter().nth(i));
             SHARING.store(false, Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(150));
             for c in [&SENT, &BYTES, &WORK_US] {
@@ -52,7 +87,7 @@ pub fn verb(line: &str) -> serde_json::Value {
             std::thread::Builder::new()
                 .name("screen-share".into())
                 .spawn(move || {
-                    if let Err(e) = share(fps, height, kbps) {
+                    if let Err(e) = share(fps, height, kbps, source) {
                         eprintln!("share    {e}");
                         *INFO.lock().unwrap() = Some(serde_json::json!({ "error": e.to_string() }));
                     }
@@ -82,9 +117,12 @@ fn stats() -> serde_json::Value {
 const RGB_FULL: u32 = 0;
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
-fn share(fps: u32, height: u32, kbps: u32) -> Result<()> {
+fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources::Source>) -> Result<()> {
     let (device, _context) = video_device()?;
-    let capture = Capture::primary(&device, fps)?;
+    let capture = match &source {
+        Some(s) => Capture::of(&device, s, fps)?,
+        None => Capture::primary(&device, fps)?,
+    };
     let h = height.min(capture.height) & !1;
     let w = ((capture.width as u64 * h as u64 / capture.height.max(1) as u64) as u32) & !1;
     let video: ID3D11VideoDevice = device.cast()?;
