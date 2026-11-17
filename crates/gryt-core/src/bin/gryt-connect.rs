@@ -806,7 +806,7 @@ async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool
                     at = 0;
                 }
                 let (key, data) = &clip[at % clip.len()];
-                let head = Header { keyframe: *key, track: 1, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: n.wrapping_mul(3000) };
+                let head = Header { keyframe: *key, track: 1, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32) };
                 match link.send_frame(head, data).await {
                     Ok(p) => pieces += p,
                     Err(e) => return println!("video    send: {e}"),
