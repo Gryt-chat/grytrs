@@ -32,6 +32,67 @@ enum Out {
 /// What waits for the call's video session to send it. None outside a call with video.
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
 
+/// The voice server's clock minus ours, in microseconds. Frames carry their capture time on that clock.
+static SERVER_CLOCK_US: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+pub fn set_server_clock(us: i64) {
+    SERVER_CLOCK_US.store(us, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Now on the voice server's clock, as a frame's 32-bit timestamp counts it.
+pub fn server_now_us() -> u32 {
+    let ours = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as i64);
+    (ours + SERVER_CLOCK_US.load(std::sync::atomic::Ordering::Relaxed)) as u32
+}
+
+/// `StreamQualityPill`'s numbers for one stream, over the last second.
+#[derive(Clone, Default)]
+pub struct StreamStats {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f32,
+    pub kbps: f32,
+    /// Capture on the sender to whole on this machine: encoding, the network and reassembly.
+    pub arrival_ms: Option<f32>,
+    pub decode_ms: f32,
+    /// Capture to handed to the screen.
+    pub shown_ms: Option<f32>,
+    pub freezes: u32,
+}
+
+#[derive(Default)]
+struct Tally {
+    frames: u32,
+    bytes: u64,
+    arrival_us: i64,
+    arrival_n: u32,
+    decode_us: u64,
+    shown_us: i64,
+    shown_n: u32,
+}
+
+static STATS: Mutex<Option<HashMap<u64, StreamStats>>> = Mutex::new(None);
+
+pub fn stats_of(id: u64) -> Option<StreamStats> {
+    STATS.lock().unwrap().as_ref()?.get(&id).cloned()
+}
+
+/// Microseconds since a frame's stamp, or None for a sender that doesn't stamp server time.
+fn age_us(stamp: u32) -> Option<i64> {
+    let age = server_now_us().wrapping_sub(stamp) as i32 as i64;
+    (0..5_000_000).contains(&age).then_some(age)
+}
+
+#[cfg(windows)]
+fn picture_size(p: &crate::h264::Nv12) -> (u32, u32) {
+    (p.width, p.height)
+}
+
+#[cfg(target_os = "macos")]
+fn picture_size(p: &crate::h264::Picture) -> (u32, u32) {
+    (objc2_core_video::CVPixelBufferGetWidth(p) as u32, objc2_core_video::CVPixelBufferGetHeight(p) as u32)
+}
+
 /// The SFU's `video_senders`: each member's id on the video hub, by user.
 static SENDERS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
@@ -163,6 +224,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     let mut streams: HashMap<u64, (Decoder, Presenter, Instant)> = HashMap::new();
     let mut asked: HashMap<u64, Instant> = HashMap::new();
+    let mut tallies: HashMap<u64, (Instant, Tally, Option<Instant>, u32)> = HashMap::new();
     loop {
         let frame = match frames.recv_timeout(Duration::from_millis(500)) {
             Ok(f) => Some(f),
@@ -195,21 +257,59 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 }
             }
             let (decoder, presenter, seen) = streams.get_mut(&id).unwrap();
-            *seen = Instant::now();
+            let came = Instant::now();
+            *seen = came;
+            let (since, tally, last, freezes) = tallies.entry(id).or_insert_with(|| (came, Tally::default(), None, 0));
+            if last.is_some_and(|l| came.duration_since(l) > Duration::from_millis(500)) {
+                *freezes += 1;
+            }
+            *last = Some(came);
+            tally.frames += 1;
+            tally.bytes += f.data.len() as u64;
+            if let Some(a) = age_us(f.timestamp) {
+                tally.arrival_us += a;
+                tally.arrival_n += 1;
+            }
+            let mut size = None;
             match decoder.decode(&f.data) {
                 Ok(pictures) => {
+                    tally.decode_us += came.elapsed().as_micros() as u64;
                     if let Some(p) = pictures.last() {
+                        size = Some(picture_size(p));
                         if let Err(e) = presenter.present(p) {
                             eprintln!("video    present {id:x}: {e}");
+                        } else if let Some(a) = age_us(f.timestamp) {
+                            tally.shown_us += a;
+                            tally.shown_n += 1;
                         }
                     }
                 }
                 Err(e) => eprintln!("video    decode {id:x}: {e}"),
             }
+            let secs = since.elapsed().as_secs_f32();
+            let mut stats = STATS.lock().unwrap();
+            let entry = stats.get_or_insert_with(Default::default).entry(id).or_default();
+            if let Some((w, h)) = size {
+                (entry.width, entry.height) = (w, h);
+            }
+            if secs >= 1.0 {
+                let n = tally.frames.max(1) as f32;
+                entry.fps = tally.frames as f32 / secs;
+                entry.kbps = tally.bytes as f32 * 8.0 / 1000.0 / secs;
+                entry.arrival_ms = (tally.arrival_n > 0).then(|| tally.arrival_us as f32 / tally.arrival_n as f32 / 1000.0);
+                entry.decode_ms = tally.decode_us as f32 / n / 1000.0;
+                entry.shown_ms = (tally.shown_n > 0).then(|| tally.shown_us as f32 / tally.shown_n as f32 / 1000.0);
+                entry.freezes = *freezes;
+                (*since, *tally) = (came, Tally::default());
+            }
         }
         let before = streams.len();
         streams.retain(|_, (_, _, seen)| seen.elapsed() < QUIET);
         if streams.len() != before {
+            tallies.retain(|id, _| streams.contains_key(id));
+            if let Some(stats) = STATS.lock().unwrap().as_mut() {
+                stats.retain(|id, _| streams.contains_key(id));
+            }
             shown_changed(&streams);
         }
     }
