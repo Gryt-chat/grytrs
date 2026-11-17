@@ -6,8 +6,16 @@ use std::collections::BTreeMap;
 
 use gryt_core::theme::settings::ThemeSettings;
 
+/// Where every store keeps its `gryt-rs` folder: `%APPDATA%`, `$XDG_CONFIG_HOME`, or `~/.config`.
+pub fn config_base() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
+}
+
 fn path() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    let base = config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("local-storage.json"))
 }
 

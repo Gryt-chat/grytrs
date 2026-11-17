@@ -8,7 +8,7 @@ use gryt_core::card_presets::{Preset, Presets, StoredBanner};
 use gryt_core::card_style::CardStyle;
 
 fn base() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    let base = crate::local_store::config_base()?;
     Some(PathBuf::from(base).join("gryt-rs"))
 }
 
