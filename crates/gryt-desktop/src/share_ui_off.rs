@@ -35,6 +35,6 @@ pub fn button(_: bool, _: &mut Context<Client>) -> Option<AnyElement> {
     None
 }
 
-pub fn dialog(_: &mut Context<Client>) -> Option<AnyElement> {
+pub fn dialog(_: &mut Context<Client>, _replay: bool) -> Option<AnyElement> {
     None
 }
