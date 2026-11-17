@@ -4,7 +4,7 @@
 pub const VERSION: u8 = 2;
 pub const HEADER: usize = 16;
 pub const MAX_PIECE: usize = 1100;
-pub const MAX_PIECES: usize = 1024;
+pub const MAX_PIECES: usize = 4096;
 /// What the SFU puts in front of everything it forwards. Zero means the SFU itself asked.
 pub const SENDER_BYTES: usize = 4;
 
@@ -85,7 +85,7 @@ impl Header {
     }
 }
 
-/// One encoded frame cut into pieces, each with its header. None for an empty frame or one past 1024 pieces.
+/// One encoded frame cut into pieces, each with its header. None for an empty frame or one past MAX_PIECES pieces.
 pub fn split(head: Header, data: &[u8]) -> Option<Vec<Vec<u8>>> {
     let count = data.len().div_ceil(MAX_PIECE);
     if count == 0 || count > MAX_PIECES {
