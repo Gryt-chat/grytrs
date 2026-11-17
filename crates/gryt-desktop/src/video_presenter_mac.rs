@@ -133,11 +133,17 @@ fn new_layer() -> Option<Retained<AnyObject>> {
 
 pub struct Presenter {
     id: u64,
+    ahead_us: i64,
 }
 
 impl Presenter {
     pub fn new(id: u64) -> Result<Presenter> {
-        Ok(Presenter { id })
+        Ok(Presenter { id, ahead_us: 0 })
+    }
+
+    /// How long after it was handed over the last frame was set to show.
+    pub fn ahead_us(&self) -> i64 {
+        self.ahead_us
     }
 
     /// Shows `picture` on the next refresh, or the one after if the last frame already has the next.
@@ -152,6 +158,7 @@ impl Presenter {
             let now_ns = (now.value as i128 * 1_000_000_000 / now.timescale.max(1) as i128) as i64;
             let at = now_ns.max((stream.last + period).min(now_ns + period));
             stream.last = at;
+            self.ahead_us = (at - now_ns) / 1000;
             let image = objc2_core_foundation::CFRetained::as_ptr(picture).as_ptr() as CFRef;
             let mut format = std::ptr::null();
             if CMVideoFormatDescriptionCreateForImageBuffer(std::ptr::null(), image, &mut format) != 0 {
