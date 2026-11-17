@@ -627,12 +627,18 @@ pub fn badge(count: usize, mentions: bool) -> Div {
     badge_with_ring(count, mentions, true)
 }
 
+/// The rail's server badge: `tone="neutral"` (`surface-hover`, text ink) unless something named you.
+pub fn server_badge(count: usize, mentions: bool) -> Div {
+    let tone = if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::SURFACE_HOVER, t::TEXT) };
+    // Gryt's `ring-2` is a shadow outside `min-w-5`; a GPUI border is inside the box, so 4px more.
+    toned_badge(count, tone, true).min_w(px(24.0))
+}
+
 pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
-    let (fill, ink) = if mentions {
-        (t::ACCENT, t::ON_ACCENT)
-    } else {
-        (t::UNREAD, t::ON_UNREAD)
-    };
+    toned_badge(count, if mentions { (t::ACCENT, t::ON_ACCENT) } else { (t::UNREAD, t::ON_UNREAD) }, ring)
+}
+
+fn toned_badge(count: usize, (fill, ink): (u32, u32), ring: bool) -> Div {
     let mut d = div()
         .flex()
         .flex_none()
@@ -645,6 +651,8 @@ pub fn badge_with_ring(count: usize, mentions: bool, ring: bool) -> Div {
         .bg(rgb(fill))
         // 0.65rem at a 16px root.
         .text_size(px(10.4))
+        // `leading-none`, which keeps the pill 14px tall.
+        .line_height(px(10.4))
         .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(ink));
     if ring {
