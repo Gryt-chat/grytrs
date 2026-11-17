@@ -16,6 +16,7 @@ enum Tab {
     Screens,
 }
 
+#[derive(Clone)]
 struct Picker {
     tab: Tab,
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
@@ -23,6 +24,8 @@ struct Picker {
 }
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
+/// The picker as last drawn open, so it can be drawn again while it fades out.
+static LAST_SHOWN: Mutex<Option<Picker>> = Mutex::new(None);
 static MENU: Mutex<bool> = Mutex::new(false);
 /// What we're sharing, by name, while a share runs.
 static SHARING: Mutex<Option<String>> = Mutex::new(None);
@@ -257,10 +260,13 @@ fn badge(text: &str, size: f32) -> impl IntoElement {
         .child(text.to_string())
 }
 
-/// The picker, over everything, while it's open.
-pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
-    let picker = PICKER.lock().unwrap();
+/// The picker, or with `replay` the one last drawn open, for the overlay fading it out.
+pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
+    let picker = if replay { LAST_SHOWN.lock().unwrap().clone() } else { PICKER.lock().unwrap().clone() };
     let p = picker.as_ref()?;
+    if !replay {
+        *LAST_SHOWN.lock().unwrap() = Some(p.clone());
+    }
     let tab = p.tab;
     let shown: Vec<(usize, Source, Option<Arc<RenderImage>>)> = p
         .sources
