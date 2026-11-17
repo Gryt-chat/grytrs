@@ -49,7 +49,7 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     let (dw, dh) = source.pixels();
     let height = height.min(dh) & !1;
     let width = ((dw as u64 * height as u64 / dh.max(1) as u64) as u32 & !1).max(2);
-    let kbps = kbps.max(kbps_floor(width, height, fps));
+    let kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(width, height, fps));
     *TARGET_KBPS.lock().unwrap() = kbps;
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
@@ -129,12 +129,6 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
         .ok();
 }
 
-/// Low-latency rate control drops frames rather than overshoot. 0.06 bits per pixel per frame kept
-/// a fast pan drop-free at 120 and 240 fps (1080p240 dropped below 24 Mbps); at 60 fps it stays under 8 Mbps.
-fn kbps_floor(width: u32, height: u32, fps: u32) -> u32 {
-    (width as u64 * height as u64 * fps as u64 * 6 / 100 / 1000) as u32
-}
-
 pub fn stop() {
     if let Some(running) = RUNNING.lock().unwrap().take() {
         let _ = running.stop.try_send(());
@@ -178,15 +172,5 @@ pub fn verb(line: &str) -> serde_json::Value {
             serde_json::json!({ "ok": true })
         }
         None => serde_json::json!({ "error": "share <fps> [height] [kbps] [source] | stop | stats | sources" }),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn bitrate_floor_rises_past_60_fps_only() {
-        assert!(super::kbps_floor(1920, 1080, 60) < 8000);
-        assert_eq!(super::kbps_floor(1920, 1080, 120), 14929);
-        assert_eq!(super::kbps_floor(1920, 1080, 240), 29859);
     }
 }
