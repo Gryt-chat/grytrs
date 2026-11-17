@@ -408,6 +408,15 @@ struct Messages {
 static MESSAGES: std::sync::Mutex<Option<Messages>> = std::sync::Mutex::new(None);
 
 impl Messages {
+    /// A conversation opening counts everything in it as seen, drawn or not, as `useChatScroll` marks
+    /// every message it holds when the conversation changes.
+    fn opened<'a>(&mut self, frame: u64, conversation: &str, keys: impl Iterator<Item = &'a str>) {
+        if self.conversation != conversation {
+            *self = Messages { conversation: conversation.to_string(), opened_on: frame, ..Default::default() };
+            self.seen.extend(keys.map(str::to_string));
+        }
+    }
+
     /// When `key` started fading in, if it still is: one of the last ten, not drawn before in this
     /// conversation, and not there on the frame the conversation opened.
     fn entering(&mut self, frame: u64, conversation: &str, key: &str, from_end: usize, fade: std::time::Duration) -> Option<std::time::Instant> {
@@ -424,6 +433,12 @@ impl Messages {
         self.entering.remove(key);
         None
     }
+}
+
+/// Call before drawing a conversation's rows, with every message it holds.
+pub fn messages_shown<'a>(conversation: &str, keys: impl Iterator<Item = &'a str>) {
+    let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
+    MESSAGES.lock().unwrap().get_or_insert_with(Messages::default).opened(frame, conversation, keys);
 }
 
 /// A chat row that fades in as `.gryt-message-enter` does when the message is new: one of the last ten,
@@ -462,6 +477,16 @@ mod message_enter_tests {
         assert!(m.entering(3, "general", "c", 1, fade).is_some(), "still fading on the next frame");
         assert!(m.entering(3, "general", "old", 40, fade).is_none(), "loaded further up, not new");
         assert!(m.entering(4, "random", "c", 1, fade).is_none(), "another conversation starts seen");
+    }
+
+    #[test]
+    fn a_message_off_screen_when_the_conversation_opened_is_not_new() {
+        let fade = std::time::Duration::from_millis(160);
+        let mut m = Messages::default();
+        m.opened(1, "general", ["tall", "a", "b"].into_iter());
+        assert!(m.entering(1, "general", "b", 1, fade).is_none());
+        assert!(m.entering(5, "general", "tall", 3, fade).is_none(), "scrolled to later, was there all along");
+        assert!(m.entering(6, "general", "new", 1, fade).is_some());
     }
 }
 
