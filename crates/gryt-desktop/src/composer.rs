@@ -127,6 +127,9 @@ pub struct Composer {
     /// A `Role::Field`'s leading glyph. The picker's search box has the
     /// magnifier; a poll's question field has none.
     icon: Option<&'static str>,
+    /// The settings dialog's search: `TextField` at its medium size with the icon inside, not the picker's
+    /// 40px box. 44px tall, a 15px glyph 14px in, the text at 40px and 14px.
+    roomy: bool,
     /// Its own chrome, or none at all. A field inside a row that already
     /// draws a border draws no second one.
     bare: bool,
@@ -172,6 +175,18 @@ impl Composer {
     ) -> Self {
         let mut it = Self::field(cx, target, placeholder);
         it.icon = Some(crate::icons::MAGNIFYING_GLASS_BOLD);
+        it
+    }
+
+    /// The settings dialog's search box: `.gryt-settings-search`'s filled magnifier and roomier field.
+    pub fn settings_search(
+        cx: &mut Context<Self>,
+        target: Arc<Mutex<crate::ActiveTarget>>,
+        placeholder: impl Into<SharedString>,
+    ) -> Self {
+        let mut it = Self::field(cx, target, placeholder);
+        it.icon = Some(crate::icons::MAGNIFYING_GLASS_FILL);
+        it.roomy = true;
         it
     }
 
@@ -300,6 +315,7 @@ impl Composer {
             typing_sent: None,
             suggestion: (String::new(), 0),
             icon: None,
+            roomy: false,
             bare: false,
             dismissed: None,
             keys: None,
@@ -1459,24 +1475,24 @@ impl Render for Composer {
                 )
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap(px(if self.roomy { 11.0 } else { 8.0 }))
                 // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`.
-                .h(px(if plain { 44.0 } else { 40.0 }))
+                .h(px(if plain || self.roomy { 44.0 } else { 40.0 }))
                 .w_full()
                 .when(!self.bare, |d| {
-                    d.pl(px(if plain { 16.0 } else { 10.0 }))
+                    d.pl(px(if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
                         .pr(px(if plain { 16.0 } else { 12.0 }))
                         .rounded(px(t::radius_field()))
                         .bg(rgb(t::SURFACE_RAISED))
                         .border_1()
                         .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::BORDER }))
                 })
-                .children(self.icon.map(|glyph| crate::icons::icon(glyph, 17.0, t::MUTED)))
+                .children(self.icon.map(|glyph| crate::icons::icon(glyph, if self.roomy { 15.0 } else { 17.0 }, t::MUTED)))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(if plain { t::TEXT_SM } else { 15.0 }))
+                        .text_size(px(if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
                         .child(Line { composer: cx.entity() }),
                 )
                 .into_any_element();
