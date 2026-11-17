@@ -4140,7 +4140,11 @@ pub fn pane(
                 cx.processor(|this, ix: usize, _window, cx| {
                     let view = this.shared.lock().expect("ui state").clone();
                     let actions = this.actions.clone();
-                    row(ix, &view, &actions, cx)
+                    let drawn = row(ix, &view, &actions, cx);
+                    match view.messages.get(ix) {
+                        Some(m) => crate::ui::message_enters(&m.conversation_id, &m.message_id, view.messages.len() - ix, drawn),
+                        None => drawn,
+                    }
                 }),
             )
             .flex_1()
