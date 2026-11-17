@@ -791,8 +791,10 @@ here, ahead of everything else, against the TSX.
       In that strip the focused share is a card, because one video layer can
       only be in one place. Your own share gets a tile too, decoded from
       what the encoder sends, titled `Your Screen` and with nothing to stop
-      watching. Not yet: `Add a window`, per-window quality and sound, and
-      the volume slider (shares have no sound yet).
+      watching. Shares carry sound on Windows: everything but Gryt for a
+      screen, the window's own app for a window, none for a window of ours.
+      It plays mixed in with the voices while you watch. Not yet: `Add a
+      window`, per-window quality, and the share volume slider.
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
@@ -801,7 +803,8 @@ here, ahead of everything else, against the TSX.
       suspended app frames and our own. It takes one pick for now, so there's
       no hint about picking several and no quality select yet. It fades out
       on close like the other dialogs.
-      `ScreenAudioSourcesModal` waits for share audio.
+      Share audio is in, so `ScreenAudioSourcesModal` is next. It needs a
+      list of the apps playing sound, which the helper can't give yet.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
       `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
       the settings half and goes with them.
