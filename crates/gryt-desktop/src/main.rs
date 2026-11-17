@@ -12593,8 +12593,7 @@ fn main() {
                 // Opens behind whatever has focus unless `--focus`, like the
                 // activate below: a rebuild must not pull somebody out of a game.
                 focus: activate,
-                // GPUI holds an inactive window to 30 fps, and a share watched beside another app plays at its own rate.
-                #[cfg(target_os = "macos")]
+                // GPUI holds an inactive window to 30 fps. Electron doesn't, so animations and shares beside another app keep their rate.
                 inactive_frame_interval: None,
                 ..Default::default()
             },
