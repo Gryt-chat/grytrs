@@ -1,0 +1,400 @@
+//! `ScreenShareControl` and `ScreenSharePickerModal`: the call bar's share button, the picker it opens, and the
+//! "You're sharing" menu while live. One window at a time for now, so the picker takes one pick and there's no
+//! "Add a window" yet.
+
+use std::sync::{Arc, Mutex};
+
+use gpui::{AnyElement, Context, MouseButton, RenderImage, div, img, prelude::*, px};
+
+use crate::capture_sources::{self, Source};
+use crate::theme::rgb;
+use crate::{Client, icons, theme as t, ui};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Windows,
+    Screens,
+}
+
+struct Picker {
+    tab: Tab,
+    sources: Vec<(Source, Option<Arc<RenderImage>>)>,
+    picked: Option<Source>,
+}
+
+static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
+static MENU: Mutex<bool> = Mutex::new(false);
+/// What we're sharing, by name, while a share runs.
+static SHARING: Mutex<Option<String>> = Mutex::new(None);
+
+/// `shareOf`'s stream id for our first window: the own transport names it by track.
+pub const FIRST_SHARE_ID: &str = "gryt-video:1";
+
+pub fn sharing() -> Option<String> {
+    SHARING.lock().unwrap().clone()
+}
+
+/// Opens the picker and fills it in the background: the list first, then a picture per source.
+pub fn open_picker() {
+    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None });
+    std::thread::Builder::new()
+        .name("share-sources".into())
+        .spawn(|| {
+            let sources = capture_sources::list();
+            if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                p.sources = sources.iter().cloned().map(|s| (s, None)).collect();
+            }
+            crate::wake();
+            let Ok((device, context)) = crate::screen_capture::video_device() else { return };
+            for source in sources {
+                if PICKER.lock().unwrap().is_none() {
+                    return;
+                }
+                let picture = capture_sources::thumbnail(&device, &context, &source, 320).and_then(|(w, h, bgra)| {
+                    let frame = image::RgbaImage::from_raw(w, h, bgra)?;
+                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
+                });
+                if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                    if let Some(slot) = p.sources.iter_mut().find(|(s, _)| *s == source) {
+                        slot.1 = picture;
+                    }
+                }
+                crate::wake();
+            }
+        })
+        .ok();
+}
+
+/// `sharepicker open|cancel|go|menu|tab windows|tab screens|pick <n>`, the same steps the clicks take.
+pub fn debug(c: &mut Client, line: &str) {
+    let mut words = line.split_whitespace();
+    match words.next() {
+        Some("open") => open_picker(),
+        Some("cancel") => close_picker(),
+        Some("menu") => {
+            let mut open = MENU.lock().unwrap();
+            *open = !*open;
+        }
+        Some("tab") => {
+            if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                p.tab = if words.next() == Some("screens") { Tab::Screens } else { Tab::Windows };
+            }
+        }
+        Some("pick") => {
+            let n: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
+            if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                let tab = p.tab;
+                p.picked = p
+                    .sources
+                    .iter()
+                    .map(|(s, _)| s)
+                    .filter(|s| matches!((tab, s), (Tab::Windows, Source::Window { .. }) | (Tab::Screens, Source::Monitor { .. })))
+                    .nth(n)
+                    .cloned();
+            }
+        }
+        Some("go") => {
+            let picked = PICKER.lock().unwrap().as_ref().and_then(|p| p.picked.clone());
+            if let Some(source) = picked {
+                let name = match &source {
+                    Source::Monitor { .. } => "Screen 1".to_string(),
+                    Source::Window { title, .. } => title.clone(),
+                };
+                close_picker();
+                start(c, source, name);
+            }
+        }
+        Some("stop") => stop(c),
+        _ => {}
+    }
+}
+
+pub fn close_picker() {
+    *PICKER.lock().unwrap() = None;
+}
+
+/// Starts sharing `source` at Gryt's "Smooth" preset and tells the server, which tells everyone else.
+pub fn start(c: &mut Client, source: Source, name: String) {
+    let height = 1080;
+    crate::video_send::start(&source, 60, height, 8000);
+    *SHARING.lock().unwrap() = Some(name.clone());
+    let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: vec![(FIRST_SHARE_ID.into(), name)] });
+}
+
+pub fn stop(c: &mut Client) {
+    if SHARING.lock().unwrap().take().is_some() {
+        crate::video_send::stop();
+        let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: Vec::new() });
+    }
+    *MENU.lock().unwrap() = false;
+}
+
+/// The bar button: idle opens the picker, live opens the menu of what's shared.
+pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let live = sharing().is_some();
+    if !allowed && !live {
+        return None;
+    }
+    let click = cx.listener(move |_, _, _, cx| {
+        if live {
+            let mut open = MENU.lock().unwrap();
+            *open = !*open;
+        } else {
+            open_picker();
+        }
+        cx.notify();
+    });
+    let state = if live { gryt_core::call_controls::State::Live } else { gryt_core::call_controls::State::Idle };
+    let button = crate::voice_view::bar_button_pub("call-share", icons::MONITOR_ARROW_UP_FILL, state, click);
+    let menu = (live && *MENU.lock().unwrap()).then(|| gpui::deferred(live_menu(cx)).with_priority(1));
+    Some(div().relative().child(button).children(menu).into_any_element())
+}
+
+fn live_menu(cx: &mut Context<Client>) -> AnyElement {
+    let name = sharing().unwrap_or_default();
+    let item = |id: &'static str, label: &'static str, colour: u32| {
+        div()
+            .id(id)
+            .px_2p5()
+            .py_1p5()
+            .rounded(px(10.0))
+            .text_size(px(t::TEXT_SM))
+            .text_color(rgb(colour))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(t::NEUTRAL_3)))
+    };
+    div()
+        .absolute()
+        .bottom(px(52.0))
+        .left(px(-178.0))
+        .w(px(400.0))
+        .p_1()
+        .rounded(px(t::radius_popup()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().px_2p5().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child("You\u{2019}re sharing"))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2p5()
+                .py_1p5()
+                .rounded(px(10.0))
+                .text_size(px(t::TEXT_SM))
+                .child(badge("1", 22.0))
+                .child(div().flex_1().truncate().font_weight(gpui::FontWeight::BOLD).child(name))
+                .child(
+                    ui::icon_button("share-stop-one", ui::Tone::Ghost, ui::Size::XSmall)
+                        .child(icons::icon(icons::X, 14.0, t::DANGER))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            stop(this);
+                            cx.notify();
+                        })),
+                ),
+        )
+        .child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER)))
+        .child(item("share-stop", "Stop sharing", t::DANGER).child("Stop sharing").on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                stop(this);
+                cx.notify();
+            }),
+        ))
+        .into_any_element()
+}
+
+fn badge(text: &str, size: f32) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(t::ACCENT))
+        .text_color(rgb(t::ON_ACCENT))
+        .text_size(px(if size > 24.0 { t::TEXT_SM } else { t::TEXT_XS }))
+        .font_weight(gpui::FontWeight::EXTRA_BOLD)
+        .child(text.to_string())
+}
+
+/// The picker, over everything, while it's open.
+pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let picker = PICKER.lock().unwrap();
+    let p = picker.as_ref()?;
+    let tab = p.tab;
+    let shown: Vec<(usize, Source, Option<Arc<RenderImage>>)> = p
+        .sources
+        .iter()
+        .enumerate()
+        .filter(|(_, (s, _))| matches!((tab, s), (Tab::Windows, Source::Window { .. }) | (Tab::Screens, Source::Monitor { .. })))
+        .map(|(i, (s, pic))| (i, s.clone(), pic.clone()))
+        .collect();
+    let screens_before = |i: usize| p.sources[..i].iter().filter(|(s, _)| matches!(s, Source::Monitor { .. })).count();
+    let picked = p.picked.clone();
+    let any = !p.sources.is_empty();
+    let tabs = div()
+        .flex()
+        .p(px(3.0))
+        .rounded_full()
+        .bg(rgb(t::NEUTRAL_3))
+        .text_size(px(13.0))
+        .font_weight(gpui::FontWeight::BOLD)
+        .children([(Tab::Windows, "Windows", "share-tab-windows"), (Tab::Screens, "Whole screen", "share-tab-screens")].map(|(which, label, id)| {
+            let on = which == tab;
+            div()
+                .id(id)
+                .px(px(14.0))
+                .py(px(6.0))
+                .rounded_full()
+                .cursor_pointer()
+                .when(on, |d| d.bg(rgb(t::ACCENT)).text_color(rgb(t::ON_ACCENT)))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                        p.tab = which;
+                    }
+                    cx.notify();
+                }))
+                .child(label)
+        }));
+    let cards: Vec<AnyElement> = shown
+        .into_iter()
+        .map(|(i, source, picture)| {
+            let label = match &source {
+                Source::Monitor { .. } => source.label(screens_before(i)),
+                Source::Window { .. } => source.label(i),
+            };
+            let on = picked.as_ref() == Some(&source);
+            let glyph = if matches!(source, Source::Monitor { .. }) { icons::MONITOR_FILL } else { icons::SQUARES_FOUR_FILL };
+            let toggle = source.clone();
+            div()
+                .id(("share-card", i))
+                .relative()
+                .h(px(150.0))
+                .rounded(px(14.0))
+                .border_2()
+                .border_color(rgb(if on { t::ACCENT_9 } else { t::NEUTRAL_6 }))
+                .bg(rgb(if on { t::ACCENT_3 } else { t::NEUTRAL_2 }))
+                .overflow_hidden()
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                        p.picked = if p.picked.as_ref() == Some(&toggle) { None } else { Some(toggle.clone()) };
+                    }
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .h(px(108.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgb(0x000000))
+                        .child(match picture {
+                            Some(p) => img(p).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                            None => icons::icon(glyph, 24.0, t::MUTED).into_any_element(),
+                        }),
+                )
+                .child(div().h(px(38.0)).px_3().flex().items_center().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).child(div().truncate().child(label)))
+                .children(on.then(|| div().absolute().left_2().top_2().child(badge("1", 26.0))))
+                .into_any_element()
+        })
+        .collect();
+    let empty = cards.is_empty();
+    let noun = if tab == Tab::Windows { "windows" } else { "screens" };
+    let go_noun = if matches!(picked, Some(Source::Monitor { .. })) { "screen" } else { "window" };
+    let go_label = if picked.is_some() { format!("Share 1 {go_noun}") } else { "Share".to_string() };
+    let mut go = ui::button("share-go", ui::Tone::Primary, ui::Size::Small).child(go_label);
+    if let Some(source) = picked.clone() {
+        let name = p
+            .sources
+            .iter()
+            .position(|(s, _)| *s == source)
+            .map(|i| match &source {
+                Source::Monitor { .. } => source.label(screens_before(i)),
+                Source::Window { .. } => source.label(i),
+            })
+            .unwrap_or_default();
+        go = go.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            close_picker();
+            start(this, source.clone(), name.clone());
+            cx.notify();
+        }));
+    } else {
+        go = go.opacity(0.5);
+    }
+    drop(picker);
+    let card = div()
+        .w(px(820.0))
+        .max_w_full()
+        .p_4()
+        .rounded(px(t::radius_popup()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .child(
+            div()
+                .h(px(44.0))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child("Share your screen"))
+                .child(tabs),
+        )
+        .child(
+            div()
+                .id("share-grid")
+                .mt_3()
+                .max_h(px(474.0))
+                .overflow_y_scroll()
+                .grid()
+                .grid_cols(3)
+                .gap_3()
+                .children(cards)
+                .children(empty.then(|| {
+                    div()
+                        .col_span(3)
+                        .p_6()
+                        .text_center()
+                        .text_size(px(t::TEXT_SM))
+                        .text_color(rgb(t::MUTED))
+                        .child(if any { format!("No {noun} found") } else { "Looking for windows\u{2026}".to_string() })
+                })),
+        )
+        .child(
+            div()
+                .mt_4()
+                .flex()
+                .justify_end()
+                .gap_3()
+                .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| {
+                        close_picker();
+                        cx.notify();
+                    }),
+                ))
+                .child(go),
+        );
+    Some(
+        div()
+            .id("share-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(crate::theme::rgba(0x06070ab8))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                close_picker();
+                cx.notify();
+            }))
+            .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(card))
+            .into_any_element(),
+    )
+}
