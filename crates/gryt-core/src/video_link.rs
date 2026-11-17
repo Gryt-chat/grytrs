@@ -29,7 +29,7 @@ impl VideoLink {
     pub async fn open(offer: &AudioUdp) -> io::Result<VideoLink> {
         let to = offer.addrs.first().ok_or_else(|| io::Error::other("the video offer has no address"))?;
         let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
-        let socket = UdpSocket::bind(if to.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" }).await?;
+        let socket = UdpSocket::from_std(bind_with_room(to.starts_with('['))?)?;
         socket.connect(to).await?;
         let link = VideoLink { socket: Arc::new(socket), session: Arc::new(Mutex::new(session)) };
         link.hello().await?;
@@ -114,4 +114,18 @@ mod tests {
         let p = piece();
         assert_eq!(sort([&[0u8; 4][..], &p[..HEADER]].concat(), p[HEADER..].to_vec()), None);
     }
+}
+
+/// A keyframe lands as a few hundred pieces at once, and Windows' default receive buffer holds a few dozen.
+const SOCKET_BUFFER: usize = 8 << 20;
+
+fn bind_with_room(v6: bool) -> io::Result<std::net::UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let (domain, any) = if v6 { (Domain::IPV6, "[::]:0") } else { (Domain::IPV4, "0.0.0.0:0") };
+    let socket = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
+    let _ = socket.set_recv_buffer_size(SOCKET_BUFFER);
+    let _ = socket.set_send_buffer_size(SOCKET_BUFFER);
+    socket.set_nonblocking(true)?;
+    socket.bind(&any.parse::<std::net::SocketAddr>().map_err(io::Error::other)?.into())?;
+    Ok(socket.into())
 }
