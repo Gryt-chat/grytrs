@@ -376,18 +376,19 @@ fn snapshot(st: &Shared) -> Value {
         })),
         "typing": st.typing.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>(),
         "pins": st.pins.iter().map(|m| m.message_id.clone()).collect::<Vec<_>>(),
-        "search": {
-            "query": st.search_query,
-            "total": st.search_total,
-            "hits": st.search_hits.iter().map(|h| json!({
-                "messageId": h.message_id,
-                "conversationId": h.conversation_id,
-                "snippet": h.runs().into_iter().map(|(text, _)| text).collect::<String>(),
-            })).collect::<Vec<_>>(),
-        },
         "messageCount": st.messages.len(),
     });
     // Outside the macro, which is already at its recursion limit.
+    out["search"] = json!({
+        "filters": st.search.filters.iter().map(|f| format!("{}:{}", f.key, f.label)).collect::<Vec<_>>(),
+        "total": st.search.tabs[0].total,
+        "files": st.search.tabs[1].total,
+        "hits": st.search.tabs[0].items.iter().map(|h| json!({
+            "messageId": h.message_id,
+            "conversationId": h.conversation_id,
+            "snippet": h.runs().into_iter().map(|(text, _)| text).collect::<String>(),
+        })).collect::<Vec<_>>(),
+    });
     out["callTimeline"] = json!(crate::call_stats::lines());
     out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
     out["serverClockUs"] = json!(st.server_clock_us);
