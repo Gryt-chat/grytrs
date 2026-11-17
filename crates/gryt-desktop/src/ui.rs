@@ -330,6 +330,22 @@ pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| d.opacity(v.min(1.0))).into_any_element()
 }
 
+/// How long a shutting overlay is drawn: `--ease-spring` peaks at 1.12 at 7/26 of the way, where
+/// `1 - eased` is below zero, and after that it never shows more than 1.3%.
+pub const DISAPPEAR: std::time::Duration = std::time::Duration::from_millis(t::DUR_SPRING_MS * 7 / 26 + 1);
+
+/// `appear` run backwards, the way @gryt/ui's dialogs and popups shut.
+pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
+    let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
+    use gpui::AnimationExt;
+    div()
+        .size_full()
+        .absolute()
+        .inset_0()
+        .child(overlay)
+        .with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |d, v| d.opacity((1.0 - v).max(0.0)))
+        .into_any_element()
+
 #[derive(Default)]
 struct Presence {
     frame: u64,
