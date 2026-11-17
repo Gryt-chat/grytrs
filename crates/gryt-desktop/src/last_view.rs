@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use gryt_core::last_view::{last_view_from, last_view_value, LastView};
 
 fn path() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    let base = crate::local_store::config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("last-view.json"))
 }
 

@@ -12,10 +12,7 @@ static AGREED: AtomicBool = AtomicBool::new(false);
 static READ: Once = Once::new();
 
 fn path() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))?;
+    let base = crate::local_store::config_base()?;
     Some(base.join("gryt-rs").join("terms-agreement.json"))
 }
 

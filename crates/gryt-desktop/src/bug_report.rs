@@ -48,10 +48,7 @@ pub fn mark_started() {
 /// `installId()`: random per install, kept in a file. Unwritable storage
 /// gives nothing rather than a fresh id every time.
 pub fn install_id() -> Option<String> {
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))?;
+    let base = crate::local_store::config_base()?;
     let path = base.join("gryt-rs").join("report-install-id");
     if let Ok(existing) = std::fs::read_to_string(&path) {
         let existing = existing.trim().to_string();

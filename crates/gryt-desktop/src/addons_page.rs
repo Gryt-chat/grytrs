@@ -35,7 +35,7 @@ impl Addon {
 }
 
 fn folder() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    let base = crate::local_store::config_base()?;
     Some(PathBuf::from(base).join("gryt-rs").join("addons"))
 }
 
