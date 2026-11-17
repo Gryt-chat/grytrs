@@ -8,11 +8,11 @@ use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
-use windows::Win32::Foundation::{HMODULE, POINT};
+use windows::Win32::Foundation::{HMODULE, HWND, POINT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::core::{IInspectable, Interface, Result};
@@ -47,12 +47,21 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// The primary monitor at up to `fps`. Windows only honours the rate on builds that have MinUpdateInterval.
+    /// The primary monitor at up to `fps`.
     pub fn primary(device: &ID3D11Device, fps: u32) -> Result<Capture> {
+        let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+        Self::of(device, &crate::capture_sources::Source::Monitor { handle: monitor.0 as isize, primary: true, width: 0, height: 0 }, fps)
+    }
+
+    /// A monitor or a window at up to `fps`. Windows only honours the rate on builds that have MinUpdateInterval.
+    pub fn of(device: &ID3D11Device, source: &crate::capture_sources::Source, fps: u32) -> Result<Capture> {
+        use crate::capture_sources::Source;
         unsafe {
-            let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
             let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-            let item: GraphicsCaptureItem = interop.CreateForMonitor(monitor)?;
+            let item: GraphicsCaptureItem = match source {
+                Source::Monitor { handle, .. } => interop.CreateForMonitor(HMONITOR(*handle as *mut _))?,
+                Source::Window { hwnd, .. } => interop.CreateForWindow(HWND(*hwnd as *mut _))?,
+            };
             let size = item.Size()?;
             let dxgi: IDXGIDevice = device.cast()?;
             let winrt: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;

@@ -952,6 +952,7 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                     );
                     crate::call_devices::split(view, crate::call_devices::Menu::Speaker, headset, button, cx)
                 })
+                .children(crate::share_ui::button(view.may_here("share_screen"), cx))
                 .child(bar_button(
                     "call-leave",
                     // A call is hung up; a voice channel is only left.
@@ -968,6 +969,16 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
         .children(fullscreen.then(|| fullscreen_button(true, cx)))
         .children((corner && !fullscreen).then(|| div().absolute().right(px(24.0)).bottom(px(20.0)).child(fullscreen_button(false, cx))))
         .into_any_element()
+}
+
+/// A plain call bar button, for controls that live in other modules.
+pub fn bar_button_pub(
+    id: &'static str,
+    glyph: &'static str,
+    state: gryt_core::call_controls::State,
+    click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    bar_button(id, glyph, state, false, false, click)
 }
 
 fn bar_button(
