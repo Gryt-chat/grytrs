@@ -476,6 +476,25 @@ mod tests {
         }
     }
 
+    /// `GRYT_CLIP=path cargo test write_clip -- --ignored` writes three seconds for `gryt-connect --video-send`.
+    #[test]
+    #[ignore]
+    fn write_clip() {
+        let path = std::env::var("GRYT_CLIP").expect("GRYT_CLIP names the file to write");
+        let (w, h) = (1280, 720);
+        let mut enc = Encoder::new(w, h, 30, 2_000_000).unwrap();
+        let mut out = Vec::new();
+        for n in 0..90 {
+            let nv12 = Nv12 { width: w, height: h, data: bgra_to_nv12(w as usize, h as usize, &picture(w as usize, h as usize, n)) };
+            for e in enc.encode(&nv12, n == 0).unwrap() {
+                out.extend_from_slice(&(e.data.len() as u32).to_be_bytes());
+                out.push(e.keyframe as u8);
+                out.extend_from_slice(&e.data);
+            }
+        }
+        std::fs::write(&path, out).unwrap();
+    }
+
     #[test]
     fn the_gpu_decoder_is_there_where_d3d11_is() {
         assert!(Decoder::hardware().is_ok_and(|d| d.hardware_backed()));
