@@ -171,6 +171,10 @@ impl Frames {
 }
 
 const PATTERN_W: u32 = 1920;
+/// The pattern's clock, along the top edge in 40 px cells: white, then the low 32 bits of the PC's Unix time
+/// in microseconds, most significant first, then black.
+const STAMP_CELLS: i32 = 34;
+const STAMP_CELL: i32 = 40;
 const PATTERN_H: u32 = 1080;
 
 /// Blocks of colour that move every frame, so each frame has something for the encoder to code.
@@ -219,6 +223,7 @@ impl Pattern {
         self.n += 1;
         let (texture, view) = &self.ring[(self.n % 2) as usize];
         let n = self.n as i32;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32);
         unsafe {
             self.context.ClearRenderTargetView(view, &[0.1, 0.1, 0.12, 1.0]);
             for i in 0..48i32 {
@@ -228,6 +233,17 @@ impl Pattern {
                 let colour = [(c * 0.013).sin().abs(), (c * 0.021).cos().abs(), ((i as f32) * 0.3).sin().abs(), 1.0];
                 let rect = windows::Win32::Foundation::RECT { left: x, top: y, right: x + 160, bottom: y + 120 };
                 self.context.ClearView(view, &colour, Some(&[rect]));
+            }
+            for cell in 0..STAMP_CELLS {
+                let on = match cell {
+                    0 => true,
+                    c if c == STAMP_CELLS - 1 => false,
+                    c => stamp >> (32 - c) & 1 == 1,
+                };
+                let v = if on { 1.0 } else { 0.0 };
+                let x = cell * STAMP_CELL;
+                let rect = windows::Win32::Foundation::RECT { left: x, top: 0, right: x + STAMP_CELL, bottom: STAMP_CELL };
+                self.context.ClearView(view, &[v, v, v, 1.0], Some(&[rect]));
             }
         }
         Some(texture.clone())
