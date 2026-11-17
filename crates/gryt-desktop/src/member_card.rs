@@ -489,7 +489,8 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                         .child(crate::ui::lift(row.name.clone()))
                         .children(row.tag.as_deref().map(|tag| crate::chat::name_tag(tag, 21.0))),
                 )
-                .child(div().text_size(px(12.5)).text_color(dot.map(rgb).unwrap_or(muted)).child(crate::ui::lift(label))),
+                // `.gmc[data-fc] .gmc-st { color: var(--gryt-text) !important }`: a card coloured whole writes it in its own ink.
+                .child(div().text_size(px(12.5)).text_color(if whole { text } else { dot.map(rgb).unwrap_or(muted) }).child(crate::ui::lift(label))),
         );
 
     let banner_h = if short { 96.0 } else { 164.0 };
