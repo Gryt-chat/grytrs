@@ -1488,11 +1488,7 @@ impl Client {
                 R::Search(query) => {
                     self.shared.lock().expect("ui state").search_query = query.clone();
                     self.open_panel(Panel::Search);
-                    let _ = self.commands.send(Command::Search {
-                        query,
-                        conversation_id: None,
-                        limit: 25,
-                    });
+                    let _ = self.commands.send(Command::Search(gryt_core::protocol::SearchRequest { query, limit: 25, ..Default::default() }));
                 }
                 R::Card(id) => match id.as_str() {
                     "who" => {
