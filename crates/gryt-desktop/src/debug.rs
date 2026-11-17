@@ -98,6 +98,7 @@ pub enum Request {
     Display(String),
     Volume(String),
     Animate(String),
+    SharePicker(String),
     AddServer(String),
     AddServerDialog(String),
     MessageStyle(String),
@@ -471,6 +472,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "help" => HELP.replace('\n', "\\n"),
         "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
         "share" => crate::video_send::verb(rest).to_string(),
+        "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         "bounds" => crate::probe::dump(rest.trim()).to_string(),
         "messages" => {
             let n = rest.parse().unwrap_or(20);

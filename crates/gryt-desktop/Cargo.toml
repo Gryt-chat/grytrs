@@ -31,4 +31,4 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 [target.'cfg(windows)'.dependencies]
 # For register_underlay, which video tiles hand their swap chains to.
 gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }

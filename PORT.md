@@ -766,15 +766,21 @@ here, ahead of everything else, against the TSX.
       it to NV12. AMF encodes it right there, so only the encoded frame reaches
       the CPU. Still to come: a share button and picker, a place for video in
       the call view, rounded corners, and 4K at 240 fps.
-- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
-      The first two are chrome over a `<video>`: a title, a volume slider, a
-      fullscreen toggle and a Stop watching over a picture that is not there.
-      The third is Electron's `desktopCapturer` behind a split button. Drawing
-      any of them would be the dead button this port has avoided elsewhere.
-- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal` — blocked. A
-      grid of window thumbnails from `getDesktopSources`, and the
-      per-application audio picker that only Windows has. Both are Electron
-      APIs with nothing behind them here.
+- [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
+      `ScreenShareControl` is in, in `share_ui.rs`. The bar button is grey and
+      idle as `Share your screen`. Live, it's green and opens a `You're
+      sharing` menu with a numbered row, its ✕, and `Stop sharing`. Starting
+      and stopping send `voice:screen:state`, checked against the dev server.
+      Not yet: `Add a window`, the per-window quality and sound controls, and
+      the first two, which wait for video in the call view.
+- [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
+      in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
+      150 px cards with a picture of each source, taken through the same
+      capture path the share uses. `capture_sources.rs` lists the windows a
+      person would pick, which leaves out tool windows, cloaked ones,
+      suspended app frames and our own. It takes one pick for now, so there's
+      no hint about picking several and no quality select yet.
+      `ScreenAudioSourcesModal` waits for share audio.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
       `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
       the settings half and goes with them.
