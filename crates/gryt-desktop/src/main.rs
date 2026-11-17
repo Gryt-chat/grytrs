@@ -11154,6 +11154,7 @@ fn spawn_voice_joiner(
                         }
                     }
                     Err(e) => {
+                        eprintln!("voice    {e}");
                         shared.lock().expect("ui state").status = e.to_string();
                         next = grants.recv().await;
                     }
