@@ -5,9 +5,9 @@ use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
 
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{GUID, Interface};
+use windows::core::{GUID, Interface, PWSTR};
 
 pub type Result<T> = windows::core::Result<T>;
 
@@ -118,22 +118,79 @@ fn begin(mft: &IMFTransform) -> Result<()> {
 pub struct Encoder {
     mft: IMFTransform,
     codec: ICodecAPI,
+    /// A GPU encoder runs on its own and says by event when it wants a frame or has one ready.
+    events: Option<IMFMediaEventGenerator>,
+    /// Frames it asked for that we haven't given it yet.
+    wants: u32,
+    pub name: String,
     frame_time: i64,
     next: i64,
 }
 
 impl Encoder {
-    /// Width and height even. Constrained baseline, so there are no B-frames to wait for.
+    /// The GPU's encoder when the machine has one, Windows' software encoder when it doesn't.
     pub fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Encoder> {
+        match Self::hardware(width, height, fps, bitrate) {
+            Ok(Some(e)) => Ok(e),
+            _ => Self::software(width, height, fps, bitrate),
+        }
+    }
+
+    pub fn software(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Encoder> {
+        start()?;
+        let mft = unsafe { CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER)? };
+        Self::set_up(mft, None, "Microsoft H.264 (software)".into(), width, height, fps, bitrate)
+    }
+
+    /// NVENC, AMF or Quick Sync, through the same transform interface. None on a machine without one.
+    pub fn hardware(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
         start()?;
         unsafe {
-            let mft: IMFTransform = CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER)?;
-            // Before the media types: set after them, the encoder held every frame back.
+            let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
+            let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_H264 };
+            let (mut list, mut count) = (std::ptr::null_mut(), 0u32);
+            let flags = MFT_ENUM_FLAG(MFT_ENUM_FLAG_HARDWARE.0 | MFT_ENUM_FLAG_SORTANDFILTER.0);
+            MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, Some(&input), Some(&output), &mut list, &mut count)?;
+            let found: Vec<Option<IMFActivate>> = (0..count as usize).map(|i| std::ptr::read(list.add(i))).collect();
+            CoTaskMemFree(Some(list as _));
+            let Some(activate) = found.into_iter().flatten().next() else { return Ok(None) };
+            let mut name = PWSTR::null();
+            let mut len = 0;
+            let label = match activate.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut name, &mut len) {
+                Ok(()) => {
+                    let s = name.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(name.0 as _));
+                    s
+                }
+                Err(_) => "hardware H.264".into(),
+            };
+            let mft: IMFTransform = activate.ActivateObject()?;
+            mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
+            let events = mft.cast()?;
+            Self::set_up(mft, Some(events), label, width, height, fps, bitrate).map(Some)
+        }
+    }
+
+    /// Width and height even. Constrained baseline, so there are no B-frames to wait for.
+    fn set_up(
+        mft: IMFTransform,
+        events: Option<IMFMediaEventGenerator>,
+        name: String,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+    ) -> Result<Encoder> {
+        unsafe {
+            // Before the media types: set after them, the software encoder held every frame back.
             let codec: ICodecAPI = mft.cast()?;
             codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true))?;
-            codec.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32))?;
+            let _ = codec.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32));
+            // Not CBR: AMF pads every frame to the bitrate with filler, and the decoder lost the first IDR.
+            let _ = codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32));
+            let _ = codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(bitrate * 2));
             // Keyframes come when a viewer asks; this is only the longest gap between two.
-            codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(fps * 10))?;
+            let _ = codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(fps * 10));
             let out = video_type(&MFVideoFormat_H264)?;
             out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
             out.SetUINT64(&MF_MT_FRAME_SIZE, pack(width, height))?;
@@ -149,26 +206,68 @@ impl Encoder {
             input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             mft.SetInputType(0, &input, 0)?;
             begin(&mft)?;
-            Ok(Encoder { mft, codec, frame_time: 10_000_000 / fps.max(1) as i64, next: 0 })
+            Ok(Encoder { mft, codec, events, wants: 0, name, frame_time: 10_000_000 / fps.max(1) as i64, next: 0 })
         }
     }
 
+    pub fn hardware_backed(&self) -> bool {
+        self.events.is_some()
+    }
+
     pub fn encode(&mut self, frame: &Nv12, keyframe: bool) -> Result<Vec<Encoded>> {
-        unsafe {
-            if keyframe {
-                self.codec.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32))?;
-            }
-            let sample = sample_of(&frame.data, self.next * self.frame_time, self.frame_time)?;
-            self.next += 1;
-            self.mft.ProcessInput(0, &sample, 0)?;
+        if keyframe {
+            unsafe { self.codec.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32))? };
         }
-        drain(&self.mft, || Ok(()))?
+        let sample = sample_of(&frame.data, self.next * self.frame_time, self.frame_time)?;
+        self.next += 1;
+        let samples = match self.events.clone() {
+            None => {
+                unsafe { self.mft.ProcessInput(0, &sample, 0)? };
+                drain(&self.mft, || Ok(()))?
+            }
+            Some(events) => self.encode_async(&events, &sample)?,
+        };
+        samples
             .iter()
             .map(|s| {
                 let keyframe = unsafe { s.GetUINT32(&MFSampleExtension_CleanPoint) }.unwrap_or(0) != 0;
                 Ok(Encoded { data: bytes_of(s)?, keyframe })
             })
             .collect()
+    }
+
+    /// Gives the encoder this frame once it asks for one, and returns once a frame comes back.
+    /// Measured on AMF: it asks, then answers, then asks again, one for one.
+    fn encode_async(&mut self, events: &IMFMediaEventGenerator, sample: &IMFSample) -> Result<Vec<IMFSample>> {
+        let mut fed = false;
+        let mut out = Vec::new();
+        loop {
+            if !fed && self.wants > 0 {
+                self.wants -= 1;
+                unsafe { self.mft.ProcessInput(0, sample, 0)? };
+                fed = true;
+            }
+            let kind = unsafe { events.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(0))?.GetType()? };
+            if kind == METransformNeedInput.0 as u32 {
+                self.wants += 1;
+            } else if kind == METransformHaveOutput.0 as u32 {
+                let mut buf = [MFT_OUTPUT_DATA_BUFFER {
+                    dwStreamID: 0,
+                    pSample: ManuallyDrop::new(None),
+                    dwStatus: 0,
+                    pEvents: ManuallyDrop::new(None),
+                }];
+                let mut status = 0;
+                let r = unsafe { self.mft.ProcessOutput(0, &mut buf, &mut status) };
+                let sample = ManuallyDrop::into_inner(std::mem::replace(&mut buf[0].pSample, ManuallyDrop::new(None)));
+                drop(ManuallyDrop::into_inner(std::mem::replace(&mut buf[0].pEvents, ManuallyDrop::new(None))));
+                r?;
+                out.extend(sample);
+                if fed {
+                    return Ok(out);
+                }
+            }
+        }
     }
 }
 
@@ -266,44 +365,57 @@ mod tests {
         bgra
     }
 
+    /// The software encoder, and the GPU's too when this machine has one.
+    fn encoders(w: u32, h: u32) -> Vec<Encoder> {
+        let mut all = vec![Encoder::software(w, h, 30, 2_000_000).unwrap()];
+        all.extend(Encoder::hardware(w, h, 30, 2_000_000).unwrap());
+        all
+    }
+
     fn mean_error(a: &[u8], b: &[u8]) -> f64 {
         a.iter().zip(b).map(|(x, y)| (*x as f64 - *y as f64).abs()).sum::<f64>() / a.len() as f64
     }
 
     #[test]
     fn frames_come_back_one_for_one_and_look_the_same() {
-        let (w, h) = (320, 180);
-        let mut enc = Encoder::new(w, h, 30, 2_000_000).unwrap();
-        let mut dec = Decoder::new().unwrap();
-        let mut decoded = 0;
-        for n in 0..20 {
-            let bgra = picture(w as usize, h as usize, n);
-            let nv12 = Nv12 { width: w, height: h, data: bgra_to_nv12(w as usize, h as usize, &bgra) };
-            let out = enc.encode(&nv12, n == 0).unwrap();
-            assert_eq!(out.len(), 1, "frame {n} came out {} times, so the encoder holds frames back", out.len());
-            assert_eq!(out[0].keyframe, n == 0, "frame {n}");
-            let pictures = dec.decode(&out[0].data).unwrap();
-            assert_eq!(pictures.len(), 1, "frame {n} decoded to {} pictures", pictures.len());
-            let got = &pictures[0];
-            assert_eq!((got.width, got.height), (w, h));
-            let err = mean_error(&nv12_to_bgra(w as usize, h as usize, &got.data), &bgra);
-            assert!(err < 6.0, "frame {n} is off by {err:.1} on average");
-            decoded += 1;
+        let (w, h) = (640, 360);
+        for mut enc in encoders(w, h) {
+            let mut dec = Decoder::new().unwrap();
+            for n in 0..20 {
+                let bgra = picture(w as usize, h as usize, n);
+                let nv12 = Nv12 { width: w, height: h, data: bgra_to_nv12(w as usize, h as usize, &bgra) };
+                let out = enc.encode(&nv12, n == 0).unwrap();
+                let name = &enc.name;
+                assert_eq!(out.len(), 1, "{name}: frame {n} came out {} times", out.len());
+                assert_eq!(out[0].keyframe, n == 0, "{name}: frame {n}");
+                let pictures = dec.decode(&out[0].data).unwrap();
+                assert_eq!(pictures.len(), 1, "{name}: frame {n} decoded to {} pictures", pictures.len());
+                let got = &pictures[0];
+                assert_eq!((got.width, got.height), (w, h));
+                let err = mean_error(&nv12_to_bgra(w as usize, h as usize, &got.data), &bgra);
+                assert!(err < 6.0, "{name}: frame {n} is off by {err:.1} on average");
+            }
         }
-        assert_eq!(decoded, 20);
     }
 
     #[test]
     fn a_forced_keyframe_is_marked_and_decodes_on_a_fresh_decoder() {
-        let (w, h) = (320, 180);
-        let mut enc = Encoder::new(w, h, 30, 2_000_000).unwrap();
-        let mut last = Vec::new();
-        for n in 0..6 {
-            let nv12 = Nv12 { width: w, height: h, data: bgra_to_nv12(w as usize, h as usize, &picture(w as usize, h as usize, n)) };
-            last = enc.encode(&nv12, n == 5).unwrap();
+        let (w, h) = (640, 360);
+        for mut enc in encoders(w, h) {
+            let mut last = Vec::new();
+            for n in 0..6 {
+                let nv12 = Nv12 { width: w, height: h, data: bgra_to_nv12(w as usize, h as usize, &picture(w as usize, h as usize, n)) };
+                last = enc.encode(&nv12, n == 5).unwrap();
+            }
+            assert!(last[0].keyframe, "{}", enc.name);
+            let pictures = Decoder::new().unwrap().decode(&last[0].data).unwrap();
+            assert_eq!(pictures.len(), 1, "{}: a viewer joining at the keyframe saw nothing", enc.name);
         }
-        assert!(last[0].keyframe);
-        let pictures = Decoder::new().unwrap().decode(&last[0].data).unwrap();
-        assert_eq!(pictures.len(), 1, "a viewer joining at the keyframe saw nothing");
+    }
+
+    #[test]
+    fn new_prefers_the_gpu() {
+        let hardware = Encoder::hardware(640, 360, 30, 2_000_000).unwrap().is_some();
+        assert_eq!(Encoder::new(640, 360, 30, 2_000_000).unwrap().hardware_backed(), hardware);
     }
 }
