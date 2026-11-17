@@ -14,7 +14,8 @@ pub const RESEND_EVERY: Duration = Duration::from_millis(40);
 pub const GIVE_UP: Duration = Duration::from_millis(250);
 /// The SFU passes on one keyframe request per sender and track in 300 ms, so asking faster is wasted.
 pub const KEYFRAME_EVERY: Duration = Duration::from_millis(300);
-const MAX_PENDING: usize = 16;
+/// Room for a GIVE_UP's worth of frames at 240 fps, so a keyframe waiting on a resend isn't cleared first.
+const MAX_PENDING: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -292,6 +293,19 @@ mod tests {
         assert!(feed(&mut a, &one[1..], now + GIVE_UP).is_empty(), "the lost frame came back to life");
         assert_eq!(feed(&mut a, &frame(4, true, 10), now + GIVE_UP), vec![4]);
         assert_eq!(feed(&mut a, &frame(5, false, 10), now + GIVE_UP), vec![5]);
+    }
+
+    #[test]
+    fn a_keyframe_with_a_hole_survives_the_frames_queued_behind_it() {
+        let mut a = Assembler::default();
+        let now = Instant::now();
+        let key = frame(0, true, 3000);
+        feed(&mut a, &[key[0].clone(), key[2].clone()], now);
+        for no in 1..=20 {
+            assert!(feed(&mut a, &frame(no, false, 10), now).is_empty(), "decoded past a keyframe with a hole");
+        }
+        assert_eq!(resends(&a.poll(now + RESEND_AFTER)), vec![(0, 1)]);
+        assert_eq!(feed(&mut a, &key[1..2], now + RESEND_AFTER), (0..=20).collect::<Vec<_>>());
     }
 
     #[test]
