@@ -12650,7 +12650,7 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
-                let settings_search = cx.new(|cx| composer::Composer::search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
+                let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
                     let mut f = composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::NOTE_PLACEHOLDER);
