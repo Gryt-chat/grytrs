@@ -91,7 +91,7 @@ unsafe impl Send for Stream {}
 static STREAMS: Mutex<Option<HashMap<u64, Stream>>> = Mutex::new(None);
 
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's layer under it.
-pub fn video_tile(id: u64) -> impl IntoElement {
+pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let mut streams = STREAMS.lock().unwrap();
     let streams = streams.get_or_insert_with(Default::default);
     if !streams.contains_key(&id) {
@@ -100,7 +100,7 @@ pub fn video_tile(id: u64) -> impl IntoElement {
             streams.insert(id, Stream { layer, last: 0 });
         }
     }
-    div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full())
+    div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
 }
 
 fn new_layer() -> Option<Retained<AnyObject>> {
