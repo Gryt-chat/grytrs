@@ -314,15 +314,14 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         (enumerator, processor, ring)
     };
     // The encoder works on one texture while the next is captured and converted into another.
-    let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant)>(1);
+    let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant, u32)>(1);
     let job = Gpu((device.clone(), ring.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>()));
     let captured = (cw, ch);
     let encoder = std::thread::Builder::new()
         .name("screen-encode".into())
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
-            let epoch = Instant::now();
-            let ship = |e: crate::h264::Encoded, arrived: Instant| {
+            let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
                 let head = Header {
                     keyframe: e.keyframe,
                     track: SCREEN_TRACK,
@@ -331,7 +330,7 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
                     piece: 0,
                     pieces: 1,
                     layer: 0,
-                    timestamp: (arrived.duration_since(epoch).as_micros() * 9 / 100) as u32,
+                    timestamp: stamp,
                 };
                 BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                 if e.keyframe {
@@ -352,7 +351,7 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
             };
             if let Some(mut amf) = amf {
                 *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": "AMF" }));
-                let mut waiting: std::collections::VecDeque<(Instant, Instant)> = Default::default();
+                let mut waiting: std::collections::VecDeque<(Instant, Instant, u32)> = Default::default();
                 loop {
                     let got = if amf.in_flight() < MAX_IN_FLIGHT {
                         match frames.recv_timeout(Duration::from_micros(500)) {
@@ -364,19 +363,19 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
                         std::thread::sleep(Duration::from_micros(200));
                         None
                     };
-                    if let Some((slot, arrived)) = got {
+                    if let Some((slot, arrived, stamp)) = got {
                         let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
                         if amf.submit(&textures[slot], keyframe)? {
-                            waiting.push_back((arrived, Instant::now()));
+                            waiting.push_back((arrived, Instant::now(), stamp));
                         } else {
                             KEYFRAME.fetch_or(keyframe, Ordering::Relaxed);
                             SKIPPED.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                     for e in amf.poll()? {
-                        let Some((arrived, submitted)) = waiting.pop_front() else { continue };
+                        let Some((arrived, submitted, stamp)) = waiting.pop_front() else { continue };
                         ENCODE_US.fetch_add(submitted.elapsed().as_micros() as u64, Ordering::Relaxed);
-                        ship(e, arrived);
+                        ship(e, arrived, stamp);
                     }
                 }
                 return Ok(());
@@ -384,13 +383,13 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
             let mut encoder = Encoder::hardware_on(&device, w, h, fps, kbps * 1000)?
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
-            while let Ok((slot, arrived)) = frames.recv() {
+            while let Ok((slot, arrived, stamp)) = frames.recv() {
                 let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
                 let started = Instant::now();
                 let out = encoder.encode_texture(&textures[slot], keyframe)?;
                 ENCODE_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
                 for e in out {
-                    ship(e, arrived);
+                    ship(e, arrived, stamp);
                 }
             }
             Ok(())
@@ -430,7 +429,7 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
             r?;
         }
         CONVERT_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
-        match to_encoder.try_send((slot, now)) {
+        match to_encoder.try_send((slot, now, crate::video_receive::server_now_us())) {
             Ok(()) => slot = (slot + 1) % RING,
             Err(_) => {
                 SKIPPED.fetch_add(1, Ordering::Relaxed);
