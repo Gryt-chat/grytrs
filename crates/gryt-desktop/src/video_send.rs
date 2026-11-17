@@ -21,6 +21,15 @@ static KEYFRAME: AtomicBool = AtomicBool::new(false);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static WORK_US: AtomicU64 = AtomicU64::new(0);
+static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+static CONVERT_US: AtomicU64 = AtomicU64::new(0);
+/// Frames captured while the encoder was still busy with two others, skipped rather than queued.
+static SKIPPED: AtomicU64 = AtomicU64::new(0);
+static CAPTURED: AtomicU64 = AtomicU64::new(0);
+static KEYS: AtomicU64 = AtomicU64::new(0);
+static KEY_BYTES: AtomicU64 = AtomicU64::new(0);
+static KEY_MAX: AtomicU64 = AtomicU64::new(0);
+static KEY_ASKS: AtomicU64 = AtomicU64::new(0);
 static INFO: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -29,7 +38,7 @@ pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbp
     let source = source.clone();
     SHARING.store(false, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(150));
-    for c in [&SENT, &BYTES, &WORK_US] {
+    for c in [&SENT, &BYTES, &WORK_US, &ENCODE_US, &CONVERT_US, &SKIPPED, &CAPTURED, &KEYS, &KEY_BYTES, &KEY_MAX, &KEY_ASKS] {
         c.store(0, Ordering::Relaxed);
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
@@ -52,6 +61,7 @@ pub fn stop() {
 
 /// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
 pub fn keyframe_wanted() {
+    KEY_ASKS.fetch_add(1, Ordering::Relaxed);
     KEYFRAME.store(true, Ordering::Relaxed);
 }
 
@@ -110,12 +120,27 @@ fn stats() -> serde_json::Value {
         "fps": if secs > 0.0 { n as f64 / secs } else { 0.0 },
         "kbps": if secs > 0.0 { BYTES.load(Ordering::Relaxed) as f64 * 8.0 / secs / 1000.0 } else { 0.0 },
         "msPerFrame": if n > 0 { WORK_US.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0 } else { 0.0 },
+        "encodeMs": if n > 0 { ENCODE_US.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0 } else { 0.0 },
+        "convertMs": if n > 0 { CONVERT_US.load(Ordering::Relaxed) as f64 / n as f64 / 1000.0 } else { 0.0 },
+        "skipped": SKIPPED.load(Ordering::Relaxed),
+        "framesIn": CAPTURED.load(Ordering::Relaxed),
+        "keyframes": KEYS.load(Ordering::Relaxed),
+        "keyframeBytes": KEY_BYTES.load(Ordering::Relaxed),
+        "keyframeMax": KEY_MAX.load(Ordering::Relaxed),
+        "keyframeAsks": KEY_ASKS.load(Ordering::Relaxed),
     })
 }
 
 /// RGB in, BT.709 limited-range NV12 out, the same colours the receiving side expects.
 const RGB_FULL: u32 = 0;
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
+
+/// One being encoded, one waiting, one being written: a third texture keeps the writer off the other two.
+const RING: usize = 3;
+
+/// D3D11 objects handed to the encoder thread; the device is multithread-protected.
+struct Gpu<T>(T);
+unsafe impl<T> Send for Gpu<T> {}
 
 fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources::Source>) -> Result<()> {
     let (device, _context) = video_device()?;
@@ -137,7 +162,7 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         OutputHeight: h,
         Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
     };
-    let (enumerator, processor, nv12, out_view) = unsafe {
+    let (enumerator, processor, ring) = unsafe {
         let enumerator = video.CreateVideoProcessorEnumerator(&content)?;
         let processor = video.CreateVideoProcessor(&enumerator, 0)?;
         video_context.VideoProcessorSetStreamColorSpace(&processor, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: RGB_FULL });
@@ -153,29 +178,70 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
             BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
             ..Default::default()
         };
-        let mut nv12 = None;
-        device.CreateTexture2D(&desc, None, Some(&mut nv12))?;
-        let nv12 = nv12.unwrap();
         let view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
             ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
             Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
         };
-        let mut out_view = None;
-        video.CreateVideoProcessorOutputView(&nv12, &enumerator, &view_desc, Some(&mut out_view))?;
-        (enumerator, processor, nv12, out_view.unwrap())
+        let mut ring = Vec::new();
+        for _ in 0..RING {
+            let mut nv12 = None;
+            device.CreateTexture2D(&desc, None, Some(&mut nv12))?;
+            let nv12 = nv12.unwrap();
+            let mut view = None;
+            video.CreateVideoProcessorOutputView(&nv12, &enumerator, &view_desc, Some(&mut view))?;
+            ring.push((nv12, view.unwrap()));
+        }
+        (enumerator, processor, ring)
     };
-    let mut encoder = Encoder::hardware_on(&device, w, h, fps, kbps * 1000)?
-        .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
-    *INFO.lock().unwrap() = Some(serde_json::json!({
-        "captured": [capture.width, capture.height],
-        "sent": [w, h],
-        "encoder": encoder.name,
-    }));
+    // The encoder works on one texture while the next is captured and converted into another.
+    let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant)>(1);
+    let job = Gpu((device.clone(), ring.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>()));
+    let captured = (capture.width, capture.height);
+    let encoder = std::thread::Builder::new()
+        .name("screen-encode".into())
+        .spawn(move || -> Result<()> {
+            let Gpu((device, textures)) = job;
+            let mut encoder = Encoder::hardware_on(&device, w, h, fps, kbps * 1000)?
+                .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
+            *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
+            let (mut frame, epoch) = (0u32, Instant::now());
+            while let Ok((slot, arrived)) = frames.recv() {
+                let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
+                let started = Instant::now();
+                let out = encoder.encode_texture(&textures[slot], keyframe)?;
+                ENCODE_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+                for e in out {
+                    let head = Header {
+                        keyframe: e.keyframe,
+                        track: SCREEN_TRACK,
+                        codec: Codec::H264 as u8,
+                        frame: frame as u16,
+                        piece: 0,
+                        pieces: 1,
+                        layer: 0,
+                        timestamp: (arrived.duration_since(epoch).as_micros() * 9 / 100) as u32,
+                    };
+                    frame = frame.wrapping_add(1);
+                    BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                    if e.keyframe {
+                        KEYS.fetch_add(1, Ordering::Relaxed);
+                        KEY_BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                        KEY_MAX.fetch_max(e.data.len() as u64, Ordering::Relaxed);
+                    }
+                    SENT.fetch_add(1, Ordering::Relaxed);
+                    crate::video_receive::send(head, e.data);
+                }
+                WORK_US.fetch_add(arrived.elapsed().as_micros() as u64, Ordering::Relaxed);
+            }
+            Ok(())
+        })
+        .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
     let interval = Duration::from_secs_f64(1.0 / fps.max(1) as f64);
-    let (mut last, mut frame, epoch) = (None::<Instant>, 0u32, Instant::now());
+    let (mut last, mut slot) = (None::<Instant>, 0usize);
     KEYFRAME.store(true, Ordering::Relaxed);
-    while SHARING.load(Ordering::Relaxed) {
+    while SHARING.load(Ordering::Relaxed) && !encoder.is_finished() {
         let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
+        CAPTURED.fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
         if last.is_some_and(|l| now.duration_since(l) < interval.mul_f64(0.9)) {
             continue;
@@ -195,30 +261,23 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
                 ..Default::default()
             };
             let streams = [stream];
-            let r = video_context.VideoProcessorBlt(&processor, &out_view, 0, &streams);
+            let r = video_context.VideoProcessorBlt(&processor, &ring[slot].1, 0, &streams);
             let [mut stream] = streams;
             std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
             r?;
         }
-        let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
-        for e in encoder.encode_texture(&nv12, keyframe)? {
-            let timestamp = (now.duration_since(epoch).as_micros() * 9 / 100) as u32;
-            let head = Header {
-                keyframe: e.keyframe,
-                track: SCREEN_TRACK,
-                codec: Codec::H264 as u8,
-                frame: frame as u16,
-                piece: 0,
-                pieces: 1,
-                layer: 0,
-                timestamp,
-            };
-            frame = frame.wrapping_add(1);
-            BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
-            SENT.fetch_add(1, Ordering::Relaxed);
-            crate::video_receive::send(head, e.data);
+        CONVERT_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
+        match to_encoder.try_send((slot, now)) {
+            Ok(()) => slot = (slot + 1) % RING,
+            Err(_) => {
+                SKIPPED.fetch_add(1, Ordering::Relaxed);
+            }
         }
-        WORK_US.fetch_add(now.elapsed().as_micros() as u64, Ordering::Relaxed);
+    }
+    drop(to_encoder);
+    match encoder.join() {
+        Ok(r) => r?,
+        Err(_) => return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "the encoder thread panicked")),
     }
     Ok(())
 }
