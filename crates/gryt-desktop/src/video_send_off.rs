@@ -1,0 +1,9 @@
+//! `video_send` where there's no screen capture yet.
+
+pub const SCREEN_TRACK: u8 = 1;
+
+pub fn keyframe_wanted() {}
+
+pub fn verb(_: &str) -> serde_json::Value {
+    serde_json::json!({ "error": "sharing is not available on this platform yet" })
+}
