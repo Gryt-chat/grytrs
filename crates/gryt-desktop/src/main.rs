@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod h264;
+mod frame_timing;
 mod banner;
 mod card_presets;
 mod appearance;
@@ -10507,6 +10508,7 @@ impl Client {
 
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _timed = frame_timing::Timed::start();
         appearance::follow(window.appearance());
         if !FONTS_KNOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
             appearance::know_fonts(window.text_system().all_font_names());
