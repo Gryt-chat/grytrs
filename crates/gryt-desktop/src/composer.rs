@@ -651,9 +651,6 @@ impl Composer {
                     reply_to: None,
                     attachments: Vec::new(),
                 })
-            } else if st.panel == crate::Panel::Search {
-                st.search_query = text.clone();
-                Some(Command::Search(gryt_core::protocol::SearchRequest { query: text, limit: 25, ..Default::default() }))
             } else {
                 match st.open.clone() {
                     None => None,
