@@ -32,6 +32,19 @@ enum Out {
 /// What waits for the call's video session to send it. None outside a call with video.
 static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
 
+/// Our own share, decoded here so its tile shows what's going out. Real senders start at 1.
+pub const OWN_SENDER: u32 = 0;
+
+/// The decode thread's queue, for frames that didn't come off the network.
+static LOCAL: Mutex<Option<mpsc::Sender<Frame>>> = Mutex::new(None);
+
+/// One of our own encoded frames, for our own tile.
+pub fn show_own(track: u8, keyframe: bool, frame: u16, timestamp: u32, data: &[u8]) {
+    if let Some(tx) = LOCAL.lock().unwrap().as_ref() {
+        let _ = tx.send(Frame { sender: OWN_SENDER, track, codec: Codec::H264 as u8, keyframe, frame, timestamp, data: data.to_vec() });
+    }
+}
+
 /// The voice server's clock minus ours, in microseconds. Frames carry their capture time on that clock.
 static SERVER_CLOCK_US: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
@@ -158,6 +171,7 @@ pub async fn run(offer: AudioUdp) {
     };
     eprintln!("video    session {} to {}", offer.session, offer.addrs.join(", "));
     let (frames, decode) = mpsc::channel::<Frame>();
+    *LOCAL.lock().unwrap() = Some(frames.clone());
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
@@ -237,7 +251,9 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
             if !streams.contains_key(&id) && !f.keyframe {
                 if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
                     asked.insert(id, Instant::now());
-                    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+                    if f.sender == OWN_SENDER {
+                        crate::video_send::keyframe_wanted();
+                    } else if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
                         let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(f.sender, f.track)));
                     }
                 }
