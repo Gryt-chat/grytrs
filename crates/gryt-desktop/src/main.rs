@@ -10733,8 +10733,7 @@ impl Render for Client {
                 .flex()
                 .flex_1()
                 .min_w(px(0.0))
-                .rounded(px(t::radius_lg()))
-                .bg(rgb(t::NEUTRAL_2))
+                // `MessagesHome`'s `main` has no panel of its own: it sits on the page.
                 .child(messages_home::pane(&view, cx))
                 .into_any_element()
         } else if view.panel == Panel::Messages {
