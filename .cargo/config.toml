@@ -1,0 +1,3 @@
+# GPUI comes from a private repo, which cargo's built-in git client cannot log in to. The git CLI uses gh's credentials.
+[net]
+git-fetch-with-cli = true

@@ -4,15 +4,15 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# From Gryt-chat/zed: zed b5cd310 plus Windows surfaces, so video can sit under GPUI's layer
-# behind a hole the element cuts (branch gryt-video).
+# From Gryt-chat/zed-gpui (private): zed b5cd310 plus Windows surfaces, so video can sit under GPUI's layer
+# behind a hole the element cuts.
 # gpui_platform is what wires gpui to a real window: gpui_windows, gpui_linux,
 # gpui_macos and gpui_wgpu. Zed sets publish = false workspace-wide, so these
 # only exist in git. Pinned, because main takes commits daily.
 [dependencies]
 gryt-core = { path = "../gryt-core" }
-gpui = { git = "https://github.com/Gryt-chat/zed", rev = "ece939828d4e7e06b1e24905082523f4798647eb" }
-gpui_platform = { git = "https://github.com/Gryt-chat/zed", rev = "ece939828d4e7e06b1e24905082523f4798647eb" }
+gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
@@ -30,5 +30,5 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 # The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
 # For register_underlay, which video tiles hand their swap chains to.
-gpui_windows = { git = "https://github.com/Gryt-chat/zed", rev = "ece939828d4e7e06b1e24905082523f4798647eb" }
+gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }
