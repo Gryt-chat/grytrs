@@ -16,7 +16,13 @@ fn card_colours_match_gryt() {
         match f[0] {
             "oklch" => {
                 let k = oklch(f[1]);
-                assert_eq!([to_fixed(k.l, 9), to_fixed(k.c, 9), to_fixed(k.h, 6)], [f[2], f[3], f[4]], "oklch {}", f[1]);
+                assert_eq!([to_fixed(k.l, 9), to_fixed(k.c, 9)], [f[2], f[3]], "oklch {}", f[1]);
+                // A grey's hue is atan2 of two numbers near 1e-8, so its last digit is noise that differs by machine.
+                if k.c < 1e-6 {
+                    assert!((k.h - f[4].parse::<f64>().unwrap()).abs() < 1e-5, "oklch {} hue {}", f[1], k.h);
+                } else {
+                    assert_eq!(to_fixed(k.h, 6), f[4], "oklch {}", f[1]);
+                }
             }
             "full" => {
                 let r = full_colours(&pick(f[1], f[2], f[3], f[4]));
