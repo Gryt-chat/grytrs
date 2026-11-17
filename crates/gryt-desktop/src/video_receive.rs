@@ -279,6 +279,8 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                         if let Err(e) = presenter.present(p) {
                             eprintln!("video    present {id:x}: {e}");
                         } else if let Some(a) = age_us(f.timestamp) {
+                            #[cfg(target_os = "macos")]
+                            let a = a + presenter.ahead_us();
                             tally.shown_us += a;
                             tally.shown_n += 1;
                         }
