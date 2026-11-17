@@ -19,11 +19,11 @@ use crate::h264::Nv12;
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
-pub fn video_tile(id: u64, _radius: f32) -> impl IntoElement {
+pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     div()
         .size_full()
         .relative()
-        .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full())
+        .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
         .child(
             canvas(
                 move |bounds: Bounds<Pixels>, window, _| {
