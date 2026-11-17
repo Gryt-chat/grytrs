@@ -356,6 +356,8 @@ pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT - 32.0;
 
 /// One shared window in the call: `screenItems` for a remote member.
 pub struct ShareTile {
+    /// Ours, shown from our own encoder: always on, with no pill and nothing to stop watching.
+    own: bool,
     id: String,
     user: String,
     nickname: String,
@@ -368,15 +370,13 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
     use gryt_core::screen_items as si;
     let mut out = Vec::new();
     for user in order {
-        if *user == view.me {
-            continue;
-        }
         let Some(client) = view.clients.iter().find(|c| &c.server_user_id == user && c.has_joined_channel && c.voice_channel_id == channel) else {
             continue;
         };
         let nickname = view.members.iter().find(|m| &m.id == user).map(|m| m.name.clone()).unwrap_or_default();
         for i in 0..si::share_count(client) {
             out.push(ShareTile {
+                own: *user == view.me,
                 id: si::screen_item_id(user, i),
                 user: user.clone(),
                 nickname: nickname.clone(),
@@ -389,12 +389,29 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
 }
 
 /// `VoiceParticipantCard`'s screen half: a card with Watch until watched, then the picture with a way to stop.
+/// `screenTitle`: "Your Screen" for ours, the sharer's name for anyone else's, with the window's name when it has one.
+fn share_title(s: &ShareTile) -> String {
+    match (&s.name, s.own) {
+        (Some(n), true) => format!("Your {n}"),
+        (None, true) => "Your Screen".to_string(),
+        (Some(n), false) => format!("{} \u{b7} {n}", s.nickname),
+        (None, false) => format!("{}'s Screen", s.nickname),
+    }
+}
+
+fn shown(s: &ShareTile) -> bool {
+    s.own || crate::share_ui::is_watched(&s.user, s.track)
+}
+
+/// Where a share's picture comes from: our own decoder for ours, the hub's sender id for anyone else's.
+fn share_underlay(s: &ShareTile) -> Option<u64> {
+    let sender = if s.own { Some(crate::video_receive::OWN_SENDER) } else { crate::video_receive::sender_of(&s.user) };
+    sender.map(|id| crate::video_receive::underlay_of(id, s.track))
+}
+
 fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
-    let title = match &s.name {
-        Some(n) => format!("{} \u{b7} {n}", s.nickname),
-        None => format!("{}'s Screen", s.nickname),
-    };
-    let watched = crate::share_ui::is_watched(&s.user, s.track);
+    let title = share_title(s);
+    let watched = shown(s);
     let base = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(voice_layout::tile_radius(h))).overflow_hidden();
     if !watched {
         let (user, track) = (s.user.clone(), s.track);
@@ -416,11 +433,10 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
             ))
             .into_any_element();
     }
-    let sender = crate::video_receive::sender_of(&s.user);
+    let underlay = share_underlay(s);
     let (user, track) = (s.user.clone(), s.track);
-    let stats = sender
-        .and_then(|id| crate::video_receive::stats_of(crate::video_receive::underlay_of(id, s.track)))
-        .filter(|st| st.height > 0 && st.fps > 0.0);
+    let stats = underlay.and_then(crate::video_receive::stats_of).filter(|st| st.height > 0 && st.fps > 0.0 && !s.own);
+    let own = s.own;
     let group: gpui::SharedString = format!("share-{}", s.id).into();
     let (focus_id, bar_id, full_id) = (s.id.clone(), s.id.clone(), s.id.clone());
     let (bar_user, bar_track) = (s.user.clone(), s.track);
@@ -432,8 +448,8 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
             *FOCUSED.lock().unwrap() = Some(focus_id.clone());
             cx.notify();
         }))
-        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track), voice_layout::tile_radius(h))))
-        .children(sender.is_none().then(|| {
+        .children(underlay.map(|id| crate::video_presenter::video_tile(id, voice_layout::tile_radius(h))))
+        .children(underlay.is_none().then(|| {
             div()
                 .absolute()
                 .inset_0()
@@ -442,20 +458,20 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
                 .justify_center()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
-                .child(format!("{} is starting their screen share\u{2026}", s.nickname))
+                .child(if s.own { "Starting your screen share\u{2026}".to_string() } else { format!("{} is starting their screen share\u{2026}", s.nickname) })
         }))
         .child(video_card_name(&title))
         .children(stats.as_ref().map(|st| div().absolute().top(px(10.0)).left(px(10.0)).child(quality_pill(&s.id, st, cx))))
         .children(stats.filter(|_| pill_open(&s.id)).map(|st| quality_details(&st)))
-        .child(share_tile_bar(&group, move |cx| {
+        .children((!own).then(|| share_tile_bar(&group, move |cx| {
             crate::share_ui::set_watched(&bar_user, bar_track, false);
             cx.notify();
         }, move |this, window, cx| {
             *FOCUSED.lock().unwrap() = Some(full_id.clone());
             this.set_voice_fullscreen(true, window, cx);
             cx.notify();
-        }, &bar_id, cx))
-        .child(
+        }, &bar_id, cx)))
+        .when(!own, |d| d.child(
             div()
                 .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
                 .absolute()
@@ -474,7 +490,7 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
                 })),
-        )
+        ))
         .into_any_element()
 }
 
@@ -565,7 +581,7 @@ static FOCUSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 fn focused_share(shares: &[ShareTile]) -> Option<&ShareTile> {
     let mut focused = FOCUSED.lock().unwrap();
     let id = focused.clone()?;
-    let found = shares.iter().find(|s| s.id == id && crate::share_ui::is_watched(&s.user, s.track));
+    let found = shares.iter().find(|s| s.id == id && shown(s));
     if found.is_none() {
         *focused = None;
     }
@@ -670,11 +686,9 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
 fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
     const STRIP_W: f32 = 140.0;
     const STRIP_H: f32 = STRIP_W * 9.0 / 16.0;
-    let title = match &f.name {
-        Some(n) => format!("{} \u{b7} {n}", f.nickname),
-        None => format!("{}'s Screen", f.nickname),
-    };
-    let sender = crate::video_receive::sender_of(&f.user);
+    let title = share_title(f);
+    let underlay = share_underlay(f);
+    let own = f.own;
     let (user, track) = (f.user.clone(), f.track);
     let on = view.voice_fullscreen;
     let icon_button = |id: &str, icon: &'static str| {
@@ -694,7 +708,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
             *FOCUSED.lock().unwrap() = None;
             cx.notify();
         }))
-        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, f.track), if on { 0.0 } else { t::radius_md() })))
+        .children(underlay.map(|id| crate::video_presenter::video_tile(id, if on { 0.0 } else { t::radius_md() })))
         .child(
             div()
                 .absolute()
@@ -723,12 +737,12 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                 .bg(crate::theme::rgba(0x000000a6))
                 .invisible()
                 .group_hover("focused-share", |s| s.visible())
-                .child(icon_button("stop-watching", icons::EYE_SLASH_FILL).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .when(!own, |d| d.child(icon_button("stop-watching", icons::EYE_SLASH_FILL).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
-                })))
+                }))))
                 .child(
                     icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).on_mouse_down(
                         MouseButton::Left,
@@ -969,7 +983,7 @@ fn bento(
     // A share is `kind: share` once it's watched, and an avatar-sized card until then.
     items.extend(shares.iter().map(|s| bento::Item {
         id: s.id.clone(),
-        kind: if crate::share_ui::is_watched(&s.user, s.track) { bento::Kind::Share } else { bento::Kind::Avatar },
+        kind: if shown(s) { bento::Kind::Share } else { bento::Kind::Avatar },
         ratio: None,
     }));
     if slots.hidden > 0 {
