@@ -41,6 +41,10 @@ struct Args {
     mute: Option<(String, bool)>,
     card: Option<serde_json::Value>,
     reason: Option<String>,
+    /// Send this clip on the video hub, looping: frames of u32 length, a flags byte (1 keyframe), Annex B.
+    video_send: Option<String>,
+    /// Take video from the hub, put frames back together and say what came.
+    video_recv: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -71,6 +75,8 @@ fn parse() -> Result<Args, String> {
         mute: None,
         card: None,
         reason: None,
+        video_send: None,
+        video_recv: false,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -98,6 +104,8 @@ fn parse() -> Result<Args, String> {
             "--unmute" => out.mute = Some((args.next().ok_or("--unmute wants a server user id")?, false)),
             "--card" => out.card = Some(serde_json::from_str(&args.next().ok_or("--card wants a card style as JSON")?).map_err(|e| format!("--card: {e}"))?),
             "--reason" => out.reason = Some(args.next().ok_or("--reason wants text")?),
+            "--video-send" => out.video_send = Some(args.next().ok_or("--video-send wants a clip file")?),
+            "--video-recv" => out.video_recv = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -357,12 +365,20 @@ async fn main() {
             println!("voice    room {} at {}", g.room_id, g.sfu_url);
             // The join is async and this callback is not, so it goes to the
             // runtime this is already running on.
+            let (video_send, video_recv) = (args.video_send.clone(), args.video_recv);
             tokio::spawn(async move {
                 match gryt_core::sfu::join(&g).await {
                     Ok((udp, link)) => {
                         println!("sfu      joined, udp session {}", udp.session);
                         println!("  addrs  {}", udp.addrs.join(", "));
                         println!("  start  {}", udp.start_line(gryt_core::sfu::PERIOD_FRAMES));
+                        match (&link.video, video_send.is_some() || video_recv) {
+                            (Some(offer), true) => {
+                                tokio::spawn(video(offer.clone(), video_send, video_recv));
+                            }
+                            (None, true) => println!("video    the SFU offers no video session; is VIDEO_TRANSPORT on?"),
+                            _ => {}
+                        }
                         link.keep_alive().await;
                         println!("sfu      signalling closed");
                     }
@@ -729,6 +745,101 @@ async fn main() {
         Err(e) => {
             eprintln!("\n{e}  (state {:?})", session.state());
             std::process::exit(1);
+        }
+    }
+}
+
+fn read_clip(path: &str) -> Result<Vec<(bool, Vec<u8>)>, String> {
+    let raw = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while at + 5 <= raw.len() {
+        let len = u32::from_be_bytes(raw[at..at + 4].try_into().unwrap()) as usize;
+        let key = raw[at + 4] & 1 != 0;
+        let data = raw.get(at + 5..at + 5 + len).ok_or("the clip ends partway through a frame")?;
+        frames.push((key, data.to_vec()));
+        at += 5 + len;
+    }
+    match frames.first() {
+        Some((true, _)) => Ok(frames),
+        _ => Err("a clip has to start on a keyframe".into()),
+    }
+}
+
+/// Sends a clip at 30 fps on track 1, and/or takes what others send. Prints a line a second.
+async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool) {
+    use gryt_core::video_assembly::Assembler;
+    use gryt_core::video_link::{Incoming, VideoLink};
+    use gryt_core::video_wire::{Codec, Header};
+    use std::time::{Duration, Instant};
+
+    let link = match VideoLink::open(&offer).await {
+        Ok(l) => l,
+        Err(e) => return println!("video    {e}"),
+    };
+    println!("video    session {} to {}", offer.session, offer.addrs.join(", "));
+    let clip = match send.as_deref().map(read_clip).transpose() {
+        Ok(c) => c,
+        Err(e) => return println!("video    {e}"),
+    };
+    let restart = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Some(clip) = clip {
+        let (link, restart) = (link.clone(), restart.clone());
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(33));
+            let (mut n, mut at, mut pieces, mut last) = (0u32, 0usize, 0usize, Instant::now());
+            loop {
+                tick.tick().await;
+                if restart.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    at = 0;
+                }
+                let (key, data) = &clip[at % clip.len()];
+                let head = Header { keyframe: *key, track: 1, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: n.wrapping_mul(3000) };
+                match link.send_frame(head, data).await {
+                    Ok(p) => pieces += p,
+                    Err(e) => return println!("video    send: {e}"),
+                }
+                (n, at) = (n.wrapping_add(1), (at + 1) % clip.len());
+                if last.elapsed() >= Duration::from_secs(1) {
+                    println!("video    sent {n} frames, {pieces} pieces");
+                    last = Instant::now();
+                }
+            }
+        });
+    }
+    let mut asm = Assembler::default();
+    let mut poll = tokio::time::interval(Duration::from_millis(5));
+    let mut hello = tokio::time::interval(Duration::from_secs(5));
+    let (mut frames, mut keys, mut bytes, mut asked, mut last) = (0usize, 0usize, 0usize, 0usize, Instant::now());
+    loop {
+        tokio::select! {
+            got = link.recv() => match got {
+                Ok(Incoming::Piece { sender, bytes: b }) if recv => {
+                    for f in asm.push(sender, &b, Instant::now()) {
+                        if frames == 0 {
+                            println!("video    first frame from {}: #{} {} bytes{}", f.sender, f.frame, f.data.len(), if f.keyframe { ", keyframe" } else { "" });
+                        }
+                        (frames, keys, bytes) = (frames + 1, keys + f.keyframe as usize, bytes + f.data.len());
+                    }
+                }
+                Ok(Incoming::Piece { .. }) => {}
+                Ok(Incoming::KeyframeAsked { track }) => {
+                    println!("video    a viewer asked for a keyframe of track {track}");
+                    restart.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(e) => return println!("video    recv: {e}"),
+            },
+            _ = poll.tick() => {
+                for req in asm.poll(Instant::now()) {
+                    asked += 1;
+                    let _ = link.request(&req).await;
+                }
+            }
+            _ = hello.tick() => { let _ = link.hello().await; }
+        }
+        if recv && last.elapsed() >= Duration::from_secs(1) {
+            println!("video    got {frames} frames ({keys} keyframes, {} KB), {asked} requests sent", bytes / 1024);
+            last = Instant::now();
         }
     }
 }

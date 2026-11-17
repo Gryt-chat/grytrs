@@ -752,8 +752,12 @@ here, ahead of everything else, against the TSX.
       offer. `h264.rs` encodes on the GPU through Media Foundation (AMF here,
       NVENC or Quick Sync elsewhere), with Windows' software encoder as the
       fallback. It decodes in software, which measured faster than Windows'
-      GPU path once the frame has to come back to CPU memory for GPUI. Still
-      to come: the session itself, drawing frames, capture and sending.
+      GPU path once the frame has to come back to CPU memory for GPUI. Core's
+      `video_link.rs` runs the UDP session, and `gryt-connect --video-send
+      <clip>` / `--video-recv` drive it. Checked through a local SFU: a
+      receiver that joined first asked for a keyframe, the sender restarted on
+      one, and 424 frames went out and arrived whole. Still to come: decoding
+      and drawing in the window, capture and sending from it, and 4K at 240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
       The first two are chrome over a `<video>`: a title, a volume slider, a
       fullscreen toggle and a Stop watching over a picture that is not there.
