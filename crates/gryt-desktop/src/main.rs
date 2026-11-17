@@ -11007,7 +11007,7 @@ impl Render for Client {
             .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
             .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
             .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))
-            .children(pop("share_ui_dialog", &view, |view| share_ui::dialog(cx)))
+            .children(pop("share_ui_dialog", &view, |shown| share_ui::dialog(cx, !Arc::ptr_eq(shown, &view))))
             .children(theme_editor::panel(self, window, cx))
             .children(pop("whats_new_dialog", &view, |view| whats_new::dialog(&view, cx)))
             .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
@@ -11052,6 +11052,12 @@ impl Render for Client {
             .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| {
                 this.away_flip(away::input());
                 this.voice_activity();
+            }))
+            // Escape is the composer's `Cancel` binding everywhere, so it never arrives as a key here.
+            .capture_action(cx.listener(|_, _: &composer::Cancel, _, cx| {
+                if voice_view::leave_focus() {
+                    cx.notify();
+                }
             }))
             .child(titlebar::bar(window))
             .child(app)

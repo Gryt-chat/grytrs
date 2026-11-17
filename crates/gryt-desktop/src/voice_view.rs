@@ -577,6 +577,21 @@ fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
 /// `focusedStream` for a share: the tile id of the one filling the call, if any.
 static FOCUSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// `FocusedVideoView`'s Escape outside fullscreen. True when a share was focused.
+pub fn leave_focus() -> bool {
+    FOCUSED.lock().unwrap().take().is_some()
+}
+
+/// `HIDE_DELAY_MS`: the focused view's title and controls stay this long after the pointer last moved.
+const HIDE_DELAY: std::time::Duration = std::time::Duration::from_millis(2500);
+static LAST_MOVE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// One redraw is waiting for the controls to hide; more moves don't queue more.
+static HIDE_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn controls_shown() -> bool {
+    LAST_MOVE.lock().unwrap().is_some_and(|t| t.elapsed() < HIDE_DELAY)
+}
+
 /// The focused share while it's still here and watched; a share that went away takes the focus with it.
 fn focused_share(shares: &[ShareTile]) -> Option<&ShareTile> {
     let mut focused = FOCUSED.lock().unwrap();
@@ -689,6 +704,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
     let title = share_title(f);
     let underlay = share_underlay(f);
     let own = f.own;
+    let shown_now = controls_shown();
     let (user, track) = (f.user.clone(), f.track);
     let on = view.voice_fullscreen;
     let icon_button = |id: &str, icon: &'static str| {
@@ -708,6 +724,37 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
             *FOCUSED.lock().unwrap() = None;
             cx.notify();
         }))
+        .on_mouse_move(cx.listener(|_, _: &gpui::MouseMoveEvent, _, cx| {
+            let was = controls_shown();
+            *LAST_MOVE.lock().unwrap() = Some(std::time::Instant::now());
+            if !was {
+                cx.notify();
+            }
+            if !HIDE_PENDING.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(HIDE_DELAY).await;
+                        let left = LAST_MOVE.lock().unwrap().map(|t| HIDE_DELAY.saturating_sub(t.elapsed()));
+                        if left.is_none_or(|l| l.is_zero()) {
+                            break;
+                        }
+                        cx.background_executor().timer(left.unwrap()).await;
+                        if !controls_shown() {
+                            break;
+                        }
+                    }
+                    HIDE_PENDING.store(false, std::sync::atomic::Ordering::Relaxed);
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
+        }))
+        .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+            if !*hovered {
+                *LAST_MOVE.lock().unwrap() = None;
+                cx.notify();
+            }
+        }))
         .children(underlay.map(|id| crate::video_presenter::video_tile(id, if on { 0.0 } else { t::radius_md() })))
         .child(
             div()
@@ -719,8 +766,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                 .text_size(px(t::TEXT_XS))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(0xffffff))
-                .invisible()
-                .group_hover("focused-share", |s| s.visible())
+                .when(!shown_now, |d| d.invisible())
                 .child(title),
         )
         .child(
@@ -735,8 +781,9 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                 .py(px(4.0))
                 .rounded(px(t::radius_md()))
                 .bg(crate::theme::rgba(0x000000a6))
-                .invisible()
-                .group_hover("focused-share", |s| s.visible())
+                .id("focused-controls")
+                .group("focused-controls")
+                .when(!shown_now, |d| d.invisible().group_hover("focused-controls", |s| s.visible()))
                 .when(!own, |d| d.child(icon_button("stop-watching", icons::EYE_SLASH_FILL).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
