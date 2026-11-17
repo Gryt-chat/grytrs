@@ -345,6 +345,7 @@ pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElemen
         .child(overlay)
         .with_animation(gpui::ElementId::Name(format!("{id}-out").into()), spring, |d, v| d.opacity((1.0 - v).max(0.0)))
         .into_any_element()
+}
 
 #[derive(Default)]
 struct Presence {
