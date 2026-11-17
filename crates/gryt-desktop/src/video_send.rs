@@ -323,11 +323,13 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
             let ship = |e: crate::h264::Encoded, arrived: Instant, stamp: u32| {
+                let frame = FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16;
+                crate::video_receive::show_own(SCREEN_TRACK, e.keyframe, frame, stamp, &e.data);
                 let head = Header {
                     keyframe: e.keyframe,
                     track: SCREEN_TRACK,
                     codec: Codec::H264 as u8,
-                    frame: FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16,
+                    frame,
                     piece: 0,
                     pieces: 1,
                     layer: 0,
