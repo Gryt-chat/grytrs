@@ -26,6 +26,7 @@ static CONVERT_US: AtomicU64 = AtomicU64::new(0);
 /// Frames captured while the encoder was still busy with two others, skipped rather than queued.
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static CAPTURED: AtomicU64 = AtomicU64::new(0);
+static PAUSED_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 static KEYS: AtomicU64 = AtomicU64::new(0);
 static KEY_BYTES: AtomicU64 = AtomicU64::new(0);
 static KEY_MAX: AtomicU64 = AtomicU64::new(0);
@@ -35,6 +36,7 @@ static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Starts sharing `source`, replacing any share already running.
 pub fn start(source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32) {
+    PATTERN.store(false, Ordering::Relaxed);
     let source = source.clone();
     SHARING.store(false, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(150));
@@ -74,6 +76,11 @@ pub fn verb(line: &str) -> serde_json::Value {
             serde_json::json!({ "share": "stopped" })
         }
         Some("stats") | None => stats(),
+        Some("pause") => {
+            let secs: f64 = words.next().and_then(|w| w.parse().ok()).unwrap_or(5.0);
+            *PAUSED_UNTIL.lock().unwrap() = Some(Instant::now() + Duration::from_secs_f64(secs));
+            serde_json::json!({ "paused": secs })
+        }
         Some("sources") => serde_json::json!(crate::capture_sources::list().iter().enumerate().map(|(i, s)| s.label(i)).collect::<Vec<_>>()),
         Some("thumb") => {
             let i: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
@@ -86,7 +93,9 @@ pub fn verb(line: &str) -> serde_json::Value {
             let fps: u32 = fps.parse().unwrap_or(60);
             let height: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(1080);
             let kbps: u32 = words.next().and_then(|w| w.parse().ok()).unwrap_or(8000);
-            let source = words.next().and_then(|w| w.parse::<usize>().ok()).and_then(|i| crate::capture_sources::list().into_iter().nth(i));
+            let pick = words.next();
+            PATTERN.store(pick == Some("pattern"), Ordering::Relaxed);
+            let source = pick.and_then(|w| w.parse::<usize>().ok()).and_then(|i| crate::capture_sources::list().into_iter().nth(i));
             SHARING.store(false, Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(150));
             for c in [&SENT, &BYTES, &WORK_US] {
@@ -135,8 +144,99 @@ fn stats() -> serde_json::Value {
 const RGB_FULL: u32 = 0;
 const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
 
-/// One being encoded, one waiting, one being written: a third texture keeps the writer off the other two.
-const RING: usize = 3;
+/// `share <fps> <height> <kbps> pattern`: a test card drawn on the GPU at `fps`, for measuring without a game.
+static PATTERN: AtomicBool = AtomicBool::new(false);
+
+enum Frames {
+    Capture(Capture),
+    Pattern(Pattern),
+}
+
+impl Frames {
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Frames::Capture(c) => (c.width, c.height),
+            Frames::Pattern(_) => (PATTERN_W, PATTERN_H),
+        }
+    }
+
+    fn next(&mut self, wait: Duration) -> Option<ID3D11Texture2D> {
+        match self {
+            Frames::Capture(c) => c.next(wait),
+            Frames::Pattern(p) => p.next(),
+        }
+    }
+}
+
+const PATTERN_W: u32 = 1920;
+const PATTERN_H: u32 = 1080;
+
+/// Blocks of colour that move every frame, so each frame has something for the encoder to code.
+struct Pattern {
+    context: ID3D11DeviceContext1,
+    ring: Vec<(ID3D11Texture2D, ID3D11RenderTargetView)>,
+    n: u64,
+    interval: Duration,
+    due: Instant,
+}
+
+impl Pattern {
+    fn new(device: &ID3D11Device, fps: u32) -> Result<Pattern> {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: PATTERN_W,
+            Height: PATTERN_H,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        };
+        let mut ring = Vec::new();
+        unsafe {
+            for _ in 0..2 {
+                let mut t = None;
+                device.CreateTexture2D(&desc, None, Some(&mut t))?;
+                let t = t.unwrap();
+                let mut v = None;
+                device.CreateRenderTargetView(&t, None, Some(&mut v))?;
+                ring.push((t, v.unwrap()));
+            }
+            let context: ID3D11DeviceContext1 = device.GetImmediateContext()?.cast()?;
+            Ok(Pattern { context, ring, n: 0, interval: Duration::from_secs_f64(1.0 / fps.max(1) as f64), due: Instant::now() })
+        }
+    }
+
+    fn next(&mut self) -> Option<ID3D11Texture2D> {
+        let now = Instant::now();
+        if self.due > now {
+            std::thread::sleep(self.due - now);
+        }
+        self.due = self.due.max(now - self.interval) + self.interval;
+        self.n += 1;
+        let (texture, view) = &self.ring[(self.n % 2) as usize];
+        let n = self.n as i32;
+        unsafe {
+            self.context.ClearRenderTargetView(view, &[0.1, 0.1, 0.12, 1.0]);
+            for i in 0..48i32 {
+                let x = (i * 397 + n * (3 + i % 7) * 4).rem_euclid(PATTERN_W as i32 - 160);
+                let y = (i * 211 + n * (2 + i % 5) * 3).rem_euclid(PATTERN_H as i32 - 120);
+                let c = (i * 37 + n) as f32;
+                let colour = [(c * 0.013).sin().abs(), (c * 0.021).cos().abs(), ((i as f32) * 0.3).sin().abs(), 1.0];
+                let rect = windows::Win32::Foundation::RECT { left: x, top: y, right: x + 160, bottom: y + 120 };
+                self.context.ClearView(view, &colour, Some(&[rect]));
+            }
+        }
+        Some(texture.clone())
+    }
+}
+
+/// NV12 textures between capture and the encoder: up to MAX_IN_FLIGHT in AMF, one queued, one being written.
+const RING: usize = 6;
+
+/// Frames AMF may hold at once. With one queued and one being written, that's five of the ring's six.
+const MAX_IN_FLIGHT: usize = 3;
 
 /// D3D11 objects handed to the encoder thread; the device is multithread-protected.
 struct Gpu<T>(T);
@@ -144,19 +244,21 @@ unsafe impl<T> Send for Gpu<T> {}
 
 fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources::Source>) -> Result<()> {
     let (device, _context) = video_device()?;
-    let capture = match &source {
-        Some(s) => Capture::of(&device, s, fps)?,
-        None => Capture::primary(&device, fps)?,
+    let mut capture = match &source {
+        _ if PATTERN.load(Ordering::Relaxed) => Frames::Pattern(Pattern::new(&device, fps)?),
+        Some(s) => Frames::Capture(Capture::of(&device, s, fps)?),
+        None => Frames::Capture(Capture::primary(&device, fps)?),
     };
-    let h = height.min(capture.height) & !1;
-    let w = ((capture.width as u64 * h as u64 / capture.height.max(1) as u64) as u32) & !1;
+    let (cw, ch) = capture.size();
+    let h = height.min(ch) & !1;
+    let w = ((cw as u64 * h as u64 / ch.max(1) as u64) as u32) & !1;
     let video: ID3D11VideoDevice = device.cast()?;
     let video_context: ID3D11VideoContext = unsafe { device.GetImmediateContext()?.cast()? };
     let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
         InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
         InputFrameRate: DXGI_RATIONAL { Numerator: fps, Denominator: 1 },
-        InputWidth: capture.width,
-        InputHeight: capture.height,
+        InputWidth: cw,
+        InputHeight: ch,
         OutputFrameRate: DXGI_RATIONAL { Numerator: fps, Denominator: 1 },
         OutputWidth: w,
         OutputHeight: h,
@@ -196,42 +298,84 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
     // The encoder works on one texture while the next is captured and converted into another.
     let (to_encoder, frames) = std::sync::mpsc::sync_channel::<(usize, Instant)>(1);
     let job = Gpu((device.clone(), ring.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>()));
-    let captured = (capture.width, capture.height);
+    let captured = (cw, ch);
     let encoder = std::thread::Builder::new()
         .name("screen-encode".into())
         .spawn(move || -> Result<()> {
             let Gpu((device, textures)) = job;
+            let epoch = Instant::now();
+            let mut frame = 0u32;
+            let mut ship = |e: crate::h264::Encoded, arrived: Instant| {
+                let head = Header {
+                    keyframe: e.keyframe,
+                    track: SCREEN_TRACK,
+                    codec: Codec::H264 as u8,
+                    frame: frame as u16,
+                    piece: 0,
+                    pieces: 1,
+                    layer: 0,
+                    timestamp: (arrived.duration_since(epoch).as_micros() * 9 / 100) as u32,
+                };
+                frame = frame.wrapping_add(1);
+                BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                if e.keyframe {
+                    KEYS.fetch_add(1, Ordering::Relaxed);
+                    KEY_BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                    KEY_MAX.fetch_max(e.data.len() as u64, Ordering::Relaxed);
+                }
+                SENT.fetch_add(1, Ordering::Relaxed);
+                crate::video_receive::send(head, e.data);
+                WORK_US.fetch_add(arrived.elapsed().as_micros() as u64, Ordering::Relaxed);
+            };
+            let amf = match std::env::var("GRYT_ENCODER").as_deref() {
+                Ok("mft") => None,
+                _ => crate::amf::AmfEncoder::new(&device, w, h, fps, kbps * 1000).unwrap_or_else(|e| {
+                    eprintln!("video    AMF unavailable, using Media Foundation: {e}");
+                    None
+                }),
+            };
+            if let Some(mut amf) = amf {
+                *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": "AMF" }));
+                let mut waiting: std::collections::VecDeque<(Instant, Instant)> = Default::default();
+                loop {
+                    let got = if amf.in_flight() < MAX_IN_FLIGHT {
+                        match frames.recv_timeout(Duration::from_micros(500)) {
+                            Ok(f) => Some(f),
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        }
+                    } else {
+                        std::thread::sleep(Duration::from_micros(200));
+                        None
+                    };
+                    if let Some((slot, arrived)) = got {
+                        let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
+                        if amf.submit(&textures[slot], keyframe)? {
+                            waiting.push_back((arrived, Instant::now()));
+                        } else {
+                            KEYFRAME.fetch_or(keyframe, Ordering::Relaxed);
+                            SKIPPED.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    for e in amf.poll()? {
+                        let Some((arrived, submitted)) = waiting.pop_front() else { continue };
+                        ENCODE_US.fetch_add(submitted.elapsed().as_micros() as u64, Ordering::Relaxed);
+                        ship(e, arrived);
+                    }
+                }
+                return Ok(());
+            }
             let mut encoder = Encoder::hardware_on(&device, w, h, fps, kbps * 1000)?
                 .ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "no GPU encoder"))?;
             *INFO.lock().unwrap() = Some(serde_json::json!({ "captured": [captured.0, captured.1], "sent": [w, h], "encoder": encoder.name }));
-            let (mut frame, epoch) = (0u32, Instant::now());
             while let Ok((slot, arrived)) = frames.recv() {
                 let keyframe = KEYFRAME.swap(false, Ordering::Relaxed);
                 let started = Instant::now();
                 let out = encoder.encode_texture(&textures[slot], keyframe)?;
                 ENCODE_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
                 for e in out {
-                    let head = Header {
-                        keyframe: e.keyframe,
-                        track: SCREEN_TRACK,
-                        codec: Codec::H264 as u8,
-                        frame: frame as u16,
-                        piece: 0,
-                        pieces: 1,
-                        layer: 0,
-                        timestamp: (arrived.duration_since(epoch).as_micros() * 9 / 100) as u32,
-                    };
-                    frame = frame.wrapping_add(1);
-                    BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
-                    if e.keyframe {
-                        KEYS.fetch_add(1, Ordering::Relaxed);
-                        KEY_BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
-                        KEY_MAX.fetch_max(e.data.len() as u64, Ordering::Relaxed);
-                    }
-                    SENT.fetch_add(1, Ordering::Relaxed);
-                    crate::video_receive::send(head, e.data);
+                    ship(e, arrived);
                 }
-                WORK_US.fetch_add(arrived.elapsed().as_micros() as u64, Ordering::Relaxed);
             }
             Ok(())
         })
@@ -241,6 +385,9 @@ fn share(fps: u32, height: u32, kbps: u32, source: Option<crate::capture_sources
     KEYFRAME.store(true, Ordering::Relaxed);
     while SHARING.load(Ordering::Relaxed) && !encoder.is_finished() {
         let Some(texture) = capture.next(Duration::from_millis(100)) else { continue };
+        if PAUSED_UNTIL.lock().unwrap().is_some_and(|u| Instant::now() < u) {
+            continue;
+        }
         CAPTURED.fetch_add(1, Ordering::Relaxed);
         let now = Instant::now();
         if last.is_some_and(|l| now.duration_since(l) < interval.mul_f64(0.9)) {
