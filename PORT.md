@@ -781,8 +781,17 @@ here, ahead of everything else, against the TSX.
       idle as `Share your screen`. Live, it's green and opens a `You're
       sharing` menu with a numbered row, its ✕, and `Stop sharing`. Starting
       and stopping send `voice:screen:state`, checked against the dev server.
-      Not yet: `Add a window`, the per-window quality and sound controls, and
-      the first two, which wait for video in the call view.
+      A watched share's tile is Gryt's now: `StreamQualityPill` top left,
+      the ✕ chip top right, the title with the screen mark bottom left, and
+      `ShareTileBar`'s hover bar with `Stop watching` and fullscreen. A click
+      focuses it. `FocusedVideoView` fills the call. While the pointer's over
+      it, it shows the title and the stop-watching, fullscreen and back
+      buttons. Under it is a 140 px strip of everyone that scrolls sideways.
+      In that strip the focused share is a card, because one video layer can
+      only be in one place. Not yet: `Add a window`, per-window quality and
+      sound, the volume slider (shares have no sound yet), Escape to leave
+      focus, controls that hide 2.5 s after the pointer stops, and a tile for
+      your own share.
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
