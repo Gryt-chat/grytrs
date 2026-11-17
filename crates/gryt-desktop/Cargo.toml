@@ -25,6 +25,6 @@ image = { version = "0.25.10", default-features = false, features = ["avif-nativ
 # Already in the tree under gryt-core.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 
-# The version GPUI already pulls in, with Media Foundation turned on for H.264 (h264.rs).
+# The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }
