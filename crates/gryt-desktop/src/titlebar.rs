@@ -36,7 +36,7 @@ fn button(id: &'static str, glyph: &'static str, area: WindowControlArea) -> gpu
 }
 
 pub fn bar(window: &Window) -> AnyElement {
-    div()
+    let bar = div()
         .id("titlebar")
         .relative()
         .flex_none()
@@ -59,8 +59,12 @@ pub fn bar(window: &Window) -> AnyElement {
                 .text_size(px(12.0))
                 .text_color(rgba(NEUTRAL_A9))
                 .child("gryt.chat"),
-        )
-        .child(button("titlebar-min", "\u{e921}", WindowControlArea::Min))
+        );
+    // macOS keeps its traffic lights on the left, and Electron adds no buttons there.
+    if cfg!(target_os = "macos") {
+        return bar.into_any_element();
+    }
+    bar.child(button("titlebar-min", "\u{e921}", WindowControlArea::Min))
         .child(button(
             "titlebar-max",
             if window.is_maximized() { "\u{e923}" } else { "\u{e922}" },
