@@ -68,12 +68,12 @@ pub fn open_picker() {
                 p.sources = sources.iter().cloned().map(|s| (s, None)).collect();
             }
             crate::wake();
-            let Ok((device, context)) = crate::screen_capture::video_device() else { return };
+            let Some(thumbs) = capture_sources::Thumbnailer::new() else { return };
             for source in sources {
                 if PICKER.lock().unwrap().is_none() {
                     return;
                 }
-                let picture = capture_sources::thumbnail(&device, &context, &source, 320).and_then(|(w, h, bgra)| {
+                let picture = thumbs.of(&source, 320).and_then(|(w, h, bgra)| {
                     let frame = image::RgbaImage::from_raw(w, h, bgra)?;
                     Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
                 });

@@ -96,6 +96,22 @@ unsafe fn pickable(h: HWND) -> Option<String> {
     }
 }
 
+/// The picker's pictures, one device for the lot. The share UI sees only this and `list`, so another
+/// platform can stand in with the same few names.
+pub struct Thumbnailer(ID3D11Device, ID3D11DeviceContext);
+
+impl Thumbnailer {
+    pub fn new() -> Option<Thumbnailer> {
+        let (device, context) = crate::screen_capture::video_device().ok()?;
+        Some(Thumbnailer(device, context))
+    }
+
+    /// One frame of `source`, scaled to fit `max` wide, as BGRA.
+    pub fn of(&self, source: &Source, max: u32) -> Option<(u32, u32, Vec<u8>)> {
+        thumbnail(&self.0, &self.1, source, max)
+    }
+}
+
 /// One frame of `source`, scaled to fit `max` wide and read back as BGRA. None if nothing arrives in time.
 pub fn thumbnail(device: &ID3D11Device, context: &ID3D11DeviceContext, source: &Source, max: u32) -> Option<(u32, u32, Vec<u8>)> {
     let capture = Capture::of(device, source, 30).ok()?;
