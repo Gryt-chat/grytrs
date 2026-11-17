@@ -349,11 +349,14 @@ pub fn multipart(
 
 /// A boundary nothing in a picture will match: a fixed marker and the clock.
 pub fn boundary() -> String {
+    // macOS's clock moves in microseconds, so two calls in a row read the same time: the count keeps them apart.
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("----grytdesktop{now:016x}")
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("----grytdesktop{now:016x}{n:04x}")
 }
 
 async fn read_capped<S>(stream: &mut S, into: &mut Vec<u8>, cap: usize) -> Result<(), Error>

@@ -34,6 +34,7 @@ mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "share_ui_off.rs")]
 mod share_ui;
 mod banner;
+mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
 mod card_presets;
@@ -1509,11 +1510,7 @@ impl Client {
                 R::Search(query) => {
                     self.shared.lock().expect("ui state").search_query = query.clone();
                     self.open_panel(Panel::Search);
-                    let _ = self.commands.send(Command::Search {
-                        query,
-                        conversation_id: None,
-                        limit: 25,
-                    });
+                    let _ = self.commands.send(Command::Search(gryt_core::protocol::SearchRequest { query, limit: 25, ..Default::default() }));
                 }
                 R::Card(id) => match id.as_str() {
                     "who" => {
@@ -9410,6 +9407,52 @@ fn sidebar(
     // `statusLine`: the short form of `connectionLine`, only while the server
     // can't be reached. The port's own status is the debug socket's.
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
+    // `ChannelList`'s motion: rows in, out and moving, see `channel_motion`.
+    let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
+        .iter()
+        .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
+        .collect();
+    let motion = channel_motion::plan(&entries);
+    let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
+    for (n, row) in rows.into_iter().enumerate() {
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
+        let drawn = if !(may_drag && !from_channels) {
+            drawn
+        } else {
+            let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
+            sidebar_drag::wrap(drawn, &row.item, label, n, cx)
+        };
+        let (opacity, dy) = motion.rows.get(n).copied().unwrap_or((1.0, 0.0));
+        drawn_rows.push(div().relative().w_full().top(px(dy)).opacity(opacity).child(drawn).into_any_element());
+    }
+    let shown = drawn_rows.len();
+    let ghosts: Vec<gpui::AnyElement> = motion
+        .ghosts
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let own: Vec<ChannelRow> = g.channel.iter().cloned().collect();
+            div()
+                .absolute()
+                .left(g.at.origin.x)
+                .top(g.at.origin.y + px(g.dy))
+                .w(g.at.size.width)
+                .h(g.at.size.height)
+                .opacity(g.opacity)
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx))
+                .into_any_element()
+        })
+        .collect();
+    let listed = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_3()
+        .items_center()
+        .children(drawn_rows)
+        .children(ghosts)
+        .on_children_prepainted(move |bounds, window, _| channel_motion::measured(&bounds[..shown.min(bounds.len())], window));
     div()
         .flex()
         .flex_col()
@@ -9524,16 +9567,7 @@ fn sidebar(
                 .pl(px(6.0))
                 .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
                 .overflow_y_scroll()
-                .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
-                    let drawn = if !(may_drag && !from_channels) {
-                        drawn
-                    } else {
-                        let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
-                        sidebar_drag::wrap(drawn, &row.item, label, n, cx)
-                    };
-                    ui::row_enters("channel-list", &row.item.id, row.item.parent_item_id.as_deref(), drawn)
-                }))
+                .child(listed)
                 .children(hidden_line),
                 )
                 .children(ui::scrollbar(&scroll))

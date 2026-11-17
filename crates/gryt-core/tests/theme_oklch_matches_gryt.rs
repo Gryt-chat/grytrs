@@ -22,7 +22,15 @@ fn oklch_matches_gryt() {
         match f["kind"].as_str().unwrap() {
             "oklch" => {
                 let k = hex_to_oklch(f["hex"].as_str().unwrap());
-                assert_eq!([k.l, k.c, k.h], [num(&f["l"]), num(&f["c"]), num(&f["h"])], "{}", f["hex"]);
+                // Each platform's libm rounds cbrt and pow its own way, so the last digits differ by machine.
+                // A grey's hue is atan2 of numbers near 1e-8, so there only its first digits mean anything.
+                let close = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol * b.abs().max(1.0);
+                let hue_tol = if k.c < 1e-6 { 1e-7 } else { 1e-12 };
+                assert!(
+                    close(k.l, num(&f["l"]), 1e-12) && close(k.c, num(&f["c"]), 1e-12) && close(k.h, num(&f["h"]), hue_tol),
+                    "{} {k:?}",
+                    f["hex"]
+                );
                 counts[0] += 1;
             }
             "hex" => {

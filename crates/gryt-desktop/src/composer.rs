@@ -653,8 +653,7 @@ impl Composer {
                 })
             } else if st.panel == crate::Panel::Search {
                 st.search_query = text.clone();
-                let conversation_id = None;
-                Some(Command::Search { query: text, conversation_id, limit: 25 })
+                Some(Command::Search(gryt_core::protocol::SearchRequest { query: text, limit: 25, ..Default::default() }))
             } else {
                 match st.open.clone() {
                     None => None,
