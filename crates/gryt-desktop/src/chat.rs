@@ -1983,7 +1983,8 @@ fn link_card(
                 .font_family(t::font_body_semibold())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(t::ACCENT_11))
-                .child(title),
+                // Measured against Gryt on the Mac: the title lands on its rows unlifted there.
+                .child(if cfg!(target_os = "macos") { title.into_any_element() } else { crate::ui::lift(title).into_any_element() }),
         );
     }
     if let Some(subtitle) = subtitle {
@@ -3449,9 +3450,10 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .text_size(px(t::TEXT_LG))
+                .line_height(px(28.0))
                 .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
-                .child(crate::ui::lift(title)),
+                .child(title),
         )
         // `ChannelDescription`, which takes the room the title used to.
         .children(crate::create_channel::beside_the_name(&description))
