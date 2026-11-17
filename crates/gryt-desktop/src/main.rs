@@ -13,10 +13,12 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
-#[cfg(windows)]
+#[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
+#[cfg(any(windows, target_os = "macos"))]
 mod h264;
 mod frame_timing;
-#[cfg_attr(not(windows), path = "video_presenter_off.rs")]
+#[cfg_attr(target_os = "macos", path = "video_presenter_mac.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "video_presenter_off.rs")]
 mod video_presenter;
 mod video_receive;
 #[cfg_attr(not(windows), path = "video_send_off.rs")]
