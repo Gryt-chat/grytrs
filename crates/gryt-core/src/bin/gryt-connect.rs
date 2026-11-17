@@ -492,6 +492,10 @@ async fn main() {
             println!("latency  {ms} ms");
             true
         }
+        Event::ServerClock(us) => {
+            println!("clock    server minus ours {us} us");
+            true
+        }
         Event::Stale => {
             println!("stale    the server does not recognise this session");
             true
