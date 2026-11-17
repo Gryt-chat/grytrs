@@ -408,6 +408,7 @@ fn snapshot(st: &Shared) -> Value {
     out["unreadableImages"] = json!(crate::images::cache().unreadable());
     out["voiceClients"] = json!(st.clients.iter().filter(|c| c.has_joined_channel).map(|c| json!({"id": c.server_user_id, "channel": c.voice_channel_id, "muted": c.is_muted, "deafened": c.is_deafened})).collect::<Vec<_>>());
     out["memberInvites"] = json!(st.member_invites.as_ref().map(|m| m.iter().map(|(id, i)| (id.clone(), i.code.clone())).collect::<std::collections::BTreeMap<_, _>>()));
+    out["frameTiming"] = crate::frame_timing::summary();
     out
 }
 
@@ -719,7 +720,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // volume <member id> <0..200>
         "volume" => send(Request::Volume(rest.trim().into())),
         // animate <ms>: redraw every frame for that long, to measure the rate
-        "animate" => send(Request::Animate(rest.trim().into())),
+        "animate" => {
+            crate::frame_timing::reset();
+            send(Request::Animate(rest.trim().into()))
+        }
         // addserver <host> [invite code]: a session for it, and the window on it
         "addserver" => send(Request::AddServer(rest.trim().into())),
         // adddialog [address] [refused] | join | off: the add-server dialog with
