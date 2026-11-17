@@ -2,6 +2,6 @@
 
 use gpui::{IntoElement, div};
 
-pub fn video_tile(_: u64) -> impl IntoElement {
+pub fn video_tile(_: u64, _: f32) -> impl IntoElement {
     div()
 }
