@@ -82,6 +82,32 @@ pub fn parse(line: &str) -> Option<Line> {
     Some(Line::Report(r))
 }
 
+/// The running helper's command pipe, for the share's sound, which starts and plays outside the UI thread.
+static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std::sync::Mutex::new(None);
+
+/// One line to the helper, if there is one.
+pub fn command(line: String) {
+    if let Some(tx) = COMMANDS.lock().unwrap().as_ref() {
+        let _ = tx.send(line);
+    }
+}
+
+/// `sp <seq> <opus>`: a frame of the share's sound, sent straight on rather than through the UI.
+fn share_packet(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("sp ") else { return false };
+    use base64::Engine as _;
+    let mut parts = rest.trim_end().splitn(2, ' ');
+    if let (Some(Ok(seq)), Some(Ok(opus))) =
+        (parts.next().map(str::parse::<u16>), parts.next().map(|b| base64::engine::general_purpose::STANDARD.decode(b)))
+    {
+        #[cfg(windows)]
+        crate::video_send::share_audio(seq, &opus);
+        #[cfg(not(windows))]
+        let _ = (seq, opus);
+    }
+    true
+}
+
 pub struct Engine {
     child: Option<Child>,
     /// Lines to write, so a thread that does not own the engine can still
@@ -103,6 +129,13 @@ impl Engine {
         let (tx, rx) = channel();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if share_packet(&line) {
+                    continue;
+                }
+                if let Some(on) = line.strip_prefix("share ") {
+                    eprintln!("share    sound {}", if on.trim() == "1" { "on" } else { "off" });
+                    continue;
+                }
                 if let Some(parsed) = parse(&line) {
                     crate::wake();
                     if tx.send(parsed).is_err() {
@@ -120,6 +153,7 @@ impl Engine {
                 }
             }
         });
+        *COMMANDS.lock().unwrap() = Some(cmd_tx.clone());
         Ok(Self { child: Some(child), tx: cmd_tx, rx })
     }
 
