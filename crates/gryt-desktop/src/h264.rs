@@ -214,6 +214,7 @@ impl Encoder {
             let codec: ICodecAPI = mft.cast()?;
             codec.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true))?;
             let _ = codec.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32));
+            let _ = codec.SetValue(&CODECAPI_AVEncCommonQualityVsSpeed, &VARIANT::from(0u32));
             // Not CBR: AMF pads every frame to the bitrate with filler, and the decoder lost the first IDR.
             let _ = codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32));
             let _ = codec.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &VARIANT::from(bitrate * 2));
