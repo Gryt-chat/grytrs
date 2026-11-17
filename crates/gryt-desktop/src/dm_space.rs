@@ -149,39 +149,23 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
 fn tabs(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let on_friends = view.dm_friends_tab;
     let tab = |id: &'static str, label: &'static str, active: bool, friends: bool| {
-        div()
-            .id(id)
-            .flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .gap(px(6.0))
-            .py_1()
-            .cursor_pointer()
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
-            .border_b_2()
-            .border_color(if active {
-                rgb(t::ACCENT_9)
-            } else {
-                crate::theme::rgba(0x00000000)
-            })
-            .child(label)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.set_dm_tab(friends);
-                    cx.notify();
-                }),
-            )
+        crate::ui::tab(id, label, active).flex_1().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                this.set_dm_tab(friends);
+                cx.notify();
+            }),
+        )
     };
     div()
-        .flex()
         .flex_none()
         .px(px(14.0))
         .pb(px(10.0))
-        .child(tab("dm-tab-chats", "Chats", !on_friends, false))
-        .child(tab("dm-tab-friends", "Friends", on_friends, true))
+        .child(
+            crate::ui::tab_list()
+                .child(tab("dm-tab-chats", "Chats", !on_friends, false))
+                .child(tab("dm-tab-friends", "Friends", on_friends, true)),
+        )
         .into_any_element()
 }
 
