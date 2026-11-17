@@ -743,6 +743,14 @@ here, ahead of everything else, against the TSX.
       window, but there is no container to portal into and no app-region
       drag, so this is a rewrite rather than a port. `MiniControls
       direction="popout"` goes with it.
+- [ ] Video on Gryt's own transport, which replaces WebRTC video everywhere in
+      Gryt (sfu#68, #69, #70). The share and camera rows below wait on it. So
+      far there's Core's `video_wire.rs` (the piece header, cutting a frame into
+      pieces, the three requests), `video_assembly.rs` (pieces back into frames,
+      a resend for a hole, a keyframe after a lost frame) and `video_seal.rs`
+      (the UDP seal, checked against bytes Go sealed). `sfu.rs` reads the video
+      offer. Still to come: the session itself, decoding H.264 with Media
+      Foundation, drawing frames, and the send side.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
       The first two are chrome over a `<video>`: a title, a volume slider, a
       fullscreen toggle and a Stop watching over a picture that is not there.
