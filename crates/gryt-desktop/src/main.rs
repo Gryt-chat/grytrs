@@ -17,6 +17,8 @@ mod h264;
 mod frame_timing;
 mod video_presenter;
 mod video_receive;
+mod video_send;
+mod screen_capture;
 mod banner;
 mod card_presets;
 mod appearance;

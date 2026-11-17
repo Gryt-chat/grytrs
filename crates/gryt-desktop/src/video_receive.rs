@@ -10,7 +10,7 @@ use gpui::{Window, div, prelude::*, px};
 use gryt_core::sfu::AudioUdp;
 use gryt_core::video_assembly::{Assembler, Frame};
 use gryt_core::video_link::{Incoming, VideoLink};
-use gryt_core::video_wire::Codec;
+use gryt_core::video_wire::{Codec, Header};
 
 use crate::h264::Decoder;
 use crate::video_presenter::{Presenter, video_tile};
@@ -20,6 +20,16 @@ const QUIET: Duration = Duration::from_secs(3);
 
 /// The streams being shown, as underlay ids: sender id in the high bits, track in the low byte.
 static SHOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// Our own encoded frames, waiting for the session to send them. None outside a call with video.
+static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(Header, Vec<u8>)>>> = Mutex::new(None);
+
+/// Sends one of our frames on the call's video session, or drops it if there's no session.
+pub fn send(head: Header, data: Vec<u8>) {
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        let _ = tx.send((head, data));
+    }
+}
 
 fn id_of(f: &Frame) -> u64 {
     (f.sender as u64) << 8 | f.track as u64
@@ -34,6 +44,8 @@ pub async fn run(offer: AudioUdp) {
     eprintln!("video    session {} to {}", offer.session, offer.addrs.join(", "));
     let (frames, decode) = mpsc::channel::<Frame>();
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();
+    let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
+    *OUTBOX.lock().unwrap() = Some(outbox);
     let mut asm = Assembler::default();
     let mut poll = tokio::time::interval(Duration::from_millis(5));
     let mut hello = tokio::time::interval(Duration::from_secs(5));
@@ -47,7 +59,11 @@ pub async fn run(offer: AudioUdp) {
                         }
                     }
                 }
-                Ok(Incoming::KeyframeAsked { .. }) => {}
+                Ok(Incoming::KeyframeAsked { track }) => {
+                    if track == crate::video_send::SCREEN_TRACK {
+                        crate::video_send::keyframe_wanted();
+                    }
+                }
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
@@ -56,6 +72,11 @@ pub async fn run(offer: AudioUdp) {
                 }
             }
             _ = hello.tick() => { let _ = link.hello().await; }
+            Some((head, data)) = outgoing.recv() => {
+                if let Err(e) = link.send_frame(head, &data).await {
+                    eprintln!("video    send: {e}");
+                }
+            }
         }
     }
 }
