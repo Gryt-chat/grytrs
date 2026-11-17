@@ -13,13 +13,19 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+#[cfg(windows)]
 mod h264;
 mod frame_timing;
+#[cfg_attr(not(windows), path = "video_presenter_off.rs")]
 mod video_presenter;
 mod video_receive;
+#[cfg_attr(not(windows), path = "video_send_off.rs")]
 mod video_send;
+#[cfg(windows)]
 mod screen_capture;
+#[cfg(windows)]
 mod capture_sources;
+#[cfg_attr(not(windows), path = "share_ui_off.rs")]
 mod share_ui;
 mod banner;
 mod card_presets;

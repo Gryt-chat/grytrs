@@ -1,0 +1,36 @@
+//! `share_ui` where there's no screen capture yet: no button, no picker, only which shares are watched.
+
+use std::sync::Mutex;
+
+use gpui::{AnyElement, Context};
+
+use crate::Client;
+
+static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
+
+pub fn is_watched(user: &str, track: u8) -> bool {
+    WATCHED.lock().unwrap().as_ref().is_some_and(|w| w.contains(&(user.to_string(), track)))
+}
+
+pub fn set_watched(user: &str, track: u8, on: bool) {
+    let mut w = WATCHED.lock().unwrap();
+    let w = w.get_or_insert_with(Default::default);
+    if on {
+        w.insert((user.to_string(), track));
+    } else {
+        w.remove(&(user.to_string(), track));
+    }
+    crate::video_receive::watch(user, track, on);
+}
+
+pub fn debug(_: &mut Client, _: &str) {}
+
+pub fn stop(_: &mut Client) {}
+
+pub fn button(_: bool, _: &mut Context<Client>) -> Option<AnyElement> {
+    None
+}
+
+pub fn dialog(_: &mut Context<Client>) -> Option<AnyElement> {
+    None
+}
