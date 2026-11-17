@@ -24,6 +24,8 @@ mod video_receive;
 #[cfg_attr(not(windows), path = "video_send_off.rs")]
 mod video_send;
 #[cfg(windows)]
+mod amf;
+#[cfg(windows)]
 mod screen_capture;
 #[cfg(windows)]
 mod capture_sources;
