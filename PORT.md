@@ -756,8 +756,13 @@ here, ahead of everything else, against the TSX.
       `video_link.rs` runs the UDP session, and `gryt-connect --video-send
       <clip>` / `--video-recv` drive it. Checked through a local SFU: a
       receiver that joined first asked for a keyframe, the sender restarted on
-      one, and 424 frames went out and arrived whole. Still to come: decoding
-      and drawing in the window, capture and sending from it, and 4K at 240 fps.
+      one, and 424 frames went out and arrived whole. Received video shows in a
+      strip at the bottom right. It's decoded in software, then the GPU
+      converts and scales it into a layer under GPUI's, which shows through a
+      hole the tile cuts. That needs GPUI from Gryt-chat/zed, which fills in
+      GPUI's empty Windows surface. Still to come: a place for video in the
+      call view, rounded corners, capture and sending from the port, and 4K at
+      240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
       The first two are chrome over a `<video>`: a title, a volume slider, a
       fullscreen toggle and a Stop watching over a picture that is not there.
