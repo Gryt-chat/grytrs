@@ -418,6 +418,9 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
     }
     let sender = crate::video_receive::sender_of(&s.user);
     let (user, track) = (s.user.clone(), s.track);
+    let stats = sender
+        .and_then(|id| crate::video_receive::stats_of(crate::video_receive::underlay_of(id, s.track)))
+        .filter(|st| st.height > 0 && st.fps > 0.0);
     base.bg(rgb(0x000000))
         .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track))))
         .children(sender.is_none().then(|| {
@@ -435,13 +438,15 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
             div()
                 .absolute()
                 .top(px(10.0))
-                .left(px(12.0))
-                .max_w(px(w * 0.6))
-                .truncate()
-                .text_size(px(t::TEXT_XS))
-                .text_color(rgb(0xffffff))
-                .child(title),
+                .left(px(10.0))
+                .max_w(px(w * 0.7))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .children(stats.as_ref().map(|st| quality_pill(&s.id, st, cx)))
+                .child(div().min_w(px(0.0)).truncate().text_size(px(t::TEXT_XS)).text_color(rgb(0xffffff)).child(title)),
         )
+        .children(stats.filter(|_| pill_open(&s.id)).map(|st| quality_details(&st)))
         .child(
             div()
                 .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
@@ -460,6 +465,85 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
                 })),
+        )
+        .into_any_element()
+}
+
+/// `ON_VIDEO`: drawn over video, so the dark theme's colours in either theme.
+const ON_VIDEO_GLASS: u32 = 0x111318cc;
+const ON_VIDEO_TEXT: u32 = 0xe0e0e6;
+const ON_VIDEO_FPS_BG: u32 = 0x2b2a47;
+const ON_VIDEO_FPS: u32 = 0xc3c1ff;
+
+/// Share tiles whose pill has its details open.
+static PILLS_OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn pill_open(tile: &str) -> bool {
+    PILLS_OPEN.lock().unwrap().iter().any(|t| t == tile)
+}
+
+/// `StreamQualityPill`: what you're receiving, top left on a share tile. A click shows the details, as hover does in Gryt.
+fn quality_pill(tile: &str, st: &crate::video_receive::StreamStats, cx: &mut Context<Client>) -> AnyElement {
+    let tile = tile.to_string();
+    div()
+        .flex()
+        .flex_none()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(crate::theme::rgba(ON_VIDEO_GLASS))
+        .font_family(t::font_mono_semibold())
+        .text_size(px(t::TEXT_XS))
+        .cursor_pointer()
+        .child(div().pl(px(9.0)).pr(px(6.0)).py(px(2.0)).text_color(rgb(ON_VIDEO_TEXT)).child(gryt_core::stream_quality::resolution_label(st.height)))
+        .child(div().pl(px(6.0)).pr(px(9.0)).py(px(2.0)).bg(rgb(ON_VIDEO_FPS_BG)).text_color(rgb(ON_VIDEO_FPS)).child(format!("{} fps", st.fps.round() as u32)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |_, _, _, cx| {
+                let mut open = PILLS_OPEN.lock().unwrap();
+                match open.iter().position(|t| *t == tile) {
+                    Some(i) => {
+                        open.remove(i);
+                    }
+                    None => open.push(tile.clone()),
+                }
+                cx.notify();
+            }),
+        )
+        .into_any_element()
+}
+
+/// `qualityDetails`, with how far behind the sender the picture is in place of WebRTC's loss and jitter.
+fn quality_details(st: &crate::video_receive::StreamStats) -> AnyElement {
+    let ms = |v: Option<f32>| v.map_or("\u{2013}".to_string(), |v| format!("{v:.1} ms"));
+    let rows = [
+        ("Size", format!("{} \u{d7} {}", st.width, st.height)),
+        ("Frame rate", format!("{} fps", st.fps.round() as u32)),
+        ("Codec", "H.264".to_string()),
+        ("Bitrate", gryt_core::stream_quality::bitrate_label(st.kbps)),
+        ("Capture to arrival", ms(st.arrival_ms)),
+        ("Decode", ms(Some(st.decode_ms))),
+        ("Capture to screen", ms(st.shown_ms)),
+        ("Freezes", if st.freezes == 0 { "none".to_string() } else { st.freezes.to_string() }),
+    ];
+    div()
+        .absolute()
+        .top(px(36.0))
+        .left(px(10.0))
+        .p(px(8.0))
+        .rounded(px(8.0))
+        .bg(crate::theme::rgba(ON_VIDEO_GLASS))
+        .flex()
+        .gap(px(12.0))
+        .text_size(px(t::TEXT_XS))
+        .child(div().flex().flex_col().gap(px(2.0)).text_color(rgb(t::NEUTRAL_11)).children(rows.iter().map(|(l, _)| div().child(*l))))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .font_family(t::font_mono())
+                .text_color(rgb(ON_VIDEO_TEXT))
+                .children(rows.iter().map(|(_, v)| div().child(v.clone()))),
         )
         .into_any_element()
 }

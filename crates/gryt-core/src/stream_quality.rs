@@ -163,3 +163,41 @@ pub fn screen_send_settings(o: &ScreenOptions) -> SendSettings {
         follow_demand: !o.native_h264,
     }
 }
+
+/// The tile pill's `resolutionLabel`: the usual name for a height. A window share is rarely exact, so 1032 reads as 1080p.
+pub fn resolution_label(height: u32) -> String {
+    match height {
+        h if h >= 2000 => "4K".into(),
+        h if h >= 1300 => "1440p".into(),
+        h if h >= 1000 => "1080p".into(),
+        h if h >= 650 => "720p".into(),
+        h if h >= 420 => "480p".into(),
+        h => format!("{h}p"),
+    }
+}
+
+/// `qualityDetails`' bitrate: kbit/s under a megabit, Mbit/s to one place above.
+pub fn bitrate_label(kbps: f32) -> String {
+    if kbps >= 1000.0 { format!("{:.1} Mbit/s", kbps / 1000.0) } else { format!("{} kbit/s", kbps.round() as u32) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heights_take_the_usual_names() {
+        assert_eq!(resolution_label(2160), "4K");
+        assert_eq!(resolution_label(1440), "1440p");
+        assert_eq!(resolution_label(1032), "1080p");
+        assert_eq!(resolution_label(720), "720p");
+        assert_eq!(resolution_label(480), "480p");
+        assert_eq!(resolution_label(360), "360p");
+    }
+
+    #[test]
+    fn bitrates_switch_to_megabits_at_a_thousand() {
+        assert_eq!(bitrate_label(850.4), "850 kbit/s");
+        assert_eq!(bitrate_label(19_300.0), "19.3 Mbit/s");
+    }
+}
