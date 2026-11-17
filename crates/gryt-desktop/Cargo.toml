@@ -24,3 +24,7 @@ image = { version = "0.25.10", default-features = false, features = ["avif-nativ
 # the session, because what it is testing is whether the upgrade works at all.
 # Already in the tree under gryt-core.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+
+# The version GPUI already pulls in, with Media Foundation turned on for H.264 (h264.rs).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }
