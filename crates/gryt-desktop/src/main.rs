@@ -15,6 +15,8 @@
 mod call_bubbles;
 mod h264;
 mod frame_timing;
+mod video_presenter;
+mod video_receive;
 mod banner;
 mod card_presets;
 mod appearance;
@@ -10982,6 +10984,7 @@ impl Render for Client {
             }))
             .child(titlebar::bar(window))
             .child(app)
+            .children(video_receive::strip(window))
             .into_any_element()
     }
 }
@@ -11084,6 +11087,7 @@ fn spawn_voice_joiner(
                         let _ = engine.send(format!("sending {}", u8::from(open)));
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
+                        let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
                         let held = link.keep_alive_with(|senders| {
                             let mut st = shared.lock().expect("ui state");
                             st.voice_senders = senders;
@@ -11100,6 +11104,9 @@ fn spawn_voice_joiner(
                                 true
                             }
                         };
+                        if let Some(v) = video {
+                            v.abort();
+                        }
                         let mut st = shared.lock().expect("ui state");
                         st.voice_senders.clear();
                         st.senders_seen += 1;
