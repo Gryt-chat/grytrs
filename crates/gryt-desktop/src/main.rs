@@ -10991,7 +10991,6 @@ impl Render for Client {
             }))
             .child(titlebar::bar(window))
             .child(app)
-            .children(video_receive::strip(window))
             .into_any_element()
     }
 }
@@ -11095,11 +11094,14 @@ fn spawn_voice_joiner(
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
-                        let held = link.keep_alive_with(|senders| {
-                            let mut st = shared.lock().expect("ui state");
-                            st.voice_senders = senders;
-                            st.senders_seen += 1;
-                        });
+                        let held = link.keep_alive_with_video(
+                            |senders| {
+                                let mut st = shared.lock().expect("ui state");
+                                st.voice_senders = senders;
+                                st.senders_seen += 1;
+                            },
+                            video_receive::set_senders,
+                        );
                         let replaced = tokio::select! {
                             _ = held => {
                                 shared.lock().expect("ui state").status = "voice signalling closed".into();
