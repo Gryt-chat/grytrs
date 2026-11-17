@@ -2111,6 +2111,8 @@ dependencies = [
  "gpui_windows",
  "gryt-core",
  "image",
+ "objc2-core-foundation",
+ "objc2-core-video",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
