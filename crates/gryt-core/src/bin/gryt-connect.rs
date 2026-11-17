@@ -233,11 +233,7 @@ async fn main() {
             }
             if let Some(query) = &search {
                 println!("search   {query}");
-                let _ = tx_extra.send(Command::Search {
-                    query: query.clone(),
-                    conversation_id: None,
-                    limit: 25,
-                });
+                let _ = tx_extra.send(Command::Search(gryt_core::protocol::SearchRequest { query: query.clone(), limit: 25, ..Default::default() }));
             }
             if let Some(id) = &file {
                 if let Some(token) = s.access_token() {
