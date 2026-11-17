@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod h264;
 mod banner;
 mod card_presets;
 mod appearance;
