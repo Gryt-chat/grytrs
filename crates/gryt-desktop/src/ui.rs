@@ -330,6 +330,74 @@ pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
     div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| d.opacity(v.min(1.0))).into_any_element()
 }
 
+#[derive(Default)]
+struct Messages {
+    conversation: String,
+    opened_on: u64,
+    seen: std::collections::HashSet<String>,
+    entering: std::collections::HashMap<String, std::time::Instant>,
+}
+
+static MESSAGES: std::sync::Mutex<Option<Messages>> = std::sync::Mutex::new(None);
+
+impl Messages {
+    /// When `key` started fading in, if it still is: one of the last ten, not drawn before in this
+    /// conversation, and not there on the frame the conversation opened.
+    fn entering(&mut self, frame: u64, conversation: &str, key: &str, from_end: usize, fade: std::time::Duration) -> Option<std::time::Instant> {
+        if self.conversation != conversation {
+            *self = Messages { conversation: conversation.to_string(), opened_on: frame, ..Default::default() };
+        }
+        if self.seen.insert(key.to_string()) && frame != self.opened_on && from_end <= 10 {
+            self.entering.insert(key.to_string(), std::time::Instant::now());
+        }
+        let since = *self.entering.get(key)?;
+        if since.elapsed() < fade {
+            return Some(since);
+        }
+        self.entering.remove(key);
+        None
+    }
+}
+
+/// A chat row that fades in as `.gryt-message-enter` does when the message is new: one of the last ten,
+/// not drawn before in this conversation. Whatever a conversation shows the frame it opens counts as seen.
+pub fn message_enters(conversation: &str, key: &str, from_end: usize, row: gpui::AnyElement) -> gpui::AnyElement {
+    let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
+    let fade = std::time::Duration::from_millis(t::MESSAGE_FADE_MS);
+    let entering = MESSAGES.lock().unwrap().get_or_insert_with(Messages::default).entering(frame, conversation, key, from_end, fade);
+    if entering.is_none() {
+        return row;
+    }
+    use gpui::AnimationExt;
+    div()
+        .w_full()
+        .child(row)
+        .with_animation(
+            gpui::ElementId::Name(format!("message-enter-{key}").into()),
+            gpui::Animation::new(fade).with_easing(t::message_fade_ease),
+            |d, v| d.opacity(v),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod message_enter_tests {
+    use super::Messages;
+
+    #[test]
+    fn only_messages_new_since_the_conversation_opened_fade() {
+        let fade = std::time::Duration::from_millis(160);
+        let mut m = Messages::default();
+        assert!(m.entering(1, "general", "a", 2, fade).is_none(), "there when it opened");
+        assert!(m.entering(1, "general", "b", 1, fade).is_none(), "there when it opened");
+        assert!(m.entering(2, "general", "a", 3, fade).is_none(), "seen already");
+        assert!(m.entering(2, "general", "c", 1, fade).is_some(), "arrived after");
+        assert!(m.entering(3, "general", "c", 1, fade).is_some(), "still fading on the next frame");
+        assert!(m.entering(3, "general", "old", 40, fade).is_none(), "loaded further up, not new");
+        assert!(m.entering(4, "random", "c", 1, fade).is_none(), "another conversation starts seen");
+    }
+}
+
 /// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
 /// Only the paint moves: layout, and whatever sits beside it, stay where they were.
 pub fn lift(child: impl IntoElement) -> Lift {
