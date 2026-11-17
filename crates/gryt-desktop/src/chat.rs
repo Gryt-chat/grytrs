@@ -4135,6 +4135,9 @@ pub fn pane(
                 .child(welcome(view))
                 .into_any_element()
         } else {
+            if let Some(first) = view.messages.first() {
+                crate::ui::messages_shown(&first.conversation_id, view.messages.iter().map(|m| m.message_id.as_str()));
+            }
             gpui::list(
                 list,
                 cx.processor(|this, ix: usize, _window, cx| {
