@@ -1412,6 +1412,78 @@ pub struct SearchHit {
     pub created_at: String,
     #[serde(default)]
     pub snippet: String,
+    #[serde(default)]
+    pub thread_id: Option<String>,
+    /// A hit on the Files tab: the attachment it found.
+    #[serde(default)]
+    pub file: Option<SearchFile>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+pub struct SearchFile {
+    #[serde(default)]
+    pub file_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+}
+
+/// `SearchKind`: the panel's two tabs, asked for separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchKind {
+    #[default]
+    Messages,
+    Files,
+}
+
+impl SearchKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SearchKind::Messages => "messages",
+            SearchKind::Files => "files",
+        }
+    }
+}
+
+/// One `chat:search` request, as `useMessageSearch` builds it from the box and its filter chips.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SearchRequest {
+    pub query: String,
+    pub kind: SearchKind,
+    /// `from:`.
+    pub sender_server_id: Option<String>,
+    /// `in:`.
+    pub conversation_id: Option<String>,
+    /// `has:` image, link or file.
+    pub has: Option<String>,
+    /// `before:` and `after:`, ISO dates.
+    pub before: Option<String>,
+    pub after: Option<String>,
+    /// The next page: the oldest hit so far. The server reads it from `before`, so it takes that slot.
+    pub page_before: Option<String>,
+    pub limit: u32,
+    pub request_id: Option<String>,
+}
+
+impl SearchRequest {
+    pub fn payload(&self) -> serde_json::Value {
+        let mut p = serde_json::json!({ "query": self.query.trim(), "kind": self.kind.as_str(), "limit": self.limit });
+        let mut put = |k: &str, v: &Option<String>| {
+            if let Some(v) = v {
+                p[k] = serde_json::json!(v);
+            }
+        };
+        put("senderServerId", &self.sender_server_id);
+        put("conversationId", &self.conversation_id);
+        put("has", &self.has);
+        put("after", &self.after);
+        put("before", if self.page_before.is_some() { &self.page_before } else { &self.before });
+        put("requestId", &self.request_id);
+        p
+    }
 }
 
 impl SearchHit {
@@ -1424,8 +1496,14 @@ impl SearchHit {
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
 pub struct SearchResults {
-    #[serde(default)]
+    #[serde(rename = "requestId", alias = "request_id", default)]
     pub request_id: Option<String>,
+    /// `messages` or `files`; a server from before the Files tab sends none.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// `forbidden`, `rate_limited` or `failed`.
+    #[serde(default)]
+    pub error: Option<String>,
     #[serde(default)]
     pub query: String,
     #[serde(default)]
@@ -1434,4 +1512,52 @@ pub struct SearchResults {
     pub total: usize,
     #[serde(rename = "hasMore", alias = "has_more", default)]
     pub has_more: bool,
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::{SearchKind, SearchRequest, SearchResults};
+
+    #[test]
+    fn a_request_carries_its_filters_and_a_page_takes_the_before_slot() {
+        let r = SearchRequest {
+            query: " rust ".into(),
+            kind: SearchKind::Files,
+            sender_server_id: Some("u1".into()),
+            conversation_id: Some("general".into()),
+            has: Some("image".into()),
+            before: Some("2026-11-01T00:00:00.000Z".into()),
+            after: None,
+            page_before: None,
+            limit: 25,
+            request_id: Some("files-1".into()),
+        };
+        let p = r.payload();
+        assert_eq!(p["query"], "rust");
+        assert_eq!(p["kind"], "files");
+        assert_eq!(p["senderServerId"], "u1");
+        assert_eq!(p["conversationId"], "general");
+        assert_eq!(p["has"], "image");
+        assert_eq!(p["before"], "2026-11-01T00:00:00.000Z");
+        assert!(p.get("after").is_none());
+        assert_eq!(p["requestId"], "files-1");
+        let next = SearchRequest { page_before: Some("2026-10-20T12:00:00.000Z".into()), ..r };
+        assert_eq!(next.payload()["before"], "2026-10-20T12:00:00.000Z");
+    }
+
+    #[test]
+    fn results_read_their_request_kind_error_threads_and_files() {
+        let r: SearchResults = serde_json::from_value(serde_json::json!({
+            "requestId": "messages-1", "kind": "files", "total": 2, "hasMore": true,
+            "items": [{ "conversation_id": "general", "message_id": "m1", "thread_id": "t1",
+                        "file": { "file_id": "f1", "name": "a.png", "mime": "image/png", "size": 2048 } }]
+        }))
+        .unwrap();
+        assert_eq!(r.request_id.as_deref(), Some("messages-1"));
+        assert_eq!(r.kind.as_deref(), Some("files"));
+        assert_eq!(r.items[0].thread_id.as_deref(), Some("t1"));
+        assert_eq!(r.items[0].file.as_ref().and_then(|f| f.size), Some(2048));
+        let e: SearchResults = serde_json::from_value(serde_json::json!({ "requestId": "x", "items": [], "error": "rate_limited" })).unwrap();
+        assert_eq!(e.error.as_deref(), Some("rate_limited"));
+    }
 }
