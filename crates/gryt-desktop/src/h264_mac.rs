@@ -4,6 +4,7 @@
 
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
+use std::sync::{Condvar, Mutex};
 
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
@@ -263,15 +264,24 @@ pub struct Encoded {
 
 const INVALID_TIME: CMTime = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
 
+/// Where the output callback leaves a frame: None for one the rate control dropped.
+type Slot = (Mutex<Option<Result<Option<Encoded>>>>, Condvar);
+
 extern "C" fn on_encoded(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: u32, sample: CFRef) {
     if slot.is_null() {
         return;
     }
-    // SAFETY: slot is the &mut Option<Result<Encoded>> encode passed for this frame, alive until
-    // CompleteFrames returns; the sample is VideoToolbox's and only read here.
+    // SAFETY: slot is the encoder's boxed Slot, which outlives the session; the sample is
+    // VideoToolbox's and only read here.
     unsafe {
-        let out = &mut *slot.cast::<Option<Result<Encoded>>>();
-        *out = Some(if status != 0 || sample.is_null() { Err(format!("encode: OSStatus {status}")) } else { annex_b(sample) });
+        let (out, ready) = &*slot.cast::<Slot>();
+        let got = match (status, sample.is_null()) {
+            (0, true) => Ok(None),
+            (0, false) => annex_b(sample).map(Some),
+            _ => Err(format!("encode: OSStatus {status}")),
+        };
+        *out.lock().unwrap() = Some(got);
+        ready.notify_one();
     }
 }
 
@@ -314,6 +324,7 @@ pub struct Encoder {
     session: CFRef,
     frame: i64,
     fps: i32,
+    slot: Box<Slot>,
 }
 
 // SAFETY: the session is only used through &mut self, from the one thread that sends.
@@ -330,7 +341,7 @@ impl Encoder {
             let made = VTCompressionSessionCreate(ptr::null(), width as i32, height as i32, u32::from_be_bytes(*b"avc1"), spec, ptr::null(), ptr::null(), on_encoded, ptr::null_mut(), &mut session);
             CFRelease(spec);
             check("encoder", made)?;
-            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32 };
+            let encoder = Encoder { session, frame: 0, fps: fps.max(1) as i32, slot: Box::new((Mutex::new(None), Condvar::new())) };
             let number = |v: i32| CFNumberCreate(ptr::null(), CF_NUMBER_SINT32, (&raw const v).cast());
             let set = |key: CFRef, value: CFRef| check("encoder property", VTSessionSetProperty(session, key, value));
             set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue)?;
@@ -352,10 +363,11 @@ impl Encoder {
         }
     }
 
-    /// One frame in, its Annex B out. Waits for it, which at these sizes takes a few milliseconds.
-    pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Encoded> {
-        let mut out: Option<Result<Encoded>> = None;
-        // SAFETY: the frame options and the slot live until CompleteFrames returns, which runs the callback.
+    /// One frame in, its Annex B out, or None if the rate control dropped it to stay in budget.
+    /// Waits on the output callback, which comes about 0.3 ms before CompleteFrames would return.
+    pub fn encode(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Result<Option<Encoded>> {
+        *self.slot.0.lock().unwrap() = None;
+        // SAFETY: the frame options live until EncodeFrame returns; the slot lives as long as the session.
         unsafe {
             let props = if keyframe {
                 let keys = [kVTEncodeFrameOptionKey_ForceKeyFrame];
@@ -367,14 +379,22 @@ impl Encoder {
             let pts = CMTime { value: self.frame, timescale: self.fps, flags: 1, epoch: 0 };
             self.frame += 1;
             let image = (image as *const CVPixelBuffer).cast::<c_void>();
-            let status = VTCompressionSessionEncodeFrame(self.session, image, pts, INVALID_TIME, props, (&raw mut out).cast(), ptr::null_mut());
+            let slot = (&raw const *self.slot).cast_mut().cast();
+            let status = VTCompressionSessionEncodeFrame(self.session, image, pts, INVALID_TIME, props, slot, ptr::null_mut());
             if !props.is_null() {
                 CFRelease(props);
             }
             check("encode frame", status)?;
-            check("complete", VTCompressionSessionCompleteFrames(self.session, INVALID_TIME))?;
         }
-        out.unwrap_or_else(|| Err("the encoder gave nothing back".into()))
+        let (out, ready) = &*self.slot;
+        let (mut got, _) = ready.wait_timeout_while(out.lock().unwrap(), std::time::Duration::from_millis(100), |g| g.is_none()).unwrap();
+        if got.is_none() {
+            drop(got);
+            // SAFETY: the session is this encoder's; CompleteFrames runs the callback before returning.
+            check("complete", unsafe { VTCompressionSessionCompleteFrames(self.session, INVALID_TIME) })?;
+            got = out.lock().unwrap();
+        }
+        got.take().unwrap_or_else(|| Err("the encoder gave nothing back".into()))
     }
 }
 
@@ -420,12 +440,12 @@ mod tests {
         };
         let mut encoder = super::Encoder::new(w as u32, h as u32, 60, 2000).unwrap();
         let mut decoder = super::Decoder::new().unwrap();
-        let key = encoder.encode(&image, true).unwrap();
+        let key = encoder.encode(&image, true).unwrap().unwrap();
         assert!(key.keyframe);
         assert_eq!(nal_units(&key.data).iter().map(|n| n[0] & 0x1f).take(2).collect::<Vec<_>>(), vec![7, 8], "SPS and PPS lead a keyframe");
         let pictures = decoder.decode(&key.data).unwrap();
         assert_eq!(pictures.len(), 1);
-        let next = encoder.encode(&image, false).unwrap();
+        let next = encoder.encode(&image, false).unwrap().unwrap();
         assert!(!next.keyframe);
         assert_eq!(decoder.decode(&next.data).unwrap().len(), 1);
     }
