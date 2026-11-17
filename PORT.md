@@ -786,19 +786,21 @@ here, ahead of everything else, against the TSX.
       `ShareTileBar`'s hover bar with `Stop watching` and fullscreen. A click
       focuses it. `FocusedVideoView` fills the call. While the pointer's over
       it, it shows the title and the stop-watching, fullscreen and back
-      buttons. Under it is a 140 px strip of everyone that scrolls sideways.
+      buttons, and they hide 2.5 s after the pointer stops. Escape leaves
+      focus. Under it is a 140 px strip of everyone that scrolls sideways.
       In that strip the focused share is a card, because one video layer can
-      only be in one place. Not yet: `Add a window`, per-window quality and
-      sound, the volume slider (shares have no sound yet), Escape to leave
-      focus, controls that hide 2.5 s after the pointer stops, and a tile for
-      your own share.
+      only be in one place. Your own share gets a tile too, decoded from
+      what the encoder sends, titled `Your Screen` and with nothing to stop
+      watching. Not yet: `Add a window`, per-window quality and sound, and
+      the volume slider (shares have no sound yet).
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
       capture path the share uses. `capture_sources.rs` lists the windows a
       person would pick, which leaves out tool windows, cloaked ones,
       suspended app frames and our own. It takes one pick for now, so there's
-      no hint about picking several and no quality select yet.
+      no hint about picking several and no quality select yet. It fades out
+      on close like the other dialogs.
       `ScreenAudioSourcesModal` waits for share audio.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
       `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
