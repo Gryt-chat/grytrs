@@ -11,9 +11,9 @@ use gryt_core::video_assembly::{Assembler, Frame};
 use gryt_core::video_link::{Incoming, VideoLink};
 use gryt_core::video_wire::{Codec, Header};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::h264::Decoder;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::video_presenter::Presenter;
 
 /// A stream with nothing new in this long loses its tile.
@@ -135,12 +135,12 @@ pub async fn run(offer: AudioUdp) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     for _ in frames {}
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     let mut streams: HashMap<u64, (Decoder, Presenter, Instant)> = HashMap::new();
     loop {
