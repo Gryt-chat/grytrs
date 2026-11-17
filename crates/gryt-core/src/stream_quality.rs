@@ -176,6 +176,12 @@ pub fn resolution_label(height: u32) -> String {
     }
 }
 
+/// The least a screen share sends, in kbit/s: 0.06 bits per pixel per frame. Low-latency rate control drops
+/// frames rather than overshoot, and a fast pan at 1080p240 dropped below 24 Mbps; at 60 fps this stays under 8.
+pub fn share_kbps_floor(width: u32, height: u32, fps: u32) -> u32 {
+    (width as u64 * height as u64 * fps as u64 * 6 / 100 / 1000) as u32
+}
+
 /// `qualityDetails`' bitrate: kbit/s under a megabit, Mbit/s to one place above.
 pub fn bitrate_label(kbps: f32) -> String {
     if kbps >= 1000.0 { format!("{:.1} Mbit/s", kbps / 1000.0) } else { format!("{} kbit/s", kbps.round() as u32) }
@@ -193,6 +199,13 @@ mod tests {
         assert_eq!(resolution_label(720), "720p");
         assert_eq!(resolution_label(480), "480p");
         assert_eq!(resolution_label(360), "360p");
+    }
+
+    #[test]
+    fn the_share_floor_rises_past_60_fps_only() {
+        assert!(share_kbps_floor(1920, 1080, 60) < 8000);
+        assert_eq!(share_kbps_floor(1920, 1080, 120), 14929);
+        assert_eq!(share_kbps_floor(1920, 1080, 240), 29859);
     }
 
     #[test]
