@@ -9515,6 +9515,11 @@ fn sidebar(
         )
 }
 
+/// A dialog or menu that fades in as it opens, as `ui::appear` has it.
+fn pop(id: &'static str, overlay: Option<gpui::AnyElement>) -> Option<gpui::AnyElement> {
+    overlay.map(|o| ui::appear(id, o))
+}
+
 /// `watchAway`'s ticks, every 15 seconds. It starts at not away, which each new session already says.
 fn start_away(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
@@ -10881,10 +10886,10 @@ impl Render for Client {
             // rather than by the zero-width grip.
             .children(voice_grip::marks(&view, cx))
             .children(call_capsule::card(&view, cx))
-            .children(device_switch::dialog(&view, cx))
-            .children(sidebar_menu::menu(&view, cx))
-            .children(server_menu::menu(&view, cx))
-            .children(account_menu::menu(&view, cx))
+            .children(pop("device_switch_dialog", device_switch::dialog(&view, cx)))
+            .children(pop("sidebar_menu_menu", sidebar_menu::menu(&view, cx)))
+            .children(pop("server_menu_menu", server_menu::menu(&view, cx)))
+            .children(pop("account_menu_menu", account_menu::menu(&view, cx)))
             .children({
                 let contact = view
                     .rail_menu
@@ -10893,14 +10898,14 @@ impl Render for Client {
                     .map(|s| s.shared.lock().expect("ui state").contact_prefs.clone())
                     .unwrap_or_default();
                 let hosts: Vec<String> = self.servers.iter().map(|s| s.host.clone()).collect();
-                rail_menu::menu(&view, &contact, &hosts, cx)
+                pop("rail_menu_menu", rail_menu::menu(&view, &contact, &hosts, cx))
             })
-            .children(list_menu::menu(&view, cx))
-            .children(user_menu::menu(&view, cx))
-            .children(chat::context_menu(&view, cx))
-            .children(doctor::dialog(&view, &self.doctor, cx))
-            .children(sidebar_edit::new_folder(&view, &self.folder_name, cx))
-            .children(sidebar_edit::edit(
+            .children(pop("list_menu_menu", list_menu::menu(&view, cx)))
+            .children(pop("user_menu_menu", user_menu::menu(&view, cx)))
+            .children(pop("chat_context_menu", chat::context_menu(&view, cx)))
+            .children(pop("doctor_dialog", doctor::dialog(&view, &self.doctor, cx)))
+            .children(pop("sidebar_edit_new_folder", sidebar_edit::new_folder(&view, &self.folder_name, cx)))
+            .children(pop("sidebar_edit_edit", sidebar_edit::edit(
                 &view,
                 &sidebar_edit::EditFields {
                     name: &self.edit_name,
@@ -10910,78 +10915,78 @@ impl Render for Client {
                     tags: &self.edit_tag,
                 },
                 cx,
-            ))
-            .children(create_channel::dialog(
+            )))
+            .children(pop("create_channel_dialog", create_channel::dialog(
                 &view,
                 &self.create_name,
                 &self.create_desc,
                 &self.create_tag,
                 cx,
-            ))
-            .children(emoji_list::confirm(&view, cx))
-            .children(embeds::dismiss_dialog(&view, cx))
-            .children(poll_dialog::dialog(
+            )))
+            .children(pop("emoji_list_confirm", emoji_list::confirm(&view, cx)))
+            .children(pop("embeds_dismiss_dialog", embeds::dismiss_dialog(&view, cx)))
+            .children(pop("poll_dialog_dialog", poll_dialog::dialog(
                 &view,
                 &self.poll_question,
                 &self.poll_options,
                 cx,
-            ))
+            )))
             // Mounted once above the server view, which a conversation on
             // another server moves.
-            .children(new_message::dialog(&view, cx))
+            .children(pop("new_message_dialog", new_message::dialog(&view, cx)))
             // Both are above the card, since both are opened from one.
-            .children(server_settings::dialog(&view, &self.emoji_fields(), &self.settings_scroll, cx))
-            .children(group_dialog::dialog(&view, cx))
-            .children(friend_button::request_dialog(&view, cx))
-            .children(friend_button::confirm(&view, cx))
-            .children(user_replace::confirm(&view, cx))
-            .children(reports::confirms(&view, cx))
-            .children(rail_menu::merge_confirm(&view, cx))
-            .children(report_user::dialog(&view, &self.report_reason.clone(), cx))
-            .children(call_devices::menu(&view, self, cx))
-            .children(server_confirm::folder_move(&view, cx))
-            .children(server_confirm::dialog(
+            .children(pop("server_settings_dialog", server_settings::dialog(&view, &self.emoji_fields(), &self.settings_scroll, cx)))
+            .children(pop("group_dialog_dialog", group_dialog::dialog(&view, cx)))
+            .children(pop("friend_button_request_dialog", friend_button::request_dialog(&view, cx)))
+            .children(pop("friend_button_confirm", friend_button::confirm(&view, cx)))
+            .children(pop("user_replace_confirm", user_replace::confirm(&view, cx)))
+            .children(pop("reports_confirms", reports::confirms(&view, cx)))
+            .children(pop("rail_menu_merge_confirm", rail_menu::merge_confirm(&view, cx)))
+            .children(pop("report_user_dialog", report_user::dialog(&view, &self.report_reason.clone(), cx)))
+            .children(pop("call_devices_menu", call_devices::menu(&view, self, cx)))
+            .children(pop("server_confirm_folder_move", server_confirm::folder_move(&view, cx)))
+            .children(pop("server_confirm_dialog", server_confirm::dialog(
                 &view,
                 server_confirm::Fields { kick_reason: &self.kick_reason.clone(), ban_reason: &self.ban_reason.clone(), ban_phrase: &self.ban_phrase.clone() },
                 cx,
-            ))
-            .children(bug_report::dialog(&view, &self.bug_message.clone(), cx))
-            .children(server_plugins::modal(&view, cx))
-            .children(discord_import::dialog(&view, &self.discord_query.clone(), cx))
-            .children(discord_import::receipt(&view, cx))
-            .children(identity_prompts::claim(&view, cx))
-            .children(identity_prompts::key_reset(&view, cx))
-            .children(identity_prompts::save_words(&view, cx))
-            .children(pairing::handover(&view, cx))
-            .children(pairing::sign_in(&view, &self.pairing_words.clone(), cx))
-            .children(pairing::warning(&view, cx))
-            .children(pairing::this_device(&view, &self.pairing_words.clone(), cx))
+            )))
+            .children(pop("bug_report_dialog", bug_report::dialog(&view, &self.bug_message.clone(), cx)))
+            .children(pop("server_plugins_modal", server_plugins::modal(&view, cx)))
+            .children(pop("discord_import_dialog", discord_import::dialog(&view, &self.discord_query.clone(), cx)))
+            .children(pop("discord_import_receipt", discord_import::receipt(&view, cx)))
+            .children(pop("identity_prompts_claim", identity_prompts::claim(&view, cx)))
+            .children(pop("identity_prompts_key_reset", identity_prompts::key_reset(&view, cx)))
+            .children(pop("identity_prompts_save_words", identity_prompts::save_words(&view, cx)))
+            .children(pop("pairing_handover", pairing::handover(&view, cx)))
+            .children(pop("pairing_sign_in", pairing::sign_in(&view, &self.pairing_words.clone(), cx)))
+            .children(pop("pairing_warning", pairing::warning(&view, cx)))
+            .children(pop("pairing_this_device", pairing::this_device(&view, &self.pairing_words.clone(), cx)))
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
-                user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx)
+                pop("user_settings_dialog", user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
             })
             // Over the settings dialog it was opened from.
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
-                card_page::dialog(self, h, cx)
+                pop("card_page_dialog", card_page::dialog(self, h, cx))
             })
-            .children(card_page::crop_dialog(self, cx))
-            .children(owl_designer::dialog(self, cx))
+            .children(pop("card_page_crop_dialog", card_page::crop_dialog(self, cx)))
+            .children(pop("owl_designer_dialog", owl_designer::dialog(self, cx)))
             // Over the settings dialog it was opened from.
-            .children(user_settings::identity_confirm(&view, cx))
-            .children(theme_library::delete_dialog(cx))
-            .children(theme_import::dialog(self, cx))
-            .children(ptt_modal::dialog(self, cx))
-            .children(share_ui::dialog(cx))
+            .children(pop("user_settings_identity_confirm", user_settings::identity_confirm(&view, cx)))
+            .children(pop("theme_library_delete_dialog", theme_library::delete_dialog(cx)))
+            .children(pop("theme_import_dialog", theme_import::dialog(self, cx)))
+            .children(pop("ptt_modal_dialog", ptt_modal::dialog(self, cx)))
+            .children(pop("share_ui_dialog", share_ui::dialog(cx)))
             .children(theme_editor::panel(self, window, cx))
-            .children(whats_new::dialog(&view, cx))
-            .children(invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx))
-            .children(invite_accept::leave(&view, cx))
-            .children(add_server::dialog(&view, self, cx))
-            .children(terms::prompt(&view, cx))
-            .children(first_run::welcome(&view, cx))
-            .children(linking::link(&view, cx))
-            .children(linking::approve(&view, &self.approve_code.clone(), cx))
+            .children(pop("whats_new_dialog", whats_new::dialog(&view, cx)))
+            .children(pop("invite_accept_dialog", invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
+            .children(pop("invite_accept_leave", invite_accept::leave(&view, cx)))
+            .children(pop("add_server_dialog", add_server::dialog(&view, self, cx)))
+            .children(pop("terms_prompt", terms::prompt(&view, cx)))
+            .children(pop("first_run_welcome", first_run::welcome(&view, cx)))
+            .children(pop("linking_link", linking::link(&view, cx)))
+            .children(pop("linking_approve", linking::approve(&view, &self.approve_code.clone(), cx)))
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(debug_overlay::mic(&view, self))

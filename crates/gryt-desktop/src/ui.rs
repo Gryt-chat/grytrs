@@ -322,6 +322,14 @@ pub fn tab_with_icon(id: impl Into<gpui::ElementId>, icon: &'static str, label: 
     tab_base(id, on).gap_2().child(crate::icons::icon(icon, 16.0, ink)).child(lift(label.into()))
 }
 
+/// An overlay fading in the way @gryt/ui's dialogs and popups open: opacity 0 to 1 over
+/// `--gryt-dur-spring` on `--ease-spring`. Gryt also scales from 0.98, which GPUI can't do to a div.
+pub fn appear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElement {
+    let spring = gpui::Animation::new(std::time::Duration::from_millis(t::DUR_SPRING_MS)).with_easing(t::ease_spring);
+    use gpui::AnimationExt;
+    div().size_full().absolute().inset_0().child(overlay).with_animation(id, spring, |d, v| d.opacity(v.min(1.0))).into_any_element()
+}
+
 /// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
 /// Only the paint moves: layout, and whatever sits beside it, stay where they were.
 pub fn lift(child: impl IntoElement) -> Lift {
