@@ -277,8 +277,68 @@ pub fn grid_area(width: f32, height: f32, in_popout: bool) -> (f32, f32, f32, f3
     )
 }
 
+/// A quarter of the height goes to the people strip above a share at stage proportions.
+pub const SHARE_STRIP_HEIGHT_FRACTION: f32 = 0.25;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShareOrientation {
+    /// The share on top and the grid under it: sidebar proportions.
+    ShareAbove,
+    /// One row of people, then the share: stage proportions.
+    StripAbove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShareLayout {
+    pub orientation: ShareOrientation,
+    pub share: (f32, f32),
+    pub participants: (f32, f32),
+}
+
+/// `computeShareLayout`: where a share and the people around it go, given the share's aspect (16:9 if unknown).
+pub fn compute_share_layout(width: f32, height: f32, share_aspect: f32) -> ShareLayout {
+    let aspect = if share_aspect > 0.0 { share_aspect } else { 16.0 / 9.0 };
+    if width / height >= WIDE_LAYOUT_MIN_ASPECT {
+        let strip = (height * SHARE_STRIP_HEIGHT_FRACTION).round();
+        let share_h = (height - strip - GRID_GAP).max(0.0);
+        let share_w = width.min(share_h * aspect);
+        ShareLayout {
+            orientation: ShareOrientation::StripAbove,
+            share: (share_w, share_h.min(share_w / aspect)),
+            participants: (width, strip),
+        }
+    } else {
+        let share_h = (width / aspect).min(height * 0.6);
+        ShareLayout {
+            orientation: ShareOrientation::ShareAbove,
+            share: (width.min(share_h * aspect), share_h),
+            participants: (width, (height - share_h - GRID_GAP).max(0.0)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_wide_stage_puts_the_strip_above_the_share() {
+        let l = compute_share_layout(1600.0, 900.0, 16.0 / 9.0);
+        assert_eq!(l.orientation, ShareOrientation::StripAbove);
+        assert_eq!(l.participants, (1600.0, 225.0));
+        assert!((l.share.1 - 663.0).abs() < 0.01, "share height {}", l.share.1);
+        assert!((l.share.0 - 663.0 * 16.0 / 9.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_narrow_sidebar_puts_the_share_on_top() {
+        let l = compute_share_layout(400.0, 900.0, 0.0);
+        assert_eq!(l.orientation, ShareOrientation::ShareAbove);
+        assert!((l.share.1 - 225.0).abs() < 0.01);
+        assert_eq!(l.share.0, 400.0);
+        assert!((l.participants.1 - (900.0 - 225.0 - 12.0)).abs() < 0.01);
+        let tall = compute_share_layout(400.0, 1000.0, 0.25);
+        assert!((tall.share.1 - 600.0).abs() < 0.01, "capped at 60% of the height");
+    }
+
     use super::*;
 
     #[test]

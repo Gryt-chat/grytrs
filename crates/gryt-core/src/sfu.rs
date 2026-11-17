@@ -287,7 +287,16 @@ impl SfuLink {
     }
 
     /// `keep_alive`, handing on each `audio_senders` as it comes.
-    pub async fn keep_alive_with(mut self, mut on_senders: impl FnMut(std::collections::HashMap<u64, String>)) {
+    pub async fn keep_alive_with(self, on_senders: impl FnMut(std::collections::HashMap<u64, String>)) {
+        self.keep_alive_with_video(on_senders, |_| {}).await;
+    }
+
+    /// `keep_alive_with`, handing on `video_senders` too: the video hub's own ids, in the same shape.
+    pub async fn keep_alive_with_video(
+        mut self,
+        mut on_senders: impl FnMut(std::collections::HashMap<u64, String>),
+        mut on_video: impl FnMut(std::collections::HashMap<u64, String>),
+    ) {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
         while let Some(Ok(msg)) = self.stream.next().await {
@@ -301,6 +310,8 @@ impl SfuLink {
                     if let Ok(env) = Envelope::decode(&text) {
                         if env.event == events::AUDIO_SENDERS {
                             on_senders(parse_audio_senders(&env.data));
+                        } else if env.event == events::VIDEO_SENDERS {
+                            on_video(parse_audio_senders(&env.data));
                         }
                     }
                 }

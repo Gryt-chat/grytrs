@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use gpui::{Bounds, Pixels, Window, canvas, div, prelude::*};
+use gpui::{Bounds, Pixels, canvas, div, prelude::*};
 use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -19,15 +19,15 @@ use crate::h264::Nv12;
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
-pub fn video_tile(id: u64, window: &Window) -> impl IntoElement {
-    let scale = window.scale_factor();
+pub fn video_tile(id: u64) -> impl IntoElement {
     div()
         .size_full()
         .relative()
         .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full())
         .child(
             canvas(
-                move |bounds: Bounds<Pixels>, _, _| {
+                move |bounds: Bounds<Pixels>, window, _| {
+                    let scale = window.scale_factor();
                     // Even, because video processors refuse an odd output size.
                     let size = (
                         ((f32::from(bounds.size.width) * scale) as u32 & !1).max(2),

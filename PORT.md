@@ -683,13 +683,17 @@ here, ahead of everything else, against the TSX.
       One more in `findings/voice-view.md`: `capacity` comes from
       `gridCapacity` whatever the setting says, so the bento layout draws as
       many tiles as the *meet* grid had room for.
-- [ ] `VoiceView`'s screen-share half — `computeShareLayout`, `screenItems`,
-      the pinned share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`.
-      Blocked: a pinned share is a video surface, and GPUI has no element
-      that plays one. Same wall as `MessageAttachment`. The arithmetic half
-      (`computeShareLayout`, `shareOf`, `parseScreenItem`) could land without
-      it, but a share tile that cannot show a picture is the dead button this
-      port has avoided drawing elsewhere.
+- [x] `VoiceView`'s screen-share half: `computeShareLayout`, `screenItems`,
+      the share above or below the strip, and `SHARE_STRIP_MAX_SLOTS`. Each
+      member's shared windows become tiles from `server:clients`'
+      `screenShares`, with Core's `screen_items.rs` for `shareOf`,
+      `shareCount` and the `screen:<id>#<n>` ids. A share is opt-in as in
+      Gryt: a card with `Watch` until watched, then the picture with its
+      title and a ✕ to stop. An unwatched share asks the SFU for no layers,
+      so its frames stop at the SFU. Bento packs a watched share as
+      `kind: share`, and the meet grid uses `computeShareLayout`. Your own
+      share has no tile yet, because nothing shows your own picture back to
+      you.
 - [x] `VoiceView`'s dnd-kit reordering, with `voice_order.rs` in Core.
       Dragging a tile writes a `customOrder` rather than moving anybody: who
       is in the call is the server's business. The drawn list is that order
