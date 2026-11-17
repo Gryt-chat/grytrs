@@ -11,8 +11,8 @@ publish = false
 # only exist in git. Pinned, because main takes commits daily.
 [dependencies]
 gryt-core = { path = "../gryt-core" }
-gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
-gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
+gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e" }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e" }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
@@ -30,5 +30,5 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 # The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
 # For register_underlay, which video tiles hand their swap chains to.
-gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "7d79386a9cb07d07bbc02d7f2fecb6efc71ea1e7" }
+gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e" }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant"] }

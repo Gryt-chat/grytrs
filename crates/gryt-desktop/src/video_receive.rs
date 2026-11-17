@@ -6,14 +6,13 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gpui::{Window, div, prelude::*, px};
 use gryt_core::sfu::AudioUdp;
 use gryt_core::video_assembly::{Assembler, Frame};
 use gryt_core::video_link::{Incoming, VideoLink};
 use gryt_core::video_wire::{Codec, Header};
 
 use crate::h264::Decoder;
-use crate::video_presenter::{Presenter, video_tile};
+use crate::video_presenter::Presenter;
 
 /// A stream with nothing new in this long loses its tile.
 const QUIET: Duration = Duration::from_secs(3);
@@ -21,18 +20,56 @@ const QUIET: Duration = Duration::from_secs(3);
 /// The streams being shown, as underlay ids: sender id in the high bits, track in the low byte.
 static SHOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
-/// Our own encoded frames, waiting for the session to send them. None outside a call with video.
-static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<(Header, Vec<u8>)>>> = Mutex::new(None);
+enum Out {
+    Frame(Header, Vec<u8>),
+    Request(Vec<u8>),
+}
+
+/// What waits for the call's video session to send it. None outside a call with video.
+static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::new(None);
+
+/// The SFU's `video_senders`: each member's id on the video hub, by user.
+static SENDERS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
 /// Sends one of our frames on the call's video session, or drops it if there's no session.
 pub fn send(head: Header, data: Vec<u8>) {
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
-        let _ = tx.send((head, data));
+        let _ = tx.send(Out::Frame(head, data));
+    }
+}
+
+pub fn set_senders(senders: HashMap<u64, String>) {
+    *SENDERS.lock().unwrap() = Some(senders);
+}
+
+/// A member's sender id on the video hub, once the SFU has said it.
+pub fn sender_of(user: &str) -> Option<u32> {
+    SENDERS.lock().unwrap().as_ref()?.iter().find(|(_, u)| u.as_str() == user).and_then(|(id, _)| u32::try_from(*id).ok())
+}
+
+fn user_of(sender: u32) -> Option<String> {
+    SENDERS.lock().unwrap().as_ref()?.get(&(sender as u64)).cloned()
+}
+
+/// The underlay id a stream presents under: sender id in the high bits, track in the low byte.
+pub fn underlay_of(sender: u32, track: u8) -> u64 {
+    (sender as u64) << 8 | track as u64
+}
+
+/// Asks the SFU for every layer of a share being watched, with a keyframe to start on, or none of one that isn't.
+pub fn watch(user: &str, track: u8, on: bool) {
+    let Some(sender) = sender_of(user) else { return };
+    let top = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, top)));
+        if on {
+            let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
+        }
     }
 }
 
 fn id_of(f: &Frame) -> u64 {
-    (f.sender as u64) << 8 | f.track as u64
+    underlay_of(f.sender, f.track)
 }
 
 /// Runs for as long as the call: the caller's runtime drives it and drops it when the call ends.
@@ -47,12 +84,22 @@ pub async fn run(offer: AudioUdp) {
     let (outbox, mut outgoing) = tokio::sync::mpsc::unbounded_channel();
     *OUTBOX.lock().unwrap() = Some(outbox);
     let mut asm = Assembler::default();
+    let mut muted: std::collections::HashSet<(u32, u8)> = Default::default();
     let mut poll = tokio::time::interval(Duration::from_millis(5));
     let mut hello = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
             got = link.recv() => match got {
                 Ok(Incoming::Piece { sender, bytes }) => {
+                    let track = bytes[2];
+                    let watched = user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, track));
+                    if !watched {
+                        if muted.insert((sender, track)) {
+                            let _ = link.request(&gryt_core::video_wire::layers_request(sender, track, gryt_core::video_wire::LAYERS_NONE)).await;
+                        }
+                        continue;
+                    }
+                    muted.remove(&(sender, track));
                     for f in asm.push(sender, &bytes, Instant::now()) {
                         if frames.send(f).is_err() {
                             return;
@@ -72,11 +119,16 @@ pub async fn run(offer: AudioUdp) {
                 }
             }
             _ = hello.tick() => { let _ = link.hello().await; }
-            Some((head, data)) = outgoing.recv() => {
-                if let Err(e) = link.send_frame(head, &data).await {
-                    eprintln!("video    send: {e}");
+            Some(out) = outgoing.recv() => match out {
+                Out::Frame(head, data) => {
+                    if let Err(e) = link.send_frame(head, &data).await {
+                        eprintln!("video    send: {e}");
+                    }
                 }
-            }
+                Out::Request(req) => {
+                    let _ = link.request(&req).await;
+                }
+            },
         }
     }
 }
@@ -135,20 +187,4 @@ fn shown_changed<T>(streams: &HashMap<u64, T>) {
 
 pub fn shown() -> Vec<u64> {
     SHOWN.lock().unwrap().clone()
-}
-
-/// Received streams in a row along the bottom right, until the call view has a place for them.
-pub fn strip(window: &Window) -> Option<impl IntoElement> {
-    let ids = shown();
-    (!ids.is_empty()).then(|| {
-        div()
-            .absolute()
-            .right(px(24.))
-            .bottom(px(96.))
-            .flex()
-            .gap_2()
-            .children(ids.into_iter().map(|id| {
-                div().w(px(480.)).h(px(270.)).rounded(px(8.)).overflow_hidden().bg(gpui::rgb(0x000000)).child(video_tile(id, window))
-            }))
-    })
 }

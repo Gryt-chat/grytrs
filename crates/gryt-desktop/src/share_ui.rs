@@ -30,6 +30,25 @@ static SHARING: Mutex<Option<String>> = Mutex::new(None);
 /// `shareOf`'s stream id for our first window: the own transport names it by track.
 pub const FIRST_SHARE_ID: &str = "gryt-video:1";
 
+/// `watchedShares`: remote shares are opt-in, by member and track.
+static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
+
+pub fn is_watched(user: &str, track: u8) -> bool {
+    WATCHED.lock().unwrap().as_ref().is_some_and(|w| w.contains(&(user.to_string(), track)))
+}
+
+/// `watchShare` / `stopWatchingShare`: the SFU sends this share's frames only while it's watched.
+pub fn set_watched(user: &str, track: u8, on: bool) {
+    let mut w = WATCHED.lock().unwrap();
+    let w = w.get_or_insert_with(Default::default);
+    if on {
+        w.insert((user.to_string(), track));
+    } else {
+        w.remove(&(user.to_string(), track));
+    }
+    crate::video_receive::watch(user, track, on);
+}
+
 pub fn sharing() -> Option<String> {
     SHARING.lock().unwrap().clone()
 }
@@ -105,6 +124,12 @@ pub fn debug(c: &mut Client, line: &str) {
             }
         }
         Some("stop") => stop(c),
+        Some(w @ ("watch" | "unwatch")) => {
+            if let Some(user) = words.next() {
+                let track = words.next().and_then(|t| t.parse().ok()).unwrap_or(1);
+                set_watched(user, track, w == "watch");
+            }
+        }
         _ => {}
     }
 }
