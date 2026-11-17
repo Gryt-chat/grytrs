@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{E_FAIL, E_NOTIMPL, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11Multithread,
+    D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11Multithread, ID3D11Texture2D,
 };
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
@@ -130,6 +130,8 @@ pub struct Encoder {
     pub name: String,
     frame_time: i64,
     next: i64,
+    /// Held while the encoder reads textures from this device.
+    _manager: Option<IMFDXGIDeviceManager>,
 }
 
 impl Encoder {
@@ -149,6 +151,22 @@ impl Encoder {
 
     /// NVENC, AMF or Quick Sync, through the same transform interface. None on a machine without one.
     pub fn hardware(width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
+        Self::hardware_with(None, width, height, fps, bitrate)
+    }
+
+    /// The GPU's encoder reading NV12 textures straight from `device`, for `encode_texture`.
+    pub fn hardware_on(device: &ID3D11Device, width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
+        start()?;
+        let (mut token, mut manager) = (0, None);
+        unsafe {
+            MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+            let manager = manager.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+            manager.ResetDevice(device, token)?;
+            Self::hardware_with(Some(manager), width, height, fps, bitrate)
+        }
+    }
+
+    fn hardware_with(manager: Option<IMFDXGIDeviceManager>, width: u32, height: u32, fps: u32, bitrate: u32) -> Result<Option<Encoder>> {
         start()?;
         unsafe {
             let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
@@ -171,8 +189,13 @@ impl Encoder {
             };
             let mft: IMFTransform = activate.ActivateObject()?;
             mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
+            if let Some(m) = &manager {
+                mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, m.as_raw() as usize)?;
+            }
             let events = mft.cast()?;
-            Self::set_up(mft, Some(events), label, width, height, fps, bitrate).map(Some)
+            let mut e = Self::set_up(mft, Some(events), label, width, height, fps, bitrate)?;
+            e._manager = manager;
+            Ok(Some(e))
         }
     }
 
@@ -211,7 +234,7 @@ impl Encoder {
             input.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             mft.SetInputType(0, &input, 0)?;
             begin(&mft)?;
-            Ok(Encoder { mft, codec, events, wants: 0, name, frame_time: 10_000_000 / fps.max(1) as i64, next: 0 })
+            Ok(Encoder { mft, codec, events, wants: 0, name, frame_time: 10_000_000 / fps.max(1) as i64, next: 0, _manager: None })
         }
     }
 
@@ -220,10 +243,27 @@ impl Encoder {
     }
 
     pub fn encode(&mut self, frame: &Nv12, keyframe: bool) -> Result<Vec<Encoded>> {
+        let sample = sample_of(&frame.data, self.next * self.frame_time, self.frame_time)?;
+        self.encode_sample(sample, keyframe)
+    }
+
+    /// An NV12 texture on the device given to `hardware_on`, encoded where it is.
+    pub fn encode_texture(&mut self, texture: &ID3D11Texture2D, keyframe: bool) -> Result<Vec<Encoded>> {
+        let sample = unsafe {
+            let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, texture, 0, false)?;
+            let sample = MFCreateSample()?;
+            sample.AddBuffer(&buffer)?;
+            sample.SetSampleTime(self.next * self.frame_time)?;
+            sample.SetSampleDuration(self.frame_time)?;
+            sample
+        };
+        self.encode_sample(sample, keyframe)
+    }
+
+    fn encode_sample(&mut self, sample: IMFSample, keyframe: bool) -> Result<Vec<Encoded>> {
         if keyframe {
             unsafe { self.codec.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32))? };
         }
-        let sample = sample_of(&frame.data, self.next * self.frame_time, self.frame_time)?;
         self.next += 1;
         let samples = match self.events.clone() {
             None => {

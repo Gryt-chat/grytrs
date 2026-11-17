@@ -760,9 +760,12 @@ here, ahead of everything else, against the TSX.
       strip at the bottom right. It's decoded in software, then the GPU
       converts and scales it into a layer under GPUI's, which shows through a
       hole the tile cuts. That needs GPUI from Gryt-chat/zed, which fills in
-      GPUI's empty Windows surface. Still to come: a place for video in the
-      call view, rounded corners, capture and sending from the port, and 4K at
-      240 fps.
+      GPUI's empty Windows surface. The port shares the primary monitor too,
+      with `share <fps> [height] [kbps]` on the debug socket for now. Windows
+      Graphics Capture hands over a GPU texture, and the video processor scales
+      it to NV12. AMF encodes it right there, so only the encoded frame reaches
+      the CPU. Still to come: a share button and picker, a place for video in
+      the call view, rounded corners, and 4K at 240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl` — blocked.
       The first two are chrome over a `<video>`: a title, a volume slider, a
       fullscreen toggle and a Stop watching over a picture that is not there.
