@@ -994,6 +994,8 @@ pub struct Shared {
     pub loading_older: bool,
     pub exhausted: bool,
     pub latency_ms: Option<i64>,
+    /// The server's clock minus ours, for reading the time a sender stamped into its picture.
+    pub server_clock_us: Option<i64>,
     /// Who is typing in the open channel, by id, with the name to show.
     pub typing: Vec<(String, String)>,
     /// Counted here, in memory, for this session only. The server has no
@@ -12298,6 +12300,7 @@ fn spawn_session(
                             }
                         }
                         Event::Latency(ms) => st.latency_ms = Some(ms),
+                        Event::ServerClock(us) => st.server_clock_us = Some(us),
                         Event::Stale => {
                             st.status = "the server does not recognise this session".into();
                             st.failed = true;
