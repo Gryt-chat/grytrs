@@ -25,6 +25,8 @@ static SHOWN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 enum Out {
     Frame(Header, Vec<u8>),
     Request(Vec<u8>),
+    /// A sender that left the hub: its streams are dropped, or they'd ask it for keyframes forever.
+    Forget(u32),
 }
 
 /// What waits for the call's video session to send it. None outside a call with video.
@@ -40,8 +42,21 @@ pub fn send(head: Header, data: Vec<u8>) {
     }
 }
 
+/// A member back under a new sender id (a restart, a rejoin) is asked again for what's watched of them.
 pub fn set_senders(senders: HashMap<u64, String>) {
-    *SENDERS.lock().unwrap() = Some(senders);
+    let old = SENDERS.lock().unwrap().replace(senders.clone()).unwrap_or_default();
+    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+        for id in old.keys().filter(|id| !senders.contains_key(id)) {
+            let _ = tx.send(Out::Forget(*id as u32));
+        }
+    }
+    for (user, track) in crate::share_ui::watched() {
+        let was = old.iter().find(|(_, u)| **u == user).map(|(id, _)| *id);
+        let now = senders.iter().find(|(_, u)| **u == user).map(|(id, _)| *id);
+        if now.is_some() && now != was {
+            watch(&user, track, true);
+        }
+    }
 }
 
 /// A member's sender id on the video hub, once the SFU has said it.
@@ -130,6 +145,10 @@ pub async fn run(offer: AudioUdp) {
                 Out::Request(req) => {
                     let _ = link.request(&req).await;
                 }
+                Out::Forget(sender) => {
+                    asm.forget(sender);
+                    muted.retain(|(s, _)| *s != sender);
+                }
             },
         }
     }
@@ -143,6 +162,7 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
 #[cfg(any(windows, target_os = "macos"))]
 fn decode_and_present(frames: mpsc::Receiver<Frame>) {
     let mut streams: HashMap<u64, (Decoder, Presenter, Instant)> = HashMap::new();
+    let mut asked: HashMap<u64, Instant> = HashMap::new();
     loop {
         let frame = match frames.recv_timeout(Duration::from_millis(500)) {
             Ok(f) => Some(f),
@@ -151,7 +171,18 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
         };
         if let Some(f) = frame.filter(|f| f.codec == Codec::H264 as u8) {
             let id = id_of(&f);
+            // A stream that went quiet lost its decoder while the assembler still holds it whole, so nothing else asks.
+            if !streams.contains_key(&id) && !f.keyframe {
+                if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
+                    asked.insert(id, Instant::now());
+                    if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
+                        let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(f.sender, f.track)));
+                    }
+                }
+                continue;
+            }
             if !streams.contains_key(&id) {
+                asked.remove(&id);
                 match Decoder::new().and_then(|d| Ok((d, Presenter::new(id)?))) {
                     Ok((d, p)) => {
                         streams.insert(id, (d, p, Instant::now()));
