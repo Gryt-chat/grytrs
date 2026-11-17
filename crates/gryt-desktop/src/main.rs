@@ -6808,13 +6808,10 @@ impl Client {
             let mut st = self.shared.lock().expect("ui state");
             // A call, not a voice channel. A channel is never ended for being
             // quiet, which is why this counts people rather than seats.
-            let in_call = st.in_voice.is_some();
-            let others = st
-                .members
-                .iter()
-                .filter(|m| m.presence == "in_voice" && m.id != st.me)
-                .count();
-            let alone = in_call && others == 0;
+            // The call's tiles, as Gryt counts them: presence reads "afk" for someone idle in the call.
+            let alone = st.in_voice.as_deref().is_some_and(|ch| {
+                crate::voice_view::in_channel(&st.roster, ch, Some(ch), &st.me).iter().all(|id| *id == st.me)
+            });
             if !alone {
                 st.alone_since = None;
                 st.alone_countdown = None;
