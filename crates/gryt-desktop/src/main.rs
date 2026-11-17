@@ -21,15 +21,17 @@ mod frame_timing;
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "video_presenter_off.rs")]
 mod video_presenter;
 mod video_receive;
-#[cfg_attr(not(windows), path = "video_send_off.rs")]
+#[cfg_attr(target_os = "macos", path = "video_send_mac.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "video_send_off.rs")]
 mod video_send;
 #[cfg(windows)]
 mod amf;
 #[cfg(windows)]
 mod screen_capture;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
+#[cfg_attr(target_os = "macos", path = "capture_sources_mac.rs")]
 mod capture_sources;
-#[cfg_attr(not(windows), path = "share_ui_off.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "share_ui_off.rs")]
 mod share_ui;
 mod banner;
 mod card_presets;
