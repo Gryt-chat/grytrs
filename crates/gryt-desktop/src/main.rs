@@ -10368,9 +10368,11 @@ fn server_rail(
                                 .children(gryt_core::unread::indicator(item.unread, item.mentions).map(|(count, named)| {
                                     div()
                                         .absolute()
-                                        .bottom(px(-4.0))
-                                        .right(px(-4.0))
-                                        .child(ui::badge(count, named))
+                                        // Measured against Gryt: its ring sits 2px past the pill's `-right-1`,
+                                        // and the pill's bottom meets the icon's.
+                                        .bottom(px(-3.0))
+                                        .right(px(-6.0))
+                                        .child(ui::server_badge(count, named))
                                 }))
                                 .on_mouse_down(
                                     MouseButton::Left,
