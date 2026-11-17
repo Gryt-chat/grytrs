@@ -347,6 +347,56 @@ pub fn disappear(id: &'static str, overlay: gpui::AnyElement) -> gpui::AnyElemen
         .into_any_element()
 }
 
+#[derive(Default)]
+struct Presence {
+    frame: u64,
+    drawn: bool,
+    last: std::collections::HashSet<String>,
+    this: std::collections::HashSet<String>,
+    entering: std::collections::HashMap<String, std::time::Instant>,
+}
+
+static PRESENCE: std::sync::Mutex<Option<std::collections::HashMap<&'static str, Presence>>> = std::sync::Mutex::new(None);
+
+/// A list row that fades in and drops 8px when it wasn't there the frame before, as Gryt's
+/// `ChannelList` rows enter (`initial: { opacity: 0, y: -8 }`). Not on the list's first draw (`initial={false}`),
+/// nor for a row inside a folder that was already there: Gryt opens a folder's group with a height fade instead.
+pub fn row_enters(list: &'static str, key: &str, parent: Option<&str>, row: gpui::AnyElement) -> gpui::AnyElement {
+    let frame = crate::FRAMES.load(std::sync::atomic::Ordering::Relaxed);
+    let mut all = PRESENCE.lock().unwrap();
+    let p = all.get_or_insert_with(std::collections::HashMap::new).entry(list).or_default();
+    if p.frame != frame {
+        p.drawn |= p.frame != 0;
+        p.last = std::mem::take(&mut p.this);
+        p.frame = frame;
+    }
+    p.this.insert(key.to_string());
+    if p.drawn && !p.last.contains(key) && !parent.is_some_and(|f| p.last.contains(f)) {
+        p.entering.entry(key.to_string()).or_insert_with(std::time::Instant::now);
+    }
+    let fade = std::time::Duration::from_millis(t::ROW_FADE_MS);
+    match p.entering.get(key) {
+        Some(since) if since.elapsed() < fade => {
+            use gpui::AnimationExt;
+            div()
+                .relative()
+                .w_full()
+                .child(row)
+                .with_animation(
+                    gpui::ElementId::Name(format!("{list}-enter-{key}").into()),
+                    gpui::Animation::new(fade).with_easing(t::motion_ease_in_out),
+                    |d, v| d.opacity(v).top(gpui::px(-8.0 * (1.0 - v))),
+                )
+                .into_any_element()
+        }
+        Some(_) => {
+            p.entering.remove(key);
+            row
+        }
+        None => row,
+    }
+}
+
 /// Text raised by `TEXT_LIFT_EM` of the font size it inherits.
 /// Only the paint moves: layout, and whatever sits beside it, stay where they were.
 pub fn lift(child: impl IntoElement) -> Lift {
