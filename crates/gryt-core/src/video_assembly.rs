@@ -16,6 +16,8 @@ pub const GIVE_UP: Duration = Duration::from_millis(250);
 pub const KEYFRAME_EVERY: Duration = Duration::from_millis(300);
 /// Room for a GIVE_UP's worth of frames at 240 fps, so a keyframe waiting on a resend isn't cleared first.
 const MAX_PENDING: usize = 64;
+/// A frame number this far behind the last one delivered means the sender restarted, not a late piece.
+const RESTART_GAP: u16 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -85,8 +87,12 @@ impl Assembler {
     pub fn push(&mut self, sender: u32, piece: &[u8], now: Instant) -> Vec<Frame> {
         let Some(h) = Header::parse(piece) else { return Vec::new() };
         let s = self.streams.entry((sender, h.track)).or_default();
-        if s.last.is_some_and(|last| !after(h.frame, last)) {
-            return Vec::new();
+        if let Some(last) = s.last.filter(|last| !after(h.frame, *last)) {
+            if last.wrapping_sub(h.frame) < RESTART_GAP {
+                return Vec::new();
+            }
+            // Far behind what was delivered: the sender started its count over, so this is a new stream.
+            *s = Stream { strict: s.strict, ..Stream::default() };
         }
         if s.strict && !s.broken {
             if let Some(last) = s.last.or(s.pending.last().map(|p| p.frame)) {
@@ -219,6 +225,19 @@ mod tests {
 
     fn keyframes(requests: &[Vec<u8>]) -> usize {
         requests.iter().filter(|r| r[1] == video_wire::CONTROL_KEYFRAME).count()
+    }
+
+    #[test]
+    fn a_sender_that_starts_its_count_over_is_a_new_stream() {
+        let mut a = Assembler::default();
+        let now = Instant::now();
+        assert_eq!(feed(&mut a, &frame(5000, true, 10), now), vec![5000]);
+        assert_eq!(feed(&mut a, &frame(5001, false, 10), now), vec![5001]);
+        assert!(feed(&mut a, &frame(4990, false, 10), now).is_empty(), "a late frame is still dropped");
+        assert!(feed(&mut a, &frame(1, false, 10), now).is_empty(), "the restart waits for its keyframe");
+        assert_eq!(keyframes(&a.poll(now)), 1);
+        assert_eq!(feed(&mut a, &frame(2, true, 10), now), vec![2]);
+        assert_eq!(feed(&mut a, &frame(3, false, 10), now), vec![3]);
     }
 
     #[test]
