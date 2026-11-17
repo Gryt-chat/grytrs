@@ -4238,6 +4238,6 @@ mod pill_tests {
     fn the_band_is_the_content_area_centred_in_the_line_box() {
         let (top, height) = pill_band(0.0, 22.0, 16.0);
         assert!((height - 16.752).abs() < 1e-3);
-        assert!((top - ((22.0 - 16.752) / 2.0 + 1.2)).abs() < 1e-3);
+        assert!((top - ((22.0 - 16.752) / 2.0 + 16.0 * crate::theme::TEXT_LIFT_EM)).abs() < 1e-3);
     }
 }
