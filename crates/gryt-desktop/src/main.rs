@@ -9505,11 +9505,13 @@ fn sidebar(
                 .overflow_y_scroll()
                 .children(rows.into_iter().enumerate().map(move |(n, row)| {
                     let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
-                    if !(may_drag && !from_channels) {
-                        return drawn;
-                    }
-                    let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
-                    sidebar_drag::wrap(drawn, &row.item, label, n, cx)
+                    let drawn = if !(may_drag && !from_channels) {
+                        drawn
+                    } else {
+                        let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
+                        sidebar_drag::wrap(drawn, &row.item, label, n, cx)
+                    };
+                    ui::row_enters("channel-list", &row.item.id, row.item.parent_item_id.as_deref(), drawn)
                 }))
                 .children(hidden_line),
                 )
