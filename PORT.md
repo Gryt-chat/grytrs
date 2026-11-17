@@ -768,7 +768,11 @@ here, ahead of everything else, against the TSX.
       with `share <fps> [height] [kbps]` on the debug socket for now. Windows
       Graphics Capture hands over a GPU texture, and the video processor scales
       it to NV12. AMF encodes it right there, so only the encoded frame reaches
-      the CPU. Still to come: a share button and picker, a place for video in
+      the CPU. On macOS, `h264_mac.rs` decodes with VideoToolbox into a
+      CVPixelBuffer that `gpui::surface` draws, with no GPUI patch. Checked
+      through a local SFU with `gryt-connect --video-send`: the Mac watched
+      the share and the clip played. The Mac can't share yet.
+      Still to come: a share button and picker, a place for video in
       the call view, rounded corners, and 4K at 240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
       `ScreenShareControl` is in, in `share_ui.rs`. The bar button is grey and
