@@ -19,6 +19,7 @@ static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+static DROPPED: AtomicU64 = AtomicU64::new(0);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -50,7 +51,7 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
     KEYFRAME.store(true, Ordering::Relaxed);
-    for counter in [&SENT, &BYTES, &ENCODE_US] {
+    for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
         counter.store(0, Ordering::Relaxed);
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
@@ -75,7 +76,13 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
                 // SAFETY: a CVImageBuffer from ScreenCaptureKit is a CVPixelBuffer.
                 let picture = unsafe { &*objc2_core_foundation::CFRetained::as_ptr(&image).as_ptr().cast::<objc2_core_video::CVPixelBuffer>() };
                 match encoder.encode(picture, key) {
-                    Ok(e) => {
+                    Ok(None) => {
+                        DROPPED.fetch_add(1, Ordering::Relaxed);
+                        if key {
+                            KEYFRAME.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    Ok(Some(e)) => {
                         let head = Header {
                             keyframe: e.keyframe,
                             track: SCREEN_TRACK,
@@ -146,7 +153,8 @@ pub fn verb(line: &str) -> serde_json::Value {
                 "sharing": RUNNING.lock().unwrap().is_some(),
                 "fps": sent as f64 / secs,
                 "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
-                "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
+                "dropped": DROPPED.load(Ordering::Relaxed),
+                "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / (sent + DROPPED.load(Ordering::Relaxed)).max(1) as f64 / 1000.0,
             })
         }
         Some("sources") => serde_json::json!(list().iter().enumerate().map(|(i, s)| s.label(i)).collect::<Vec<_>>()),
