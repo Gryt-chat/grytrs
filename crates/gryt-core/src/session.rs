@@ -260,6 +260,8 @@ pub enum Event {
     },
     /// Round-trip time in milliseconds, from our own t0 coming back.
     Latency(i64),
+    /// The server's clock minus ours in microseconds, from `serverNow` against the round trip's middle.
+    ServerClock(i64),
     /// The server does not consider us properly registered.
     Stale,
     /// The server refused something. Fatal only during the handshake.
@@ -1839,7 +1841,14 @@ impl Session {
             events::DIAGNOSTICS_PONG => {
                 let t0 = first.get("t0").and_then(Value::as_i64);
                 match t0 {
-                    Some(t0) => vec![Action::Event(Event::Latency(now_ms() - t0))],
+                    Some(t0) => {
+                        let back = now_ms();
+                        let mut out = vec![Action::Event(Event::Latency(back - t0))];
+                        if let Some(server) = first.get("serverNow").and_then(Value::as_i64) {
+                            out.push(Action::Event(Event::ServerClock(server * 1000 - (t0 + back) * 500)));
+                        }
+                        out
+                    }
                     None => Vec::new(),
                 }
             }
