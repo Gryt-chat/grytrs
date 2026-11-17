@@ -97,13 +97,22 @@ fn nal_units(data: &[u8]) -> Vec<&[u8]> {
     units
 }
 
+/// What the output callback hands back for one frame.
+struct Output {
+    picture: Option<Picture>,
+    status: OSStatus,
+}
+
 extern "C" fn on_output(_: *mut c_void, slot: *mut c_void, status: OSStatus, _: u32, image: *mut c_void, _: CMTime, _: CMTime) {
-    if status != 0 || slot.is_null() {
+    if slot.is_null() {
         return;
     }
-    let Some(image) = NonNull::new(image.cast::<CVPixelBuffer>()) else { return };
-    // SAFETY: slot is the &mut Option<Picture> decode passed for this frame, alive until DecodeFrame returns.
-    unsafe { *slot.cast::<Option<Picture>>() = Some(CFRetained::retain(image)) };
+    // SAFETY: slot is the &mut Output decode passed for this frame, alive until DecodeFrame returns.
+    let out = unsafe { &mut *slot.cast::<Output>() };
+    out.status = status;
+    if status == 0 {
+        out.picture = NonNull::new(image.cast::<CVPixelBuffer>()).map(|i| unsafe { CFRetained::retain(i) });
+    }
 }
 
 pub struct Decoder {
@@ -179,10 +188,13 @@ impl Decoder {
         if sets_changed && !self.sps.is_empty() && !self.pps.is_empty() {
             self.open()?;
         }
-        if self.session.is_null() || avcc.is_empty() {
+        if avcc.is_empty() {
             return Ok(Vec::new());
         }
-        let mut picture: Option<Picture> = None;
+        if self.session.is_null() {
+            return Err("no SPS and PPS yet".into());
+        }
+        let mut out = Output { picture: None, status: 0 };
         // SAFETY: the block and sample are released before return; the slot outlives the
         // synchronous decode, and WaitForAsynchronousFrames makes sure the callback has run.
         unsafe {
@@ -197,12 +209,13 @@ impl Decoder {
             };
             CFRelease(block);
             check("sample", made)?;
-            let status = VTDecompressionSessionDecodeFrame(self.session, sample, 0, (&raw mut picture).cast(), ptr::null_mut());
+            let status = VTDecompressionSessionDecodeFrame(self.session, sample, 0, (&raw mut out).cast(), ptr::null_mut());
             VTDecompressionSessionWaitForAsynchronousFrames(self.session);
             CFRelease(sample);
             check("decode", status)?;
         }
-        Ok(picture.into_iter().collect())
+        check("frame", out.status)?;
+        Ok(out.picture.into_iter().collect())
     }
 }
 
