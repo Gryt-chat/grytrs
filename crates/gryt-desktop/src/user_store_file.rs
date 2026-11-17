@@ -4,7 +4,7 @@
 use gryt_core::user_store::{self as us, UserStore};
 
 fn path() -> Option<std::path::PathBuf> {
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
+    let base = crate::local_store::config_base()?;
     Some(std::path::PathBuf::from(base).join("gryt-rs").join("user-store.json"))
 }
 
