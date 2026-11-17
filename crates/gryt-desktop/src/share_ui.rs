@@ -33,6 +33,10 @@ pub const FIRST_SHARE_ID: &str = "gryt-video:1";
 /// `watchedShares`: remote shares are opt-in, by member and track.
 static WATCHED: Mutex<Option<std::collections::HashSet<(String, u8)>>> = Mutex::new(None);
 
+pub fn watched() -> Vec<(String, u8)> {
+    WATCHED.lock().unwrap().as_ref().map(|w| w.iter().cloned().collect()).unwrap_or_default()
+}
+
 pub fn is_watched(user: &str, track: u8) -> bool {
     WATCHED.lock().unwrap().as_ref().is_some_and(|w| w.contains(&(user.to_string(), track)))
 }
