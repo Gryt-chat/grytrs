@@ -11,8 +11,8 @@ publish = false
 # only exist in git. Pinned, because main takes commits daily.
 [dependencies]
 gryt-core = { path = "../gryt-core" }
-gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "fbcbf15a871231b214c44812a354402264d3b671" }
-gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "fbcbf15a871231b214c44812a354402264d3b671", features = ["font-kit"] }
+gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "33f2f6436601ab596d9bc9161c768add36368342" }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "33f2f6436601ab596d9bc9161c768add36368342", features = ["font-kit"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
@@ -30,13 +30,13 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 # The version GPUI already pulls in, with Media Foundation and D3D11 turned on for H.264 (h264.rs).
 [target.'cfg(windows)'.dependencies]
 # For register_underlay, which video tiles hand their swap chains to.
-gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "fbcbf15a871231b214c44812a354402264d3b671" }
+gpui_windows = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "33f2f6436601ab596d9bc9161c768add36368342" }
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture", "Win32_UI_WindowsAndMessaging", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Variant", "Win32_System_LibraryLoader"] }
 
 # CVPixelBuffer for h264_mac.rs and gpui::surface, at the versions GPUI already pins.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = { version = "=0.3.2", default-features = false }
-objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2 = "0.6"
 # For register_underlay, which video tiles hand their display layers to.
-gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "fbcbf15a871231b214c44812a354402264d3b671" }
+gpui_macos = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "33f2f6436601ab596d9bc9161c768add36368342", features = ["screen-capture"] }
