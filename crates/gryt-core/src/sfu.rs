@@ -25,6 +25,8 @@ pub mod events {
     pub const PEER_JOINED: &str = "peer_joined";
     pub const PEER_LEFT: &str = "peer_left";
     pub const AUDIO_SENDERS: &str = "audio_senders";
+    /// Same shape as audio_senders, for the video hub's own sender ids.
+    pub const VIDEO_SENDERS: &str = "video_senders";
 }
 
 /// `data` is a string holding JSON, which is why it is not `serde_json::Value`.
@@ -103,6 +105,19 @@ pub struct AudioTransport {
     pub ticket: String,
     /// The plain UDP half, present only when AUDIO_UDP_PORT is set. This is
     /// the part the native engine uses; the rest is WebTransport.
+    #[serde(default)]
+    pub udp: Option<AudioUdp>,
+    /// The video hub's session, only on an SFU with VIDEO_TRANSPORT on. Same shape of UDP offer, its own key.
+    #[serde(default)]
+    pub video: Option<VideoTransport>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct VideoTransport {
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(default)]
+    pub ticket: String,
     #[serde(default)]
     pub udp: Option<AudioUdp>,
 }
@@ -358,6 +373,15 @@ mod tests {
             .payload()
             .unwrap();
         assert!(joined.audio_transport.unwrap().udp.is_none());
+    }
+
+    #[test]
+    fn room_joined_with_a_video_offer() {
+        let data = r#"{"audio_transport":{"urls":[],"certHash":"","ticket":"t","video":{"urls":["https://sfu:5005/video"],"ticket":"v","udp":{"addrs":["10.0.0.1:3478"],"session":9,"key":"BBBB"}}}}"#;
+        let joined: RoomJoined = Envelope { event: "room_joined".into(), data: data.into() }.payload().unwrap();
+        let video = joined.audio_transport.unwrap().video.unwrap();
+        assert_eq!(video.ticket, "v");
+        assert_eq!(video.udp.unwrap().session, 9);
 
         let none = r#"{"message":"ok"}"#;
         let joined: RoomJoined = Envelope { event: "room_joined".into(), data: none.into() }
