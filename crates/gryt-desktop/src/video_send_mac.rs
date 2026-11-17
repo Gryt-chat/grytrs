@@ -20,6 +20,7 @@ static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static DROPPED: AtomicU64 = AtomicU64::new(0);
+static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -48,6 +49,8 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     let (dw, dh) = source.pixels();
     let height = height.min(dh) & !1;
     let width = ((dw as u64 * height as u64 / dh.max(1) as u64) as u32 & !1).max(2);
+    let kbps = kbps.max(kbps_floor(width, height, fps));
+    *TARGET_KBPS.lock().unwrap() = kbps;
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
     KEYFRAME.store(true, Ordering::Relaxed);
@@ -126,6 +129,12 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
         .ok();
 }
 
+/// Low-latency rate control drops frames rather than overshoot. 0.06 bits per pixel per frame kept
+/// a fast pan drop-free at 120 and 240 fps (1080p240 dropped below 24 Mbps); at 60 fps it stays under 8 Mbps.
+fn kbps_floor(width: u32, height: u32, fps: u32) -> u32 {
+    (width as u64 * height as u64 * fps as u64 * 6 / 100 / 1000) as u32
+}
+
 pub fn stop() {
     if let Some(running) = RUNNING.lock().unwrap().take() {
         let _ = running.stop.try_send(());
@@ -154,6 +163,7 @@ pub fn verb(line: &str) -> serde_json::Value {
                 "fps": sent as f64 / secs,
                 "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
                 "dropped": DROPPED.load(Ordering::Relaxed),
+                "targetKbps": *TARGET_KBPS.lock().unwrap(),
                 "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / (sent + DROPPED.load(Ordering::Relaxed)).max(1) as f64 / 1000.0,
             })
         }
@@ -168,5 +178,15 @@ pub fn verb(line: &str) -> serde_json::Value {
             serde_json::json!({ "ok": true })
         }
         None => serde_json::json!({ "error": "share <fps> [height] [kbps] [source] | stop | stats | sources" }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bitrate_floor_rises_past_60_fps_only() {
+        assert!(super::kbps_floor(1920, 1080, 60) < 8000);
+        assert_eq!(super::kbps_floor(1920, 1080, 120), 14929);
+        assert_eq!(super::kbps_floor(1920, 1080, 240), 29859);
     }
 }
