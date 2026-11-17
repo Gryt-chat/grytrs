@@ -422,7 +422,7 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
         .and_then(|id| crate::video_receive::stats_of(crate::video_receive::underlay_of(id, s.track)))
         .filter(|st| st.height > 0 && st.fps > 0.0);
     base.bg(rgb(0x000000))
-        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track))))
+        .children(sender.map(|id| crate::video_presenter::video_tile(crate::video_receive::underlay_of(id, s.track), voice_layout::tile_radius(h))))
         .children(sender.is_none().then(|| {
             div()
                 .absolute()
