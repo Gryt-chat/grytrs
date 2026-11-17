@@ -1,0 +1,218 @@
+//! Puts decoded frames on screen under GPUI: each stream owns a composition swap chain that GPUI shows
+//! through the hole a `video_tile` cuts. NV12 goes up to the GPU once, and its video processor converts
+//! and scales to the tile's exact size, so nothing waits for GPUI to draw a frame.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use gpui::{Bounds, Pixels, Window, canvas, div, prelude::*};
+use windows::Win32::Foundation::{HMODULE, RECT};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::*;
+use windows::core::Interface;
+
+use crate::h264::Nv12;
+
+/// Each tile's size in physical pixels, from its last layout, by underlay id.
+static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
+
+/// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
+pub fn video_tile(id: u64, window: &Window) -> impl IntoElement {
+    let scale = window.scale_factor();
+    div()
+        .size_full()
+        .relative()
+        .child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full())
+        .child(
+            canvas(
+                move |bounds: Bounds<Pixels>, _, _| {
+                    // Even, because video processors refuse an odd output size.
+                    let size = (
+                        ((f32::from(bounds.size.width) * scale) as u32 & !1).max(2),
+                        ((f32::from(bounds.size.height) * scale) as u32 & !1).max(2),
+                    );
+                    TILES.lock().unwrap().get_or_insert_with(Default::default).insert(id, size);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+}
+
+fn tile_size(id: u64) -> Option<(u32, u32)> {
+    TILES.lock().unwrap().as_ref()?.get(&id).copied()
+}
+
+pub struct Presenter {
+    id: u64,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    video: ID3D11VideoDevice,
+    video_context: ID3D11VideoContext,
+    swap: IDXGISwapChain1,
+    out: (u32, u32),
+    input: Option<Input>,
+}
+
+/// What depends on the incoming picture's size: the NV12 texture and the processor sized for it.
+struct Input {
+    size: (u32, u32),
+    out: (u32, u32),
+    texture: ID3D11Texture2D,
+    enumerator: ID3D11VideoProcessorEnumerator,
+    processor: ID3D11VideoProcessor,
+    view: ID3D11VideoProcessorInputView,
+}
+
+/// BT.709, limited range, as `video_pixels.rs` and the encoders have it; full-range RGB out.
+const YUV_709_LIMITED: u32 = 1 << 2 | 1 << 4;
+
+impl Presenter {
+    pub fn new(id: u64) -> windows::core::Result<Presenter> {
+        let (mut device, mut context) = (None, None);
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )?;
+        }
+        let (device, context) = (device.unwrap(), context.unwrap());
+        let out = tile_size(id).unwrap_or((640, 360));
+        let swap = unsafe {
+            let dxgi: IDXGIDevice = device.cast()?;
+            let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: out.0,
+                Height: out.1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+                ..Default::default()
+            };
+            factory.CreateSwapChainForComposition(&device, &desc, None)?
+        };
+        gpui_windows::register_underlay(id, swap.cast()?);
+        Ok(Presenter { id, video: device.cast()?, video_context: context.cast()?, device, context, swap, out, input: None })
+    }
+
+    /// Shows one decoded frame, fitted inside the tile with bars where the shapes differ.
+    pub fn present(&mut self, frame: &Nv12) -> windows::core::Result<()> {
+        let want = tile_size(self.id).unwrap_or(self.out);
+        if want != self.out {
+            self.input = None;
+            unsafe { self.swap.ResizeBuffers(0, want.0, want.1, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))? };
+            self.out = want;
+        }
+        let size = (frame.width, frame.height);
+        if self.input.as_ref().is_none_or(|i| i.size != size || i.out != self.out) {
+            self.input = Some(self.input_for(size).inspect_err(|e| eprintln!("video    processor for {size:?} to {:?}: {e}", self.out))?);
+        }
+        let input = self.input.as_ref().unwrap();
+        unsafe {
+            self.context.UpdateSubresource(&input.texture, 0, None, frame.data.as_ptr() as _, frame.width, 0);
+            let back: ID3D11Texture2D = self.swap.GetBuffer(0)?;
+            let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+            };
+            let mut view = None;
+            self.video.CreateVideoProcessorOutputView(&back, &input.enumerator, &desc, Some(&mut view)).inspect_err(|e| eprintln!("video    output view: {e}"))?;
+            let fit = fit(size, self.out);
+            self.video_context.VideoProcessorSetStreamDestRect(&input.processor, 0, true, Some(&fit));
+            let stream = D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: std::mem::ManuallyDrop::new(Some(input.view.clone())),
+                ..Default::default()
+            };
+            let streams = [stream];
+            let r = self.video_context.VideoProcessorBlt(&input.processor, view.as_ref().unwrap(), 0, &streams);
+            let [mut stream] = streams;
+            std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
+            r.inspect_err(|e| eprintln!("video    blt: {e}"))?;
+            self.swap.Present(0, DXGI_PRESENT(0)).ok()
+        }
+    }
+
+    fn input_for(&self, size: (u32, u32)) -> windows::core::Result<Input> {
+        unsafe {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: size.0,
+                Height: size.1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                // AMD refuses a video processor input view on NV12 bound for shader reads alone.
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32 | D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let mut texture = None;
+            self.device.CreateTexture2D(&desc, None, Some(&mut texture)).inspect_err(|e| eprintln!("video    nv12 texture: {e}"))?;
+            let texture = texture.unwrap();
+            let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
+                OutputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
+                InputWidth: size.0,
+                InputHeight: size.1,
+                OutputWidth: self.out.0,
+                OutputHeight: self.out.1,
+                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+                ..Default::default()
+            };
+            let enumerator = self.video.CreateVideoProcessorEnumerator(&content).inspect_err(|e| eprintln!("video    enumerator: {e}"))?;
+            let processor = self.video.CreateVideoProcessor(&enumerator, 0).inspect_err(|e| eprintln!("video    processor: {e}"))?;
+            let yuv = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: YUV_709_LIMITED };
+            self.video_context.VideoProcessorSetStreamColorSpace(&processor, 0, &yuv);
+            self.video_context.VideoProcessorSetOutputColorSpace(&processor, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
+            self.video_context.VideoProcessorSetStreamFrameFormat(&processor, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+            let view_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                FourCC: 0,
+                ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } },
+            };
+            let mut view = None;
+            self.video.CreateVideoProcessorInputView(&texture, &enumerator, &view_desc, Some(&mut view)).inspect_err(|e| eprintln!("video    input view: {e}"))?;
+            Ok(Input { size, out: self.out, texture, enumerator, processor, view: view.unwrap() })
+        }
+    }
+}
+
+/// The largest rect of the picture's shape that fits the tile, centred.
+fn fit(picture: (u32, u32), tile: (u32, u32)) -> RECT {
+    let (pw, ph) = (picture.0.max(1) as f64, picture.1.max(1) as f64);
+    let (tw, th) = (tile.0 as f64, tile.1 as f64);
+    let k = (tw / pw).min(th / ph);
+    let (w, h) = ((pw * k).round() as i32, (ph * k).round() as i32);
+    let (x, y) = ((tile.0 as i32 - w) / 2, (tile.1 as i32 - h) / 2);
+    RECT { left: x, top: y, right: x + w, bottom: y + h }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_fits_its_tile_centred() {
+        let r = fit((1920, 1080), (640, 480));
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 60, 640, 420));
+        let r = fit((1080, 1920), (640, 480));
+        assert_eq!((r.right - r.left, r.bottom - r.top), (270, 480));
+        assert_eq!(r.left, 185);
+    }
+}
