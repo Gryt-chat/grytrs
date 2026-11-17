@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 gryt-core = { path = "../gryt-core" }
 gpui = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e" }
-gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e" }
+gpui_platform = { git = "https://github.com/Gryt-chat/zed-gpui", rev = "94088eeb43156a0ecbfa8ed45856c8ed49f4641e", features = ["font-kit"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
 base64 = "0.23.1"
 unicode-segmentation = "1.13.3"
