@@ -197,6 +197,8 @@ pub enum Event {
     MentionNew(String, Option<String>),
     /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
+    /// `contact:reachable`'s answer: the people asked about who'd take a direct message.
+    Reachable(Vec<String>),
     /// `server:info`'s `joinPolicy`, sent on connect and after a settings change. Only the
     /// three words the server sends; anything else is unknown and not sent on.
     JoinPolicy(String),
@@ -501,6 +503,8 @@ pub enum Command {
     /// `read:list` and `mentions:list`, asked on every join.
     ListRead,
     ListMentions,
+    /// `contact:reachable`: which of these people would take a direct message from you.
+    ContactReachable(Vec<String>),
     /// One of `friend:request`, `friend:accept`, `friend:decline`,
     /// `friend:cancel` or `friend:remove`.
     Friend { action: String, server_user_id: String },
@@ -1278,6 +1282,7 @@ impl Session {
             ),
             Command::ListRead => self.emit(events::READ_LIST, json!({})),
             Command::ListMentions => self.emit(events::MENTIONS_LIST, json!({})),
+            Command::ContactReachable(ids) => self.emit(events::CONTACT_REACHABLE, json!({ "ids": ids })),
             Command::SetContactPrefs(prefs) => {
                 self.contact_prefs = Some(prefs);
                 self.contact_prefs_action()
@@ -1980,6 +1985,10 @@ impl Session {
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
+            events::CONTACT_REACHABLE => {
+                let ids = first.get("ids").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                vec![Action::Event(Event::Reachable(ids))]
+            }
             events::SERVER_INFO => first
                 .get("joinPolicy")
                 .and_then(Value::as_str)
@@ -2576,6 +2585,15 @@ mod tests {
         assert_eq!(s.info().unwrap().name, "Home");
         assert!(s.can("send_messages"));
         assert!(!s.can("manage_server"));
+    }
+
+    #[test]
+    fn contact_reachable_is_asked_with_the_token_and_answered_as_ids() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
+        let Some(Action::Send(frame)) = s.apply(Command::ContactReachable(vec!["a".into(), "b".into()])) else { panic!("a frame") };
+        assert_eq!(frame, r#"42["contact:reachable",{"accessToken":"at","ids":["a","b"]}]"#);
+        assert_eq!(events(&s.on_frame(r#"42["contact:reachable",{"ids":["b"]}]"#)), vec![Event::Reachable(vec!["b".into()])]);
     }
 
     #[test]

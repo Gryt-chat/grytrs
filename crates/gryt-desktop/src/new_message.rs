@@ -60,9 +60,8 @@ fn people(view: &Shared) -> Vec<nm::ServerPeople> {
         can_message: view.permissions.iter().any(|p| p == "send_direct_messages")
             && !crate::dm_feeds::store().dms_off(&view.host),
         can_group: view.permissions.iter().any(|p| p == "create_groups"),
-        // `contact:reachable` has no caller here yet, and unset is the
-        // server not having said, which offers everybody.
-        reachable: None,
+        // Unset until the server answers, which offers everybody, as Gryt's does.
+        reachable: view.reachable.clone(),
     }]
 }
 
@@ -182,21 +181,9 @@ fn header(mode: Mode, cx: &mut Context<Client>) -> AnyElement {
 /// `Tabs.List` at `grid-cols-2`, drawn only where some server takes a group.
 fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
     let tab = |id: &'static str, label: &'static str, which: Mode, cx: &mut Context<Client>| {
-        let active = mode == which;
-        div()
-            .id(id)
-            .flex()
+        crate::ui::tab(id, label, mode == which)
             .flex_1()
-            .items_center()
-            .justify_center()
-            .py_1()
-            .when(!waiting, |d| d.cursor_pointer())
             .when(waiting, |d| d.opacity(0.5))
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
-            .border_b_2()
-            .border_color(if active { rgb(t::ACCENT_9) } else { rgba(0x00000000) })
-            .child(label)
             .when(!waiting, |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
@@ -207,8 +194,8 @@ fn tabs(mode: Mode, waiting: bool, cx: &mut Context<Client>) -> AnyElement {
                 )
             })
     };
-    div()
-        .flex()
+    crate::ui::tab_list()
+        .w_full()
         .child(tab("nm-tab-message", "Message", Mode::Message, cx))
         .child(tab("nm-tab-group", "Group", Mode::Group, cx))
         .into_any_element()
