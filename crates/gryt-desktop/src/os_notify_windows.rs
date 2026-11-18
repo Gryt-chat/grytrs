@@ -1,22 +1,43 @@
 //! Windows' badge and notifications. Electron's `setBadgeCount` does nothing on Windows, so Gryt only flashes
 //! the taskbar there; this flashes it too and puts the count over the taskbar button as well.
+//! Notifications are real toasts under the app id a Start-menu shortcut carries, so they stay in the
+//! notification centre; the tray balloon is the fallback when that can't be set up.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
-use windows::Win32::Foundation::HWND;
+use windows::Data::Xml::Dom::XmlDocument;
+use windows::Foundation::TypedEventHandler;
+use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
+    ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateBitmap, CreateCompatibleDC,
+    CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteDC,
+    DeleteObject, DrawTextW, FF_DONTCARE, FW_BOLD, HBITMAP, OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList};
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
+};
+use windows::Win32::System::Variant::VT_LPWSTR;
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::Win32::UI::Shell::{IShellLinkW, ITaskbarList3, SHStrDupW, ShellLink, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, HICON,
     ICONINFO,
 };
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Interface, Result};
 
-/// Where a click on the last notification goes. The tray only says that one was clicked.
+/// The id toasts go out under, and the one the Start-menu shortcut carries so Windows knows it.
+const APP_ID: &str = "Gryt.Desktop";
+
+/// Where the last balloon's click goes, for the fallback. A toast carries its own.
 static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// A toast that was clicked, and where it goes (None for a direct message).
+static CLICKED: Mutex<Option<Option<(String, String)>>> = Mutex::new(None);
+/// Toasts still on screen or in the centre. One dropped here loses its click.
+static SHOWN: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
 
 thread_local! {
     static TASKBAR: std::cell::OnceCell<Option<ITaskbarList3>> = const { std::cell::OnceCell::new() };
@@ -39,12 +60,84 @@ pub fn badge(count: u32) {
 }
 
 pub fn show(note: &super::Note) {
-    *LAST.lock().unwrap() = note.to.clone();
-    crate::tray::balloon(&note.title, &note.body);
+    if let Err(e) = toast(note) {
+        eprintln!("toast    {e}, falling back to the tray balloon");
+        *LAST.lock().unwrap() = note.to.clone();
+        crate::tray::balloon(&note.title, &note.body);
+    }
 }
 
 pub fn clicked() -> Option<(String, String)> {
+    if let Some(to) = CLICKED.lock().unwrap().take() {
+        return to;
+    }
     crate::tray::balloon_clicked().then(|| LAST.lock().unwrap().take()).flatten()
+}
+
+/// The Start-menu shortcut that tells Windows who `APP_ID` is. Rewritten each launch, so it follows the exe.
+fn registered() -> Result<()> {
+    static DONE: OnceLock<std::result::Result<(), String>> = OnceLock::new();
+    DONE.get_or_init(|| shortcut().map_err(|e| e.to_string()))
+        .clone()
+        .map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e))
+}
+
+fn shortcut() -> Result<()> {
+    let fail = |e: &dyn std::fmt::Display| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string());
+    let exe = std::env::current_exe().map_err(|e| fail(&e))?;
+    let programs = std::path::PathBuf::from(std::env::var_os("APPDATA").ok_or_else(|| fail(&"no APPDATA"))?)
+        .join("Microsoft\\Windows\\Start Menu\\Programs");
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(&HSTRING::from(exe.as_os_str()))?;
+        if let Some(dir) = exe.parent() {
+            link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
+        }
+        let store: IPropertyStore = link.cast()?;
+        let mut id = PROPVARIANT::default();
+        (*id.Anonymous.Anonymous).vt = VT_LPWSTR;
+        (*id.Anonymous.Anonymous).Anonymous.pwszVal = SHStrDupW(&HSTRING::from(APP_ID))?;
+        let set = store.SetValue(&PKEY_AppUserModel_ID, &id).and_then(|_| store.Commit());
+        let _ = PropVariantClear(&mut id);
+        set?;
+        let file: IPersistFile = link.cast()?;
+        file.Save(&HSTRING::from(programs.join("Gryt.lnk").as_os_str()), true)?;
+    }
+    Ok(())
+}
+
+fn escaped(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// `silent: true`, as Gryt's: the app plays its own sound for the same message.
+fn toast(note: &super::Note) -> Result<()> {
+    registered()?;
+    let xml = format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>",
+        escaped(&note.title),
+        escaped(&note.body)
+    );
+    let doc = XmlDocument::new()?;
+    doc.LoadXml(&HSTRING::from(xml))?;
+    let toast = ToastNotification::CreateToastNotification(&doc)?;
+    let to = note.to.clone();
+    toast.Activated(&TypedEventHandler::new(move |_, _| {
+        eprintln!("toast    clicked, opening {to:?}");
+        *CLICKED.lock().unwrap() = Some(to.clone());
+        crate::tray::bring_window_forward();
+        crate::wake();
+        Ok(())
+    }))?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)?;
+    eprintln!("toast    shown, a click opens {:?}", note.to);
+    let mut shown = SHOWN.lock().unwrap();
+    if shown.len() >= 20 {
+        shown.remove(0);
+    }
+    shown.push(toast);
+    Ok(())
 }
 
 fn overlay(hwnd: HWND, count: u32) -> Result<()> {
@@ -71,67 +164,12 @@ fn overlay(hwnd: HWND, count: u32) -> Result<()> {
 }
 
 const SIZE: usize = 32;
-/// `--gryt-danger-9`, the badge red.
+/// `--gryt-danger-9`, the badge red, and a dark ring to lift it off the icon under it.
 const RED: [u8; 3] = [0xe5, 0x48, 0x4d];
+const RING: [u8; 3] = [0x14, 0x14, 0x1a];
 
-/// 5x7 digits and a plus, a row per byte, the top five bits used.
-fn glyph(c: char) -> [u8; 7] {
-    match c {
-        '0' => [0x70, 0x88, 0x98, 0xa8, 0xc8, 0x88, 0x70],
-        '1' => [0x20, 0x60, 0x20, 0x20, 0x20, 0x20, 0x70],
-        '2' => [0x70, 0x88, 0x08, 0x10, 0x20, 0x40, 0xf8],
-        '3' => [0xf8, 0x10, 0x20, 0x10, 0x08, 0x88, 0x70],
-        '4' => [0x10, 0x30, 0x50, 0x90, 0xf8, 0x10, 0x10],
-        '5' => [0xf8, 0x80, 0xf0, 0x08, 0x08, 0x88, 0x70],
-        '6' => [0x30, 0x40, 0x80, 0xf0, 0x88, 0x88, 0x70],
-        '7' => [0xf8, 0x08, 0x10, 0x20, 0x40, 0x40, 0x40],
-        '8' => [0x70, 0x88, 0x88, 0x70, 0x88, 0x88, 0x70],
-        '9' => [0x70, 0x88, 0x88, 0x78, 0x08, 0x10, 0x60],
-        '+' => [0x00, 0x20, 0x20, 0xf8, 0x20, 0x20, 0x00],
-        _ => [0; 7],
-    }
-}
-
-/// A red disc with the count in white, as BGRA with alpha, premultiplied.
-fn pixels(label: &str) -> Vec<u8> {
-    let mut px = vec![0u8; SIZE * SIZE * 4];
-    let centre = SIZE as f32 / 2.0;
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let d = ((x as f32 + 0.5 - centre).powi(2) + (y as f32 + 0.5 - centre).powi(2)).sqrt();
-            let a = (centre - d).clamp(0.0, 1.0);
-            let i = (y * SIZE + x) * 4;
-            px[i] = (RED[2] as f32 * a) as u8;
-            px[i + 1] = (RED[1] as f32 * a) as u8;
-            px[i + 2] = (RED[0] as f32 * a) as u8;
-            px[i + 3] = (255.0 * a) as u8;
-        }
-    }
-    let scale = if label.len() > 1 { 2 } else { 3 };
-    let width = label.len() * 6 * scale - scale;
-    let (left, top) = ((SIZE - width) / 2, (SIZE - 7 * scale) / 2);
-    for (n, c) in label.chars().enumerate() {
-        for (row, bits) in glyph(c).iter().enumerate() {
-            for col in 0..5 {
-                if bits & (0x80 >> col) == 0 {
-                    continue;
-                }
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        let (x, y) = (left + (n * 6 + col) * scale + dx, top + row * scale + dy);
-                        let i = (y * SIZE + x) * 4;
-                        px[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
-                    }
-                }
-            }
-        }
-    }
-    px
-}
-
-fn badge_icon(label: &str) -> Result<HICON> {
-    let px = pixels(label);
-    let info = BITMAPINFO {
+fn top_down_32bpp() -> BITMAPINFO {
+    BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: SIZE as i32,
@@ -142,7 +180,66 @@ fn badge_icon(label: &str) -> Result<HICON> {
             ..Default::default()
         },
         ..Default::default()
-    };
+    }
+}
+
+/// How much of each pixel the label covers, 0 to 255: Segoe UI bold, drawn antialiased white on black.
+fn text_coverage(label: &str) -> Result<Vec<u8>> {
+    let info = top_down_32bpp();
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+        let old_bitmap = SelectObject(dc, bitmap.into());
+        let height = if label.len() > 1 { -19 } else { -24 };
+        let font = CreateFontW(
+            height, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY, FF_DONTCARE.0 as u32, &HSTRING::from("Segoe UI"),
+        );
+        let old_font = SelectObject(dc, font.into());
+        SetTextColor(dc, COLORREF(0x00ffffff));
+        SetBkMode(dc, TRANSPARENT);
+        let mut text: Vec<u16> = label.encode_utf16().collect();
+        let mut rect = RECT { left: 0, top: 0, right: SIZE as i32, bottom: SIZE as i32 };
+        DrawTextW(dc, &mut text, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        let px = std::slice::from_raw_parts(bits as *const u8, SIZE * SIZE * 4);
+        let coverage = px.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect();
+        SelectObject(dc, old_font);
+        SelectObject(dc, old_bitmap);
+        let _ = DeleteObject(font.into());
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        Ok(coverage)
+    }
+}
+
+/// A red disc in a dark ring with the count in white, as premultiplied BGRA.
+fn pixels(coverage: &[u8]) -> Vec<u8> {
+    let mut px = vec![0u8; SIZE * SIZE * 4];
+    let centre = SIZE as f32 / 2.0;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let d = ((x as f32 + 0.5 - centre).powi(2) + (y as f32 + 0.5 - centre).powi(2)).sqrt();
+            let outer = (centre - d).clamp(0.0, 1.0);
+            let red = (centre - 2.0 - d).clamp(0.0, 1.0);
+            let white = coverage[y * SIZE + x] as f32 / 255.0 * red;
+            let mix = |c: usize| {
+                let base = RING[c] as f32 * (1.0 - red) + RED[c] as f32 * red;
+                (base * (1.0 - white) + 255.0 * white) * outer
+            };
+            let i = (y * SIZE + x) * 4;
+            px[i] = mix(2) as u8;
+            px[i + 1] = mix(1) as u8;
+            px[i + 2] = mix(0) as u8;
+            px[i + 3] = (255.0 * outer) as u8;
+        }
+    }
+    px
+}
+
+fn badge_icon(label: &str) -> Result<HICON> {
+    let px = pixels(&text_coverage(label)?);
+    let info = top_down_32bpp();
     unsafe {
         let mut bits = std::ptr::null_mut();
         let color: HBITMAP = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
@@ -158,11 +255,13 @@ fn badge_icon(label: &str) -> Result<HICON> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_badge_is_a_red_disc_with_white_digits() {
-        let px = super::pixels("3");
+    fn the_badge_is_a_red_disc_in_a_ring_with_white_digits() {
+        let coverage = super::text_coverage("3").unwrap();
+        assert!(coverage.iter().any(|&c| c > 200), "the digit is drawn");
+        let px = super::pixels(&coverage);
         let at = |x: usize, y: usize| &px[(y * super::SIZE + x) * 4..(y * super::SIZE + x) * 4 + 4];
         assert_eq!(at(0, 0)[3], 0, "outside the disc is clear");
-        assert_eq!(at(16, 3), [0x4d, 0x48, 0xe5, 255], "the disc is the badge red");
-        assert!(px.chunks(4).any(|p| p == [255, 255, 255, 255]), "the digit is drawn");
+        assert_eq!(at(16, 1)[0..3], [0x1a, 0x14, 0x14], "just inside the edge is the dark ring");
+        assert_eq!(at(3, 16), [0x4d, 0x48, 0xe5, 255], "inside is the badge red");
     }
 }
