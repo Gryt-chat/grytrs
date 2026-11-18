@@ -35,6 +35,7 @@ mod capture_sources;
 mod share_ui;
 mod banner;
 mod search_panel;
+mod connected_user;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -9423,6 +9424,11 @@ fn sidebar(
     let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
     for (n, row) in rows.into_iter().enumerate() {
         let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
+        let voice_channel = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c && ch.kind == "voice"));
+        let drawn = match voice_channel {
+            Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
+            None => drawn,
+        };
         let drawn = if !(may_drag && !from_channels) {
             drawn
         } else {
