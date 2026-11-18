@@ -12,6 +12,8 @@ pub struct Note {
     pub body: String,
     /// Host and channel a click opens. None for a direct message.
     pub to: Option<(String, String)>,
+    /// The sender's face for the notification's picture, with an uploaded one as its URL.
+    pub face: Option<gryt_core::owl_avatar::Face<String>>,
 }
 
 static UNREAD: AtomicU32 = AtomicU32::new(0);
