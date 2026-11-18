@@ -197,6 +197,9 @@ pub enum Event {
     MentionNew(String, Option<String>),
     /// `server:notice`, unparsed. `server_notice::parse` decides what shows.
     ServerNotice(Value),
+    /// `server:info`'s `joinPolicy`, sent on connect and after a settings change. Only the
+    /// three words the server sends; anything else is unknown and not sent on.
+    JoinPolicy(String),
     /// `report:user_submitted`, about this person.
     UserReportSubmitted(String),
     /// `report:user_already_reported`.
@@ -1977,6 +1980,12 @@ impl Session {
             }
             events::SERVER_ROLE_DEFINITION_UPDATED => vec![Action::Event(Event::RoleSaved)],
             events::SERVER_NOTICE => vec![Action::Event(Event::ServerNotice(first))],
+            events::SERVER_INFO => first
+                .get("joinPolicy")
+                .and_then(Value::as_str)
+                .filter(|p| matches!(*p, "invite" | "request" | "open"))
+                .map(|p| vec![Action::Event(Event::JoinPolicy(p.to_string()))])
+                .unwrap_or_default(),
             events::READ_LIST => {
                 let counts = counts_of(first.get("counts"));
                 let marked = first
@@ -2567,6 +2576,14 @@ mod tests {
         assert_eq!(s.info().unwrap().name, "Home");
         assert!(s.can("send_messages"));
         assert!(!s.can("manage_server"));
+    }
+
+    #[test]
+    fn server_info_carries_the_join_policy_and_nothing_unknown() {
+        let mut s = session();
+        assert_eq!(events(&s.on_frame(r#"42["server:info",{"name":"Home","joinPolicy":"open"}]"#)), vec![Event::JoinPolicy("open".into())]);
+        assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home","joinPolicy":"anyone"}]"#)).is_empty());
+        assert!(events(&s.on_frame(r#"42["server:info",{"name":"Home"}]"#)).is_empty());
     }
 
     #[test]

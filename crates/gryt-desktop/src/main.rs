@@ -12417,6 +12417,8 @@ fn spawn_session(
                             let host = st.host.clone();
                             st.server_notices.set(&host, &payload);
                         }
+                        // `setServerJoinPolicy`: what "Copy invite link" is offered on.
+                        Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
                         Event::UserReportSubmitted(id) => {
                             if st.report_waiting.settle(&id) {
                                 let line = toasts::line("report-user", gryt_core::report_user::SENT, toasts::Tone::Good, now_ms());
