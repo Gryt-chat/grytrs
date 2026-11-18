@@ -137,6 +137,8 @@ pub struct Composer {
     /// box in `EmojiList` binds both; the picker's search box binds neither,
     /// and a field with none falls back to doing nothing and to clearing.
     pub keys: Option<(Keyed, Keyed)>,
+    /// Enter, Escape and an empty field's Backspace go to the owner, as the search box's drive its panel.
+    pub keys_pass: bool,
     /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
     /// pasting past it is cut off.
     pub max_utf16: Option<usize>,
@@ -319,6 +321,7 @@ impl Composer {
             bare: false,
             dismissed: None,
             keys: None,
+            keys_pass: false,
             max_utf16: None,
             disabled: false,
         }
@@ -621,6 +624,8 @@ impl Composer {
                 enter(&self.content);
                 // The handler posted a request, and a frame is what drains it.
                 cx.notify();
+            } else if self.keys_pass {
+                cx.propagate();
             }
             return;
         }
@@ -697,6 +702,10 @@ impl Composer {
     /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.role == Role::Field {
+            if self.keys_pass {
+                cx.propagate();
+                return;
+            }
             if let Some((_, escape)) = self.keys.clone() {
                 escape(&self.content);
                 cx.notify();
@@ -878,6 +887,10 @@ impl Composer {
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
+            return;
+        }
+        if self.keys_pass && self.content.is_empty() {
+            cx.propagate();
             return;
         }
         if self.selected_range.is_empty() {
@@ -1120,6 +1133,14 @@ impl EntityInputHandler for Composer {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        // Windows hands an unhandled Enter or Backspace back as text, and a newline panics shape_line.
+        let flat: String;
+        let new_text = if self.role == Role::Field && new_text.chars().any(char::is_control) {
+            flat = new_text.chars().filter(|c| !c.is_control()).collect();
+            flat.as_str()
+        } else {
+            new_text
+        };
         let new_text = match self.max_utf16 {
             Some(max) => {
                 let kept = self.content[..range.start].encode_utf16().count()

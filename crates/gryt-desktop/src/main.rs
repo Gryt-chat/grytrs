@@ -1301,6 +1301,8 @@ struct Client {
     settings_page_scroll: gpui::ScrollHandle,
     /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
+    search_scroll: gpui::ScrollHandle,
+    search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
     /// What `messages` has been told about, so the splice each frame is the
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
@@ -12708,7 +12710,11 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
-                let search_box = cx.new(|cx| composer::Composer::bare(cx, target.clone(), "Search"));
+                let search_box = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), "Search");
+                    f.keys_pass = true;
+                    f
+                });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
@@ -12870,6 +12876,8 @@ fn main() {
                     settings_rail_scroll: gpui::ScrollHandle::new(),
                     settings_page_scroll: gpui::ScrollHandle::new(),
                     settings_scroll: gpui::ScrollHandle::new(),
+                    search_scroll: gpui::ScrollHandle::new(),
+                    search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),

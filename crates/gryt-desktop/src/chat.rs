@@ -210,6 +210,17 @@ struct Pills {
     child: AnyElement,
     layout: gpui::TextLayout,
     pills: Vec<(std::ops::Range<usize>, gpui::Hsla)>,
+    /// How far past each side the tint reaches, and its corners.
+    pad: f32,
+    radius: f32,
+}
+
+/// `text` with `marks` tinted behind it as rounded spans, the way a `<mark>` with a radius and side
+/// padding draws: one text element, so a `line_clamp` above it still clamps.
+pub(crate) fn marked(text: String, marks: Vec<(std::ops::Range<usize>, gpui::Hsla)>, ink: gpui::Hsla, pad: f32, radius: f32) -> AnyElement {
+    let styled = gpui::StyledText::new(text).with_highlights(marks.iter().map(|(r, _)| (r.clone(), gpui::HighlightStyle { color: Some(ink), ..Default::default() })));
+    let layout = styled.layout().clone();
+    Pills { child: styled.into_any_element(), layout, pills: marks, pad, radius }.into_any_element()
 }
 
 impl IntoElement for Pills {
@@ -252,8 +263,8 @@ impl gpui::Element for Pills {
                 .collect();
             for (x0, x1, y) in pill_rows(&stops, left) {
                 let (top, height) = pill_band(y, line_height, font);
-                let bounds = gpui::Bounds::new(gpui::point(px(x0 - 2.0), px(top)), gpui::size(px(x1 - x0 + 4.0), px(height)));
-                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(t::radius_sm())));
+                let bounds = gpui::Bounds::new(gpui::point(px(x0 - self.pad), px(top)), gpui::size(px(x1 - x0 + 2.0 * self.pad), px(height)));
+                window.paint_quad(gpui::fill(bounds, *tint).corner_radii(px(self.radius)));
             }
         }
         self.child.paint(window, cx);
@@ -326,7 +337,7 @@ fn line_element(
     if line.pills.is_empty() {
         element
     } else {
-        Pills { child: element, layout, pills: line.pills.clone() }.into_any_element()
+        Pills { child: element, layout, pills: line.pills.clone(), pad: 2.0, radius: t::radius_sm() }.into_any_element()
     }
 }
 
