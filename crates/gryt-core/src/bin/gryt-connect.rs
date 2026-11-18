@@ -496,6 +496,10 @@ async fn main() {
             println!("join     policy {policy}");
             true
         }
+        Event::Reachable(ids) => {
+            println!("reach    {} would take a direct message", ids.len());
+            true
+        }
         Event::Stale => {
             println!("stale    the server does not recognise this session");
             true
