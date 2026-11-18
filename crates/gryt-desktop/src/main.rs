@@ -293,6 +293,11 @@ fn locale_date(ms: i64, d: &chrono::DateTime<chrono::Local>, skeleton: &'static 
 }
 
 /// `toLocaleTimeString` with a two-digit hour and minute, for a compact chat row.
+/// A date or time in the user's language, by ICU skeleton, with the en-US shape off macOS.
+pub fn locale_skeleton(ms: i64, skeleton: &'static str, en_us: &str) -> String {
+    local(ms).map(|d| locale_date(ms, &d, skeleton, en_us)).unwrap_or_default()
+}
+
 pub fn compact_clock(ms: i64) -> String {
     local(ms).map(|d| locale_date(ms, &d, "jjmm", "%I:%M %p")).unwrap_or_default()
 }
@@ -13063,6 +13068,8 @@ fn main() {
                 let search_box = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), "Search");
                     f.keys_pass = true;
+                    // `py-0.5 text-sm` inside the box that draws the border.
+                    f.height = Some(24.0);
                     f
                 });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));

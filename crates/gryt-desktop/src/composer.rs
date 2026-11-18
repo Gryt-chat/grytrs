@@ -149,6 +149,8 @@ pub struct Composer {
     /// `TextField multiline minRows`: a textarea that many 20px rows tall, wrapping and scrolling.
     /// Its `leading-6` loses to `text-sm` in `cn`, so the rows are 20px, not 24.
     pub min_rows: usize,
+    /// A one-line field's own height where its chrome is somebody else's, as the search box's input.
+    pub height: Option<f32>,
     /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
     disabled: bool,
 }
@@ -319,6 +321,7 @@ impl Composer {
             marked_range: None,
             last_layout: None,
             min_rows: 0,
+            height: None,
             scroll_y: px(0.0),
             last_bounds: None,
             target,
@@ -1635,7 +1638,7 @@ impl Render for Composer {
                 .gap(px(if self.roomy { 11.0 } else { 8.0 }))
                 // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`; a
                 // multiline one is its textarea, `py-2.5` round its rows.
-                .when(self.min_rows == 0, |d| d.items_center().h(px(if plain || self.roomy { 44.0 } else { 40.0 })))
+                .when(self.min_rows == 0, |d| d.items_center().h(px(self.height.unwrap_or(if plain || self.roomy { 44.0 } else { 40.0 }))))
                 .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)))
                 .w_full()
                 .when(!self.bare, |d| {
