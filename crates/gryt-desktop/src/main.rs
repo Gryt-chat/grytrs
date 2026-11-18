@@ -35,6 +35,9 @@ mod capture_sources;
 mod share_ui;
 mod banner;
 mod search_panel;
+mod channel_motion;
+#[cfg(target_os = "macos")]
+mod locale_mac;
 mod card_presets;
 mod appearance;
 mod owl_designer;
@@ -259,12 +262,31 @@ fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
     chrono::DateTime::from_timestamp_millis(ms).map(chrono::DateTime::<chrono::Local>::from)
 }
 
-/// `formatMessageTime`, in en-US as the Gryt this is compared with renders
-/// it: the time today, "Yesterday at" the time, "N days ago" under a week,
+/// `toLocaleTimeString(undefined, …)` and its date siblings: the user's language on macOS, as Chrome
+/// resolves it there; en-US elsewhere, which is what the Windows Gryt this is compared with renders.
+fn locale_date(ms: i64, d: &chrono::DateTime<chrono::Local>, skeleton: &'static str, en_us: &str) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (d, en_us);
+        locale_mac::format(ms, skeleton)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (ms, skeleton);
+        d.format(en_us).to_string()
+    }
+}
+
+/// `toLocaleTimeString` with a two-digit hour and minute, for a compact chat row.
+pub fn compact_clock(ms: i64) -> String {
+    local(ms).map(|d| locale_date(ms, &d, "jjmm", "%I:%M %p")).unwrap_or_default()
+}
+
+/// `formatMessageTime`: the time today, "Yesterday at" the time, "N days ago" under a week,
 /// then the date.
 pub fn message_time(ms: i64, now: i64) -> String {
     let (Some(d), Some(n)) = (local(ms), local(now)) else { return String::new() };
-    let time = d.format("%-I:%M %p").to_string();
+    let time = locale_date(ms, &d, "jmm", "%-I:%M %p");
     if d.date_naive() == n.date_naive() {
         return time;
     }
@@ -275,7 +297,7 @@ pub fn message_time(ms: i64, now: i64) -> String {
     if days < 7 {
         return format!("{days} day{} ago", if days != 1 { "s" } else { "" });
     }
-    d.format("%b %-d, %Y").to_string()
+    locale_date(ms, &d, "yMMMd", "%b %-d, %Y")
 }
 
 /// `muteLiftsAt`, in en-US: the time alone today, the date in front otherwise.
@@ -302,7 +324,7 @@ fn redraw_at(at: Option<f64>) {
 /// `formatDateSeparator`: "Today", "Yesterday", or the whole date.
 /// `toLocaleDateString(undefined, { year, month: "short", day })`.
 pub fn short_month_date(ms: i64) -> String {
-    local(ms).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+    local(ms).map(|d| locale_date(ms, &d, "yMMMd", "%b %-d, %Y")).unwrap_or_default()
 }
 
 pub fn day_label(ms: i64, now: i64) -> String {
@@ -312,7 +334,7 @@ pub fn day_label(ms: i64, now: i64) -> String {
     } else if n.date_naive().pred_opt() == Some(d.date_naive()) {
         "Yesterday".into()
     } else {
-        d.format("%A, %B %-d, %Y").to_string()
+        locale_date(ms, &d, "yMMMMEEEEd", "%A, %B %-d, %Y")
     }
 }
 
@@ -9391,6 +9413,52 @@ fn sidebar(
     // `statusLine`: the short form of `connectionLine`, only while the server
     // can't be reached. The port's own status is the debug socket's.
     let status = view.failed.then(|| "Can\u{2019}t reach it".to_string());
+    // `ChannelList`'s motion: rows in, out and moving, see `channel_motion`.
+    let entries: Vec<(String, gryt_core::sidebar::Row, Option<ChannelRow>)> = rows
+        .iter()
+        .map(|r| (r.item.id.clone(), r.clone(), r.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).cloned()))
+        .collect();
+    let motion = channel_motion::plan(&entries);
+    let mut drawn_rows: Vec<gpui::AnyElement> = Vec::new();
+    for (n, row) in rows.into_iter().enumerate() {
+        let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
+        let drawn = if !(may_drag && !from_channels) {
+            drawn
+        } else {
+            let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
+            sidebar_drag::wrap(drawn, &row.item, label, n, cx)
+        };
+        let (opacity, dy) = motion.rows.get(n).copied().unwrap_or((1.0, 0.0));
+        drawn_rows.push(div().relative().w_full().top(px(dy)).opacity(opacity).child(drawn).into_any_element());
+    }
+    let shown = drawn_rows.len();
+    let ghosts: Vec<gpui::AnyElement> = motion
+        .ghosts
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let own: Vec<ChannelRow> = g.channel.iter().cloned().collect();
+            div()
+                .absolute()
+                .left(g.at.origin.x)
+                .top(g.at.origin.y + px(g.dy))
+                .w(g.at.size.width)
+                .h(g.at.size.height)
+                .opacity(g.opacity)
+                .child(sidebar_row(100_000 + i, &g.row, &own, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx))
+                .into_any_element()
+        })
+        .collect();
+    let listed = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap_3()
+        .items_center()
+        .children(drawn_rows)
+        .children(ghosts)
+        .on_children_prepainted(move |bounds, window, _| channel_motion::measured(&bounds[..shown.min(bounds.len())], window));
     div()
         .flex()
         .flex_col()
@@ -9505,16 +9573,7 @@ fn sidebar(
                 .pl(px(6.0))
                 .pr(px(if ui::overflows(&scroll) { 6.0 + ui::SCROLLBAR } else { 6.0 }))
                 .overflow_y_scroll()
-                .children(rows.into_iter().enumerate().map(move |(n, row)| {
-                    let drawn = sidebar_row(n, &row, &channels, &open, &unread, &mentions, &muted, &in_voice, &collapsed, &rollup, cx);
-                    let drawn = if !(may_drag && !from_channels) {
-                        drawn
-                    } else {
-                        let label = row.item.channel_id.as_deref().and_then(|c| channels.iter().find(|ch| ch.id == c)).map(|ch| ch.name.clone()).or_else(|| row.item.label.clone()).unwrap_or_default();
-                        sidebar_drag::wrap(drawn, &row.item, label, n, cx)
-                    };
-                    ui::row_enters("channel-list", &row.item.id, row.item.parent_item_id.as_deref(), drawn)
-                }))
+                .child(listed)
                 .children(hidden_line),
                 )
                 .children(ui::scrollbar(&scroll))
@@ -12942,8 +13001,12 @@ mod message_time_tests {
     #[test]
     fn today_is_the_time_and_yesterday_says_so() {
         let now = at(2026, 11, 9, 14, 0);
-        assert_eq!(message_time(at(2026, 11, 9, 13, 5), now), "1:05 PM");
-        assert_eq!(message_time(at(2026, 11, 8, 9, 30), now), "Yesterday at 9:30 AM");
+        let today = message_time(at(2026, 11, 9, 13, 5), now);
+        assert_eq!(message_time(at(2026, 11, 8, 13, 5), now), format!("Yesterday at {today}"));
+        if cfg!(not(target_os = "macos")) {
+            assert_eq!(today, "1:05 PM");
+            assert_eq!(message_time(at(2026, 11, 8, 9, 30), now), "Yesterday at 9:30 AM");
+        }
         assert_eq!(day_label(at(2026, 11, 9, 1, 0), now), "Today");
         assert_eq!(day_label(at(2026, 11, 8, 23, 0), now), "Yesterday");
     }
@@ -12952,7 +13015,9 @@ mod message_time_tests {
     fn under_a_week_counts_days_and_after_that_the_date() {
         let now = at(2026, 11, 9, 14, 0);
         assert_eq!(message_time(at(2026, 11, 6, 14, 0), now), "3 days ago");
-        assert_eq!(message_time(at(2026, 10, 30, 12, 0), now), "Oct 30, 2026");
-        assert_eq!(day_label(at(2026, 11, 6, 10, 0), now), "Friday, November 6, 2026");
+        if cfg!(not(target_os = "macos")) {
+            assert_eq!(message_time(at(2026, 10, 30, 12, 0), now), "Oct 30, 2026");
+            assert_eq!(day_label(at(2026, 11, 6, 10, 0), now), "Friday, November 6, 2026");
+        }
     }
 }

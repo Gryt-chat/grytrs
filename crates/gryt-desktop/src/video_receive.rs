@@ -153,6 +153,7 @@ pub fn watch(user: &str, track: u8, on: bool) {
     let top = if on { gryt_core::video_wire::LAYERS_ALL } else { gryt_core::video_wire::LAYERS_NONE };
     if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
         let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track, top)));
+        let _ = tx.send(Out::Request(gryt_core::video_wire::layers_request(sender, track | gryt_core::video_wire::AUDIO_TRACK, top)));
         if on {
             let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(sender, track)));
         }
@@ -184,7 +185,8 @@ pub async fn run(offer: AudioUdp) {
             got = link.recv() => match got {
                 Ok(Incoming::Piece { sender, bytes }) => {
                     let track = bytes[2];
-                    let watched = user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, track));
+                    let screen = track & !gryt_core::video_wire::AUDIO_TRACK;
+                    let watched = user_of(sender).is_some_and(|u| crate::share_ui::is_watched(&u, screen));
                     if !watched {
                         if muted.insert((sender, track)) {
                             let _ = link.request(&gryt_core::video_wire::layers_request(sender, track, gryt_core::video_wire::LAYERS_NONE)).await;
@@ -192,6 +194,13 @@ pub async fn run(offer: AudioUdp) {
                         continue;
                     }
                     muted.remove(&(sender, track));
+                    if bytes[3] == Codec::Opus as u8 {
+                        let seq = u16::from_be_bytes([bytes[4], bytes[5]]);
+                        let packet = gryt_core::video_wire::share_audio_for_engine(sender, seq, &bytes[gryt_core::video_wire::HEADER..]);
+                        use base64::Engine as _;
+                        crate::voice::command(format!("play {}", base64::engine::general_purpose::STANDARD.encode(packet)));
+                        continue;
+                    }
                     for f in asm.push(sender, &bytes, Instant::now()) {
                         if frames.send(f).is_err() {
                             return;
