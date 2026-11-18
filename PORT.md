@@ -2568,10 +2568,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Windows it's a red count over the taskbar button (Electron has none
       there) with the taskbar flash, and silent WinRT toasts under a
       `Gryt` Start-menu shortcut the port writes, which stay in the
-      notification centre and open the channel on a click. Not yet on
-      Windows: the sender's avatar on the toast, which Gryt's has, and a
-      click on a toast left over from before a restart, which only opens
-      the app because there's no COM activator. The right-click level menu
+      notification centre and open the channel on a click. The toast
+      carries the sender's face, cut to a circle, the way Gryt's does. Not
+      yet on Windows: a click on a toast left over from before a restart
+      only opens the app, because there's no COM activator. The right-click level menu
       on a channel and a folder is in the channel-menu row.
 - [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
       Adding servers heading and one switch, which hides the offer in the
