@@ -12649,7 +12649,11 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
-                let search_box = cx.new(|cx| composer::Composer::bare(cx, target.clone(), "Search"));
+                let search_box = cx.new(|cx| {
+                    let mut f = composer::Composer::bare(cx, target.clone(), "Search");
+                    f.escape_passes = true;
+                    f
+                });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {

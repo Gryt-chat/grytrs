@@ -383,6 +383,8 @@ fn snapshot(st: &Shared) -> Value {
         "filters": st.search.filters.iter().map(|f| format!("{}:{}", f.key, f.label)).collect::<Vec<_>>(),
         "total": st.search.tabs[0].total,
         "files": st.search.tabs[1].total,
+        "active": st.search.active,
+        "tab": format!("{:?}", st.search.tab),
         "hits": st.search.tabs[0].items.iter().map(|h| json!({
             "messageId": h.message_id,
             "conversationId": h.conversation_id,
