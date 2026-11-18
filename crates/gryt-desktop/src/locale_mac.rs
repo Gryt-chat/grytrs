@@ -74,7 +74,12 @@ fn pattern_for(locale: CFRef, skeleton: &str) -> String {
     let pattern = unsafe { CFDateFormatterCreateDateFormatFromTemplate(std::ptr::null(), template, 0, locale) };
     // SAFETY: made above.
     unsafe { CFRelease(template) };
-    rust_string(pattern)
+    let pattern = rust_string(pattern);
+    // Chrome asks ICU to match the hour's width to the skeleton's: `hour: "numeric"` is "0:24" in nb, not "00:24".
+    if skeleton.matches('j').count() == 1 {
+        return ["HH", "hh", "kk", "KK"].iter().fold(pattern, |p, two| p.replace(two, &two[..1]));
+    }
+    pattern
 }
 
 #[cfg(test)]
@@ -126,7 +131,8 @@ mod tests {
     fn skeletons_resolve_as_chrome_writes_them() {
         // CLDR puts a narrow no-break space before the day period, and so does Chrome.
         assert_eq!(super::pattern("en_US", "jmm"), "h:mm\u{202f}a");
-        assert_eq!(super::pattern("nb", "jmm"), "HH:mm");
+        assert_eq!(super::pattern("nb", "jmm"), "H:mm");
+        assert_eq!(super::pattern("nb", "jjmm"), "HH:mm");
         assert_eq!(super::pattern("en_US", "yMMMd"), "MMM d, y");
     }
 }
