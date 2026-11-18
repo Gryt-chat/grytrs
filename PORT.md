@@ -195,7 +195,10 @@ here, ahead of everything else, against the TSX.
       scrolling the box with the wheel.
 - [x] `VoiceParticipantCard`, `lib/voiceLayout.ts` — the tile grid
 - [x] `SearchPanel`
-- [x] `PinsButton` — its popover rows, as a panel
+- [x] `PinsButton` — the popover under the pin button, `w-80` with its
+      header and a `max-h-96` list, closed by a press outside or Escape. Not
+      here: the Loading and failed states, and jumping to the message
+      (GRYT-2167).
 - [x] `WelcomeMessage` — the empty channel
 - [x] a Markdown parser for the subset Gryt's messages carry
 
