@@ -71,14 +71,15 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-right", SelectRight, None),
         KeyBinding::new("home", Home, None),
         KeyBinding::new("end", End, None),
-        KeyBinding::new("ctrl-a", SelectAll, None),
-        KeyBinding::new("ctrl-v", Paste, None),
-        KeyBinding::new("ctrl-c", Copy, None),
-        KeyBinding::new("ctrl-x", Cut, None),
+        // cmd first: the macOS Edit menu shows an action's first binding as its shortcut.
         KeyBinding::new("cmd-a", SelectAll, None),
         KeyBinding::new("cmd-v", Paste, None),
         KeyBinding::new("cmd-c", Copy, None),
         KeyBinding::new("cmd-x", Cut, None),
+        KeyBinding::new("ctrl-a", SelectAll, None),
+        KeyBinding::new("ctrl-v", Paste, None),
+        KeyBinding::new("ctrl-c", Copy, None),
+        KeyBinding::new("ctrl-x", Cut, None),
     ]);
 }
 
