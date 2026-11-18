@@ -34,6 +34,7 @@ mod capture_sources;
 #[cfg_attr(not(any(windows, target_os = "macos")), path = "share_ui_off.rs")]
 mod share_ui;
 mod banner;
+mod search_panel;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -503,9 +504,7 @@ pub struct Shared {
     pub editing: Option<String>,
     pub pins: Vec<Message>,
     pub panel: Panel,
-    pub search_query: String,
-    pub search_hits: Vec<gryt_core::protocol::SearchHit>,
-    pub search_total: usize,
+    pub search: search_panel::State,
     /// The one message showing an emoji picker.
     pub picking_for: Option<String>,
     /// A message whose hover state is held open from the debug socket, so a
@@ -1350,6 +1349,7 @@ struct Client {
     pairing_words: gpui::Entity<composer::Composer>,
     approve_code: gpui::Entity<composer::Composer>,
     invite_code: gpui::Entity<composer::Composer>,
+    search_box: gpui::Entity<composer::Composer>,
     settings_search: gpui::Entity<composer::Composer>,
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
@@ -1508,9 +1508,10 @@ impl Client {
                 R::Pin { message_id, on } => self.pin(&message_id, on),
                 R::Reply(id) => self.reply_to(&id),
                 R::Search(query) => {
-                    self.shared.lock().expect("ui state").search_query = query.clone();
-                    self.open_panel(Panel::Search);
-                    let _ = self.commands.send(Command::Search(gryt_core::protocol::SearchRequest { query, limit: 25, ..Default::default() }));
+                    if self.shared.lock().expect("ui state").panel != Panel::Search {
+                        self.open_panel(Panel::Search);
+                    }
+                    self.search_box.update(cx, |b, cx| b.set_text_quietly(query, cx));
                 }
                 R::Card(id) => match id.as_str() {
                     "who" => {
@@ -8733,6 +8734,9 @@ impl Client {
     pub fn open_panel(&self, panel: Panel) {
         let mut st = self.shared.lock().expect("ui state");
         st.panel = if st.panel == panel { Panel::None } else { panel };
+        if st.panel == Panel::Search {
+            search_panel::start(&mut st);
+        }
         if st.panel == Panel::Pins {
             if let Some(conversation_id) = st.open.clone() {
                 let _ = self.commands.send(Command::FetchPins { conversation_id });
@@ -11707,9 +11711,7 @@ fn spawn_session(
                             }
                         }
                         Event::SearchResults(r) => {
-                            st.search_query = r.query.clone();
-                            st.search_total = r.total;
-                            st.search_hits = r.items;
+                            search_panel::results(&mut st, r);
                         }
                         Event::History(ms) => {
                             st.revision += 1;
@@ -12706,6 +12708,7 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
                     f
                 });
+                let search_box = cx.new(|cx| composer::Composer::bare(cx, target.clone(), "Search"));
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
                 let invite_code = cx.new(|cx| composer::Composer::field(cx, target.clone(), gryt_core::invite_dialog::CODE_PLACEHOLDER));
                 let invite_note = cx.new(|cx| {
@@ -12897,6 +12900,7 @@ fn main() {
                     approve_code,
                     invite_code,
                     settings_search,
+                    search_box,
                     invite_note,
                     add_address,
                     add_note,
