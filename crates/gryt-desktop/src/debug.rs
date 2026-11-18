@@ -36,6 +36,7 @@ pub enum Request {
     Fold(String),
     RowMenu(String),
     ServerMenu(String),
+    PlusMenu(String),
     AccountMenu(String),
     RailMenu(String),
     HideMuted(bool),
@@ -575,6 +576,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "rowmenu" => send(Request::RowMenu(rest.trim().into())),
         // servermenu [notify] | servermenu off: the menu under the server name
         "servermenu" => send(Request::ServerMenu(rest.trim().into())),
+        // plusmenu [on|off|toggle] | plusmenu stage <path,path>: what the picker hands back
+        "plusmenu" => send(Request::PlusMenu(rest.trim().into())),
         // accountmenu | accountmenu off: the menu behind your avatar on the rail
         "accountmenu" => send(Request::AccountMenu(rest.trim().into())),
         // railmenu <ix> [@x,y] | railmenu off: the right-click menu on a server in the rail

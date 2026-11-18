@@ -154,8 +154,17 @@ pub struct Composer {
     pub height: Option<f32>,
     /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
     disabled: bool,
-    /// The composer's own buttons, by name ("emoji"), for the owner to act on. Same rules as `Keyed`.
+    /// The composer's own buttons, by name ("emoji", "plus"), for the owner to act on. Same rules as `Keyed`.
     pub on_button: Option<Keyed>,
+    /// `pendingFiles`: picked, shown above the text, uploaded when the message goes.
+    pub staged: Vec<Staged>,
+}
+
+pub struct Staged {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub size: u64,
+    pub mime: &'static str,
 }
 
 /// A key a field's owner handles, given what is in the field.
@@ -340,6 +349,7 @@ impl Composer {
             max_utf16: None,
             disabled: false,
             on_button: None,
+            staged: Vec::new(),
         }
     }
 
@@ -667,6 +677,17 @@ impl Composer {
         self.replace_text_in_range(None, text, window, cx);
     }
 
+    /// `addFiles`, for paths from the platform picker.
+    pub fn stage(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        for path in paths {
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let mime = gryt_core::attach_files::mime_for(&name);
+            self.staged.push(Staged { path, name, size: meta.len(), mime });
+        }
+        cx.notify();
+    }
+
     /// Enter means four different things depending on what is open: a search
     /// while the search panel is up, an edit while a message is being
     /// rewritten, a reply while one is quoted, and otherwise a new message.
@@ -703,7 +724,8 @@ impl Composer {
             return;
         }
         let text = self.wire_text().trim().to_string();
-        if text.is_empty() {
+        let text_empty = text.is_empty();
+        if text_empty && self.staged.is_empty() {
             return;
         }
         let command = {
@@ -741,6 +763,11 @@ impl Composer {
         let Some(command) = command else {
             return;
         };
+        // Files only go with a new message; an edit still needs its text.
+        let with_files = matches!(command, Command::Send { .. }) && !self.staged.is_empty();
+        if text_empty && !with_files {
+            return;
+        }
         // `termsGate.postAfterAgreeing`: the draft stays in the box while it asks.
         if !matches!(command, Command::Search { .. }) && !crate::terms::agreed() {
             self.target.lock().expect("active target").shared.lock().expect("ui state").terms_queued = Some(command);
@@ -748,7 +775,13 @@ impl Composer {
             cx.notify();
             return;
         }
-        let _ = self.target.lock().expect("active target").commands.send(command);
+        let target = self.target.lock().expect("active target");
+        if with_files {
+            crate::attach_upload::send(&target.shared, target.commands.clone(), std::mem::take(&mut self.staged), command);
+        } else {
+            let _ = target.commands.send(command);
+        }
+        drop(target);
         self.content = "".into();
         self.pills.clear();
         crate::wake();
@@ -1612,7 +1645,7 @@ impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let focused = self.focus_handle.clone();
         let has_focus = self.focus_handle.is_focused(window);
-        let empty = self.content.trim().is_empty();
+        let empty = self.content.trim().is_empty() && self.staged.is_empty();
         if self.role == Role::Field {
             let focused = focused.clone();
             let plain = self.icon.is_none() && !self.bare;
@@ -1669,6 +1702,8 @@ impl Render for Composer {
                 .into_any_element();
         }
         let live = !self.disabled;
+        // `.gryt-composer-add[data-popup-open]`.
+        let plus_open = !self.thread && self.target.lock().expect("active target").shared.lock().expect("ui state").plus_menu;
         div()
             .flex()
             .items_end()
@@ -1678,6 +1713,14 @@ impl Render for Composer {
             .child(
                 div()
                     .id("composer-plus")
+                    .relative()
+                    .child(crate::probe::probe(crate::plus_menu::TRIGGER))
+                    .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        if let Some(press) = this.on_button.clone() {
+                            press("plus");
+                            cx.notify();
+                        }
+                    })))
                     .flex()
                     .flex_none()
                     .items_center()
@@ -1685,13 +1728,13 @@ impl Render for Composer {
                     .size(px(PLUS_SIZE))
                     .rounded(px(t::radius_full()))
                     .border_1()
-                    .border_color(rgb(t::NEUTRAL_6))
-                    .bg(rgb(t::NEUTRAL_3))
-                    .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                    .border_color(rgb(if plus_open { t::ACCENT_6 } else { t::NEUTRAL_6 }))
+                    .bg(rgb(if plus_open { t::ACCENT_4 } else { t::NEUTRAL_3 }))
+                    .when(live && !plus_open, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
                     .child(crate::icons::icon(
                         crate::icons::PLUS_REGULAR,
                         18.0,
-                        t::NEUTRAL_11,
+                        if plus_open { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     )),
             )
             .child(
@@ -1725,14 +1768,15 @@ impl Render for Composer {
                     })
                     .when(!live, |d| d.cursor(CursorStyle::Arrow))
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .min_w(px(0.0))
-                    .items_end()
                     .rounded(px(22.0))
                     .bg(rgb(t::NEUTRAL_2))
                     .border_1()
                     .border_color(rgb(if has_focus { t::ACCENT_8 } else { t::NEUTRAL_6 }))
-                    .child(
+                    .children(self.staged_bar(has_focus, cx))
+                    .child(div().flex().items_end().w_full().child(
                         div()
                             .flex_1()
                             .min_w(px(0.0))
@@ -1794,8 +1838,118 @@ impl Render for Composer {
                                     this.submit(&Submit, window, cx);
                                 }),
                             )
-                    })),
+                    }))),
             )
             .into_any_element()
+    }
+}
+
+impl Composer {
+    /// `.chat-editor-file-preview-bar`: a 100px tile per staged file, the picture or an icon
+    /// over its name and size, folded to 36px while the field is elsewhere.
+    fn staged_bar(&self, has_focus: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.staged.is_empty() {
+            return None;
+        }
+        let tall = if has_focus { 70.0 } else { 36.0 };
+        let tiles = self.staged.iter().enumerate().map(|(ix, f)| {
+            let top = if f.mime.starts_with("image/") {
+                // GPUI doesn't clip to the tile's corners, so the picture rounds its own.
+                gpui::img(f.path.clone()).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover).into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w_full()
+                    .h(px(tall))
+                    .child(crate::icons::icon(crate::chat::file_glyph(f.mime), 14.0, t::NEUTRAL_9))
+                    .into_any_element()
+            };
+            let group = gpui::SharedString::from(format!("staged-{ix}"));
+            div()
+                .id(("staged", ix))
+                .group(group.clone())
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .items_center()
+                .w(px(100.0))
+                .rounded(px(t::radius_md()))
+                .overflow_hidden()
+                .border_1()
+                .border_color(rgb(t::NEUTRAL_5))
+                .bg(rgb(t::NEUTRAL_3))
+                .child(top)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .w_full()
+                        .px(px(4.0))
+                        .py(px(2.0))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .w_full()
+                                .text_center()
+                                .text_size(px(10.0))
+                                .line_height(px(15.0))
+                                .text_color(rgb(t::NEUTRAL_11))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(f.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.0))
+                                .line_height(px(13.5))
+                                .text_color(rgb(t::NEUTRAL_9))
+                                .child(gryt_core::discord_import::format_file_size(f.size)),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(("staged-remove", ix))
+                        .absolute()
+                        .top(px(2.0))
+                        .right(px(2.0))
+                        .size(px(18.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        // `--color-overlay` in the dark theme.
+                        .bg(gpui::rgba(0x0000_0080))
+                        .cursor_pointer()
+                        .invisible()
+                        .group_hover(group, |s| s.visible())
+                        .hover(|d| d.bg(rgb(t::DANGER_9)))
+                        .child(crate::icons::icon(crate::icons::X_REGULAR, 11.0, t::NEUTRAL_1))
+                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            if ix < this.staged.len() {
+                                this.staged.remove(ix);
+                            }
+                            cx.notify();
+                        })),
+                )
+        });
+        Some(
+            div()
+                .id("staged-files")
+                .flex()
+                .gap(px(8.0))
+                .px(px(10.0))
+                .py(px(8.0))
+                .border_b_1()
+                .border_color(rgb(t::NEUTRAL_5))
+                .overflow_x_scroll()
+                .children(tiles)
+                .into_any_element(),
+        )
     }
 }
