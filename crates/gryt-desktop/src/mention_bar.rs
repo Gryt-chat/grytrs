@@ -89,10 +89,11 @@ pub fn query_at(text: &str, caret: usize) -> Option<(char, String, usize)> {
                 .take_while(|c| c.is_ascii_alphanumeric() || allowed.contains(*c))
                 .map(char::len_utf8)
                 .sum::<usize>();
-        let Some(at) = name_start.checked_sub(1) else { continue };
-        if !before[at..].starts_with(sigil) {
+        // Checked on what's before the name, so a multi-byte character there can't be sliced.
+        if !before[..name_start].ends_with(sigil) {
             continue;
         }
+        let at = name_start - sigil.len_utf8();
         // `(^|[\s])`: the sigil starts a word.
         match before[..at].chars().next_back() {
             None => {}
@@ -149,7 +150,7 @@ mod tests {
         );
         assert_eq!(query_at("@si", 3), Some(('@', "si".to_string(), 0)));
         // An email is not a mention.
-        assert_eq!(query_at("mira@example", 13), None);
+        assert_eq!(query_at("someone@example", 15), None);
     }
 
     #[test]
@@ -163,6 +164,12 @@ mod tests {
             query_at("@Sivert G", 9),
             Some(('@', "Sivert G".to_string(), 0))
         );
+    }
+
+    #[test]
+    fn an_emoji_before_the_caret_is_not_sliced() {
+        assert_eq!(query_at("\u{1f44d} ", 5), None);
+        assert_eq!(query_at("\u{1f44d} @a", 7), Some(('@', "a".to_string(), 5)));
     }
 
     #[test]
