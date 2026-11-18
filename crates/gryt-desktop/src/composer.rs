@@ -154,6 +154,8 @@ pub struct Composer {
     pub height: Option<f32>,
     /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
     disabled: bool,
+    /// The composer's own buttons, by name ("emoji"), for the owner to act on. Same rules as `Keyed`.
+    pub on_button: Option<Keyed>,
 }
 
 /// A key a field's owner handles, given what is in the field.
@@ -337,6 +339,7 @@ impl Composer {
             keys_pass: false,
             max_utf16: None,
             disabled: false,
+            on_button: None,
         }
     }
 
@@ -658,6 +661,10 @@ impl Composer {
 
     pub fn cancel_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel(&Cancel, window, cx);
+    }
+
+    pub fn insert_at_caret(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_text_in_range(None, text, window, cx);
     }
 
     /// Enter means four different things depending on what is open: a search
@@ -1737,6 +1744,7 @@ impl Render for Composer {
                     .child(
                         div()
                             .id("composer-emoji")
+                            .relative()
                             .flex()
                             .flex_none()
                             .items_center()
@@ -1747,6 +1755,13 @@ impl Render for Composer {
                             .when(empty, |d| d.mr(px(4.0)))
                             .rounded(px(t::radius_full()))
                             .when(live, |d| d.cursor_pointer().hover(|d| d.bg(rgb(t::NEUTRAL_4))))
+                            .child(crate::probe::probe(crate::chat::COMPOSER_EMOJI))
+                            .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                if let Some(press) = this.on_button.clone() {
+                                    press("emoji");
+                                    cx.notify();
+                                }
+                            })))
                             .child(crate::icons::icon(
                                 crate::icons::SMILEY_WINK_FILL,
                                 18.0,

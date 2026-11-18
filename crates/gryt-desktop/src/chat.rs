@@ -977,6 +977,10 @@ fn emoji_cell(
                         None => format!("unicode:{src}"),
                     };
                     this.card_edit.draft.card_style.p_emoji = Some(id);
+                } else if on == COMPOSER_EMOJI {
+                    // `handlePickerEmojiSelect`: the emoji and a space at the caret.
+                    let text = format!("{src} ");
+                    this.composer.update(cx, |c, cx| c.insert_at_caret(&text, window, cx));
                 } else {
                     this.react(&on, &src);
                 }
@@ -990,6 +994,8 @@ fn emoji_cell(
 /// there's room or more room than below, else 6px under it, and kept 8px inside the window.
 /// `picking_for` while the picker chooses the card's pattern emoji rather than a reaction.
 pub const CARD_EMOJI: &str = "card-emoji";
+/// `picking_for` while the picker inserts into the channel's composer; also the emoji button's probe.
+pub const COMPOSER_EMOJI: &str = "composer-emoji";
 
 pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Composer>, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> Option<AnyElement> {
     let id = view.picking_for.clone()?;
@@ -1007,8 +1013,12 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
             .into_any_element(),
         );
     }
-    let probe_id: String = id.chars().take(6).collect();
-    let anchor = crate::probe::bounds(&format!("msg-box:{probe_id}"))?;
+    let anchor = if id == COMPOSER_EMOJI {
+        crate::probe::bounds(COMPOSER_EMOJI)?
+    } else {
+        let probe_id: String = id.chars().take(6).collect();
+        crate::probe::bounds(&format!("msg-box:{probe_id}"))?
+    };
     let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
     let above = top >= 520.0 || top >= view.real_height - bottom;
     let at = if above { gpui::point(anchor.right(), anchor.top() - px(6.0)) } else { gpui::point(anchor.right(), anchor.bottom() + px(6.0)) };
