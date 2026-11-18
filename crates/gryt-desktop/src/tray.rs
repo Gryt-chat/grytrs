@@ -234,7 +234,7 @@ pub fn main_window() -> isize {
 
 /// What a click on a notification does before the app opens its channel: show, restore and raise the window.
 #[cfg(windows)]
-fn bring_window_forward() {
+pub(crate) fn bring_window_forward() {
     let hwnd = WINDOW.load(Ordering::Relaxed);
     if hwnd != 0 {
         // SAFETY: the port's own window handle.
