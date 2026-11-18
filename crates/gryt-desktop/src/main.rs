@@ -10780,10 +10780,14 @@ impl Render for Client {
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
+        // `MiniControls` mounts only while the call is off screen: another channel open, or the panel hidden.
+        let call_on_screen = view.in_voice.is_some()
+            && view.open == view.in_voice
+            && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
         let rail = server_rail(
             &items,
             self.active,
-            view.in_voice.is_some(),
+            view.in_voice.is_some() && !call_on_screen,
             view.call_since.is_some(),
             call_capsule::face(&view, cx),
             view.muted,
