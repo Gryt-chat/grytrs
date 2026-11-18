@@ -29,23 +29,66 @@ fn ringtone(id: &str) -> &'static [u8] {
     }
 }
 
-/// The switch and the volume, or None when it's off.
-fn gain(enabled: &str, volume: &str, default_volume: f64) -> Option<f32> {
-    let store = crate::user_store_file::read();
-    if !store.get(enabled, serde_json::json!(true)).as_bool().unwrap_or(true) {
-        return None;
-    }
-    let slider = store.get(volume, serde_json::json!(default_volume)).as_f64().unwrap_or(default_volume);
-    Some(slider_to_gain(slider, 100.0) as f32)
+/// One of Gryt's sounds, as `SoundSettings` is given it: the user-store keys, the volume it starts at,
+/// the volume Reset goes back to, and the presets it can pick from.
+pub struct Spec {
+    pub enabled: &'static str,
+    pub volume: &'static str,
+    pub file: &'static str,
+    pub stored_default: f64,
+    pub reset_to: u32,
+    pub presets: Option<&'static [(&'static str, &'static str)]>,
+    builtin: fn(&str) -> &'static [u8],
 }
 
-/// `resolveSound` over a list. shortcut: an uploaded file plays the list's first; read the file once Sound settings can set one.
-fn chosen(key: &str, presets: &[(&'static str, &'static str)]) -> &'static str {
-    let store = crate::user_store_file::read();
-    let stored = store.get(key, serde_json::Value::Null);
-    match resolve_sound(stored.as_str(), presets) {
-        Sound::Preset(id) => id,
-        Sound::File(_) => presets[0].0,
+pub static CONNECT_SOUND: Spec = Spec { enabled: "connectSoundEnabled", volume: "connectSoundVolume", file: "customConnectSoundFile", stored_default: 30.0, reset_to: 10, presets: None, builtin: |_| CONNECT };
+pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", volume: "disconnectSoundVolume", file: "customDisconnectSoundFile", stored_default: 30.0, reset_to: 10, presets: None, builtin: |_| DISCONNECT };
+pub static MESSAGE_SOUND: Spec = Spec { enabled: "messageSoundEnabled", volume: "messageSoundVolume", file: "customMessageSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&MESSAGE_SOUNDS), builtin: preset };
+pub static RINGTONE: Spec = Spec { enabled: "ringtoneEnabled", volume: "ringtoneVolume", file: "customRingtoneFile", stored_default: 40.0, reset_to: 40, presets: Some(&RINGTONES), builtin: ringtone };
+
+impl Spec {
+    pub fn enabled(&self) -> bool {
+        crate::user_store_file::read().get(self.enabled, serde_json::json!(true)).as_bool().unwrap_or(true)
+    }
+
+    pub fn volume(&self) -> u32 {
+        let v = crate::user_store_file::read().get(self.volume, serde_json::json!(self.stored_default));
+        v.as_f64().unwrap_or(self.stored_default).clamp(0.0, 100.0).round() as u32
+    }
+
+    /// What `customSoundFile` holds: an uploaded file's data URL, `preset:<id>`, or nothing.
+    pub fn stored(&self) -> Option<String> {
+        crate::user_store_file::read().get(self.file, serde_json::Value::Null).as_str().map(str::to_string)
+    }
+
+    /// `resolveSound`: the upload, the preset, or the first.
+    fn bytes(&self, stored: Option<&str>) -> Option<std::borrow::Cow<'static, [u8]>> {
+        let first = self.presets.map_or("", |p| p[0].0);
+        let sound = match self.presets {
+            Some(p) => resolve_sound(stored, p),
+            None => stored.filter(|s| !s.is_empty()).map_or(Sound::Preset(""), |s| Sound::File(s.to_string())),
+        };
+        match sound {
+            Sound::Preset(id) => Some(std::borrow::Cow::Borrowed((self.builtin)(if id.is_empty() { first } else { id }))),
+            Sound::File(url) => data_url_bytes(&url).map(std::borrow::Cow::Owned),
+        }
+    }
+
+    fn gain(&self) -> Option<f32> {
+        self.enabled().then(|| slider_to_gain(self.volume() as f64, 100.0) as f32)
+    }
+}
+
+/// A `data:` URL's bytes, which is how Gryt keeps an uploaded sound.
+fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let (_, b64) = url.strip_prefix("data:")?.split_once(";base64,")?;
+    base64::engine::general_purpose::STANDARD.decode(b64).ok()
+}
+
+fn sound_now(spec: &Spec) {
+    if let (Some(gain), Some(bytes)) = (spec.gain(), spec.bytes(spec.stored().as_deref())) {
+        play(&bytes, gain);
     }
 }
 
@@ -56,13 +99,29 @@ pub enum Voice {
 }
 
 pub fn voice(which: Voice) {
-    let (enabled, volume, bytes) = match which {
-        Voice::Connect => ("connectSoundEnabled", "connectSoundVolume", CONNECT),
-        Voice::Disconnect => ("disconnectSoundEnabled", "disconnectSoundVolume", DISCONNECT),
-    };
-    if let Some(gain) = gain(enabled, volume, 30.0) {
-        play(bytes, gain);
+    sound_now(match which {
+        Voice::Connect => &CONNECT_SOUND,
+        Voice::Disconnect => &DISCONNECT_SOUND,
+    });
+}
+
+/// `playPreviewSound`: one at a time, so the next cuts the last off, at `volume` whether it's on or not.
+pub fn preview(spec: &Spec, stored: Option<&str>, volume: u32) {
+    if let Some(bytes) = spec.bytes(stored) {
+        play_preview(&bytes, slider_to_gain(volume as f64, 100.0) as f32);
     }
+}
+
+/// A slider being dragged previews once it has stood still this long, as Gryt's does on release.
+const SETTLE_MS: i64 = 300;
+static SETTLING: std::sync::Mutex<Option<(&'static Spec, u32, i64)>> = std::sync::Mutex::new(None);
+
+pub fn preview_when_still(spec: &'static Spec, volume: u32) {
+    *SETTLING.lock().expect("settling") = Some((spec, volume, crate::now_ms()));
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS as u64 + 10));
+        crate::wake();
+    });
 }
 
 static MESSAGE_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -73,8 +132,6 @@ pub fn message_arrived() {
     crate::wake();
 }
 
-/// On the main thread, every tick, the window hidden or not: the waiting message sound, and the
-/// ringtone on repeat for as long as somebody is calling.
 static TEST_RING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `sound ring` on the debug socket: rings as if somebody were calling, until asked again.
@@ -83,18 +140,31 @@ pub fn test_ring() {
     crate::wake();
 }
 
+/// On the main thread, every tick, the window hidden or not: the waiting message sound, a settled
+/// preview, and the ringtone on repeat for as long as somebody is calling.
 pub fn tick(ringing: bool) {
     let ringing = ringing || TEST_RING.load(std::sync::atomic::Ordering::Relaxed);
     if MESSAGE_WAITING.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        if let Some(gain) = gain("messageSoundEnabled", "messageSoundVolume", 60.0) {
-            play(preset(chosen("customMessageSoundFile", &MESSAGE_SOUNDS)), gain);
+        sound_now(&MESSAGE_SOUND);
+    }
+    let settled = {
+        let mut s = SETTLING.lock().expect("settling");
+        match *s {
+            Some((spec, volume, at)) if crate::now_ms() - at >= SETTLE_MS => {
+                *s = None;
+                Some((spec, volume))
+            }
+            _ => None,
         }
+    };
+    if let Some((spec, volume)) = settled {
+        preview(spec, spec.stored().as_deref(), volume);
     }
     RING.with(|r| {
         let mut r = r.borrow_mut();
         match (ringing, r.is_some()) {
             (true, false) => {
-                *r = gain("ringtoneEnabled", "ringtoneVolume", 40.0).and_then(|g| start_loop(ringtone(chosen("customRingtoneFile", &RINGTONES)), g));
+                *r = RINGTONE.gain().zip(RINGTONE.bytes(RINGTONE.stored().as_deref())).and_then(|(g, b)| start_loop(&b, g));
             }
             (false, true) => *r = None,
             _ => {}
@@ -123,8 +193,23 @@ mod platform {
         Some(sound)
     }
 
+    thread_local! {
+        static PREVIEW: std::cell::RefCell<Option<Retained<NSSound>>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub fn play_preview(bytes: &[u8], gain: f32) {
+        let Some(sound) = sound(bytes, gain) else { return };
+        PREVIEW.with(|p| {
+            if let Some(old) = p.borrow_mut().take() {
+                old.stop();
+            }
+            sound.play();
+            *p.borrow_mut() = Some(sound);
+        });
+    }
+
     /// AppKit decodes the mp3 itself. A sound stops when it's dropped, so each is held until it ends.
-    pub fn play(bytes: &'static [u8], gain: f32) {
+    pub fn play(bytes: &[u8], gain: f32) {
         let Some(sound) = sound(bytes, gain) else { return };
         sound.play();
         PLAYING.with(|p| {
@@ -142,7 +227,7 @@ mod platform {
         }
     }
 
-    pub fn start_loop(bytes: &'static [u8], gain: f32) -> Option<Loop> {
+    pub fn start_loop(bytes: &[u8], gain: f32) -> Option<Loop> {
         let sound = sound(bytes, gain)?;
         sound.setLoops(true);
         sound.play();
@@ -156,11 +241,24 @@ mod platform;
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
-    pub fn play(_bytes: &'static [u8], _gain: f32) {}
+    pub fn play(_bytes: &[u8], _gain: f32) {}
+    pub fn play_preview(_bytes: &[u8], _gain: f32) {}
     pub struct Loop;
-    pub fn start_loop(_bytes: &'static [u8], _gain: f32) -> Option<Loop> {
+    pub fn start_loop(_bytes: &[u8], _gain: f32) -> Option<Loop> {
         None
     }
 }
 
-use platform::{play, start_loop, Loop};
+use platform::{play, play_preview, start_loop, Loop};
+
+#[cfg(test)]
+mod tests {
+    use super::data_url_bytes;
+
+    #[test]
+    fn an_uploaded_sound_comes_back_out_of_its_data_url() {
+        assert_eq!(data_url_bytes("data:audio/mpeg;base64,SUQz").as_deref(), Some(&b"ID3"[..]));
+        assert_eq!(data_url_bytes("preset:chime"), None);
+        assert_eq!(data_url_bytes("data:audio/mpeg,plain"), None);
+    }
+}

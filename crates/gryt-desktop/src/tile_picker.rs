@@ -160,8 +160,7 @@ fn picker(current: TileLayout, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// `VoiceSettings`: eSports mode and the tile layout. The AFK timeout and the
-/// connect sounds need idle tracking and sound playback the port doesn't have yet.
+/// `VoiceSettings`: eSports mode, the AFK timeout, the connect and disconnect sounds, and the tile layout.
 pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str) -> gpui::Div, cx: &mut Context<Client>) -> AnyElement {
     let esports = c.esports_mode;
     // Fill the view places two people itself, so this is only for the grids.
@@ -201,6 +200,14 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
             }, cx))
         })
         .child(div().h(px(1.0)).w_full().bg(rgb(t::BORDER)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(crate::sound_settings::row("connect-sound", &crate::sounds::CONNECT_SOUND, "Connect sound", "Play sound when connecting to voice", cx))
+                .child(crate::sound_settings::row("disconnect-sound", &crate::sounds::DISCONNECT_SOUND, "Disconnect sound", "Play sound when disconnecting from voice", cx)),
+        )
         .child(group(
             "Tile layout",
             "How the voice view arranges tiles. Fill the view uses all the space and gives screens and cameras the most room. The other two are even grids measured against Google Meet.",
