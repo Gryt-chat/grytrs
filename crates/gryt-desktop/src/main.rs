@@ -38,6 +38,7 @@ mod search_panel;
 mod connected_user;
 mod side_fold;
 mod sounds;
+mod sound_settings;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
