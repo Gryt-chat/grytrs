@@ -13148,12 +13148,27 @@ fn main() {
                 let weak = cx.entity().downgrade();
                 cx.intercept_keystrokes(move |e, _, cx| {
                     if e.keystroke.key == "escape" {
+                        // Base UI shuts any open menu on Escape, before the field under it sees the key.
                         let _ = weak.update(cx, |this, cx| {
-                            if this.shared.lock().expect("ui state").more_menu {
-                                chat::close_more(this);
-                                cx.stop_propagation();
-                                cx.notify();
+                            let (more, other) = {
+                                let st = this.shared.lock().expect("ui state");
+                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some())
+                            };
+                            let rail = this.servers.iter().any(|s| s.shared.lock().expect("ui state").rail_menu.is_some());
+                            if !(more || other || rail) {
+                                return;
                             }
+                            if more {
+                                chat::close_more(this);
+                            }
+                            this.close_row_menu();
+                            this.close_server_menu();
+                            this.close_account_menu();
+                            this.close_list_menu();
+                            this.close_rail_menu();
+                            this.close_menu();
+                            cx.stop_propagation();
+                            cx.notify();
                         });
                     }
                 })
