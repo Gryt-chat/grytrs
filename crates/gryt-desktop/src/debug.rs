@@ -163,6 +163,7 @@ pub enum Request {
     Step(i32),
     StepServer(i32),
     Quit,
+    Shot(String),
 }
 
 const HELP: &str = "\
@@ -819,6 +820,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
         "quit" => send(Request::Quit),
+        "shot" => send(Request::Shot(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
         "edit" => match rest.split_once(' ') {
