@@ -2698,10 +2698,12 @@ mod tests {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::ServerDeafen { target_server_user_id: "u2".into(), deafened: true }) else { panic!("a frame") };
-        assert_eq!(frame, r#"42["server:deafen",{"accessToken":"at","deafened":true,"targetServerUserId":"u2"}]"#);
+        // Parsed, not string-compared: a desktop dependency turns on serde_json's preserve_order.
+        let json = |f: &str| serde_json::from_str::<serde_json::Value>(f.strip_prefix("42").expect("an event")).expect("json");
+        assert_eq!(json(&frame), json(r#"42["server:deafen",{"accessToken":"at","deafened":true,"targetServerUserId":"u2"}]"#));
         let ban = |reason: &str, minutes| Command::Ban { target_server_user_id: "u2".into(), reason: Some(reason.into()), expires_in_minutes: minutes, delete_content: true, revoke_invite: false };
         let Some(Action::Send(frame)) = s.apply(ban("  ", None)) else { panic!("a frame") };
-        assert_eq!(frame, r#"42["server:ban",{"accessToken":"at","deleteContent":true,"expiresInMinutes":null,"revokeInvite":false,"targetServerUserId":"u2"}]"#);
+        assert_eq!(json(&frame), json(r#"42["server:ban",{"accessToken":"at","deleteContent":true,"expiresInMinutes":null,"revokeInvite":false,"targetServerUserId":"u2"}]"#));
         let Some(Action::Send(frame)) = s.apply(ban(" spam ", Some(60))) else { panic!("a frame") };
         assert!(frame.contains(r#""reason":"spam""#) && frame.contains(r#""expiresInMinutes":60"#));
     }
