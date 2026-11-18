@@ -3511,7 +3511,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
 static MORE_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
-fn close_more(c: &Client) {
+pub(crate) fn close_more(c: &Client) {
     MORE_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
     c.shared.lock().expect("ui state").more_menu = false;
     crate::sidebar_menu::close_sub();
