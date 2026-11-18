@@ -2555,12 +2555,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       counts (GRYT-1465). 3 tests. `node scripts/gq.mjs notify global|
       server|channel|folder ...` sets levels. Checked by muting Random with
       3 mentions on it: its badge went and the rail fell from 4 to 1.
-      Blocked in part. Desktop notifications, the taskbar badge and the two
-      sounds need OS notifications and sound playback the port doesn't
-      have, so they're not drawn. The prefs live in memory. Gryt keeps them
-      in local storage. Nothing makes a noise yet, so the level only
-      changes what's drawn. The right-click level menu on a channel and a
-      folder is in the channel-menu row.
+      The level now decides desktop notifications, the badge and the
+      sounds too. On macOS they're the dock badge and UserNotifications. On
+      Windows it's a red count over the taskbar button (Electron has none
+      there) with the taskbar flash, and silent WinRT toasts under a
+      `Gryt` Start-menu shortcut the port writes, which stay in the
+      notification centre and open the channel on a click. Not yet on
+      Windows: the sender's avatar on the toast, which Gryt's has, and a
+      click on a toast left over from before a restart, which only opens
+      the app because there's no COM activator. The right-click level menu
+      on a channel and a folder is in the channel-menu row.
 - [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
       Adding servers heading and one switch, which hides the offer in the
       add-server dialog. Gryt keeps that in local storage, and here it
