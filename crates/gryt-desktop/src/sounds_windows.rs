@@ -13,11 +13,15 @@ use windows::core::{HSTRING, PSTR, Result};
 /// Rate, channels and 16-bit samples.
 type Pcm = (u32, u16, Arc<Vec<i16>>);
 
-/// By the sound's address: the presets are all `include_bytes!`, so each is decoded once.
-static DECODED: Mutex<Option<HashMap<usize, Pcm>>> = Mutex::new(None);
+/// By length and hash, so a bundled preset and an uploaded sound are each decoded once.
+static DECODED: Mutex<Option<HashMap<(usize, u64), Pcm>>> = Mutex::new(None);
 
-pub fn play(bytes: &'static [u8], gain: f32) {
-    std::thread::spawn(move || match open(bytes, gain, false) {
+/// `playPreviewSound`'s one at a time: a new preview stops the last.
+static PREVIEW: Mutex<Option<Out>> = Mutex::new(None);
+
+pub fn play(bytes: &[u8], gain: f32) {
+    let bytes = bytes.to_vec();
+    std::thread::spawn(move || match open(&bytes, gain, false) {
         Ok(out) => {
             std::thread::sleep(out.length + Duration::from_millis(200));
             drop(out);
@@ -26,9 +30,18 @@ pub fn play(bytes: &'static [u8], gain: f32) {
     });
 }
 
+pub fn play_preview(bytes: &[u8], gain: f32) {
+    let mut preview = PREVIEW.lock().unwrap();
+    preview.take();
+    match open(bytes, gain, false) {
+        Ok(out) => *preview = Some(out),
+        Err(e) => eprintln!("sound    {e}"),
+    }
+}
+
 pub struct Loop(#[allow(dead_code)] Out);
 
-pub fn start_loop(bytes: &'static [u8], gain: f32) -> Option<Loop> {
+pub fn start_loop(bytes: &[u8], gain: f32) -> Option<Loop> {
     open(bytes, gain, true).map_err(|e| eprintln!("sound    {e}")).ok().map(Loop)
 }
 
@@ -57,7 +70,7 @@ fn failed(what: &str, code: u32) -> windows::core::Error {
     windows::core::Error::new(windows::core::HRESULT(-1), format!("{what} failed with MMRESULT {code}"))
 }
 
-fn open(bytes: &'static [u8], gain: f32, looping: bool) -> Result<Out> {
+fn open(bytes: &[u8], gain: f32, looping: bool) -> Result<Out> {
     let (rate, channels, pcm) = decoded(bytes)?;
     let gain = gain.clamp(0.0, 1.0);
     let samples: Vec<i16> = pcm.iter().map(|s| (*s as f32 * gain) as i16).collect();
@@ -97,8 +110,8 @@ fn open(bytes: &'static [u8], gain: f32, looping: bool) -> Result<Out> {
     Ok(out)
 }
 
-fn decoded(bytes: &'static [u8]) -> Result<Pcm> {
-    let key = bytes.as_ptr() as usize;
+fn decoded(bytes: &[u8]) -> Result<Pcm> {
+    let key = (bytes.len(), fingerprint(bytes));
     if let Some(pcm) = DECODED.lock().unwrap().as_ref().and_then(|m| m.get(&key)) {
         return Ok(pcm.clone());
     }
@@ -107,10 +120,17 @@ fn decoded(bytes: &'static [u8]) -> Result<Pcm> {
     Ok(pcm)
 }
 
-/// The source reader takes a URL, so the mp3 goes to a temp file the first time.
+/// The source reader takes a URL, so the sound goes to a temp file the first time. It picks a decoder by the
+/// file's extension, so an uploaded wav or m4a is named for what its header says it is.
 fn decode(bytes: &[u8]) -> Result<Pcm> {
     crate::h264::start()?;
-    let path = std::env::temp_dir().join(format!("gryt-sound-{:016x}.mp3", fingerprint(bytes)));
+    let extension = match bytes {
+        [b'R', b'I', b'F', b'F', ..] => "wav",
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => "m4a",
+        [b'O', b'g', b'g', b'S', ..] => "ogg",
+        _ => "mp3",
+    };
+    let path = std::env::temp_dir().join(format!("gryt-sound-{:016x}.{extension}", fingerprint(bytes)));
     if !path.exists() {
         std::fs::write(&path, bytes).map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string()))?;
     }
