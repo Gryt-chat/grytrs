@@ -657,6 +657,13 @@ here, ahead of everything else, against the TSX.
       The big one it turned up is in `findings/voice-view.md`: the default
       tile layout is bento, so every branch this row ported is behind a
       setting nobody has changed. That is the row under this one.
+      Compared with Gryt in the same call at 1600x900: two people now draw
+      296x330 like Gryt's, Leave has the sign-out icon outside DM calls, and
+      the grip sits at the panel's middle. Still different: no camera group
+      on the bar (camera is blocked), the header button Gryt doesn't have
+      below a 424px grid, no thin dark ring on tile avatars, no voice members
+      under the channel row or voice badge on the rail icon, and the rail's
+      call pill pushes everything right of it about 6px while in a call.
 - [x] `lib/bentoLayout.ts` and `VoiceView`'s bento branch, as
       `bento_layout.rs` in Core. The default tile layout: 190 lines that
       search a few hundred candidate splits and score each one by how far
