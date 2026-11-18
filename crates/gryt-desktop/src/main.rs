@@ -12947,6 +12947,21 @@ fn main() {
                 window.focus(&handle, cx);
                 cx.new(|cx| {
                 start_frames(window, cx);
+                // Base UI shuts a menu on Escape wherever focus is. An interceptor runs before the
+                // focused field's own Escape binding, which would otherwise take it.
+                let weak = cx.entity().downgrade();
+                cx.intercept_keystrokes(move |e, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        let _ = weak.update(cx, |this, cx| {
+                            if this.shared.lock().expect("ui state").more_menu {
+                                chat::close_more(this);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        });
+                    }
+                })
+                .detach();
                 away::start(window.is_window_active());
                 start_away(cx);
                 start_call_stats(cx);
