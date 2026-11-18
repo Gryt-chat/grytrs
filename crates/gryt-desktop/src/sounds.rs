@@ -150,8 +150,11 @@ mod platform {
     }
 }
 
-// shortcut: silent here until Windows' player lands.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "sounds_windows.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     pub fn play(_bytes: &'static [u8], _gain: f32) {}
     pub struct Loop;
