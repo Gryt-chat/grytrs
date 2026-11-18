@@ -8937,6 +8937,12 @@ impl Client {
     }
 
     fn open_channel(&self, id: &str) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.thread.as_ref().is_some_and(|t| t.expanded && t.thread.conversation_id == id) {
+                st.thread = None;
+            }
+        }
         // A forum channel lists topics rather than a stream, so the index is
         // asked for as it opens.
         let forum = {
@@ -9532,7 +9538,9 @@ fn sidebar(
     // Before the list, because the row closure takes `cx` with it.
     let pill_above = waiting(&scroll, view, &drawn, true).map(|n| unread_pill(true, n, cx));
     let pill_below = waiting(&scroll, view, &drawn, false).map(|n| unread_pill(false, n, cx));
-    let open = view.open.clone();
+    // `threadHere`: an open thread's channel gets its row under it, and an expanded one takes the selection.
+    let thread_here = view.thread.as_ref().map(|t| (t.thread.conversation_id.clone(), t.thread.title.clone().filter(|s| !s.is_empty()), t.expanded));
+    let open = view.open.clone().filter(|o| !thread_here.as_ref().is_some_and(|(c, _, expanded)| *expanded && c == o));
     let unread = view.unread.clone();
     let mentions = view.mentions.clone();
     let muted: Vec<String> = view.channels.iter().filter(|c| notify_prefs::muted(view, &c.id)).map(|c| c.id.clone()).collect();
@@ -9561,6 +9569,32 @@ fn sidebar(
         let drawn = match voice_channel {
             Some(ch) => connected_user::card(view, &ch.id, drawn, cx),
             None => drawn,
+        };
+        let drawn = match &thread_here {
+            Some((conversation, title, expanded)) if row.item.channel_id.as_deref() == Some(conversation.as_str()) => div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(drawn)
+                .child(
+                    ui::button("thread-row", if *expanded { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Small)
+                        .w_full()
+                        .justify_start()
+                        .overflow_hidden()
+                        .pl(px(28.0))
+                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 14.0, if *expanded { t::ON_ACCENT } else { t::TEXT }))
+                        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(ui::lift(title.clone().map_or_else(|| "Thread".to_string(), |t| emoji::shortcodes(&t).into_owned()))))
+                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            let mut st = this.shared.lock().expect("ui state");
+                            if let Some(open) = st.thread.as_mut() {
+                                open.expanded = true;
+                            }
+                            drop(st);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            _ => drawn,
         };
         let drawn = if !(may_drag && !from_channels) {
             drawn
