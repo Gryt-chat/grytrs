@@ -3053,6 +3053,9 @@ fn row_inner(
         Some((crate::notify_prefs::suppress_everyone(&view.host), roles.as_slice())),
     );
     let probe_id: String = m.message_id.chars().take(6).collect();
+    // `.gryt-jump-mark`: a 2px accent-9 outline 2px outside the content box, its radius grown to match.
+    let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
+    let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
     let inner = div()
         .relative()
         .child(crate::probe::probe(format!("msg-box:{probe_id}")))
@@ -3097,6 +3100,22 @@ fn row_inner(
         .children((hidden > 0).then(|| {
             div().flex().child(fold_toggle(ix, hidden, open, cx))
         }))
+        // `messageActions.pinned`: 10px neutral-9 under the text.
+        .when(m.pinned_at.is_some(), |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_size(px(10.0))
+                    .text_color(rgb(t::NEUTRAL_9))
+                    .child(icons::icon(icons::PUSH_PIN_FILL, 10.0, t::NEUTRAL_9))
+                    .child(crate::ui::lift("pinned")),
+            )
+        })
+        .when(marked, |d| {
+            d.child(div().absolute().top(px(-4.0)).left(px(-4.0)).right(px(-4.0)).bottom(px(-4.0)).rounded(px(box_radius + 4.0)).border_2().border_color(rgb(t::ACCENT_9)))
+        })
         .children((attachments > 0 && m.files().is_empty()).then(|| {
             // A server that does not enrich sends ids only, so the count is
             // all there is to say.
