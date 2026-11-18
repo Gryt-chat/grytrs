@@ -18,6 +18,8 @@ pub const RIGHT_KEY: &str = "pinMembersSidebar";
 pub struct Fold {
     key: &'static str,
     pub pinned: bool,
+    /// `roomForMembers`: with none, the list stays on its grip, hover or not.
+    room: bool,
     hover: bool,
     /// Hidden from inside the list: hovering mustn't reopen it until the pointer has left.
     held: bool,
@@ -28,7 +30,7 @@ pub struct Fold {
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { key: LEFT_KEY, pinned: true, hover: false, held: false, close_at: None, from: 1.0, since: 0 }
+        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, close_at: None, from: 1.0, since: 0 }
     }
 }
 
@@ -39,7 +41,16 @@ impl Fold {
     }
 
     pub fn open(&self) -> bool {
-        self.pinned || self.hover
+        self.room && (self.pinned || self.hover)
+    }
+
+    /// Whether the window has room for it; a change springs it open or shut. True when it changed.
+    pub fn set_room(&mut self, room: bool, now: i64) -> bool {
+        if self.room == room {
+            return false;
+        }
+        self.retarget(now, |s| s.room = room);
+        true
     }
 
     /// How open it is, 0 to 1, and whether the spring is still moving.
@@ -178,6 +189,17 @@ mod tests {
         f.tick(1040);
         assert!(!f.open());
         assert_eq!(f.amount(1040 + 5000), (0.0, false));
+    }
+
+    #[test]
+    fn no_room_keeps_it_on_the_grip_even_pinned_or_hovered() {
+        let mut f = Fold::default();
+        assert!(f.set_room(false, 0));
+        assert!(!f.set_room(false, 10));
+        f.enter(20);
+        assert!(!f.open());
+        f.set_room(true, 30);
+        assert!(f.open());
     }
 }
 
