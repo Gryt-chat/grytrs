@@ -15,10 +15,15 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, DrawTextW, FF_DONTCARE, FW_BOLD, HBITMAP, OUT_DEFAULT_PRECIS, SelectObject, SetBkMode, SetTextColor,
     TRANSPARENT,
 };
-use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
+use windows::Win32::Foundation::CLASS_E_NOAGGREGATION;
+use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_AppUserModel_ToastActivatorCLSID};
+use windows::Win32::System::Com::StructuredStorage::{InitPropVariantFromCLSID, PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance,
+    CoInitializeEx, CoRegisterClassObject, IClassFactory, IClassFactory_Impl, IPersistFile, REGCLS_MULTIPLEUSE,
+};
+use windows::Win32::UI::Notifications::{
+    INotificationActivationCallback, INotificationActivationCallback_Impl, NOTIFICATION_USER_INPUT_DATA,
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
@@ -27,10 +32,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, HICON,
     ICONINFO,
 };
-use windows::core::{HSTRING, Interface, Result};
+use windows::core::{BOOL, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement};
 
 /// The id toasts go out under, and the one the Start-menu shortcut carries so Windows knows it.
 const APP_ID: &str = "Gryt.Desktop";
+/// The class Windows starts or calls for a toast clicked after the run that showed it is gone.
+const ACTIVATOR: GUID = GUID::from_u128(0x677b9f6f_6f81_4a48_b8e7_a0100a0980e5);
+/// Every toast's group, so a clicked one can be taken out of the centre by its tag.
+const GROUP: &str = "gryt";
 
 /// Where the last balloon's click goes, for the fallback. A toast carries its own.
 static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -129,6 +138,10 @@ fn fingerprint(bytes: &[u8]) -> u64 {
 }
 
 pub fn clicked() -> Option<(String, String)> {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(serve_clicks);
+    });
     if let Some(to) = CLICKED.lock().unwrap().take() {
         return to;
     }
@@ -159,8 +172,13 @@ fn shortcut() -> Result<()> {
         let mut id = PROPVARIANT::default();
         (*id.Anonymous.Anonymous).vt = VT_LPWSTR;
         (*id.Anonymous.Anonymous).Anonymous.pwszVal = SHStrDupW(&HSTRING::from(APP_ID))?;
-        let set = store.SetValue(&PKEY_AppUserModel_ID, &id).and_then(|_| store.Commit());
+        let mut class = InitPropVariantFromCLSID(&ACTIVATOR)?;
+        let set = store
+            .SetValue(&PKEY_AppUserModel_ID, &id)
+            .and_then(|_| store.SetValue(&PKEY_AppUserModel_ToastActivatorCLSID, &class))
+            .and_then(|_| store.Commit());
         let _ = PropVariantClear(&mut id);
+        let _ = PropVariantClear(&mut class);
         set?;
         let file: IPersistFile = link.cast()?;
         file.Save(&HSTRING::from(programs.join("Gryt.lnk").as_os_str()), true)?;
@@ -179,20 +197,25 @@ fn toast(title: &str, body: &str, to: Option<(String, String)>, picture: Option<
     let image = picture
         .map(|p| format!("<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>", escaped(&p.to_string_lossy())))
         .unwrap_or_default();
+    let tag = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros());
+    let launch = match &to {
+        Some((host, channel)) => format!("{tag} {host} {channel}"),
+        None => tag.clone(),
+    };
     let xml = format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{image}</binding></visual><audio silent=\"true\"/></toast>",
+        "<toast launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{image}</binding></visual><audio silent=\"true\"/></toast>",
+        escaped(&launch),
         escaped(title),
         escaped(body)
     );
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(xml))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;
+    toast.SetTag(&HSTRING::from(&tag))?;
+    toast.SetGroup(&HSTRING::from(GROUP))?;
     let shown_to = to.clone();
     toast.Activated(&TypedEventHandler::new(move |_, _| {
-        eprintln!("toast    clicked, opening {to:?}");
-        *CLICKED.lock().unwrap() = Some(to.clone());
-        crate::tray::bring_window_forward();
-        crate::wake();
+        open(&tag, to.clone());
         Ok(())
     }))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)?;
@@ -203,6 +226,90 @@ fn toast(title: &str, body: &str, to: Option<(String, String)>, picture: Option<
     }
     shown.push(toast);
     Ok(())
+}
+
+/// The toast's own event and the activator both fire for one click while the run that showed it is up.
+fn open(tag: &str, to: Option<(String, String)>) {
+    static LAST_TAG: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST_TAG.lock().unwrap();
+    if !tag.is_empty() && *last == tag {
+        return;
+    }
+    *last = tag.to_string();
+    eprintln!("toast    clicked, opening {to:?}");
+    if let Err(e) = ToastNotificationManager::History().and_then(|h| {
+        h.RemoveGroupedTagWithId(&HSTRING::from(tag), &HSTRING::from(GROUP), &HSTRING::from(APP_ID))
+    }) {
+        eprintln!("toast    could not clear it from the centre: {e}");
+    }
+    *CLICKED.lock().unwrap() = Some(to);
+    crate::tray::bring_window_forward();
+    crate::wake();
+}
+
+/// The toast's `launch` attribute: its tag, then host and channel unless it was a direct message.
+fn launched(args: &str) -> (String, Option<(String, String)>) {
+    let mut parts = args.split_whitespace();
+    let tag = parts.next().unwrap_or_default().to_string();
+    let to = parts.next().zip(parts.next()).map(|(host, channel)| (host.to_string(), channel.to_string()));
+    (tag, to)
+}
+
+#[implement(INotificationActivationCallback)]
+struct Activator;
+
+impl INotificationActivationCallback_Impl for Activator_Impl {
+    fn Activate(&self, _: &PCWSTR, args: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+        let (tag, to) = launched(&unsafe { args.to_string() }.unwrap_or_default());
+        open(&tag, to);
+        Ok(())
+    }
+}
+
+#[implement(IClassFactory)]
+struct Factory;
+
+impl IClassFactory_Impl for Factory_Impl {
+    fn CreateInstance(&self, outer: Ref<IUnknown>, riid: *const GUID, object: *mut *mut core::ffi::c_void) -> Result<()> {
+        if outer.is_some() {
+            return Err(CLASS_E_NOAGGREGATION.into());
+        }
+        let callback: INotificationActivationCallback = Activator.into();
+        unsafe { callback.query(riid, object).ok() }
+    }
+
+    fn LockServer(&self, _: BOOL) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Registers the activator for as long as the app runs, and tells Windows how to start it for a click.
+fn serve_clicks() {
+    // Before the shortcut, whose apartment-threaded init would win and leave calls waiting on a message loop.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    if let Err(e) = registered() {
+        eprintln!("toast    no shortcut, so no clicks after a restart: {e}");
+        return;
+    }
+    // Windows only routed old toasts here once this key named the class; the shortcut's CLSID alone wasn't enough.
+    let app = format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}");
+    for (name, data) in [("DisplayName", "Gryt".to_string()), ("CustomActivator", format!("{{{ACTIVATOR:?}}}"))] {
+        let added = std::process::Command::new("reg").args(["add", &app, "/v", name, "/d", &data, "/f"]).output();
+        if !added.is_ok_and(|o| o.status.success()) {
+            eprintln!("toast    could not write {name} under {app}");
+        }
+    }
+    unsafe {
+        let factory: IClassFactory = Factory.into();
+        match CoRegisterClassObject(&ACTIVATOR, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE) {
+            Ok(_) => eprintln!("toast    listening for clicks on toasts from earlier runs"),
+            Err(e) => eprintln!("toast    could not listen for clicks on old toasts: {e}"),
+        }
+        // A multithreaded apartment needs no message loop, only a thread that stays.
+        loop {
+            std::thread::park();
+        }
+    }
 }
 
 fn overlay(hwnd: HWND, count: u32) -> Result<()> {
@@ -319,6 +426,13 @@ fn badge_icon(label: &str) -> Result<HICON> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_toast_launch_carries_its_tag_host_and_channel() {
+        let to = Some(("127.0.0.1:5099".to_string(), "general".to_string()));
+        assert_eq!(super::launched("19a1 127.0.0.1:5099 general"), ("19a1".into(), to));
+        assert_eq!(super::launched("19a2"), ("19a2".into(), None), "a direct message only opens the app");
+    }
+
     #[test]
     fn a_named_owl_becomes_a_picture_for_the_toast() {
         let path = super::face_png(&gryt_core::owl_avatar::Face::Named("echo".into())).unwrap();

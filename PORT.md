@@ -2569,9 +2569,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       there) with the taskbar flash, and silent WinRT toasts under a
       `Gryt` Start-menu shortcut the port writes, which stay in the
       notification centre and open the channel on a click. The toast
-      carries the sender's face, cut to a circle, the way Gryt's does. Not
-      yet on Windows: a click on a toast left over from before a restart
-      only opens the app, because there's no COM activator. The right-click level menu
+      carries the sender's face, cut to a circle, the way Gryt's does. A
+      click on a toast from an earlier run opens its channel too. That goes
+      through a COM activator, which the `AppUserModelId` registry key
+      names. A clicked toast leaves the centre. Not yet on Windows: a click
+      with the port closed. Windows never runs the per-user `LocalServer32`
+      command. Here `CoCreateInstance` gives `REGDB_E_CLASSNOTREG` even for
+      a throwaway class pointing at `cmd.exe`, so the cause is still open.
+      The right-click level menu
       on a channel and a folder is in the channel-menu row.
 - [x] `serverPreferencesSettings`, in `user_settings.rs`. It has the
       Adding servers heading and one switch, which hides the offer in the
