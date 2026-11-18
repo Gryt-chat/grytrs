@@ -39,6 +39,7 @@ mod connected_user;
 mod side_fold;
 mod sounds;
 mod sound_settings;
+mod press_scale;
 mod os_notify;
 mod channel_motion;
 #[cfg(target_os = "macos")]
