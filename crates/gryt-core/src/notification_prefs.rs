@@ -200,6 +200,29 @@ pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.
 pub const OVERRIDES_TITLE: &str = "Channels and folders set differently";
 pub const OVERRIDES_TEXT: &str = "Everything you've changed from its server's level, in one place.";
 pub const NO_OVERRIDES: &str = "None yet. Right-click a channel or folder to set it differently from its server.";
+pub const DESKTOP_TITLE: &str = "Desktop notifications";
+pub const DESKTOP_TEXT: &str = "Show a notification when a message arrives somewhere you are not looking. Never plays its own sound \u{2014} the message sound below does that.";
+pub const BADGE_TITLE: &str = "Unread message badge";
+pub const BADGE_TEXT: &str = "Show an unread message count on the taskbar icon when the app is not focused.";
+
+/// `MAX_BODY`: how much of a message goes in a notification before it is cut.
+const MAX_BODY: usize = 140;
+
+/// `notificationBody`, from the text already made plain.
+pub fn notification_body(plain: &str, attachments: usize) -> String {
+    let text = plain.trim();
+    if !text.is_empty() {
+        if text.chars().count() <= MAX_BODY {
+            return text.to_string();
+        }
+        return text.chars().take(MAX_BODY - 1).chain(['\u{2026}']).collect();
+    }
+    match attachments {
+        0 => "Sent a message".into(),
+        1 => "Sent an attachment".into(),
+        n => format!("Sent {n} attachments"),
+    }
+}
 /// The select's options; `None` is Default.
 pub const CHOICES: &[(&str, Option<Level>)] = &[("Default", None), ("Everything", Some(Level::All)), ("Only mentions", Some(Level::Mentions)), ("Nothing", Some(Level::None))];
 
@@ -290,6 +313,18 @@ pub fn hidden_muted_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notification_body_is_the_text_cut_at_140_or_says_what_was_sent() {
+        assert_eq!(notification_body("  hi  ", 2), "hi");
+        let long = "a".repeat(200);
+        let cut = notification_body(&long, 0);
+        assert_eq!(cut.chars().count(), 140);
+        assert!(cut.ends_with('\u{2026}'));
+        assert_eq!(notification_body("", 0), "Sent a message");
+        assert_eq!(notification_body("", 1), "Sent an attachment");
+        assert_eq!(notification_body("", 3), "Sent 3 attachments");
+    }
 
     fn at(channel: &str, parent: Option<&str>, default_level: Option<Level>) -> Placement {
         Placement { channel_id: channel.into(), parent: parent.map(str::to_string), default_level }
