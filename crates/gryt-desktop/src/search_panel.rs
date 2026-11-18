@@ -354,16 +354,27 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             .text_color(rgb(muted()))
             .child([f.size.map(gryt_core::discord_import::format_file_size), Some(who), Some(time.clone())].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
             .into_any_element(),
-        None => div()
-            .flex()
-            .flex_wrap()
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(muted()))
-            .children(hit.runs().into_iter().map(|(text, matched)| {
-                div().when(matched, |d| d.bg(rgb(t::ACCENT_5)).text_color(rgb(t::NEUTRAL_12)).rounded(px(3.0)).px(px(1.0))).child(text)
-            }))
-            .when(hit.snippet.is_empty(), |d| d.child("Attachment"))
-            .into_any_element(),
+        None => {
+            // `line-clamp-3`, with each match a `<mark>`: `--gryt-accent-5`, 3px corners, 1px each side.
+            let mut text = String::new();
+            let mut marks = Vec::new();
+            for (run, matched) in hit.runs() {
+                if matched {
+                    marks.push((text.len()..text.len() + run.len(), rgb(t::ACCENT_5).into()));
+                }
+                text.push_str(&run);
+            }
+            if text.is_empty() {
+                text.push_str("Attachment");
+            }
+            div()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(muted()))
+                .line_clamp(3)
+                .text_ellipsis()
+                .child(crate::chat::marked(text, marks, rgb(t::NEUTRAL_12).into(), 1.0, 3.0))
+                .into_any_element()
+        }
     };
     div()
         .id(("search-hit", i as u64))
