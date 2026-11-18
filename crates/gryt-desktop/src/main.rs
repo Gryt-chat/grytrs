@@ -10612,7 +10612,8 @@ fn voice_rail_controls(
 
 /// Redraws when `WAKE` moves. Motion asks the display for its next frame in
 /// `render` instead, and nothing redraws while the window is still.
-fn start_frames(cx: &mut Context<Client>) {
+fn start_frames(window: &Window, cx: &mut Context<Client>) {
+    let handle = window.window_handle();
     cx.spawn(async move |this, cx| {
         let mut last = u64::MAX;
         loop {
@@ -10626,6 +10627,15 @@ fn start_frames(cx: &mut Context<Client>) {
             if alive.is_err() {
                 break;
             }
+            // A hidden window doesn't render, and the debug socket (`shot` above all) must still answer.
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |client, cx| {
+                    if !client.debug.is_empty() {
+                        client.drain_debug(window, cx);
+                        cx.notify();
+                    }
+                });
+            });
             last = now;
         }
     })
@@ -12857,7 +12867,7 @@ fn main() {
                 let handle = composer.read(cx).focus_handle.clone();
                 window.focus(&handle, cx);
                 cx.new(|cx| {
-                start_frames(cx);
+                start_frames(window, cx);
                 away::start(window.is_window_active());
                 start_away(cx);
                 start_call_stats(cx);
