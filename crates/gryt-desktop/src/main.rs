@@ -197,6 +197,13 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 /// redraws when it moves.
 pub static WAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
+
+/// The server on screen, which a message there doesn't sound for while the window has focus.
+fn shown_host() -> String {
+    SHOWN_HOST.lock().expect("shown host").clone()
+}
+
 pub fn wake() {
     WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -3449,6 +3456,11 @@ impl Client {
                 R::Deafen(on) => self.set_deafened(on),
                 R::Step(by) => self.step_channel(by),
                 R::StepServer(by) => self.step_server(by),
+                R::Sound(which) => match which.as_str() {
+                    "message" => sounds::message_arrived(),
+                    "ring" => sounds::test_ring(),
+                    _ => {}
+                },
                 R::MoreMenu => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.more_menu = !st.more_menu;
@@ -10761,6 +10773,11 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             if alive.is_err() {
                 break;
             }
+            // Sounds play here rather than in render, so they play behind other windows too.
+            let _ = this.update(cx, |client, _| {
+                let ringing = client.servers.iter().any(|s| s.shared.lock().expect("ui state").ringing.is_some());
+                sounds::tick(ringing);
+            });
             // A hidden window doesn't render, and the debug socket (`shot` above all) must still answer.
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |client, cx| {
@@ -10852,6 +10869,9 @@ impl Render for Client {
         // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
         let view = Arc::new(self.shared.lock().expect("ui state").clone());
+        if *SHOWN_HOST.lock().expect("shown host") != view.host {
+            *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
+        }
         self.sync_list(&view);
         let items: Vec<RailItem> = self
             .servers
@@ -11931,6 +11951,30 @@ fn spawn_session(
                         }
                         Event::Message(m) => {
                             st.revision += 1;
+                            // `shouldNotifyForMessage`, which the badge and the desktop notification will ask too.
+                            let notify = {
+                                let id = m.conversation_id.clone();
+                                let level = crate::notify_prefs::prefs().conversation_level(&st.host, &id, Some(&crate::notify_prefs::placement(&st, &id)));
+                                let roles: Vec<String> = (!st.role.is_empty()).then(|| st.role.clone()).into_iter().collect();
+                                let mentions_me = gryt_core::mentions::mentions_viewer(
+                                    m.body(),
+                                    m.text_fallback,
+                                    m.sender_id.as_deref(),
+                                    Some(st.me.as_str()),
+                                    Some((crate::notify_prefs::suppress_everyone(&st.host), roles.as_slice())),
+                                );
+                                gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
+                                    sender: m.sender_id.as_deref(),
+                                    me: (!st.me.is_empty()).then_some(st.me.as_str()),
+                                    in_thread: m.thread_id.as_deref().is_some_and(|t| !t.is_empty()),
+                                    viewing_this_server: shown_host() == st.host,
+                                    window_focused: crate::away::focused(),
+                                    mentions_me,
+                                })
+                            };
+                            if notify {
+                                sounds::message_arrived();
+                            }
                             // `useCallBubbles` listens to the same `chat:new`
                             // as the stream does, filtered to the channel the
                             // call is in.
