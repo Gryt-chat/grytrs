@@ -431,9 +431,9 @@ fn picture(seed: &str, look: &Options) -> Option<Arc<gpui::Image>> {
 
 /// An option tile: the owl with that one thing swapped in, outlined when it's the one worn.
 fn tile(id: String, art: Option<Arc<gpui::Image>>, on: bool, new: bool, tip: String, pick: impl Fn() + 'static, cx: &mut Context<Client>) -> AnyElement {
+    let id = SharedString::from(id);
     let face = div()
-        .id(SharedString::from(id))
-        .size(px(68.0))
+        .id(id.clone())
         .rounded(px(t::radius_md()))
         .overflow_hidden()
         .cursor_pointer()
@@ -445,10 +445,7 @@ fn tile(id: String, art: Option<Arc<gpui::Image>>, on: bool, new: bool, tip: Str
             pick();
             cx.notify();
         }));
-    div()
-        .relative()
-        .flex_none()
-        .child(face)
+    crate::press_scale::wrap(id, 68.0, crate::press_scale::tile(on), face)
         .when(new, |s| {
             s.child(div().absolute().top(px(-2.0)).right(px(-2.0)).size(px(10.0)).rounded_full().bg(rgb(t::ACCENT)).border_2().border_color(rgb(t::SURFACE)))
         })
@@ -490,14 +487,11 @@ fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
     }
     let slot = d.pane;
     let bare = od::worn_in(&d.look, slot).is_none();
-    tiles.push(
-        div()
+    let nothing = div()
             .id("owl-nothing")
             .flex()
-            .flex_none()
             .items_center()
             .justify_center()
-            .size(px(68.0))
             .rounded(px(t::radius_md()))
             .cursor_pointer()
             .text_size(px(10.4))
@@ -507,9 +501,8 @@ fn grid(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Vec<AnyElement> {
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                 wear(slot, None);
                 cx.notify();
-            }))
-            .into_any_element(),
-    );
+            }));
+    tiles.push(crate::press_scale::wrap("owl-nothing".into(), 68.0, crate::press_scale::tile(bare), nothing).into_any_element());
     for a in od::accessories_in(slot) {
         let name = a.name;
         let on = od::worn_in(&d.look, slot) == Some(name);
@@ -533,10 +526,9 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
             .relative()
             .flex_none()
             .group(group.clone())
-            .child(
+            .child(crate::press_scale::wrap(SharedString::from(format!("owl-wear-{i}")), 56.0, crate::press_scale::tile(on),
                 div()
                     .id(SharedString::from(format!("owl-wear-{i}")))
-                    .size(px(56.0))
                     .rounded(px(t::radius_md()))
                     .overflow_hidden()
                     .cursor_pointer()
@@ -549,7 +541,7 @@ fn wardrobe_row(seed: &str, d: &Designer, cx: &mut Context<Client>) -> Option<An
                         with(|d| d.look = past);
                         cx.notify();
                     })),
-            )
+            ))
             .child(
                 div()
                     .id(SharedString::from(format!("owl-forget-{i}")))
