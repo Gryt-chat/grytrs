@@ -9772,7 +9772,18 @@ enum VoiceState {
 /// which is the same thing while the window draws and stops when it does not.
 /// And the game's icon is an AVIF on jsDelivr, which GPUI cannot decode, so
 /// the slot stays empty \u2014 the same AV1 wall as `findings/avif-avatars.md`.
-fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
+/// The band's colours, which `member-card.css` takes from the card: its own ink on a card coloured whole.
+pub(crate) struct BandInk {
+    pub verb: gpui::Rgba,
+    pub muted: gpui::Rgba,
+    pub line: Option<gpui::Rgba>,
+    pub pip_on: gpui::Rgba,
+    pub pip_off: gpui::Rgba,
+    pub slot: (gpui::Rgba, gpui::Rgba),
+    pub slot_ink: gpui::Rgba,
+}
+
+pub(crate) fn game_band(game: &gryt_core::activity::RichActivity, ink: &BandInk) -> gpui::AnyElement {
     use gryt_core::activity;
     let verb = activity::card_heading(&game.kind);
     let time = activity::elapsed(game.started_at, now_ms());
@@ -9792,8 +9803,7 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
         .gap(px(10.0))
         .px_4()
         .py(px(14.0))
-        .border_b_1()
-        .border_color(rgb(t::BORDER))
+        .when_some(ink.line, |d, line| d.border_b_1().border_color(line))
         .child(
             div()
                 .flex()
@@ -9805,12 +9815,12 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                         .text_size(px(12.0))
                         .font_family(t::font_body_bold())
                         .font_weight(gpui::FontWeight::BOLD)
-                        .text_color(rgb(t::ACCENT_11))
+                        .text_color(ink.verb)
                         .child(verb),
                 )
                 .children(time.map(|time| {
                     div()
-                        .font_family(t::font_mono())
+                        .font_family(t::font_mono_semibold())
                         .text_size(px(24.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .line_height(px(24.0))
@@ -9843,9 +9853,10 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                         .children(
                             game.state
                                 .clone()
-                                .map(|s| div().text_color(rgb(t::MUTED)).child(s)),
+                                .map(|s| div().text_color(ink.muted).child(s)),
                         ),
-                ),
+                )
+                .child(game_icon_slot(game.app_id.as_deref(), ink)),
         );
 
     if let Some(party) = &game.party {
@@ -9854,7 +9865,7 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
             .items_center()
             .gap_2()
             .text_size(px(12.0))
-            .text_color(rgb(t::MUTED));
+            .text_color(ink.muted);
         // `MAX_PIPS`: past that the pips stop saying anything the words do not.
         if let Some(max) = party.max.filter(|m| *m <= 8) {
             row = row.child(
@@ -9867,13 +9878,11 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
                             .w(px(14.0))
                             .h(px(6.0))
                             .rounded(px(3.0))
-                            .bg(rgb(if i < party.size { t::ACCENT_9 } else { t::BORDER }))
+                            .bg(if i < party.size { ink.pip_on } else { ink.pip_off })
                     })),
             );
         }
-        if let Some(text) = activity::party_text(Some(party)) {
-            row = row.child(div().child(text));
-        }
+        row = row.child(div().child(activity::band_party_text(party)));
         band = band.child(row);
     }
 
@@ -9911,6 +9920,23 @@ fn game_band(game: &gryt_core::activity::RichActivity) -> gpui::AnyElement {
     }
 
     band.into_any_element()
+}
+
+/// `GameIconSlot`: the mirrored icon at 56px, and the pad while it loads or when there's none.
+fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
+    const SIDE: f32 = 56.0;
+    let slot = div().relative().flex_none().size(px(SIDE)).rounded(px((SIDE * 0.24).min(t::radius_md())));
+    match gryt_core::activity::game_icon_url(app_id).and_then(|url| images::cache().get(&url)) {
+        Some(icon) => slot.overflow_hidden().child(gpui::img(icon).size_full()).into_any_element(),
+        None => slot
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::linear_gradient(160.0, gpui::linear_color_stop(ink.slot.0, 0.0), gpui::linear_color_stop(ink.slot.1, 1.0)))
+            // shortcut: Phosphor's controller stands in for `CardIcon.pad`; draw Gryt's own glyph if they differ visibly.
+            .child(icons::icon_rgba(icons::GAME_CONTROLLER_FILL, SIDE * 0.46, ink.slot_ink))
+            .into_any_element(),
+    }
 }
 
 /// The members pane, or whatever panel is open in its place.
@@ -10215,7 +10241,7 @@ fn role_colour(view: &Shared, role: &str) -> Option<u32> {
     Some(gryt_core::role_color::readable(rgb, true))
 }
 
-fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
+pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
     let id = m.id.clone();
     let open = view.card.as_deref() == Some(m.id.as_str());
     let picture = view
