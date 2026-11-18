@@ -35,6 +35,7 @@ pub struct Tab {
     pub total: usize,
     pub loading: bool,
     pub error: Option<String>,
+    pub has_more: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,9 +44,73 @@ pub struct State {
     pub tab: SearchKind,
     pub tabs: [Tab; 2],
     latest: [Option<String>; 2],
+    /// When each tab's request went out, and whether it was for a next page.
+    asked: [Option<(Instant, bool)>; 2],
     /// What was last asked for, so the same box isn't asked twice.
     sent: Option<String>,
     pub opened: Option<String>,
+    /// The picker's highlighted option while a filter is being typed.
+    pub option: usize,
+    /// The highlighted hit, which arrows move and Enter opens.
+    pub active: usize,
+}
+
+const MAX_OPTIONS: usize = 8;
+
+/// One row of the filter picker: the chip it makes, and what was typed when that differs from its label.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opt {
+    pub chip: Chip,
+    pub detail: Option<String>,
+}
+
+/// `parseSearchDate`: today, yesterday, or `YYYY-MM-DD` that is a real day.
+fn parse_date(input: &str, today: chrono::NaiveDate) -> Option<chrono::NaiveDate> {
+    let s = input.trim().to_lowercase();
+    match s.as_str() {
+        "today" => return Some(today),
+        "yesterday" => return today.pred_opt(),
+        _ => {}
+    }
+    let mut parts = s.split('-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || y.len() != 4 || m.is_empty() || m.len() > 2 || d.is_empty() || d.len() > 2 {
+        return None;
+    }
+    chrono::NaiveDate::from_ymd_opt(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)
+}
+
+/// Local midnight of `day`, plus a day less a millisecond for `after:`, as `toISOString` writes it.
+fn iso(day: chrono::NaiveDate, end: bool) -> Option<String> {
+    use chrono::TimeZone;
+    let start = chrono::Local.from_local_datetime(&day.and_hms_opt(0, 0, 0)?).earliest()?;
+    let at = if end { start + chrono::Duration::days(1) - chrono::Duration::milliseconds(1) } else { start };
+    Some(at.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+}
+
+/// The picker's rows for `key:partial`, as `SearchPanel`'s `options` builds them.
+pub fn options(view: &Shared, key: &'static str, partial: &str, today: chrono::NaiveDate) -> Vec<Opt> {
+    let q = partial.to_lowercase();
+    let plain = |key: &'static str, value: String, label: String| Opt { chip: Chip { key, value, label }, detail: None };
+    match key {
+        "from" => view.members.iter().filter(|m| m.name.to_lowercase().contains(&q)).take(MAX_OPTIONS).map(|m| plain(key, m.id.clone(), m.name.clone())).collect(),
+        "in" => {
+            let q = q.trim_start_matches('#');
+            view.channels.iter().filter(|c| c.kind == "text" && c.name.to_lowercase().contains(q)).take(MAX_OPTIONS).map(|c| plain(key, c.id.clone(), format!("#{}", c.name))).collect()
+        }
+        "has" => ["image", "link", "file"].into_iter().filter(|v| v.starts_with(&q)).map(|v| plain(key, v.into(), v.into())).collect(),
+        _ => {
+            let typed: Vec<String> = if q.is_empty() { vec!["today".into(), "yesterday".into()] } else { vec![q.clone()] };
+            typed
+                .into_iter()
+                .filter_map(|d| {
+                    let day = parse_date(&d, today)?;
+                    let label = day.format("%b %-d, %Y").to_string();
+                    Some(Opt { chip: Chip { key, value: iso(day, key == "after")?, label: label.clone() }, detail: (d != label).then_some(d) })
+                })
+                .collect()
+        }
+    }
 }
 
 fn slot(kind: SearchKind) -> usize {
@@ -69,7 +134,56 @@ pub fn results(st: &mut Shared, r: SearchResults) {
         return;
     }
     st.search.latest[i] = None;
-    st.search.tabs[i] = Tab { items: r.items, total: r.total, loading: false, error: r.error };
+    let append = st.search.asked[i].is_some_and(|(_, a)| a);
+    let tab = &mut st.search.tabs[i];
+    if append {
+        tab.items.extend(r.items);
+    } else {
+        tab.items = r.items;
+    }
+    (tab.total, tab.loading, tab.error, tab.has_more) = (r.total, false, r.error, r.has_more);
+}
+
+/// A server from before search never answers, so silence this long means it can't.
+const UNANSWERED: Duration = Duration::from_secs(8);
+
+fn send(this: &Client, st: &mut Shared, req: SearchRequest, append: bool) {
+    this.search_near_end.set(false);
+    let i = slot(req.kind);
+    let id = format!("{}-{}", req.kind.as_str(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    st.search.latest[i] = Some(id.clone());
+    st.search.asked[i] = Some((Instant::now(), append));
+    st.search.tabs[i].loading = true;
+    let _ = this.commands.send(Command::Search(SearchRequest { request_id: Some(id), ..req }));
+    std::thread::spawn(|| {
+        std::thread::sleep(UNANSWERED + Duration::from_millis(10));
+        crate::wake();
+    });
+}
+
+fn expire(st: &mut Shared) {
+    for i in 0..2 {
+        if st.search.latest[i].is_some() && st.search.asked[i].is_some_and(|(at, _)| at.elapsed() >= UNANSWERED) {
+            st.search.latest[i] = None;
+            let tab = &mut st.search.tabs[i];
+            (tab.loading, tab.error) = (false, Some("unsupported".into()));
+        }
+    }
+}
+
+/// `loadMore`: the next page once the list's end is within 200px of showing.
+fn more_when_near_end(this: &Client, query: &str, filters: &[Chip]) {
+    if !this.search_near_end.get() {
+        return;
+    }
+    let mut st = this.shared.lock().expect("ui state");
+    let kind = st.search.tab;
+    let tab = &st.search.tabs[slot(kind)];
+    let Some(last) = tab.items.last().map(|h| h.created_at.clone()) else { return };
+    if tab.loading || !tab.has_more {
+        return;
+    }
+    send(this, &mut st, SearchRequest { before: Some(last), ..request(query, filters, kind) }, true);
 }
 
 static PENDING: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -95,6 +209,7 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
     let key = format!("{}\u{1}{:?}", query.trim(), filters);
     let nothing = query.trim().is_empty() && filters.is_empty();
     let mut st = this.shared.lock().expect("ui state");
+    expire(&mut st);
     if st.search.sent.as_deref() == Some(key.as_str()) {
         return;
     }
@@ -109,10 +224,9 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
         Some((k, since)) if *k == key && since.elapsed() >= DEBOUNCE => {
             *pending = None;
             st.search.sent = Some(key);
+            st.search.active = 0;
             for kind in [SearchKind::Messages, SearchKind::Files] {
-                let id = format!("{}-{}", kind.as_str(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-                st.search.latest[slot(kind)] = Some(id.clone());
-                let _ = this.commands.send(Command::Search(SearchRequest { request_id: Some(id), ..request(query, filters, kind) }));
+                send(this, &mut st, request(query, filters, kind), false);
             }
         }
         Some((k, _)) if *k == key => {}
@@ -330,6 +444,7 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
     let time = ms_of(hit).map(time_of).unwrap_or_default();
     let id = format!("{}{}", hit.message_id, hit.file.as_ref().map_or("", |f| f.file_id.as_str()));
     let opened = view.search.opened.as_deref() == Some(id.as_str());
+    let selected = !opened && view.search.active == i;
     let (conversation, message) = (hit.conversation_id.clone(), hit.message_id.clone());
     let lead = match &hit.file {
         Some(_) => div()
@@ -354,16 +469,27 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             .text_color(rgb(muted()))
             .child([f.size.map(gryt_core::discord_import::format_file_size), Some(who), Some(time.clone())].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · "))
             .into_any_element(),
-        None => div()
-            .flex()
-            .flex_wrap()
-            .text_size(px(t::TEXT_SM))
-            .text_color(rgb(muted()))
-            .children(hit.runs().into_iter().map(|(text, matched)| {
-                div().when(matched, |d| d.bg(rgb(t::ACCENT_5)).text_color(rgb(t::NEUTRAL_12)).rounded(px(3.0)).px(px(1.0))).child(text)
-            }))
-            .when(hit.snippet.is_empty(), |d| d.child("Attachment"))
-            .into_any_element(),
+        None => {
+            // `line-clamp-3`, with each match a `<mark>`: `--gryt-accent-5`, 3px corners, 1px each side.
+            let mut text = String::new();
+            let mut marks = Vec::new();
+            for (run, matched) in hit.runs() {
+                if matched {
+                    marks.push((text.len()..text.len() + run.len(), rgb(t::ACCENT_5).into()));
+                }
+                text.push_str(&run);
+            }
+            if text.is_empty() {
+                text.push_str("Attachment");
+            }
+            div()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(muted()))
+                .line_clamp(3)
+                .text_ellipsis()
+                .child(crate::chat::marked(text, marks, rgb(t::NEUTRAL_12).into(), 1.0, 3.0))
+                .into_any_element()
+        }
     };
     div()
         .id(("search-hit", i as u64))
@@ -373,11 +499,17 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
         .p(px(10.0))
         .rounded(px(t::radius_md()))
         .border_1()
-        .border_color(rgb(if opened { t::ACCENT_8 } else { t::NEUTRAL_6 }))
-        .bg(rgb(if opened { t::ACCENT_4 } else { t::NEUTRAL_2 }))
+        .border_color(rgb(if opened || selected { t::ACCENT_8 } else { t::NEUTRAL_6 }))
+        .bg(rgb(if opened { t::ACCENT_4 } else if selected { t::NEUTRAL_4 } else { t::NEUTRAL_2 }))
         .text_color(rgb(t::NEUTRAL_12))
         .cursor_pointer()
-        .when(!opened, |d| d.hover(|d| d.border_color(rgb(t::ACCENT_8)).bg(rgb(t::NEUTRAL_4))))
+        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            if st.search.active != i {
+                st.search.active = i;
+                cx.notify();
+            }
+        }))
         .child(lead)
         .child(
             div()
@@ -402,21 +534,78 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
-                this.shared.lock().expect("ui state").search.opened = Some(id.clone());
-                // shortcut: opens the channel; Gryt also scrolls to and marks the message, which the port can't yet.
-                let _ = &message;
-                this.open_channel(&conversation);
+                open(this, &id, &conversation, &message);
                 cx.notify();
             }),
         )
         .into_any_element()
 }
 
-fn hits(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+/// `open`: marks the card and opens its channel.
+fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
+    this.shared.lock().expect("ui state").search.opened = Some(id.to_string());
+    // shortcut: opens the channel; Gryt also scrolls to and marks the message, which the port can't yet.
+    let _ = message;
+    this.open_channel(conversation);
+}
+
+/// The hits the panel shows: the current tab's, in channels this list knows.
+fn shown(view: &Shared) -> Vec<SearchHit> {
+    view.search.tabs[slot(view.search.tab)].items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id)).cloned().collect()
+}
+
+/// `onKeyDown`: the picker's keys while a filter is typed, the hits' otherwise.
+fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>) -> bool {
+    let key = e.keystroke.key.as_str();
+    let text = this.search_box.read(cx).text().to_string();
+    let view = this.shared.lock().expect("ui state").clone();
+    if key == "escape" {
+        this.open_panel(Panel::None);
+        return true;
+    }
+    if key == "backspace" && text.is_empty() && !view.search.filters.is_empty() {
+        this.shared.lock().expect("ui state").search.filters.pop();
+        return true;
+    }
+    if let Some((k, partial, start)) = gryt_core::message_search::active_filter_token(&text) {
+        let opts = options(&view, k, partial, chrono::Local::now().date_naive());
+        if opts.is_empty() {
+            return false;
+        }
+        let at = view.search.option.min(opts.len() - 1);
+        match key {
+            "down" => this.shared.lock().expect("ui state").search.option = (at + 1).min(opts.len() - 1),
+            "up" => this.shared.lock().expect("ui state").search.option = at.saturating_sub(1),
+            "enter" | "tab" => pick(this, opts[at].chip.clone(), start, cx),
+            _ => return false,
+        }
+        return true;
+    }
+    let list = shown(&view);
+    let searching = !text.trim().is_empty() || !view.search.filters.is_empty();
+    match key {
+        "down" if !list.is_empty() => this.shared.lock().expect("ui state").search.active = (view.search.active + 1).min(list.len() - 1),
+        "up" => this.shared.lock().expect("ui state").search.active = view.search.active.saturating_sub(1),
+        "enter" => {
+            let Some(hit) = list.get(view.search.active) else { return false };
+            let id = format!("{}{}", hit.message_id, hit.file.as_ref().map_or("", |f| f.file_id.as_str()));
+            open(this, &id, &hit.conversation_id, &hit.message_id);
+        }
+        "tab" if searching => {
+            let mut st = this.shared.lock().expect("ui state");
+            st.search.tab = if st.search.tab == SearchKind::Messages { SearchKind::Files } else { SearchKind::Messages };
+            st.search.active = 0;
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn hits(view: &Shared, scroll: &gpui::ScrollHandle, near_end: &std::rc::Rc<std::cell::Cell<bool>>, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.search;
     let tab = &s.tabs[slot(s.tab)];
-    let readable: Vec<&SearchHit> = tab.items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id)).collect();
-    let mut list = div().id("search-results").flex().flex_col().flex_1().min_h_0().gap(px(6.0)).px(px(10.0)).pb_3().overflow_y_scroll();
+    let readable = shown(view);
+    let mut list = div().id("search-results").flex().flex_col().flex_1().min_h_0().gap(px(6.0)).px(px(10.0)).pb_3().overflow_y_scroll().track_scroll(scroll);
     let mut day: Option<chrono::NaiveDate> = None;
     for (i, hit) in readable.iter().enumerate() {
         let ms = ms_of(hit);
@@ -433,12 +622,86 @@ fn hits(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     if tab.loading {
         list = list.child(div().px_1().py_3().text_center().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("Searching\u{2026}"));
     }
+    if tab.has_more {
+        // The sentinel: laid-out bounds, so a frame still showing the last layout can't trigger it.
+        let (scroll, near) = (scroll.clone(), near_end.clone());
+        let sentinel = gpui::canvas(
+            move |b, window, _| {
+                let seen = b.top() <= scroll.bounds().bottom() + px(200.0);
+                if seen != near.get() {
+                    near.set(seen);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        );
+        list = list.child(sentinel.w_full().h(px(1.0)));
+    }
     list.into_any_element()
 }
 
+/// The picker under the field while a filter is typed: `key:` in the accent, the label, what was typed.
+fn picker(key: &'static str, opts: &[Opt], chosen: usize, start: usize, cx: &mut Context<Client>) -> AnyElement {
+    let muted_line = |text: &'static str| div().px_3().py_2().text_size(px(t::TEXT_SM)).text_color(rgb(muted())).child(text).into_any_element();
+    let mut list = div().flex().flex_col().py_1();
+    if opts.is_empty() {
+        return list.child(muted_line(if key == "before" || key == "after" { "Type a date like 2026-10-01, or today." } else { "Nothing matches that." })).into_any_element();
+    }
+    for (i, o) in opts.iter().enumerate() {
+        let chip = o.chip.clone();
+        list = list.child(
+            div()
+                .id(("search-option", i as u64))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::NEUTRAL_12))
+                .cursor_pointer()
+                .when(i == chosen, |d| d.bg(rgb(t::NEUTRAL_5)))
+                .child(div().text_color(rgb(t::ACCENT_11)).child(format!("{}:", o.chip.key)))
+                .child(o.chip.label.clone())
+                .children(o.detail.clone().map(|d| div().ml_auto().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child(d)))
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    let mut st = this.shared.lock().expect("ui state");
+                    if st.search.option != i {
+                        st.search.option = i;
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        pick(this, chip.clone(), start, cx);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    list.into_any_element()
+}
+
+/// `pick`: the chip replaces any other of its key, and the half-typed filter leaves the box.
+fn pick(this: &mut Client, chip: Chip, start: usize, cx: &mut Context<Client>) {
+    {
+        let mut st = this.shared.lock().expect("ui state");
+        st.search.filters.retain(|f| f.key != chip.key);
+        st.search.filters.push(chip);
+        st.search.option = 0;
+    }
+    let kept: String = this.search_box.read(cx).text().get(..start).unwrap_or_default().to_string();
+    this.search_box.update(cx, |b, cx| b.set_text_quietly(kept, cx));
+}
+
 pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let query = this.search_box.read(cx).text().to_string();
+    let text = this.search_box.read(cx).text().to_string();
+    // A half-typed `from:al` is a filter being picked, not words to search for.
+    let token = gryt_core::message_search::active_filter_token(&text).map(|(k, p, start)| (k, p.to_string(), start));
+    let query = token.as_ref().map_or(text.as_str(), |(_, _, start)| &text[..*start]).to_string();
     ask_when_still(this, &query, &view.search.filters);
+    more_when_near_end(this, &query, &view.search.filters);
     let prompt = if view.search.filters.is_empty() { format!("Search {}", view.server) } else { String::new() };
     if this.search_box.read(cx).placeholder() != prompt {
         this.search_box.update(cx, |b, _| b.set_placeholder(prompt));
@@ -453,7 +716,71 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
         .overflow_hidden()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
+        .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+            if key_down(this, e, cx) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }))
         .child(header(view, searching, &this.search_box, cx))
-        .child(if searching { hits(view, cx) } else { hints() })
+        .child(match &token {
+            Some((key, partial, start)) => {
+                let opts = options(view, key, partial, chrono::Local::now().date_naive());
+                picker(key, &opts, view.search.option.min(opts.len().saturating_sub(1)), *start, cx)
+            }
+            None if searching => hits(view, &this.search_scroll, &this.search_near_end, cx),
+            None => hints(),
+        })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expire, iso, parse_date, results, slot, UNANSWERED};
+    use gryt_core::protocol::{SearchHit, SearchKind, SearchResults};
+    use std::time::Instant;
+
+    fn reply(id: &str, n: usize, more: bool) -> SearchResults {
+        let items = (0..n).map(|i| SearchHit { message_id: format!("m{i}"), ..Default::default() }).collect();
+        SearchResults { request_id: Some(id.into()), kind: Some("messages".into()), items, total: 30, has_more: more, ..Default::default() }
+    }
+
+    #[test]
+    fn a_next_page_appends_and_a_silent_server_is_unsupported() {
+        let mut st = crate::Shared::default();
+        let i = slot(SearchKind::Messages);
+        st.search.latest[i] = Some("a".into());
+        st.search.asked[i] = Some((Instant::now(), false));
+        results(&mut st, reply("a", 25, true));
+        st.search.latest[i] = Some("b".into());
+        st.search.asked[i] = Some((Instant::now(), true));
+        results(&mut st, reply("b", 5, false));
+        assert_eq!((st.search.tabs[i].items.len(), st.search.tabs[i].has_more), (30, false));
+
+        st.search.latest[i] = Some("c".into());
+        st.search.asked[i] = Some((Instant::now() - UNANSWERED, false));
+        expire(&mut st);
+        assert_eq!(st.search.tabs[i].error.as_deref(), Some("unsupported"));
+        results(&mut st, reply("c", 1, false));
+        assert_eq!(st.search.tabs[i].items.len(), 30, "a reply after giving up is dropped");
+    }
+
+    #[test]
+    fn dates_are_today_yesterday_or_a_real_day() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
+        assert_eq!(parse_date("Today", today), Some(today));
+        assert_eq!(parse_date("yesterday", today), chrono::NaiveDate::from_ymd_opt(2026, 11, 17));
+        assert_eq!(parse_date("2026-10-1", today), chrono::NaiveDate::from_ymd_opt(2026, 10, 1));
+        assert_eq!(parse_date("2026-02-30", today), None);
+        assert_eq!(parse_date("next week", today), None);
+    }
+
+    #[test]
+    fn after_a_day_means_from_its_last_millisecond() {
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 18).unwrap();
+        let (start, end) = (iso(day, false).unwrap(), iso(day, true).unwrap());
+        let ms = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
+        assert_eq!(ms(&end) - ms(&start), 86_400_000 - 1);
+        assert!(start.ends_with(".000Z"));
+    }
 }
