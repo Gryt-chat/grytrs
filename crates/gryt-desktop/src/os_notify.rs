@@ -146,8 +146,11 @@ mod platform {
     }
 }
 
-// shortcut: no badge or notification off macOS yet; Windows adds its own module here.
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+#[path = "os_notify_windows.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     pub fn badge(_: u32) {}
     pub fn show(_: &super::Note) {}
