@@ -1,20 +1,22 @@
-//! `useSidebarHover` and `SIDEBAR_SPRING` for the left list, the channels or the conversations: pinned
-//! open, or folded to a grip that opens while the pointer is over it.
+//! `useSidebarHover` and `SIDEBAR_SPRING`: the left list (channels or conversations) and the member
+//! list, each pinned open or folded to a grip that opens while the pointer is over it.
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
-use crate::{theme as t, Client};
+use crate::{theme as t, Client, Shared};
 
 /// `SIDEBAR_HOVER_PX`, `SIDEBAR_CLOSE_DELAY` and `SIDEBAR_SPRING`.
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
 const STIFFNESS: f32 = 380.0;
 const DAMPING: f32 = 34.0;
-/// The user-store key Gryt keeps it under, true unless somebody unpinned it.
-const PIN_KEY: &str = "pinChannelsSidebar";
+/// The user-store keys Gryt keeps them under, true unless somebody unpinned them.
+pub const LEFT_KEY: &str = "pinChannelsSidebar";
+pub const RIGHT_KEY: &str = "pinMembersSidebar";
 
 #[derive(Clone, Debug)]
 pub struct Fold {
+    key: &'static str,
     pub pinned: bool,
     hover: bool,
     /// Hidden from inside the list: hovering mustn't reopen it until the pointer has left.
@@ -26,14 +28,14 @@ pub struct Fold {
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { pinned: true, hover: false, held: false, close_at: None, from: 1.0, since: 0 }
+        Self { key: LEFT_KEY, pinned: true, hover: false, held: false, close_at: None, from: 1.0, since: 0 }
     }
 }
 
 impl Fold {
-    pub fn load() -> Self {
-        let pinned = crate::user_store_file::read().get(PIN_KEY, serde_json::json!(true)).as_bool().unwrap_or(true);
-        Self { pinned, from: if pinned { 1.0 } else { 0.0 }, ..Self::default() }
+    pub fn load(key: &'static str) -> Self {
+        let pinned = crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true);
+        Self { key, pinned, from: if pinned { 1.0 } else { 0.0 }, ..Self::default() }
     }
 
     pub fn open(&self) -> bool {
@@ -97,48 +99,62 @@ impl Fold {
     }
 
     pub fn save(&self) {
-        crate::user_store_file::set(PIN_KEY, serde_json::json!(self.pinned));
+        crate::user_store_file::set(self.key, serde_json::json!(self.pinned));
     }
 }
 
-/// The list at `width`, clipped to how open it is, then the grip that takes its place while folded.
-pub fn wrap(fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> AnyElement {
+/// Which list, so the hover reaches the right one.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+pub fn of(st: &mut Shared, side: Side) -> &mut Fold {
+    match side {
+        Side::Left => &mut st.left_fold,
+        Side::Right => &mut st.right_fold,
+    }
+}
+
+/// The list at `width`, clipped to how open it is, and the grip that takes its place while folded:
+/// after the left list, before the member list.
+pub fn wrap(side: Side, fold: &Fold, width: f32, list: AnyElement, now: i64, cx: &mut Context<Client>) -> AnyElement {
     let (open, _) = fold.amount(now);
-    div()
-        .id("left-list")
+    let clip = div()
+        .flex()
+        .h_full()
+        .overflow_hidden()
+        .w(px(width * open))
+        // Holds its width while the parent folds, or everything wraps on the way out.
+        .child(div().flex().flex_none().h_full().w(px(width)).when(!fold.open(), |d| d.occlude()).child(list));
+    let grip = div()
         .flex()
         .flex_none()
         .h_full()
-        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .w(px(HOVER_PX * (1.0 - open)))
+        .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(gpui::rgba(t::NEUTRAL_A4)).opacity(0.5));
+    let (first, second) = if side == Side::Left { (clip.into_any_element(), grip.into_any_element()) } else { (grip.into_any_element(), clip.into_any_element()) };
+    div()
+        .id(if side == Side::Left { "left-list" } else { "right-list" })
+        .flex()
+        .flex_none()
+        .h_full()
+        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             let now = crate::now_ms();
             let mut st = this.shared.lock().expect("ui state");
             if *hovered {
-                st.left_fold.enter(now);
+                of(&mut st, side).enter(now);
             } else {
-                st.left_fold.leave(now);
+                of(&mut st, side).leave(now);
             }
             cx.notify();
         }))
-        .child(
-            div()
-                .flex()
-                .h_full()
-                .overflow_hidden()
-                .w(px(width * open))
-                // Holds its width while the parent folds, or everything wraps on the way out.
-                .child(div().flex().flex_none().h_full().w(px(width)).when(!fold.open(), |d| d.occlude()).child(list)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .h_full()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .w(px(HOVER_PX * (1.0 - open)))
-                .child(div().w(px(4.0)).h(gpui::relative(0.33)).rounded_full().bg(gpui::rgba(t::NEUTRAL_A4)).opacity(0.5)),
-        )
+        .child(first)
+        .child(second)
         .into_any_element()
 }
 
