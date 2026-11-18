@@ -3418,6 +3418,7 @@ impl Client {
                     tray::stop();
                     cx.quit();
                 }
+                R::Shot(path) => shot(path, window, cx),
             }
         }
         let _ = window;
@@ -9585,6 +9586,24 @@ fn pop(
 }
 
 /// `watchAway`'s ticks, every 15 seconds. It starts at not away, which each new session already says.
+/// `shot <path>`: draws a fresh frame and saves it as a PNG without presenting it, so a hidden window still answers.
+#[cfg(feature = "shot")]
+fn shot(path: String, window: &mut Window, cx: &mut Context<Client>) {
+    window.defer(cx, move |window, cx| {
+        window.draw(cx).clear(cx);
+        match window.render_to_image().map_err(|e| e.to_string()).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
+            Ok(()) => println!("shot     {path}"),
+            Err(e) => eprintln!("shot     {path}: {e}"),
+        }
+        window.refresh();
+    });
+}
+
+#[cfg(not(feature = "shot"))]
+fn shot(_: String, _: &mut Window, _: &mut Context<Client>) {
+    eprintln!("shot     needs a build with --features shot");
+}
+
 fn start_away(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| {
         loop {
