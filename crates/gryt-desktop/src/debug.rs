@@ -164,6 +164,7 @@ pub enum Request {
     StepServer(i32),
     Quit,
     LeftList(String),
+    MoreMenu,
     Shot(String),
 }
 
@@ -822,8 +823,10 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
         "quit" => send(Request::Quit),
-        // leftlist pin | leftlist enter | leftlist leave: the left list's toggle and the pointer over its edge
+        // leftlist [right] pin|enter|leave: a side list's pin and the pointer over its edge
         "leftlist" => send(Request::LeftList(rest.trim().into())),
+        // moremenu: opens or shuts the channel header's ⋯ menu
+        "moremenu" => send(Request::MoreMenu),
         "shot" => send(Request::Shot(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
