@@ -36,6 +36,7 @@ mod share_ui;
 mod banner;
 mod search_panel;
 mod connected_user;
+mod side_fold;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -465,6 +466,8 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
+    /// The left list's pin and hover fold, channels and conversations alike.
+    pub left_fold: side_fold::Fold,
     /// Where the connect loop is, for the rail's ring and dimming.
     pub link: gryt_core::server_ring::Link,
     /// Holds a drop back for 3 seconds before any of it shows.
@@ -3440,6 +3443,16 @@ impl Client {
                 R::Deafen(on) => self.set_deafened(on),
                 R::Step(by) => self.step_channel(by),
                 R::StepServer(by) => self.step_server(by),
+                R::LeftList(what) => {
+                    let now = now_ms();
+                    let mut st = self.shared.lock().expect("ui state");
+                    match what.as_str() {
+                        "pin" => st.left_fold.toggle_pin(now),
+                        "enter" => st.left_fold.enter(now),
+                        "leave" => st.left_fold.leave(now),
+                        _ => {}
+                    }
+                }
                 R::Quit => {
                     tray::stop();
                     cx.quit();
@@ -10696,9 +10709,12 @@ impl Client {
         let ringing = self.servers.iter().any(|s| {
             gryt_core::server_ring::ring(s.shared.lock().expect("ui state").link) != gryt_core::server_ring::Ring::None
         });
-        let st = self.shared.lock().expect("ui state");
+        let mut st = self.shared.lock().expect("ui state");
+        let now = now_ms();
+        st.left_fold.tick(now);
         ringing
-            || now_ms() < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
+            || st.left_fold.amount(now).1
+            || now < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
             || st.new_message_deadline.is_some()
             || !st.report_waiting.is_empty()
@@ -10984,10 +11000,13 @@ impl Render for Client {
                 None => vec![
                     // `dmSpace` swaps the channel list for every server's
                     // conversations, in the same slot.
-                    if view.panel == Panel::Messages {
-                        dm_space::column(&view, cx)
-                    } else {
-                        sidebar(&view, self.channels.clone(), cx).into_any_element()
+                    {
+                        let (list, width) = if view.panel == Panel::Messages {
+                            (dm_space::column(&view, cx), dm_space::WIDTH)
+                        } else {
+                            (sidebar(&view, self.channels.clone(), cx).into_any_element(), SIDEBAR_WIDTH)
+                        };
+                        side_fold::wrap(&view.left_fold, width, list, now_ms(), cx)
                     },
                 ]
                 .into_iter()
@@ -12668,6 +12687,7 @@ fn main() {
         let shared = Arc::new(Mutex::new(Shared {
             dm_key_warnings_off: local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1"),
             status: "starting".into(),
+            left_fold: side_fold::Fold::load(),
             ..Default::default()
         }));
         let (tx, rx) = unbounded_channel();
