@@ -1,0 +1,214 @@
+//! `ConnectedUser`: the people under a voice channel in the sidebar.
+
+use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context};
+use serde_json::Value;
+
+use crate::{icons, images, skeletons, theme as t, Client, Shared};
+
+/// Radix Avatar size="1", and the ring two pixels outside it, thinner than the tile's.
+const AVATAR: f32 = 24.0;
+const RING: f32 = 2.0;
+/// `px-3 py-2` round the 24px avatar.
+const ROW_HEIGHT: f32 = 40.0;
+const ENTER_MS: u64 = 250;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seat {
+    pub client: String,
+    pub user: String,
+    pub name: String,
+    pub muted: bool,
+    pub deafened: bool,
+    pub afk: bool,
+    pub camera: bool,
+    pub shares: usize,
+    pub connecting: bool,
+}
+
+/// One per client whose `voiceChannelId` is this channel, in the server's order, as `Object.keys(clients)` gives them.
+pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Seat> {
+    let flag = |c: &Value, k: &str| c.get(k).and_then(Value::as_bool).unwrap_or(false);
+    roster
+        .iter()
+        .filter(|(_, c)| c.get("voiceChannelId").and_then(Value::as_str) == Some(channel))
+        .map(|(client, c)| Seat {
+            client: client.clone(),
+            user: c.get("serverUserId").and_then(Value::as_str).unwrap_or_default().to_string(),
+            name: c.get("nickname").and_then(Value::as_str).unwrap_or_default().to_string(),
+            muted: flag(c, "isMuted"),
+            deafened: flag(c, "isDeafened"),
+            afk: flag(c, "isAFK"),
+            camera: flag(c, "cameraEnabled"),
+            // `shareCount`: the list when the server sends one, else the one share the flag says.
+            shares: match c.get("screenShares").and_then(Value::as_array) {
+                Some(list) if !list.is_empty() => list.len(),
+                _ => usize::from(flag(c, "screenShareEnabled")),
+            },
+            connecting: c.get("isConnectedToVoice").and_then(Value::as_bool) == Some(false),
+        })
+        .collect()
+}
+
+/// `ChannelList`'s voice item: the row and its people in one card, outlined in the accent and filled when it's your call.
+pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    let here = seats(&view.roster, channel);
+    if here.is_empty() {
+        return row;
+    }
+    let in_call = view.in_voice.as_deref() == Some(channel);
+    let edge = if in_call { rgb(t::ACCENT_6) } else { gpui::rgba(t::ACCENT_A3) };
+    let people: Vec<AnyElement> = here.iter().map(|seat| self::row(view, seat, channel, cx)).collect();
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .items_start()
+        .w_full()
+        // `outline: 1px`, which sits outside the box and takes no room. GPUI has no outline, so a border 1px out.
+        .child(div().absolute().top(px(-1.0)).left(px(-1.0)).right(px(-1.0)).bottom(px(-1.0)).rounded(px(21.0)).border_1().border_color(edge))
+        // Behind the lower half of the round row, so the people read as part of it, not a box under it.
+        .when(in_call, |d| d.child(div().absolute().top(px(18.0)).left_0().right_0().h(px(22.0)).bg(rgb(t::ACCENT_3))))
+        .child(row)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .pt_2()
+                .rounded_b(px(18.0))
+                .when(in_call, |d| d.bg(rgb(t::ACCENT_3)))
+                .children(people),
+        )
+        .into_any_element()
+}
+
+pub fn row(view: &Shared, seat: &Seat, channel: &str, _cx: &mut Context<Client>) -> AnyElement {
+    let me = seat.user == view.me;
+    let member = view.members.iter().find(|m| m.id == seat.user);
+    let worn = member.and_then(|m| m.worn.clone());
+    let level = member.map_or(0.0, |m| m.level);
+    // Your own state is local and goes out before the server echoes it back.
+    let (muted, deafened) = if me { (view.muted, view.deafened) } else { (seat.muted, seat.deafened) };
+    let connecting = if me {
+        view.in_voice.as_deref() == Some(channel) && view.voice_state == gryt_core::voice_lifecycle::Connection::Connecting
+    } else {
+        seat.connecting
+    };
+    let hue = gryt_core::tile_tint::tile_tint(&seat.name, None, Some((Some(&seat.name), worn.as_deref()))).hue;
+    let speaking = level > 0.25;
+    let picture = crate::owls::designed_for(&seat.name, worn.as_deref())
+        .or_else(|| view.avatar_url(&seat.user).and_then(|url| images::cache().get(&url)));
+    let face = match picture {
+        Some(image) => img(image).size(px(AVATAR)).rounded(px(AVATAR / 2.0)).into_any_element(),
+        None => crate::ui::avatar_for(&seat.name, worn.as_deref(), None, AVATAR).into_any_element(),
+    };
+    // `speakingRingStyle`: an outline two pixels off the avatar, in its own hue, drawn above the halo.
+    let ring = div()
+        .absolute()
+        .top(px(-2.0 - RING))
+        .left(px(-2.0 - RING))
+        .size(px(AVATAR + 2.0 * (2.0 + RING)))
+        .rounded_full()
+        .border(px(RING))
+        .border_color(if speaking { gpui::hsla((hue / 360.0) as f32, 0.65, 0.68, 1.0) } else { gpui::transparent_black() });
+    let icon = |glyph, colour| icons::icon(glyph, 14.0, colour);
+    let status = div()
+        .flex()
+        .flex_none()
+        .gap_1()
+        .items_center()
+        .when(connecting, |d| d.child(skeletons::bar(skeletons::Variant::Circular, 12.0, Some(12.0))))
+        .when(seat.shares > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .text_size(px(t::TEXT_XS))
+                    .font_family(t::font_body_bold())
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(t::ACCENT_9))
+                    .child(icon(icons::MONITOR_ARROW_UP_FILL, t::ACCENT_9))
+                    .when(seat.shares > 1, |d| d.child(seat.shares.to_string())),
+            )
+        })
+        .when(seat.camera, |d| d.child(icon(icons::CAMERA_FILL, t::ACCENT_9)))
+        .when(deafened, |d| d.child(icon(icons::SPEAKER_SLASH_FILL, t::DANGER_8)))
+        .when(!deafened && muted, |d| d.child(icon(icons::MICROPHONE_SLASH_FILL, t::DANGER_8)))
+        .when(seat.afk, |d| {
+            d.child(
+                div()
+                    .text_size(px(t::TEXT_XS))
+                    .font_family(t::font_body_bold())
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(t::WARNING))
+                    .child(crate::ui::lift("AFK")),
+            )
+        });
+    let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+    div()
+        .w_full()
+        .overflow_hidden()
+        .child(
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .px_3()
+                .py_2()
+                .w_full()
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(AVATAR))
+                                .child(crate::voice_view::halo(hue, level, AVATAR))
+                                .child(div().relative().size(px(AVATAR)).child(face).child(ring)),
+                        )
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_size(px(t::TEXT_SM))
+                                .child(crate::ui::lift(seat.name.clone())),
+                        ),
+                )
+                .child(status),
+        )
+        // shortcut: fades and grows in like `motion.div`, but leaving rows go at once; animate the exit when the sidebar keeps the leavers.
+        .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
+            d.h(px(ROW_HEIGHT * v)).opacity(v)
+        })
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seats;
+    use serde_json::json;
+
+    #[test]
+    fn a_seat_per_client_in_the_channel_with_its_flags() {
+        let roster = vec![
+            ("c1".to_string(), json!({ "serverUserId": "a", "nickname": "Druid", "voiceChannelId": "voice", "isMuted": true })),
+            ("c2".to_string(), json!({ "serverUserId": "b", "nickname": "Sivert", "voiceChannelId": "other" })),
+            ("c3".to_string(), json!({ "serverUserId": "c", "nickname": "Echo", "voiceChannelId": "voice", "isAFK": true, "screenShares": [{}, {}], "isConnectedToVoice": false })),
+        ];
+        let here = seats(&roster, "voice");
+        assert_eq!(here.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Druid", "Echo"]);
+        assert!(here[0].muted && !here[0].afk && here[0].shares == 0 && !here[0].connecting);
+        assert!(here[1].afk && here[1].shares == 2 && here[1].connecting);
+    }
+}
