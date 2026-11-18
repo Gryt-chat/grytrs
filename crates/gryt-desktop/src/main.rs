@@ -13152,7 +13152,7 @@ fn main() {
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
                                 let st = this.shared.lock().expect("ui state");
-                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some())
+                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some() || st.panel == Panel::Pins)
                             };
                             let rail = this.servers.iter().any(|s| s.shared.lock().expect("ui state").rail_menu.is_some());
                             if !(more || other || rail) {
@@ -13167,6 +13167,9 @@ fn main() {
                             this.close_list_menu();
                             this.close_rail_menu();
                             this.close_menu();
+                            if this.shared.lock().expect("ui state").panel == Panel::Pins {
+                                panels::close_pins(this);
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         });

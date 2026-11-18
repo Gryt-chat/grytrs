@@ -76,23 +76,72 @@ fn shell(title: &str, body: AnyElement, cx: &mut Context<Client>) -> AnyElement 
         .into_any_element()
 }
 
+static PINS_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+pub(crate) fn close_pins(c: &Client) {
+    PINS_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
+    c.shared.lock().expect("ui state").panel = Panel::None;
+}
+
+/// The pin button's press: a press with the list out is also a press outside it, which just shut it.
+pub(crate) fn toggle_pins(c: &Client) {
+    if crate::now_ms() - PINS_CLOSED.load(std::sync::atomic::Ordering::Relaxed) >= 100 {
+        c.open_panel(Panel::Pins);
+    }
+}
+
+/// `PinsButton`'s popup: `w-80 p-0` under the button, `side="bottom" align="end" sideOffset={6}`.
+// shortcut: no Loading or failed state, and a row only closes the list; jumping to the message is GRYT-2167.
+pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    div()
+        .id("pins-popover")
+        .absolute()
+        .top(px(30.0))
+        .right_0()
+        .w(px(320.0))
+        .flex()
+        .flex_col()
+        .rounded(px(t::radius_popup()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .overflow_hidden()
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            close_pins(this);
+            cx.notify();
+        }))
+        .child(
+            div()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(rgb(t::NEUTRAL_6))
+                .text_size(px(t::TEXT_SM))
+                .line_height(px(20.0))
+                .font_family(t::font_body_semibold())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child("Pinned messages"),
+        )
+        .child(pins(view, cx))
+        .into_any_element()
+}
+
 fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
-    let _ = cx;
     if view.pins.is_empty() {
         return div()
             .px_3()
             .py_4()
             .text_size(px(t::TEXT_SM))
             .text_color(rgb(t::NEUTRAL_10))
-            .child("Nothing pinned here yet.")
+            .child("Nothing pinned yet. Right-click a message and pick Pin Message.")
             .into_any_element();
     }
     div()
         .id("pins-scroll")
         .flex()
         .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
+        .max_h(px(384.0))
         .overflow_y_scroll()
         .children(view.pins.iter().cloned().enumerate().map(|(i, m)| {
             let body: String = m.body().chars().take(300).collect();
@@ -105,6 +154,10 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .py_2()
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    close_pins(this);
+                    cx.notify();
+                }))
                 .child(
                     div()
                         .flex()
@@ -122,7 +175,9 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(
                     div()
                         .text_size(px(t::TEXT_SM))
+                        .line_height(px(20.0))
                         .text_color(rgb(t::NEUTRAL_11))
+                        .line_clamp(3)
                         .child(body),
                 )
         }))
@@ -401,7 +456,8 @@ fn settings(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
 pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     match view.panel {
         Panel::None => None,
-        Panel::Pins => Some(shell("Pinned", pins(view, cx), cx)),
+        // `PinsButton` is a popover under its button, which `chat.rs` draws; the member list stays.
+        Panel::Pins => None,
         // `dmSpace`: the column takes the channel list's slot and the info
         // panel the member list's, so this slot draws nothing of its own.
         Panel::Messages => None,
