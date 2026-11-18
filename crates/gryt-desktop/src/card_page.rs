@@ -325,6 +325,7 @@ pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
             .items_center()
             .justify_center()
             .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.card_edit.crop = None;
                 cx.notify();
@@ -1559,6 +1560,7 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
             .items_center()
             .justify_center()
             .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
             .child(
                 div()
                     .flex()
