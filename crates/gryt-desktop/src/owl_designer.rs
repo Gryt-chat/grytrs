@@ -300,6 +300,8 @@ fn choice_card(id: &'static str, art: AnyElement, title: &'static str, text: &'s
         .id(id)
         .flex()
         .flex_1()
+        // `grid-cols-2`: equal halves, however long either card's line is.
+        .min_w(px(0.0))
         .flex_col()
         .items_center()
         .justify_center()
