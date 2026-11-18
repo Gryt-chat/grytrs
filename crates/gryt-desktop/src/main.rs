@@ -12121,6 +12121,10 @@ fn spawn_session(
                                     title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
                                     body: gryt_core::notification_prefs::notification_body(&plain, attachments),
                                     to: is_channel.then(|| (st.host.clone(), m.conversation_id.clone())),
+                                    face: m.sender_id.as_deref().and_then(|id| {
+                                        let name = m.sender_nickname.as_deref().unwrap_or_default();
+                                        gryt_core::owl_avatar::face(st.avatar_url(id), name, st.worn_of(id))
+                                    }),
                                 });
                             }
                             // `useCallBubbles` listens to the same `chat:new`

@@ -59,12 +59,73 @@ pub fn badge(count: u32) {
     }
 }
 
+/// On a thread of its own, since an uploaded face is fetched before the toast can carry it.
 pub fn show(note: &super::Note) {
-    if let Err(e) = toast(note) {
-        eprintln!("toast    {e}, falling back to the tray balloon");
-        *LAST.lock().unwrap() = note.to.clone();
-        crate::tray::balloon(&note.title, &note.body);
+    let (title, body, to, face) = (note.title.clone(), note.body.clone(), note.to.clone(), note.face.clone());
+    std::thread::spawn(move || {
+        let picture = face.as_ref().and_then(face_png);
+        if let Err(e) = toast(&title, &body, to.clone(), picture.as_deref()) {
+            eprintln!("toast    {e}, falling back to the tray balloon");
+            *LAST.lock().unwrap() = to;
+            crate::tray::balloon(&title, &body);
+        }
+    });
+}
+
+/// The face drawn at this size, square; Windows crops it round.
+const FACE: u32 = 96;
+
+/// The sender's face as a PNG in the temp folder, by its content, for the toast to show.
+fn face_png(face: &gryt_core::owl_avatar::Face<String>) -> Option<std::path::PathBuf> {
+    use gryt_core::owl_avatar::Face;
+    let img = match face {
+        Face::Designed { seed, worn } => owl(&gryt_core::owl::svg_with(seed, FACE, &gryt_core::owl::decode_worn(Some(worn))?)),
+        Face::Uploaded(url) => uploaded(url),
+        Face::Named(seed) => owl(&gryt_core::owl::svg(seed, FACE)),
+    }?;
+    let dir = std::env::temp_dir().join("gryt-faces");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("{:016x}.png", fingerprint(img.as_raw())));
+    if !path.exists() {
+        img.save_with_format(&path, image::ImageFormat::Png).ok()?;
     }
+    Some(path)
+}
+
+/// GPUI's own SVG renderer, which needs no window, unpremultiplied as the PNG wants.
+fn owl(svg: &str) -> Option<image::RgbaImage> {
+    let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(()));
+    let parsed = renderer.parse_svg(svg.as_bytes()).ok()?;
+    let side = gpui::DevicePixels(FACE as i32);
+    let drawn = renderer.render_parsed(&parsed, gpui::SvgSize::ExactSize(gpui::size(side, side))).ok()?;
+    let mut bytes = drawn.as_bytes(0)?.to_vec();
+    for p in bytes.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+        let (b, g, r) = (p[0], p[1], p[2]);
+        p[0] = un(r);
+        p[1] = un(g);
+        p[2] = un(b);
+    }
+    image::RgbaImage::from_raw(FACE, FACE, bytes)
+}
+
+/// An uploaded picture, fetched and cut to a square. A format `image` can't read leaves the toast without one.
+fn uploaded(url: &str) -> Option<image::RgbaImage> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let response = runtime.block_on(gryt_core::http::get(url, 8 << 20)).ok()?;
+    if response.status != 200 {
+        return None;
+    }
+    let picture = image::load_from_memory(&response.body).ok()?;
+    Some(picture.resize_to_fill(FACE, FACE, image::imageops::FilterType::Lanczos3).to_rgba8())
+}
+
+fn fingerprint(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
 }
 
 pub fn clicked() -> Option<(String, String)> {
@@ -112,17 +173,21 @@ fn escaped(s: &str) -> String {
 }
 
 /// `silent: true`, as Gryt's: the app plays its own sound for the same message.
-fn toast(note: &super::Note) -> Result<()> {
+fn toast(title: &str, body: &str, to: Option<(String, String)>, picture: Option<&std::path::Path>) -> Result<()> {
     registered()?;
+    // The sender's face where the app's logo would go, cropped round.
+    let image = picture
+        .map(|p| format!("<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>", escaped(&p.to_string_lossy())))
+        .unwrap_or_default();
     let xml = format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual><audio silent=\"true\"/></toast>",
-        escaped(&note.title),
-        escaped(&note.body)
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{image}</binding></visual><audio silent=\"true\"/></toast>",
+        escaped(title),
+        escaped(body)
     );
     let doc = XmlDocument::new()?;
     doc.LoadXml(&HSTRING::from(xml))?;
     let toast = ToastNotification::CreateToastNotification(&doc)?;
-    let to = note.to.clone();
+    let shown_to = to.clone();
     toast.Activated(&TypedEventHandler::new(move |_, _| {
         eprintln!("toast    clicked, opening {to:?}");
         *CLICKED.lock().unwrap() = Some(to.clone());
@@ -131,7 +196,7 @@ fn toast(note: &super::Note) -> Result<()> {
         Ok(())
     }))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP_ID))?.Show(&toast)?;
-    eprintln!("toast    shown, a click opens {:?}", note.to);
+    eprintln!("toast    shown, a click opens {shown_to:?}");
     let mut shown = SHOWN.lock().unwrap();
     if shown.len() >= 20 {
         shown.remove(0);
@@ -254,6 +319,14 @@ fn badge_icon(label: &str) -> Result<HICON> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_named_owl_becomes_a_picture_for_the_toast() {
+        let path = super::face_png(&gryt_core::owl_avatar::Face::Named("echo".into())).unwrap();
+        let img = image::open(&path).unwrap().to_rgba8();
+        assert_eq!((img.width(), img.height()), (super::FACE, super::FACE));
+        assert!(img.pixels().any(|p| p[3] == 255), "the owl is drawn");
+    }
+
     #[test]
     fn the_badge_is_a_red_disc_in_a_ring_with_white_digits() {
         let coverage = super::text_coverage("3").unwrap();
