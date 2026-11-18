@@ -43,6 +43,7 @@ pub mod emote_import;
 pub mod developer_settings;
 pub mod banner_colours;
 pub mod card_builtins;
+pub mod member_chips;
 pub mod card_editor;
 pub mod card_icons;
 pub mod card_presets;

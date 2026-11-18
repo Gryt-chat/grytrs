@@ -411,6 +411,9 @@ pub struct Member {
     pub nickname: String,
     #[serde(default)]
     pub role: String,
+    /// Every role held, highest first. Absent on a server older than several roles each.
+    #[serde(default)]
+    pub roles: Option<Vec<String>>,
     #[serde(default)]
     pub status: String,
     #[serde(rename = "avatarFileId", default)]
