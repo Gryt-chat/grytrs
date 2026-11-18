@@ -404,6 +404,15 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         (rgb(t::SURFACE_RAISED), rgb(t::BORDER), rgb(t::SURFACE_HOVER))
     };
     let surface = if whole { colour_of("--fc-mid", t::SURFACE) } else { rgb(t::SURFACE) };
+    // `.gmc-band.gmc-game-activity` in member-card.css: no fill of its own, the verb in the member's accent, and the card's own ink when it is coloured.
+    let m_accent = colour_of("--m-accent", t::ACCENT_9);
+    let blend = |a: Rgba, b: Rgba, share: f32| Rgba { r: a.r * share + b.r * (1.0 - share), g: a.g * share + b.g * (1.0 - share), b: a.b * share + b.b * (1.0 - share), a: a.a * share + b.a * (1.0 - share) };
+    let band_line = blend(m_accent, rgb(t::BORDER), 0.32);
+    let band = if vars.attrs.contains_key("data-cc") {
+        crate::BandInk { verb: rgb(t::MUTED), muted: rgb(t::MUTED), line: Some(band_line), pip_on: rgb(t::TEXT), pip_off: rgb(t::BORDER), slot: (rgb(t::SURFACE_HOVER), rgb(t::SURFACE_RAISED)), slot_ink: Rgba { a: 0.7, ..rgb(t::MUTED) } }
+    } else {
+        crate::BandInk { verb: blend(m_accent, text, 0.75), muted, line: (!whole).then_some(band_line), pip_on: m_accent, pip_off: border, slot: (hover, raised), slot_ink: Rgba { a: 0.7, ..muted } }
+    };
     let r = px(t::radius_surface() - 1.0);
     let card_fill = if whole { var("--fc-bg").and_then(|c| fill_layer(c, gpui::Corners::all(r))) } else { None };
     let banner_picture = row.banner.as_ref().filter(|(_, video)| !video).and_then(|(id, _)| {
@@ -733,7 +742,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .text_color(text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(banner)
-            .children((row.presence != "offline").then(|| row.game.as_ref().map(crate::game_band)).flatten())
+            .children((row.presence != "offline").then(|| row.game.as_ref().map(|g| crate::game_band(g, &band))).flatten())
             .child(body)
             .into_any_element(),
     )
