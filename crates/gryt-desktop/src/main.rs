@@ -468,6 +468,9 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 pub struct Shared {
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
+    pub right_fold: side_fold::Fold,
+    /// The channel header's ⋯ menu.
+    pub more_menu: bool,
     /// Where the connect loop is, for the rail's ring and dimming.
     pub link: gryt_core::server_ring::Link,
     /// Holds a drop back for 3 seconds before any of it shows.
@@ -3443,13 +3446,22 @@ impl Client {
                 R::Deafen(on) => self.set_deafened(on),
                 R::Step(by) => self.step_channel(by),
                 R::StepServer(by) => self.step_server(by),
+                R::MoreMenu => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    st.more_menu = !st.more_menu;
+                }
                 R::LeftList(what) => {
                     let now = now_ms();
                     let mut st = self.shared.lock().expect("ui state");
-                    match what.as_str() {
-                        "pin" => st.left_fold.toggle_pin(now),
-                        "enter" => st.left_fold.enter(now),
-                        "leave" => st.left_fold.leave(now),
+                    let (side, what) = match what.strip_prefix("right ") {
+                        Some(rest) => (side_fold::Side::Right, rest),
+                        None => (side_fold::Side::Left, what.as_str()),
+                    };
+                    let fold = side_fold::of(&mut st, side);
+                    match what {
+                        "pin" => fold.toggle_pin(now),
+                        "enter" => fold.enter(now),
+                        "leave" => fold.leave(now),
                         _ => {}
                     }
                 }
@@ -10101,7 +10113,7 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
         }
-        None => members_pane(view, scroll, cx).into_any_element(),
+        None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, members_pane(view, scroll, cx).into_any_element(), now_ms(), cx),
     }
 }
 
@@ -10712,8 +10724,10 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         let now = now_ms();
         st.left_fold.tick(now);
+        st.right_fold.tick(now);
         ringing
             || st.left_fold.amount(now).1
+            || st.right_fold.amount(now).1
             || now < ANIMATE_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
             || !st.toasts.is_empty()
             || st.new_message_deadline.is_some()
@@ -11010,7 +11024,7 @@ impl Render for Client {
                         } else {
                             (sidebar(&view, self.channels.clone(), cx).into_any_element(), SIDEBAR_WIDTH)
                         };
-                        side_fold::wrap(&view.left_fold, width, list, now_ms(), cx)
+                        side_fold::wrap(side_fold::Side::Left, &view.left_fold, width, list, now_ms(), cx)
                     },
                 ]
                 .into_iter()
@@ -12691,7 +12705,8 @@ fn main() {
         let shared = Arc::new(Mutex::new(Shared {
             dm_key_warnings_off: local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1"),
             status: "starting".into(),
-            left_fold: side_fold::Fold::load(),
+            left_fold: side_fold::Fold::load(side_fold::LEFT_KEY),
+            right_fold: side_fold::Fold::load(side_fold::RIGHT_KEY),
             ..Default::default()
         }));
         let (tx, rx) = unbounded_channel();

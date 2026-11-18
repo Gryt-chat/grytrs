@@ -3486,16 +3486,76 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     |this, _, _| this.open_panel(Panel::Pins),
                     cx,
                 ))
-                // The channel's More menu isn't ported. Until it is, More opens
-                // the port's voice settings panel, which had its own gear here.
-                .child(action(
-                    "settings-panel",
-                    icons::DOTS_THREE_BOLD,
-                    if view.panel == Panel::Settings { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                    |this, _, _| this.open_panel(Panel::Settings),
-                    cx,
-                )),
+                .child(
+                    div()
+                        .relative()
+                        .child(action(
+                            "chat-more",
+                            icons::DOTS_THREE_BOLD,
+                            t::NEUTRAL_11,
+                            |this, _, _| {
+                                // A press on ⋯ with the menu out is also a press outside it, which just shut it.
+                                if crate::now_ms() - MORE_CLOSED.load(std::sync::atomic::Ordering::Relaxed) < 100 {
+                                    return;
+                                }
+                                let mut st = this.shared.lock().expect("ui state");
+                                st.more_menu = !st.more_menu;
+                            },
+                            cx,
+                        ))
+                        .when(view.more_menu, |d| d.child(gpui::deferred(more_menu(view, cx)).with_priority(1))),
+                ),
         )
+        .into_any_element()
+}
+
+static MORE_CLOSED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+fn close_more(c: &Client) {
+    MORE_CLOSED.store(crate::now_ms(), std::sync::atomic::Ordering::Relaxed);
+    c.shared.lock().expect("ui state").more_menu = false;
+    crate::sidebar_menu::close_sub();
+}
+
+/// `channelMoreMenu`, behind ⋯: both side lists, then this channel's notifications.
+fn more_menu(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    use crate::side_fold::Side;
+    let side_item = |id: &'static str, glyph: &'static str, side: Side, pinned: bool, hide: &str, keep: &str, cx: &mut Context<Client>| {
+        crate::sidebar_menu::item_in(id, Some((glyph, 16.0, 8.0)), if pinned { hide } else { keep }.to_string(), t::TEXT, true, close_more, move |this, _, _| {
+            let mut st = this.shared.lock().expect("ui state");
+            let fold = crate::side_fold::of(&mut st, side);
+            fold.toggle_pin(crate::now_ms());
+            fold.save();
+        }, cx)
+    };
+    let mut items = vec![side_item("more-channels", icons::SIDEBAR_SIMPLE_FILL, Side::Left, view.left_fold.pinned, "Hide channels", "Keep channels open", cx)];
+    if view.can("view_members") {
+        items.push(side_item("more-members", icons::SIDEBAR_SIMPLE_FILL_MIRRORED, Side::Right, view.right_fold.pinned, "Hide members", "Keep members open", cx));
+    }
+    items.push(crate::sidebar_menu::rule());
+    if let Some(open) = view.open.clone() {
+        items.push(crate::sidebar_menu::level_menu(view, view.host.clone(), gryt_core::notification_prefs::Scope::Channel(open), None, cx));
+    }
+    div()
+        .id("chat-more-menu")
+        .absolute()
+        // Under the 24px trigger at Base UI's 8px side offset, right edges level.
+        .top(px(32.0))
+        .right_0()
+        .flex()
+        .flex_col()
+        .min_w(px(240.0))
+        .p_2()
+        .rounded(px(t::radius_popup()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            close_more(this);
+            cx.notify();
+        }))
+        .children(items)
         .into_any_element()
 }
 
