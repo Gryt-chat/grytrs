@@ -336,6 +336,7 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .justify_center()
             // `AlertDialog.Backdrop`: black at 60%, not the Dialog backdrop.
             .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
             .child(card)
             .into_any_element(),
     )
