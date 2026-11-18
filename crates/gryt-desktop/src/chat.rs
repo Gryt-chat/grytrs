@@ -1266,14 +1266,10 @@ fn bar_button(
 /// measured on app.gryt.chat in en-US.
 const COMPACT_TIME_W: f32 = 60.578125;
 
-/// The compact row's time: `toLocaleTimeString` with a two-digit hour and
-/// minute, in en-US like the rest of this port's times.
+/// The compact row's time: `toLocaleTimeString` with a two-digit hour and minute, in the user's
+/// language on macOS and en-US elsewhere, like the rest of this port's times.
 fn compact_time(m: &Message, align_right: bool) -> AnyElement {
-    let text = m
-        .created_at_ms()
-        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
-        .map(|d| chrono::DateTime::<chrono::Local>::from(d).format("%I:%M %p").to_string())
-        .unwrap_or_default();
+    let text = m.created_at_ms().map(crate::compact_clock).unwrap_or_default();
     div()
         .flex_none()
         .w(px(COMPACT_TIME_W))

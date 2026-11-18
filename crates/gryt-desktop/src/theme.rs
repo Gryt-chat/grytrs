@@ -204,6 +204,22 @@ pub fn message_fade_ease(t: f32) -> f32 {
     cubic_bezier(0.2, 0.8, 0.2, 1.0, t.clamp(0.0, 1.0))
 }
 
+/// motion/react's `{ type: "spring", stiffness, damping }` with mass 1, from 0 to 1 and starting still:
+/// how far along it is `secs` in, and whether it has come to rest (within 1/1000 of the distance).
+pub fn spring(stiffness: f32, damping: f32, secs: f32) -> (f32, bool) {
+    let w0 = stiffness.sqrt();
+    let zeta = damping / (2.0 * w0);
+    let decay = zeta * w0;
+    if zeta >= 1.0 {
+        let x = 1.0 - (-w0 * secs).exp() * (1.0 + w0 * secs);
+        return (x, (1.0 - x).abs() < 1e-3);
+    }
+    let wd = w0 * (1.0 - zeta * zeta).sqrt();
+    let envelope = (-decay * secs).exp();
+    let x = 1.0 - envelope * ((wd * secs).cos() + decay / wd * (wd * secs).sin());
+    (x, envelope * (1.0 + decay / wd) < 1e-3)
+}
+
 /// How much lower than Chrome GPUI puts Atkinson's text; `ui::lift` takes it back. DirectWrite adds the
 /// typo line gap above (150/2), CoreText centres hhea's shorter descent ((251-161)/2).
 pub const TEXT_LIFT_EM: f32 = if cfg!(target_os = "macos") { 0.045 } else { 0.075 };
@@ -690,6 +706,14 @@ mod motion_tests {
         assert!((super::ease_spring(7.0 / 26.0) - 1.12).abs() < 1e-6);
         assert_eq!(super::ease_spring(1.0), 1.0);
         assert!((super::ease_spring(0.5 / 26.0) - 0.06085).abs() < 1e-4);
+    }
+
+    #[test]
+    fn layout_spring_overshoots_a_little_and_settles() {
+        assert_eq!(super::spring(350.0, 30.0, 0.0), (0.0, false));
+        let peak = (0..100).map(|i| super::spring(350.0, 30.0, i as f32 / 100.0).0).fold(0.0, f32::max);
+        assert!(peak > 1.0 && peak < 1.02, "{peak}");
+        assert!(super::spring(350.0, 30.0, 0.6).1);
     }
 
     #[test]
