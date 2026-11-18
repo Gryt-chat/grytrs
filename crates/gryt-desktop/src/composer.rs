@@ -137,6 +137,8 @@ pub struct Composer {
     /// box in `EmojiList` binds both; the picker's search box binds neither,
     /// and a field with none falls back to doing nothing and to clearing.
     pub keys: Option<(Keyed, Keyed)>,
+    /// Escape goes straight to the owner, as the search box's closes its panel.
+    pub escape_passes: bool,
     /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
     /// pasting past it is cut off.
     pub max_utf16: Option<usize>,
@@ -319,6 +321,7 @@ impl Composer {
             bare: false,
             dismissed: None,
             keys: None,
+            escape_passes: false,
             max_utf16: None,
             disabled: false,
         }
@@ -621,6 +624,8 @@ impl Composer {
                 enter(&self.content);
                 // The handler posted a request, and a frame is what drains it.
                 cx.notify();
+            } else {
+                cx.propagate();
             }
             return;
         }
@@ -697,6 +702,10 @@ impl Composer {
     /// clears the field, which is the next most likely thing somebody wants.
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.role == Role::Field {
+            if self.escape_passes {
+                cx.propagate();
+                return;
+            }
             if let Some((_, escape)) = self.keys.clone() {
                 escape(&self.content);
                 cx.notify();
@@ -878,6 +887,11 @@ impl Composer {
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
+            return;
+        }
+        // An empty field's Backspace goes to its owner, which may remove a chip.
+        if self.role == Role::Field && self.content.is_empty() {
+            cx.propagate();
             return;
         }
         if self.selected_range.is_empty() {
