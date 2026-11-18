@@ -163,6 +163,7 @@ pub enum Request {
     Step(i32),
     StepServer(i32),
     Quit,
+    LeftList(String),
     Shot(String),
 }
 
@@ -380,6 +381,7 @@ fn snapshot(st: &Shared) -> Value {
         "messageCount": st.messages.len(),
     });
     // Outside the macro, which is already at its recursion limit.
+    out["leftOpen"] = json!(st.left_fold.amount(crate::now_ms()).0);
     out["search"] = json!({
         "filters": st.search.filters.iter().map(|f| format!("{}:{}", f.key, f.label)).collect::<Vec<_>>(),
         "total": st.search.tabs[0].total,
@@ -820,6 +822,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
         "quit" => send(Request::Quit),
+        // leftlist pin | leftlist enter | leftlist leave: the left list's toggle and the pointer over its edge
+        "leftlist" => send(Request::LeftList(rest.trim().into())),
         "shot" => send(Request::Shot(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
