@@ -117,8 +117,22 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
         .gap(px(6.0))
         .pt(px(14.0))
         .pb_2()
-        .pl_4()
+        .pl(px(10.0))
         .pr(px(14.0))
+        // `dm-list-toggle`: unpinning folds the list away until the pointer comes back to its edge.
+        .child(
+            ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
+                .child(icons::icon(icons::SIDEBAR_SIMPLE_FILL, 17.0, t::NEUTRAL_11))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        let mut st = this.shared.lock().expect("ui state");
+                        st.left_fold.toggle_pin(crate::now_ms());
+                        st.left_fold.save();
+                        cx.notify();
+                    }),
+                ),
+        )
         .child(
             div()
                 .text_size(px(20.0))
