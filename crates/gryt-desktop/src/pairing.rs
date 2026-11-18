@@ -46,6 +46,7 @@ pub fn alert(severity: Severity, text: impl IntoElement) -> gpui::Div {
         .border_color(rgb(border))
         .bg(rgb(bg))
         .text_size(px(t::TEXT_SM))
+        .line_height(px(20.0))
         .text_color(rgb(ink))
         .child(text)
 }
