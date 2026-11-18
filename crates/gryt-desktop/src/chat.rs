@@ -390,7 +390,7 @@ fn line_text(
 }
 
 /// `FileCard.tsx`'s icon, by media type.
-fn file_glyph(mime: &str) -> &'static str {
+pub(crate) fn file_glyph(mime: &str) -> &'static str {
     if mime.starts_with("image/") {
         icons::IMAGE_FILL
     } else if mime.starts_with("audio/") {

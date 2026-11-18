@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod actor;
+pub mod attach_files;
 pub mod banner_crop;
 pub mod audio_levels;
 pub mod bento_layout;

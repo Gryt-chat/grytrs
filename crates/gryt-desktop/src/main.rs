@@ -69,6 +69,8 @@ mod call_devices;
 mod card_page;
 mod tile_picker;
 mod server_menu;
+mod plus_menu;
+mod attach_upload;
 mod account_menu;
 mod local_store;
 mod prefs;
@@ -570,6 +572,8 @@ pub struct Shared {
     pub row_menu: Option<sidebar_menu::Open>,
     /// `ServerHeader`'s menu, under the server name.
     pub server_menu: bool,
+    /// The composer's + menu.
+    pub plus_menu: bool,
     /// The settings-and-account menu behind your avatar.
     pub account_menu: bool,
     /// The right-click menu on a server in the rail.
@@ -3085,6 +3089,17 @@ impl Client {
                     self.close_row_menu();
                     self.close_server_menu();
                     self.shared.lock().expect("ui state").account_menu = open;
+                }
+                R::PlusMenu(rest) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    match rest.split_once(' ') {
+                        Some(("stage", paths)) => {
+                            drop(st);
+                            let paths = paths.split(',').map(std::path::PathBuf::from).collect();
+                            self.composer.update(cx, |c, cx| c.stage(paths, cx));
+                        }
+                        _ => st.plus_menu = match rest.trim() { "off" => false, "on" => true, _ => !st.plus_menu },
+                    }
                 }
                 R::ServerMenu(rest) => match rest.trim() {
                     "off" => self.close_server_menu(),
@@ -7261,9 +7276,15 @@ impl Client {
     fn agree_to_terms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         terms::agree();
         let queued = self.shared.lock().expect("ui state").terms_queued.take();
-        if let Some(command) = queued {
-            let _ = self.commands.send(command);
-            self.composer.update(cx, |c, cx| c.clear(window, cx));
+        let files = !self.composer.read(cx).staged.is_empty();
+        match queued {
+            // The channel box's own send with files waiting: send it again from the box, uploads and all.
+            Some(Command::Send { thread_id: None, .. }) if files => self.composer.update(cx, |c, cx| c.submit_now(window, cx)),
+            Some(command) => {
+                let _ = self.commands.send(command);
+                self.composer.update(cx, |c, cx| c.clear(window, cx));
+            }
+            None => {}
         }
     }
 
@@ -7285,6 +7306,21 @@ impl Client {
         }
         let handle = self.poll_question.read(cx).focus_handle.clone();
         window.focus(&handle, cx);
+    }
+
+    /// `fileInputRef.current?.click()`: the platform picker, any number of files, staged in the composer.
+    fn choose_attachments(&self, cx: &mut Context<Self>) {
+        if self.shared.lock().expect("ui state").dm_open.is_some() {
+            self.say_not_ported("Attaching files in a direct message");
+            return;
+        }
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+        let composer = self.composer.clone();
+        cx.spawn(async move |_, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let _ = composer.update(cx, |c, cx| c.stage(paths, cx));
+        })
+        .detach();
     }
 
     fn close_poll(&self, window: &mut Window, cx: &mut App) {
@@ -11346,6 +11382,7 @@ impl Render for Client {
             .children(pop("device_switch_dialog", &view, |view| device_switch::dialog(&view, cx)))
             .children(pop("sidebar_menu_menu", &view, |view| sidebar_menu::menu(&view, cx)))
             .children(pop("server_menu_menu", &view, |view| server_menu::menu(&view, cx)))
+            .children(pop("plus_menu", &view, |view| plus_menu::menu(&view, cx)))
             .children(pop("account_menu_menu", &view, |view| account_menu::menu(&view, cx)))
             .children({
                 let contact = view
@@ -13077,8 +13114,10 @@ fn main() {
                     let mut c = composer::Composer::new(cx, target.clone());
                     let post = debug_tx.clone();
                     c.on_button = Some(std::rc::Rc::new(move |name: &str| {
-                        if name == "emoji" {
-                            let _ = post.send(debug::Request::Picker(chat::COMPOSER_EMOJI.into()));
+                        match name {
+                            "emoji" => drop(post.send(debug::Request::Picker(chat::COMPOSER_EMOJI.into()))),
+                            "plus" => drop(post.send(debug::Request::PlusMenu("toggle".into()))),
+                            _ => {}
                         }
                     }));
                     c
@@ -13280,7 +13319,7 @@ fn main() {
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
                                 let st = this.shared.lock().expect("ui state");
-                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some() || st.panel == Panel::Pins)
+                                (st.more_menu, st.row_menu.is_some() || st.user_menu.is_some() || st.server_menu || st.plus_menu || st.account_menu || st.list_menu.is_some() || st.menu.is_some() || st.panel == Panel::Pins)
                             };
                             let rail = this.servers.iter().any(|s| s.shared.lock().expect("ui state").rail_menu.is_some());
                             if !(more || other || rail) {
@@ -13291,6 +13330,7 @@ fn main() {
                             }
                             this.close_row_menu();
                             this.close_server_menu();
+                            this.shared.lock().expect("ui state").plus_menu = false;
                             this.close_account_menu();
                             this.close_list_menu();
                             this.close_rail_menu();
