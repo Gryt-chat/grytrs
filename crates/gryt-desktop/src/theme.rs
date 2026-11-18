@@ -303,6 +303,16 @@ pub fn font_body_bold_italic() -> &'static str {
 pub fn font_mono() -> &'static str {
     mono_or("AtkinsonHyperlegibleMono-Regular")
 }
+/// `ui-monospace, monospace`, where `--gryt-font-mono` is unset: SF Mono in Chrome on macOS, Consolas on Windows.
+pub fn font_ui_mono() -> &'static str {
+    if cfg!(target_os = "macos") {
+        ".SF NS Mono"
+    } else if cfg!(windows) {
+        "Consolas"
+    } else {
+        font_mono()
+    }
+}
 pub fn font_mono_semibold() -> &'static str {
     mono_or("AtkinsonHyperlegibleMono-SemiBold")
 }
