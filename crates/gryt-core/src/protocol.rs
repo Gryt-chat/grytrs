@@ -67,6 +67,7 @@ pub mod events {
     /// A kind and a version, never text. See `server_notice`.
     pub const SERVER_NOTICE: &str = "server:notice";
     pub const SERVER_INFO: &str = "server:info";
+    pub const CONTACT_REACHABLE: &str = "contact:reachable";
     pub const SERVER_KICKED: &str = "server:kicked";
     pub const SERVER_SESSION_REPLACED: &str = "server:session:replaced";
     pub const USER_REPORT: &str = "user:report";
