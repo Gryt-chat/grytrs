@@ -1541,7 +1541,7 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                     true,
                     false,
                     cx.listener(|this, _, _, cx| {
-                        this.leave_voice();
+                        this.hang_up();
                         cx.notify();
                     }),
                 )),
