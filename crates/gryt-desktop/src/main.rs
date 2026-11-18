@@ -12960,12 +12960,14 @@ fn main() {
                 };
                 let card_pronouns = card_field(cx, gryt_core::card_editor::PRONOUNS.2, gryt_core::card_style::PRONOUNS_MAX);
                 let card_bio = card_field(cx, gryt_core::card_editor::BIO_PLACEHOLDER, gryt_core::card_style::BIO_MAX);
+                card_bio.update(cx, |f, _| f.min_rows = 2);
                 let card_status = card_field(cx, gryt_core::card_editor::STATUS.2, gryt_core::card_style::STATUS_LINE_MAX);
                 let card_c1 = card_field(cx, "#7c5cff", 7);
                 let card_c2 = card_field(cx, "#ff7a59", 7);
                 let card_ink = card_field(cx, "#ffffff", 7);
                 let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
+                theme_import_input.update(cx, |f, _| f.min_rows = 2);
                 let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
@@ -12999,6 +13001,7 @@ fn main() {
                         gryt_core::bug_report::copy(gryt_core::bug_report::Kind::Bug).placeholder,
                     );
                     f.max_utf16 = Some(gryt_core::bug_report::MESSAGE_MAX);
+                    f.min_rows = 5;
                     f
                 });
                 let search_box = cx.new(|cx| {
@@ -13054,6 +13057,7 @@ fn main() {
                         gryt_core::report_user::PLACEHOLDER,
                     );
                     f.max_utf16 = Some(gryt_core::report_user::REASON_MAX);
+                    f.min_rows = 3;
                     f
                 });
                 let reason_field = |cx: &mut Context<composer::Composer>, placeholder: &'static str| {
@@ -13070,11 +13074,13 @@ fn main() {
                 let topic_title =
                     cx.new(|cx| composer::Composer::field(cx, target.clone(), "Title"));
                 let topic_body = cx.new(|cx| {
-                    composer::Composer::field(
+                    let mut f = composer::Composer::field(
                         cx,
                         target.clone(),
                         "Describe what\u{2019}s happening\u{2026}",
-                    )
+                    );
+                    f.min_rows = 5;
+                    f
                 });
                 let create_tag = cx.new(|cx| {
                     composer::Composer::bare(cx, target.clone(), "Linux, macOS, Voice\u{2026}")
