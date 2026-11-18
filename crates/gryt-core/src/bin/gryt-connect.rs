@@ -492,6 +492,10 @@ async fn main() {
             println!("clock    server minus ours {us} us");
             true
         }
+        Event::JoinPolicy(policy) => {
+            println!("join     policy {policy}");
+            true
+        }
         Event::Stale => {
             println!("stale    the server does not recognise this session");
             true
