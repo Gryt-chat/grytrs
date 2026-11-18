@@ -1279,6 +1279,8 @@ struct Client {
     settings_page_scroll: gpui::ScrollHandle,
     /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
+    search_scroll: gpui::ScrollHandle,
+    search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
     /// What `messages` has been told about, so the splice each frame is the
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
@@ -12815,6 +12817,8 @@ fn main() {
                     settings_rail_scroll: gpui::ScrollHandle::new(),
                     settings_page_scroll: gpui::ScrollHandle::new(),
                     settings_scroll: gpui::ScrollHandle::new(),
+                    search_scroll: gpui::ScrollHandle::new(),
+                    search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),

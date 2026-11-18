@@ -35,6 +35,7 @@ pub struct Tab {
     pub total: usize,
     pub loading: bool,
     pub error: Option<String>,
+    pub has_more: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,6 +44,8 @@ pub struct State {
     pub tab: SearchKind,
     pub tabs: [Tab; 2],
     latest: [Option<String>; 2],
+    /// When each tab's request went out, and whether it was for a next page.
+    asked: [Option<(Instant, bool)>; 2],
     /// What was last asked for, so the same box isn't asked twice.
     sent: Option<String>,
     pub opened: Option<String>,
@@ -131,7 +134,56 @@ pub fn results(st: &mut Shared, r: SearchResults) {
         return;
     }
     st.search.latest[i] = None;
-    st.search.tabs[i] = Tab { items: r.items, total: r.total, loading: false, error: r.error };
+    let append = st.search.asked[i].is_some_and(|(_, a)| a);
+    let tab = &mut st.search.tabs[i];
+    if append {
+        tab.items.extend(r.items);
+    } else {
+        tab.items = r.items;
+    }
+    (tab.total, tab.loading, tab.error, tab.has_more) = (r.total, false, r.error, r.has_more);
+}
+
+/// A server from before search never answers, so silence this long means it can't.
+const UNANSWERED: Duration = Duration::from_secs(8);
+
+fn send(this: &Client, st: &mut Shared, req: SearchRequest, append: bool) {
+    this.search_near_end.set(false);
+    let i = slot(req.kind);
+    let id = format!("{}-{}", req.kind.as_str(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    st.search.latest[i] = Some(id.clone());
+    st.search.asked[i] = Some((Instant::now(), append));
+    st.search.tabs[i].loading = true;
+    let _ = this.commands.send(Command::Search(SearchRequest { request_id: Some(id), ..req }));
+    std::thread::spawn(|| {
+        std::thread::sleep(UNANSWERED + Duration::from_millis(10));
+        crate::wake();
+    });
+}
+
+fn expire(st: &mut Shared) {
+    for i in 0..2 {
+        if st.search.latest[i].is_some() && st.search.asked[i].is_some_and(|(at, _)| at.elapsed() >= UNANSWERED) {
+            st.search.latest[i] = None;
+            let tab = &mut st.search.tabs[i];
+            (tab.loading, tab.error) = (false, Some("unsupported".into()));
+        }
+    }
+}
+
+/// `loadMore`: the next page once the list's end is within 200px of showing.
+fn more_when_near_end(this: &Client, query: &str, filters: &[Chip]) {
+    if !this.search_near_end.get() {
+        return;
+    }
+    let mut st = this.shared.lock().expect("ui state");
+    let kind = st.search.tab;
+    let tab = &st.search.tabs[slot(kind)];
+    let Some(last) = tab.items.last().map(|h| h.created_at.clone()) else { return };
+    if tab.loading || !tab.has_more {
+        return;
+    }
+    send(this, &mut st, SearchRequest { before: Some(last), ..request(query, filters, kind) }, true);
 }
 
 static PENDING: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -157,6 +209,7 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
     let key = format!("{}\u{1}{:?}", query.trim(), filters);
     let nothing = query.trim().is_empty() && filters.is_empty();
     let mut st = this.shared.lock().expect("ui state");
+    expire(&mut st);
     if st.search.sent.as_deref() == Some(key.as_str()) {
         return;
     }
@@ -173,9 +226,7 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
             st.search.sent = Some(key);
             st.search.active = 0;
             for kind in [SearchKind::Messages, SearchKind::Files] {
-                let id = format!("{}-{}", kind.as_str(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-                st.search.latest[slot(kind)] = Some(id.clone());
-                let _ = this.commands.send(Command::Search(SearchRequest { request_id: Some(id), ..request(query, filters, kind) }));
+                send(this, &mut st, request(query, filters, kind), false);
             }
         }
         Some((k, _)) if *k == key => {}
@@ -550,11 +601,11 @@ fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>)
     true
 }
 
-fn hits(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn hits(view: &Shared, scroll: &gpui::ScrollHandle, near_end: &std::rc::Rc<std::cell::Cell<bool>>, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.search;
     let tab = &s.tabs[slot(s.tab)];
     let readable = shown(view);
-    let mut list = div().id("search-results").flex().flex_col().flex_1().min_h_0().gap(px(6.0)).px(px(10.0)).pb_3().overflow_y_scroll();
+    let mut list = div().id("search-results").flex().flex_col().flex_1().min_h_0().gap(px(6.0)).px(px(10.0)).pb_3().overflow_y_scroll().track_scroll(scroll);
     let mut day: Option<chrono::NaiveDate> = None;
     for (i, hit) in readable.iter().enumerate() {
         let ms = ms_of(hit);
@@ -570,6 +621,21 @@ fn hits(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     }
     if tab.loading {
         list = list.child(div().px_1().py_3().text_center().text_size(px(t::TEXT_XS)).text_color(rgb(muted())).child("Searching\u{2026}"));
+    }
+    if tab.has_more {
+        // The sentinel: laid-out bounds, so a frame still showing the last layout can't trigger it.
+        let (scroll, near) = (scroll.clone(), near_end.clone());
+        let sentinel = gpui::canvas(
+            move |b, window, _| {
+                let seen = b.top() <= scroll.bounds().bottom() + px(200.0);
+                if seen != near.get() {
+                    near.set(seen);
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        );
+        list = list.child(sentinel.w_full().h(px(1.0)));
     }
     list.into_any_element()
 }
@@ -635,6 +701,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
     let token = gryt_core::message_search::active_filter_token(&text).map(|(k, p, start)| (k, p.to_string(), start));
     let query = token.as_ref().map_or(text.as_str(), |(_, _, start)| &text[..*start]).to_string();
     ask_when_still(this, &query, &view.search.filters);
+    more_when_near_end(this, &query, &view.search.filters);
     let prompt = if view.search.filters.is_empty() { format!("Search {}", view.server) } else { String::new() };
     if this.search_box.read(cx).placeholder() != prompt {
         this.search_box.update(cx, |b, _| b.set_placeholder(prompt));
@@ -661,7 +728,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
                 let opts = options(view, key, partial, chrono::Local::now().date_naive());
                 picker(key, &opts, view.search.option.min(opts.len().saturating_sub(1)), *start, cx)
             }
-            None if searching => hits(view, cx),
+            None if searching => hits(view, &this.search_scroll, &this.search_near_end, cx),
             None => hints(),
         })
         .into_any_element()
@@ -669,7 +736,34 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> AnyElemen
 
 #[cfg(test)]
 mod tests {
-    use super::{iso, parse_date};
+    use super::{expire, iso, parse_date, results, slot, UNANSWERED};
+    use gryt_core::protocol::{SearchHit, SearchKind, SearchResults};
+    use std::time::Instant;
+
+    fn reply(id: &str, n: usize, more: bool) -> SearchResults {
+        let items = (0..n).map(|i| SearchHit { message_id: format!("m{i}"), ..Default::default() }).collect();
+        SearchResults { request_id: Some(id.into()), kind: Some("messages".into()), items, total: 30, has_more: more, ..Default::default() }
+    }
+
+    #[test]
+    fn a_next_page_appends_and_a_silent_server_is_unsupported() {
+        let mut st = crate::Shared::default();
+        let i = slot(SearchKind::Messages);
+        st.search.latest[i] = Some("a".into());
+        st.search.asked[i] = Some((Instant::now(), false));
+        results(&mut st, reply("a", 25, true));
+        st.search.latest[i] = Some("b".into());
+        st.search.asked[i] = Some((Instant::now(), true));
+        results(&mut st, reply("b", 5, false));
+        assert_eq!((st.search.tabs[i].items.len(), st.search.tabs[i].has_more), (30, false));
+
+        st.search.latest[i] = Some("c".into());
+        st.search.asked[i] = Some((Instant::now() - UNANSWERED, false));
+        expire(&mut st);
+        assert_eq!(st.search.tabs[i].error.as_deref(), Some("unsupported"));
+        results(&mut st, reply("c", 1, false));
+        assert_eq!(st.search.tabs[i].items.len(), 30, "a reply after giving up is dropped");
+    }
 
     #[test]
     fn dates_are_today_yesterday_or_a_real_day() {
