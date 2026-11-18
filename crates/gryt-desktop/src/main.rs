@@ -37,6 +37,7 @@ mod banner;
 mod search_panel;
 mod connected_user;
 mod side_fold;
+mod sounds;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -3443,7 +3444,7 @@ impl Client {
                 }
                 R::Older => self.load_older(),
                 R::JoinVoice(id) => self.join_voice(&id),
-                R::LeaveVoice => self.leave_voice(),
+                R::LeaveVoice => self.hang_up(),
                 R::Mute(on) => self.set_muted(on),
                 R::Deafen(on) => self.set_deafened(on),
                 R::Step(by) => self.step_channel(by),
@@ -3534,6 +3535,7 @@ impl Client {
                 && gryt_core::voice_lifecycle::peer_connected_settles(st.voice_state)
             {
                 st.voice_state = gryt_core::voice_lifecycle::Connection::Connected;
+                sounds::voice(sounds::Voice::Connect);
             }
             match (st.in_voice.is_some() && live, st.call_since) {
                 (true, None) => st.call_since = Some(now_ms()),
@@ -4035,7 +4037,7 @@ impl Client {
             match action {
                 0 => self.set_muted(!muted),
                 1 => self.set_deafened(!deafened),
-                _ => self.leave_voice(),
+                _ => self.hang_up(),
             }
             cx.notify();
         }
@@ -8906,6 +8908,14 @@ impl Client {
         let _ = self.commands.send(Command::VoiceJoined(true));
     }
 
+    /// `handleDisconnect`: leaving because you asked to, which is what plays the disconnect sound.
+    pub(crate) fn hang_up(&mut self) {
+        if self.shared.lock().expect("ui state").in_voice.is_some() {
+            sounds::voice(sounds::Voice::Disconnect);
+        }
+        self.leave_voice();
+    }
+
     fn leave_voice(&mut self) {
         share_ui::stop(self);
         {
@@ -10726,7 +10736,7 @@ fn voice_rail_controls(
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    this.leave_voice();
+                    this.hang_up();
                     cx.notify();
                 }),
             )
@@ -11052,7 +11062,7 @@ impl Render for Client {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Disconnect, _, cx| {
-                this.leave_voice();
+                this.hang_up();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleMute, _, cx| {
