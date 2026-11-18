@@ -163,7 +163,7 @@ pub fn panel(
     } else if here.is_empty() {
         empty(connected)
     } else {
-        grid(view, &here, &shares, width, height, cx)
+        grid(view, &here, &shares, if gutter { width - GUTTER_WIDTH } else { width }, height, cx)
     };
 
     Some(
@@ -344,15 +344,16 @@ pub const MIDDLE_LEFT: f32 = GUTTER + RAIL + GUTTER + 200.0 + GUTTER;
 pub const ROOM: i64 =
     (1282.0 - MIDDLE_LEFT - GUTTER - 200.0 - GUTTER) as i64;
 
-/// The panel's height is not known while the tree is built either, so its
-/// caller passes the box it has. Beside the chat that is the window's own: the panel runs the full height of the
-/// row, minus the app's `p-4` gutters and the panel's own `p-3`.
-const WINDOW_HEIGHT: f32 = 832.0;
-const CHROME_ABOVE: f32 = 32.0 + 24.0 + 40.0;
+/// The panel's height is not known while the tree is built, so this is the row's at a 1600x900 window:
+/// the client area under the titlebar less the app's `p-4` gutters, as measured on Gryt.
+pub const WINDOW_HEIGHT: f32 = 832.0;
+/// The panel's own `p-3` above and below, and its 40px header.
+const CHROME_ABOVE: f32 = 12.0 + 40.0 + 12.0;
 
-/// How tall the row the panel sits in is, which is what the grip is centred
-/// against. Same guess as the grid's, for the same reason.
-pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT - 32.0;
+/// How tall the panel is beside the chat, which the grid fills and the grip is centred against.
+pub const PANEL_HEIGHT: f32 = WINDOW_HEIGHT;
+/// The panel's `pr-4` beside the grip, which the tiles don't get.
+const GUTTER_WIDTH: f32 = 16.0;
 
 /// One shared window in the call: `screenItems` for a remote member.
 pub struct ShareTile {
@@ -1328,7 +1329,7 @@ fn tile(
                 .right(px(12.0))
                 .flex()
                 .items_center()
-                .gap_1()
+                .gap_2()
                 .child(
                     div()
                         .min_w(px(0.0))
@@ -1471,7 +1472,11 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
     let (muted, deafened) = (view.muted, view.deafened);
     let mic = control_state(view.server_muted, muted);
     let headset = control_state(view.server_deafened, deafened);
-    let in_a_call = view.in_voice.is_some();
+    // `connectedToACall`: the room joined is one of your DMs, looked up rather than read off the id.
+    let in_a_call = view
+        .in_voice
+        .as_deref()
+        .is_some_and(|id| crate::dm_feeds::store().all().iter().any(|e| e.conversation.conversation_id == id));
     let fullscreen = view.voice_fullscreen;
     div()
         .absolute()

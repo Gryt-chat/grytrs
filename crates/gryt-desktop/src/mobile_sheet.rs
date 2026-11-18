@@ -43,7 +43,7 @@ const BOTTOM_FRACTION: f32 = 0.75;
 
 /// `sheet` draws the backdrop and the panel; the caller fills the panel.
 pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    let window_h = crate::voice_view::PANEL_HEIGHT + 32.0;
+    let window_h = crate::voice_view::WINDOW_HEIGHT;
     let panel = div()
         .absolute()
         .flex()
@@ -143,7 +143,7 @@ pub fn voice_sheet(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
             view.in_voice.as_deref(),
             WINDOW_WIDTH - 24.0,
             // The sheet's own box, less its `p-3` either side.
-            (crate::voice_view::PANEL_HEIGHT + 32.0) * BOTTOM_FRACTION - 24.0,
+            crate::voice_view::WINDOW_HEIGHT * BOTTOM_FRACTION - 24.0,
             false,
             cx,
         ))
