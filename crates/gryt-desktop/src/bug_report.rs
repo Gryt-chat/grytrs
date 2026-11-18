@@ -176,7 +176,7 @@ fn body(
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(checkbox(form.logs.is_some()))
-                .child(div().flex_1().min_w_0().child(br::LOGS_LABEL))
+                .child(div().flex_1().min_w_0().line_height(px(16.0)).child(br::LOGS_LABEL))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -190,7 +190,30 @@ fn body(
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .child(br::privacy_line(form.logs.is_some())),
-        );
+        )
+        .child({
+            // `.gryt-link`: accent-11, underlined at rest in 42% of it, 3px under.
+            let url = br::issue_url(&report);
+            let (before, link, after) = br::SCREENSHOT;
+            div()
+                .flex()
+                .flex_wrap()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(before)
+                .child(
+                    div()
+                        .id("bug-report-issue")
+                        .cursor_pointer()
+                        .text_color(rgb(t::ACCENT_11))
+                        .underline()
+                        .text_decoration_color(gpui::Hsla::from(rgb(t::ACCENT_11)).opacity(0.42))
+                        .hover(|d| d.text_decoration_color(rgb(t::ACCENT_11)))
+                        .child(link)
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| cx.open_url(&url)),
+                )
+                .child(after)
+        });
 
     popup
         .child(
@@ -306,12 +329,13 @@ fn details(
                 .id(id)
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(2.0))
                 .cursor_pointer()
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(t::MUTED))
+                // `<summary>`'s own disclosure triangle, 12px with its space before the text.
                 .child(icons::icon(
-                    if open { icons::CARET_DOWN_FILL } else { icons::CARET_RIGHT_FILL },
+                    if open { icons::CARET_DOWN_FILL } else { icons::PLAY_FILL },
                     10.0,
                     t::MUTED,
                 ))
@@ -371,18 +395,19 @@ fn json(text: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `Checkbox`: an 18px box going accent when ticked.
+/// `Checkbox`: a 20px box on surface-raised at radius-sm, filled with the accent when ticked.
+// shortcut: no hover scale or border; give it an id and press_scale when that matters.
 pub(crate) fn checkbox(checked: bool) -> AnyElement {
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(18.0))
-        .rounded(px(5.0))
+        .size(px(20.0))
+        .rounded(px(t::radius_sm()))
         .border_1()
-        .border_color(rgb(if checked { t::ACCENT_9 } else { t::NEUTRAL_7 }))
-        .when(checked, |d| d.bg(rgb(t::ACCENT_9)))
+        .border_color(if checked { gpui::transparent_black() } else { rgb(t::BORDER).into() })
+        .bg(rgb(if checked { t::ACCENT } else { t::SURFACE_RAISED }))
         .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
         .into_any_element()
 }
