@@ -2,8 +2,8 @@
 //! from `sidebar.tsx`. Base UI's default placement: centred over the avatar,
 //! 8px off, and kept 8px inside the window.
 //!
-//! Sign in and Sign out aren't here. Gryt shows them once Keycloak answers,
-//! and the port has no Keycloak session, so it shows what Gryt does before that.
+//! Signed out, as the Account page is: the port has no Keycloak sign-in, so
+//! Sign in says so in a toast (GRYT-2163).
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
@@ -25,6 +25,11 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         rule(),
         item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx),
         item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx),
+        rule(),
+        item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, _| {
+            let mut st = this.shared.lock().expect("ui state");
+            crate::toasts::push(&mut st, crate::toasts::line("account-sign-in", gryt_core::user_settings::SIGN_IN_MISSING, crate::toasts::Tone::Plain, crate::now_ms()));
+        }, cx),
     ];
 
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
