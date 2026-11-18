@@ -238,15 +238,6 @@ fn presence(status: &str) -> (&'static str, Option<u32>) {
     }
 }
 
-/// `TIER_LABEL`: amber marks "no account" and nothing else.
-fn tier_chip(tier: &str) -> Option<(&'static str, bool)> {
-    match tier {
-        "account" => Some(("Gryt account", false)),
-        "local" => Some(("No account", true)),
-        "bot" => Some(("Bot", false)),
-        _ => None,
-    }
-}
 
 /// `.gmc-ib`: 34px at radius-sm. Plain has the raised fill and a border;
 /// quiet and danger are bare and muted until hovered.
@@ -426,8 +417,13 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     let (label, dot) = presence(&row.presence);
     let picture = view.avatar_url(&row.id).and_then(|url| crate::images::cache().get(&url));
     let avatar_file = row.avatar.clone();
-    // A preview has no member list behind it, so no account chip or fingerprint.
-    let chip = tier_chip(&row.tier).filter(|_| !preview);
+    // A preview has no member list behind it, so no chips or fingerprint. Amber marks "no account"
+    // and nothing else, so the tier only shows when it's that.
+    let chips: Vec<(String, bool)> = if preview {
+        Vec::new()
+    } else {
+        gryt_core::member_chips::role_pills(Some(&row.roles), &row.role, &view.roles).into_iter().map(|(_, name)| (name, false)).chain((row.tier == "local").then(|| ("No account".to_string(), true))).collect()
+    };
     let local = row.tier == "local";
 
     let avatar = div()
@@ -699,11 +695,10 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .pt_3()
         .px_4()
         .pb_4()
-        .children(chip.map(|(name, amber)| {
+        .when(!chips.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(6.0)).children(chips.into_iter().map(|(name, amber)| {
             // `.gmc-chip.amber`: warning at 18% on the surface, its border at 45%.
             let (fill, edge) = if amber { (t::mix(t::WARNING, t::SURFACE, 0.18), t::mix(t::WARNING, t::SURFACE, 0.45)) } else { (t::mix(t::ACCENT, t::SURFACE, 0.2), t::mix(t::ACCENT, t::SURFACE, 0.4)) };
-            div().flex().child(
-                div()
+            div()
                     .px(px(9.0))
                     .py(px(3.0))
                     .rounded(px(t::radius_full()))
@@ -715,9 +710,8 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                     .text_color(text)
                     .when(whole, |d| d.bg(Rgba { a: 0.1, ..text }).border_color(Rgba { a: 0.24, ..text }))
                     .when(!whole, |d| d.bg(rgb(fill)).border_color(rgb(edge)))
-                    .child(crate::ui::lift(name)),
-            )
-        }))
+                    .child(crate::ui::lift(name))
+        }))))
         .children(fingerprint)
         .child(acts)
         .child(who);
