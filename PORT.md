@@ -216,14 +216,12 @@ here, ahead of everything else, against the TSX.
 - [x] `MarkdownRenderer` — its sizes, gaps and colours, and the faces it needs
 - [x] `EmojiPicker` — and `emojiData.ts`, `emojiSearch.ts`, the whole catalogue
 - [x] `EmojiText` — a shortcode becomes its glyph, through gemoji's own alias map
-- [ ] Windows emoji with gradients. Gryt's Electron draws Segoe UI Emoji from
-      its COLRv1 glyphs, which have gradients and shading. The fork's
-      DirectWrite path only asks for `DWRITE_GLYPH_IMAGE_FORMATS_COLR` (its own
-      `todo` at `direct_write.rs:719`). So the port gets the flat COLRv0 layers
-      instead. The sizes already match. Both advance 22 px at 16 px and the ink
-      lines up, measured on 2026-11-18. The fix is probably asking for
-      `COLR_PAINT_TREE` too and drawing those runs with
-      `ID2D1DeviceContext7::DrawPaintGlyphRun`. That call is Windows 11 only.
+- [x] Windows emoji with gradients. Segoe UI Emoji's COLRv1 glyphs now go
+      through Direct2D's `DrawPaintGlyphRun`, so the port gets the gradients
+      and shading Gryt's Electron draws (zed-gpui#10). Windows 10 has no
+      `IDWriteFactory8`, so it should keep the flat layers. That isn't
+      tested. Against Gryt at 16 px and 125%, the mean channel difference on
+      an emoji line went from 21.3 to 11.8.
 - [x] `EmojiAutocomplete` — and `emojiQuery.ts`, which mobile's `queryAt`
       matches. Up, down, Enter, Tab and Escape, driven from the debug socket
       with `type` and `suggest`.
