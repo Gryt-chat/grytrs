@@ -2646,7 +2646,7 @@ pub fn name_tag(tag: &str, em: f32) -> AnyElement {
         .id("name-tag")
         .tooltip(crate::ui::tip(gryt_core::name_tags::TAG_TIP))
         .flex_none()
-        .font_family(t::font_mono())
+        .font_family(t::font_ui_mono())
         .text_size(px(em * 0.85))
         .line_height(gpui::relative(1.5))
         .font_weight(gpui::FontWeight::MEDIUM)
@@ -4145,20 +4145,33 @@ pub fn pane(
             if let Some(first) = view.messages.first() {
                 crate::ui::messages_shown(&first.conversation_id, view.messages.iter().map(|m| m.message_id.as_str()));
             }
-            gpui::list(
-                list,
-                cx.processor(|this, ix: usize, _window, cx| {
-                    let view = this.shared.lock().expect("ui state").clone();
-                    let actions = this.actions.clone();
-                    let drawn = row(ix, &view, &actions, cx);
-                    match view.messages.get(ix) {
-                        Some(m) => crate::ui::message_enters(&m.conversation_id, &m.message_id, view.messages.len() - ix, drawn),
-                        None => drawn,
-                    }
-                }),
-            )
-            .flex_1()
-            .into_any_element()
+            let bar = crate::ui::list_scrollbar(&list);
+            let room = if bar.is_some() { crate::ui::SCROLLBAR } else { 0.0 };
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(
+                    gpui::list(
+                        list,
+                        cx.processor(|this, ix: usize, _window, cx| {
+                            let view = this.shared.lock().expect("ui state").clone();
+                            let actions = this.actions.clone();
+                            let drawn = row(ix, &view, &actions, cx);
+                            match view.messages.get(ix) {
+                                Some(m) => crate::ui::message_enters(&m.conversation_id, &m.message_id, view.messages.len() - ix, drawn),
+                                None => drawn,
+                            }
+                        }),
+                    )
+                    .flex_1()
+                    // `::-webkit-scrollbar` takes its 6px from the content once there's something to scroll.
+                    .pr(px(room)),
+                )
+                .children(bar)
+                .into_any_element()
         })
         .children(jump_to_present(new_below, cx))
         .child(
