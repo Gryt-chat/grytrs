@@ -3270,6 +3270,8 @@ fn row_inner(
         .flex_col()
         .w_full()
         .pr(px(14.0))
+        // The box's -2px margin pokes out below; Gryt's scroller counts that, `list` doesn't.
+        .when(!bubbles && ix + 1 == messages.len(), |d| d.pb(px(2.0)))
         // Padding, not margin: `list` measures an item without its root's margin,
         // so a margin here pushed the row 12px into the one after it.
         .pt(px(match (compact, first_in_group, bubbles) {
