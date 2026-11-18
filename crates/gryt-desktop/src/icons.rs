@@ -35,6 +35,8 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/bug-fill.svg", include_bytes!("../assets/icons/bug-fill.svg")),
     ("icons/camera-fill.svg", include_bytes!("../assets/icons/camera-fill.svg")),
     ("icons/caret-down-bold.svg", include_bytes!("../assets/icons/caret-down-bold.svg")),
+    ("icons/fold-chevron-down.svg", include_bytes!("../assets/icons/fold-chevron-down.svg")),
+    ("icons/fold-chevron-up.svg", include_bytes!("../assets/icons/fold-chevron-up.svg")),
     ("icons/caret-down-regular.svg", include_bytes!("../assets/icons/caret-down-regular.svg")),
     ("icons/arrow-counter-clockwise-regular.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-regular.svg")),
     ("icons/arrow-line-left-fill.svg", include_bytes!("../assets/icons/arrow-line-left-fill.svg")),
@@ -217,6 +219,9 @@ pub const BROADCAST_FILL: &str = "icons/broadcast-fill.svg";
 pub const BUG_FILL: &str = "icons/bug-fill.svg";
 pub const CAMERA_FILL: &str = "icons/camera-fill.svg";
 pub const CARET_DOWN_BOLD: &str = "icons/caret-down-bold.svg";
+/// `CollapsibleText.tsx`'s own chevron, drawn either way up.
+pub const FOLD_CHEVRON_DOWN: &str = "icons/fold-chevron-down.svg";
+pub const FOLD_CHEVRON_UP: &str = "icons/fold-chevron-up.svg";
 pub const CARET_DOWN_REGULAR: &str = "icons/caret-down-regular.svg";
 pub const ARROW_COUNTER_CLOCKWISE_REGULAR: &str = "icons/arrow-counter-clockwise-regular.svg";
 pub const LINK_REGULAR: &str = "icons/link-regular.svg";
