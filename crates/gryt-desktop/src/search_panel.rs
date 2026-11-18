@@ -403,9 +403,9 @@ fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
     chrono::DateTime::from_timestamp_millis(ms).map(chrono::DateTime::<chrono::Local>::from)
 }
 
-/// `formatTime`: `toLocaleTimeString` with the hour and two-digit minute, in en-US as the rest of the port is.
+/// `formatTime`: `toLocaleTimeString` with the hour and two-digit minute.
 fn time_of(ms: i64) -> String {
-    local(ms).map(|d| d.format("%-I:%M %p").to_string()).unwrap_or_default()
+    crate::locale_skeleton(ms, "jmm", "%-I:%M %p")
 }
 
 /// `dayLabel`: Today, Yesterday, or the day and month, with the year when it isn't this one.
@@ -415,8 +415,8 @@ fn day_label(ms: i64) -> String {
         "Today" => "Today".into(),
         "Yesterday" => "Yesterday".into(),
         _ => match (local(ms), local(now)) {
-            (Some(d), Some(n)) if chrono::Datelike::year(&d) == chrono::Datelike::year(&n) => d.format("%B %-d").to_string(),
-            (Some(d), _) => d.format("%B %-d, %Y").to_string(),
+            (Some(d), Some(n)) if chrono::Datelike::year(&d) == chrono::Datelike::year(&n) => crate::locale_skeleton(ms, "MMMMd", "%B %-d"),
+            (Some(_), _) => crate::locale_skeleton(ms, "yMMMMd", "%B %-d, %Y"),
             _ => String::new(),
         },
     }
@@ -473,7 +473,16 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
             // `line-clamp-3`, with each match a `<mark>`: `--gryt-accent-5`, 3px corners, 1px each side.
             let mut text = String::new();
             let mut marks = Vec::new();
+            // A span's whitespace collapses, so the lines of a message run together as Gryt shows them.
             for (run, matched) in hit.runs() {
+                let mut flat = String::new();
+                for c in run.chars().map(|c| if c.is_whitespace() { ' ' } else { c }) {
+                    if c == ' ' && (flat.ends_with(' ') || (flat.is_empty() && text.ends_with(' '))) {
+                        continue;
+                    }
+                    flat.push(c);
+                }
+                let run = flat;
                 if matched {
                     marks.push((text.len()..text.len() + run.len(), rgb(t::ACCENT_5).into()));
                 }
