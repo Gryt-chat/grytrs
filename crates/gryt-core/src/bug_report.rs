@@ -61,6 +61,28 @@ pub const SUMMARY_JSON: &str = "Read the exact data";
 pub const LOGS_LABEL: &str = "Include the app\u{2019}s recent log. It makes a bug far easier to find, and it can contain personal information \u{2014} a failed connection records the address of the server, which for a self-hosted one is often a home address.";
 
 /// The line under the checkbox, which changes with it.
+/// The line under the privacy note, around its link.
+pub const SCREENSHOT: (&str, &str, &str) = ("Want to add a screenshot? ", "Open an issue on GitHub", " instead.");
+const NEW_ISSUE: &str = "https://github.com/Gryt-chat/gryt/issues/new";
+
+/// `issueUrl`: the matching issue form on GitHub, filled in with what was typed.
+pub fn issue_url(r: &Report) -> String {
+    let message = cap_utf16(&r.message, 2000).to_string();
+    let join = |a: Option<&String>, b: Option<&String>| [a, b].into_iter().flatten().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+    let os = join(r.device.as_ref().and_then(|d| d.platform.as_ref()), r.device.as_ref().and_then(|d| d.os_version.as_ref()));
+    let version = join(r.app.as_ref().and_then(|a| a.version.as_ref()), r.app.as_ref().and_then(|a| a.channel.as_ref()));
+    let pair = |k: &str, v: String| (k.to_string(), v);
+    let fields = match r.kind {
+        Kind::Bug => vec![
+            pair("template", "bug_report.yml".into()),
+            pair("what-happened", message),
+            pair("environment", format!("- **OS:** {os}\n- **Gryt version:** {version}")),
+        ],
+        Kind::Feedback => vec![pair("template", "feature_request.yml".into()), pair("problem", message)],
+    };
+    format!("{NEW_ISSUE}?{}", crate::js::search_string(&fields))
+}
+
 pub fn privacy_line(include_logs: bool) -> &'static str {
     if include_logs {
         "No messages and no names. The log may name servers you connect to."
@@ -453,6 +475,15 @@ pub fn uuid_v4(mut b: [u8; 16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_issue_link_is_what_gryts_issue_url_gives() {
+        let d = Diagnostics { platform: Some("macos".into()), os_version: Some("15.1".into()), version: Some("1.12.0".into()), channel: Some("beta".into()), ..Default::default() };
+        let r = build(Kind::Bug, "Voice cut out & came back \u{2014} twice", None, &d);
+        assert_eq!(issue_url(&r), "https://github.com/Gryt-chat/gryt/issues/new?template=bug_report.yml&what-happened=Voice+cut+out+%26+came+back+%E2%80%94+twice&environment=-+**OS%3A**+macos+15.1%0A-+**Gryt+version%3A**+1.12.0+beta");
+        let r = build(Kind::Feedback, "More themes, please \u{2728}", None, &Diagnostics::default());
+        assert_eq!(issue_url(&r), "https://github.com/Gryt-chat/gryt/issues/new?template=feature_request.yml&problem=More+themes%2C+please+%E2%9C%A8");
+    }
 
     #[test]
     fn copy_matches_both_kinds() {
