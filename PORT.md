@@ -188,6 +188,11 @@ here, ahead of everything else, against the TSX.
 - [x] `MessageHoverToolbar` — the bar, its quick reactions and its divider
 - [x] the reaction chips `MessageRow` draws under a message
 - [x] `ChatEditor` — and `.chat-editor-*`
+      The box wraps and grows as `.chat-editor-textarea` does, to 66vh, then
+      scrolls to keep the caret in view. Shift+Enter starts a line, and a
+      paste keeps its newlines. Up, Down, Home and End move by row when no
+      suggestion list is open. Not here: the 0.36s height transition, and
+      scrolling the box with the wheel.
 - [x] `VoiceParticipantCard`, `lib/voiceLayout.ts` — the tile grid
 - [x] `SearchPanel`
 - [x] `PinsButton` — its popover rows, as a panel
