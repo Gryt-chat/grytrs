@@ -40,8 +40,9 @@ pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
         // `gap: isColumn ? "5px" : "8px"`.
         .gap(px(5.0))
         .rounded_full()
-        .px(px(4.0))
-        .py(px(6.0))
+        // `padding: 6px 4px` under an inset 1px shadow, which takes no room; a border does, so it comes off the padding.
+        .px(px(3.0))
+        .py(px(5.0))
         .bg(rgb(if live { t::SUCCESS_3 } else { t::WARNING_3 }))
         .border_1()
         .border_color(rgb(if live { t::SUCCESS_6 } else { t::WARNING_6 }))
