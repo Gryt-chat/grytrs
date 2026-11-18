@@ -544,9 +544,8 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
 /// `open`: marks the card and opens its channel.
 fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
     this.shared.lock().expect("ui state").search.opened = Some(id.to_string());
-    // shortcut: opens the channel; Gryt also scrolls to and marks the message, which the port can't yet.
-    let _ = message;
     this.open_channel(conversation);
+    this.jump_to_message(message);
 }
 
 /// The hits the panel shows: the current tab's, in channels this list knows.

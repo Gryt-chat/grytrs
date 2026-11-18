@@ -215,6 +215,8 @@ pub fn wake() {
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// `animate <ms>` on the debug socket: keeps the window animating until then.
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// `JUMP_MARK_MS`: how long a jumped-to message keeps its outline.
+const JUMP_MARK_MS: i64 = 5_000;
 
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
 /// what decides which five-minute step it is signed for.
@@ -523,6 +525,10 @@ pub struct Shared {
     /// The message the composer is rewriting, by id.
     pub editing: Option<String>,
     pub pins: Vec<Message>,
+    /// `.gryt-jump-mark`: the message a jump landed on, and when the outline goes.
+    pub jump_mark: Option<(String, i64)>,
+    /// A jump into a channel whose history hasn't arrived yet, as `pendingJump` waits for it.
+    pub pending_jump: Option<String>,
     pub panel: Panel,
     pub search: search_panel::State,
     /// The one message showing an emoji picker.
@@ -1330,6 +1336,8 @@ struct Client {
     /// smallest one that is true: the channel, the row count, the id at each
     /// end and the revision.
     listed: (Option<String>, usize, String, String, u64),
+    /// A row a jump scrolled to, centred again each frame until the rows above it are measured.
+    centre_on: Option<(usize, u8)>,
     /// The `appended` value already scrolled for, so one new message scrolls
     /// once rather than on every frame after it.
     scrolled_at: u64,
@@ -1564,6 +1572,7 @@ impl Client {
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
                 R::Fullscreen(on) => self.set_voice_fullscreen(on, window, cx),
+                R::Jump(id) => self.jump_to_message(&id),
                 R::Avatar(arg) => {
                     let tab = profile::current_tab();
                     match arg.as_str() {
@@ -3805,6 +3814,44 @@ impl Client {
             .iter()
             .find(|s| s.shared.lock().expect("ui state").in_voice.is_some())
             .map_or_else(|| (self.shared.clone(), self.commands.clone()), |s| (s.shared.clone(), s.commands.clone()))
+    }
+
+    /// `useJumpToMessage` for a message already loaded: scrolled to and marked for five seconds.
+    /// One not loaded yet waits for the history, as `pendingJump` does.
+    // shortcut: no paging older or not-found toast yet (GRYT-2167).
+    pub fn jump_to_message(&mut self, message_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let Some(ix) = st.messages.iter().position(|m| m.message_id == message_id) else {
+            st.pending_jump = Some(message_id.to_string());
+            return;
+        };
+        st.pending_jump = None;
+        st.jump_mark = Some((message_id.to_string(), now_ms() + JUMP_MARK_MS));
+        drop(st);
+        self.messages.scroll_to(gpui::ListOffset { item_ix: ix, offset_in_item: px(0.0) });
+        self.centre_on = Some((ix, 10));
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(JUMP_MARK_MS as u64 + 20));
+            wake();
+        });
+    }
+
+    /// `scrollIntoView({ block: "center" })` once the row has bounds, and a waiting jump once its history is in.
+    fn settle_jump(&mut self, view: &Shared) {
+        if let Some(id) = view.pending_jump.clone() {
+            if view.messages.iter().any(|m| m.message_id == id) {
+                self.jump_to_message(&id);
+            }
+        }
+        let Some((ix, tries)) = self.centre_on else { return };
+        let off = self.messages.bounds_for_item(ix).map(|row| row.center().y - self.messages.viewport_bounds().center().y);
+        if let Some(off) = off {
+            self.messages.scroll_by(off);
+        }
+        self.centre_on = (tries > 0 && off.is_none_or(|o| o.abs() > px(1.0))).then(|| (ix, tries - 1));
+        if self.centre_on.is_some() {
+            ANIMATE_UNTIL.fetch_max(now_ms() + 100, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     /// Tells the list element what changed, with the smallest splice that is
@@ -8900,6 +8947,7 @@ impl Client {
         let fetch = {
             let mut st = self.shared.lock().expect("ui state");
             let fetch = switch_open(&mut st, Some(id.to_string()));
+            st.pending_jump = None;
             st.typing.clear();
             st.loading_older = false;
             st.exhausted = false;
@@ -10912,6 +10960,7 @@ impl Render for Client {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
         self.sync_list(&view);
+        self.settle_jump(&view);
         let items: Vec<RailItem> = self
             .servers
             .iter()
@@ -13220,6 +13269,7 @@ fn main() {
                     search_scroll: gpui::ScrollHandle::new(),
                     search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
+                    centre_on: None,
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),

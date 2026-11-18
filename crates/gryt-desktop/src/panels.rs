@@ -91,7 +91,7 @@ pub(crate) fn toggle_pins(c: &Client) {
 }
 
 /// `PinsButton`'s popup: `w-80 p-0` under the button, `side="bottom" align="end" sideOffset={6}`.
-// shortcut: no Loading or failed state, and a row only closes the list; jumping to the message is GRYT-2167.
+// shortcut: no Loading or failed state.
 pub(crate) fn pins_popover(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id("pins-popover")
@@ -145,6 +145,7 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .overflow_y_scroll()
         .children(view.pins.iter().cloned().enumerate().map(|(i, m)| {
             let body: String = m.body().chars().take(300).collect();
+            let id = m.message_id.clone();
             div()
                 .id(("pin", i as u64))
                 .flex()
@@ -154,8 +155,9 @@ fn pins(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .py_2()
                 .cursor_pointer()
                 .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     close_pins(this);
+                    this.jump_to_message(&id);
                     cx.notify();
                 }))
                 .child(
