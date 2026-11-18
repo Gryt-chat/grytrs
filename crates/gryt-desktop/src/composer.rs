@@ -146,6 +146,9 @@ pub struct Composer {
     /// `maxLength`, in UTF-16 units as the browser counts it. Typing or
     /// pasting past it is cut off.
     pub max_utf16: Option<usize>,
+    /// `TextField multiline minRows`: a textarea that many 20px rows tall, wrapping and scrolling.
+    /// Its `leading-6` loses to `text-sm` in `cn`, so the rows are 20px, not 24.
+    pub min_rows: usize,
     /// `ChatEditor`'s `disabled`: not editable, and the shell at half opacity taking no pointer.
     disabled: bool,
 }
@@ -315,6 +318,7 @@ impl Composer {
             selection_reversed: false,
             marked_range: None,
             last_layout: None,
+            min_rows: 0,
             scroll_y: px(0.0),
             last_bounds: None,
             target,
@@ -588,7 +592,7 @@ impl Composer {
 
     /// Whether text wraps and Shift+Enter starts a line: `.chat-editor-textarea`.
     fn multiline(&self) -> bool {
-        self.role == Role::Composer
+        self.role == Role::Composer || self.min_rows > 0
     }
 
     fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
@@ -662,6 +666,10 @@ impl Composer {
         // A plain field submits nothing: whoever owns it reads the text,
         // unless it has asked for Enter.
         if self.role == Role::Field {
+            if self.min_rows > 0 {
+                self.replace_text_in_range(None, "\n", window, cx);
+                return;
+            }
             if let Some((enter, _)) = self.keys.clone() {
                 enter(&self.content);
                 // The handler posted a request, and a frame is what drains it.
@@ -1403,8 +1411,13 @@ impl Element for Line {
         // Measured later, outside this element's text style, so it takes the style along.
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
-        // `max-height: 66vh` on the box, less its 10px padding top and bottom.
-        let most = window.viewport_size().height * 0.66 - px(20.0);
+        // `max-height: 66vh` on the box, less its 10px padding top and bottom; a textarea keeps its rows.
+        let rows = self.composer.read(cx).min_rows;
+        let (least, most) = if rows > 0 {
+            (line_height * rows as f32, line_height * rows as f32)
+        } else {
+            (line_height, window.viewport_size().height * 0.66 - px(20.0))
+        };
         let composer = self.composer.clone();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
@@ -1415,7 +1428,7 @@ impl Element for Line {
             let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
             let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, background_color: None, underline: None, strikethrough: None };
             let laid = shape(text, &[run], font_size, width, line_height, window);
-            size(width.unwrap_or_default(), laid.height().min(most).max(line_height))
+            size(width.unwrap_or_default(), laid.height().min(most).max(least))
         });
         (id, ())
     }
@@ -1619,10 +1632,11 @@ impl Render for Composer {
                     cx.listener(move |_, _, window, cx| window.focus(&focused, cx)),
                 )
                 .flex()
-                .items_center()
                 .gap(px(if self.roomy { 11.0 } else { 8.0 }))
-                // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`.
-                .h(px(if plain || self.roomy { 44.0 } else { 40.0 }))
+                // A plain one is `TextField` at its medium size, `min-h-11 px-4 py-2.5 text-sm`; a
+                // multiline one is its textarea, `py-2.5` round its rows.
+                .when(self.min_rows == 0, |d| d.items_center().h(px(if plain || self.roomy { 44.0 } else { 40.0 })))
+                .when(self.min_rows > 0, |d| d.items_start().py(px(10.0)))
                 .w_full()
                 .when(!self.bare, |d| {
                     d.pl(px(if plain { 16.0 } else if self.roomy { 14.0 } else { 10.0 }))
@@ -1638,6 +1652,7 @@ impl Render for Composer {
                         .flex_1()
                         .min_w(px(0.0))
                         .text_size(px(if plain || self.roomy { t::TEXT_SM } else { 15.0 }))
+                        .when(self.min_rows > 0, |d| d.line_height(px(20.0)))
                         .child(Line { composer: cx.entity() }),
                 )
                 .into_any_element();
