@@ -39,6 +39,7 @@ mod connected_user;
 mod side_fold;
 mod sounds;
 mod sound_settings;
+mod os_notify;
 mod channel_motion;
 #[cfg(target_os = "macos")]
 mod locale_mac;
@@ -3773,6 +3774,14 @@ impl Client {
     /// the first one made here is kept, so a join and its session match.
     pub fn join_key(&mut self) -> String {
         self.session.secret.get_or_insert_with(|| b64url(&Identity::generate().secret_bytes())).clone()
+    }
+
+    /// A notification's click: its server, then its channel, as Gryt's `notification-click` does.
+    fn open_from_notification(&mut self, host: &str, channel: &str) {
+        let Some(ix) = self.servers.iter().position(|s| s.host == host) else { return };
+        self.switch_to(ix);
+        self.shared.lock().expect("ui state").panel = Panel::None;
+        self.open_channel(channel);
     }
 
     fn switch_to(&mut self, ix: usize) {
@@ -10794,6 +10803,15 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
                 let ringing = client.servers.iter().any(|s| s.shared.lock().expect("ui state").ringing.is_some());
                 sounds::tick(ringing);
             });
+            if let Some((host, channel)) = os_notify::tick() {
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.activate_window();
+                    let _ = this.update(cx, |client, cx| {
+                        client.open_from_notification(&host, &channel);
+                        cx.notify();
+                    });
+                });
+            }
             // A hidden window doesn't render, and the debug socket (`shot` above all) must still answer.
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |client, cx| {
@@ -11997,6 +12015,15 @@ fn spawn_session(
                             };
                             if notify {
                                 sounds::message_arrived();
+                                let channel = |id: &str, _: Option<&str>| st.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
+                                let plain = gryt_core::mentions::plain_text(m.body(), &channel);
+                                let attachments = m.attachments.as_ref().map_or(0, Vec::len);
+                                let is_channel = st.channels.iter().any(|c| c.id == m.conversation_id);
+                                os_notify::arrived(os_notify::Note {
+                                    title: m.sender_nickname.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "New message".into()),
+                                    body: gryt_core::notification_prefs::notification_body(&plain, attachments),
+                                    to: is_channel.then(|| (st.host.clone(), m.conversation_id.clone())),
+                                });
                             }
                             // `useCallBubbles` listens to the same `chat:new`
                             // as the stream does, filtered to the channel the
@@ -13122,6 +13149,9 @@ fn main() {
                 start_call_stats(cx);
                 start_last_view(cx);
                 cx.observe_window_activation(window, |this: &mut Client, window, _| {
+                    if window.is_window_active() {
+                        os_notify::clear();
+                    }
                     this.away_flip(away::focus(window.is_window_active()));
                 })
                 .detach();

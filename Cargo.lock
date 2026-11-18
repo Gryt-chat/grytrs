@@ -2108,6 +2108,7 @@ name = "gryt-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "block2 0.6.2",
  "chrono",
  "gpui",
  "gpui_macos",
@@ -2120,6 +2121,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
