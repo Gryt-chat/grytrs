@@ -30,7 +30,7 @@ pub struct Encoded {
 }
 
 /// COM on this thread, and Media Foundation once for the process. Both are safe to ask for again.
-fn start() -> Result<()> {
+pub(crate) fn start() -> Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
