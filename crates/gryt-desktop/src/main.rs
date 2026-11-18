@@ -13073,7 +13073,16 @@ fn main() {
                 ..Default::default()
             },
             |window, cx| {
-                let composer = cx.new(|cx| composer::Composer::new(cx, target.clone()));
+                let composer = cx.new(|cx| {
+                    let mut c = composer::Composer::new(cx, target.clone());
+                    let post = debug_tx.clone();
+                    c.on_button = Some(std::rc::Rc::new(move |name: &str| {
+                        if name == "emoji" {
+                            let _ = post.send(debug::Request::Picker(chat::COMPOSER_EMOJI.into()));
+                        }
+                    }));
+                    c
+                });
                 let thread_composer = cx.new(|cx| composer::Composer::thread(cx, target.clone()));
                 let card_field = |cx: &mut App, placeholder: &'static str, max: usize| {
                     cx.new(|cx| {
