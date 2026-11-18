@@ -164,6 +164,8 @@ pub const fn space(steps: f32) -> f32 {
 
 /// `--gryt-dur-spring`: how long @gryt/ui's dialogs, popovers, menus and button presses take.
 pub const DUR_SPRING_MS: u64 = 500;
+/// `--gryt-backdrop-blur`, behind a `Dialog` or `Drawer`.
+pub const BACKDROP_BLUR: f32 = 3.0;
 
 /// `--ease-spring`, @gryt/ui's CSS `linear()` curve: it overshoots to 1.12 and settles.
 const EASE_SPRING: [f32; 27] = [
