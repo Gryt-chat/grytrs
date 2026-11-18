@@ -837,6 +837,66 @@ pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
 
 /// `SecuritySettings` for a device with no account. The 24 words and the local history are
 /// blocked, on the seed identity and on MLS, so the page is the warning switch.
+/// `AccountSettings`, signed out. `ScanToSignIn` on a device that has been used is its button,
+/// which opens Link a device with the warning first.
+fn account(cx: &mut Context<Client>) -> AnyElement {
+    let chip = div()
+        .flex_none()
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(t::WARNING_6))
+        .bg(rgb(t::WARNING_3))
+        .text_size(px(t::TEXT_XS))
+        .font_family(t::font_body_medium())
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::WARNING_11))
+        .child(ui::lift(us::NO_ACCOUNT_CHIP));
+    let status = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().text_size(px(t::TEXT_SM)).line_height(px(20.0)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child(ui::lift(us::NOT_SIGNED_IN)))
+                .child(chip),
+        )
+        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).child(ui::lift(us::NO_ACCOUNT_TEXT)));
+    let note = crate::pairing::alert(
+        crate::pairing::Severity::Info,
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .child(div().flex_none().mt(px(2.0)).child(icons::icon(icons::INFO_FILL, 15.0, t::SECONDARY_11)))
+            .child(div().flex_1().min_w(px(0.0)).child(ui::lift(us::SIGN_IN_KEEPS))),
+    );
+    let sign_in = ui::button("account-sign-in", ui::Tone::Primary, ui::Size::Small)
+        .self_start()
+        .child(ui::lift(us::SIGN_IN))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            crate::toasts::push(&mut st, crate::toasts::line("account-sign-in", us::SIGN_IN_MISSING, crate::toasts::Tone::Plain, crate::now_ms()));
+            drop(st);
+            cx.notify();
+        }));
+    let phone = ui::button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small)
+        .self_start()
+        .child(ui::lift(us::SIGN_IN_PHONE))
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            this.shared.lock().expect("ui state").linking.link = Some(crate::linking::NewDevice::Warn);
+            cx.notify();
+        }));
+    container()
+        .child(heading(us::ACCOUNT_TITLE))
+        .child(div().flex().flex_col().gap_3().child(status).child(note).child(sign_in).child(phone))
+        .into_any_element()
+}
+
 fn security(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let on = !view.dm_key_warnings_off;
     container()
@@ -883,6 +943,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("account", Some("security")) => return security(view, cx),
+        ("account", Some("account")) => return account(cx),
         ("extensions", _) => return crate::addons_page::page(cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),

@@ -2240,6 +2240,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
       24 with an 18px thumb. `ToggleSetting` is `user_settings::toggle`.
+      `accountSettings` is drawn signed out, since the port has no Keycloak
+      sign-in: the No account chip, the info Alert, Sign in with Gryt and
+      `ScanToSignIn`'s button for a used device. Sign in with Gryt toasts
+      that it isn't here yet. Sign in with your phone opens Link a device
+      on its warning. The page is 0.89% off Gryt's. Not here: the signed-in
+      view and the Advanced auth server fields, which mean nothing without
+      sign-in.
 - [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
