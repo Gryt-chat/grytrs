@@ -149,6 +149,7 @@ pub enum Request {
     Fullscreen(bool),
     /// The profile page's avatar, for its tab: a file's path, or `remove`.
     Avatar(String),
+    Jump(String),
     /// Print the composer, or press `backspace`, `delete`, `left` or `right` in it.
     Composer(String),
     /// The rail's Merge: `<host>` asks, `yes` or `no` answers.
@@ -813,6 +814,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         }
         "fullscreen" => send(Request::Fullscreen(on_off(Some(rest), true))),
         "avatar" => send(Request::Avatar(rest.trim().into())),
+        // jump <message id>: what a pin or a search hit does
+        "jump" => send(Request::Jump(rest.trim().into())),
         "composer" => send(Request::Composer(rest.trim().into())),
         "merge" => send(Request::Merge(rest.trim().into())),
         "identities" => send(Request::Identities(rest.trim().into())),
