@@ -646,6 +646,8 @@ pub struct Shared {
     /// there rather than state, because a group made on another server moves
     /// the view underneath and the step after it has to survive.
     pub new_message_open: bool,
+    /// `useReachable`: who the server says would take a direct message, while the dialog is open.
+    pub reachable: Option<std::collections::BTreeSet<String>>,
     pub new_message_mode: gryt_core::new_message::Mode,
     pub new_message_query: String,
     /// Who is picked for a group, and the server it goes on — fixed by the
@@ -4872,6 +4874,11 @@ impl Client {
     pub fn open_new_message(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = true;
+        st.reachable = None;
+        let ids: Vec<String> = st.members.iter().map(|m| m.id.clone()).take(500).collect();
+        if !ids.is_empty() {
+            let _ = self.commands.send(Command::ContactReachable(ids));
+        }
         st.new_message_mode = gryt_core::new_message::Mode::Message;
         st.new_message_query.clear();
         st.new_message_picked.clear();
@@ -4887,6 +4894,7 @@ impl Client {
     pub fn close_new_message(&self) {
         let mut st = self.shared.lock().expect("ui state");
         st.new_message_open = false;
+        st.reachable = None;
         st.new_message_waiting = None;
         st.new_message_before = None;
         st.new_message_deadline = None;
@@ -12517,6 +12525,11 @@ fn spawn_session(
                         Event::ServerNotice(payload) => {
                             let host = st.host.clone();
                             st.server_notices.set(&host, &payload);
+                        }
+                        Event::Reachable(ids) => {
+                            if st.new_message_open {
+                                st.reachable = Some(ids.into_iter().collect());
+                            }
                         }
                         // `setServerJoinPolicy`: what "Copy invite link" is offered on.
                         Event::JoinPolicy(policy) => st.overview.join = gryt_core::server_overview::JoinPolicy::parse(&policy),
