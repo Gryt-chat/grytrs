@@ -10624,6 +10624,7 @@ fn server_ring(ring: gryt_core::server_ring::Ring) -> Option<gpui::AnyElement> {
 fn server_rail(
     items: &[RailItem],
     active: usize,
+    dms_open: bool,
     in_call: bool,
     live_call: bool,
     capsule_face: Option<gpui::AnyElement>,
@@ -10650,8 +10651,8 @@ fn server_rail(
                 .items_center()
                 // Above the servers, because a conversation is not one of them.
                 .child(
-                    ui::icon_button("dms", ui::Tone::Ghost, ui::Size::Medium)
-                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, t::MUTED))
+                    ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
+                        .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
@@ -11037,9 +11038,12 @@ impl Render for Client {
             let st = call.lock().expect("ui state");
             (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened)
         };
+        // `dmSpaceOpen`: the button goes primary and no server is the selected one.
+        let dms_open = view.panel == Panel::Messages;
         let rail = server_rail(
             &items,
-            self.active,
+            if dms_open { usize::MAX } else { self.active },
+            dms_open,
             rail_call,
             rail_live,
             rail_face,
