@@ -217,7 +217,8 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
         .relative()
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
-                .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::TEXT))
+                // `tone="neutral"`: muted until hovered.
+                .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     this.toggle_discovery();
                     cx.notify();
