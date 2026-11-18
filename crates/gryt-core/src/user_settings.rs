@@ -64,6 +64,15 @@ pub const NOTHING_MATCHES: &str = "Nothing matches. Try the name of the control,
 /// Where a saved tab points, as a destination and a page in it. A bare
 /// destination resolves, and so does a bare page name like "audio".
 pub const SECURITY_TITLE: &str = "Security";
+/// `AccountSettings` while signed out, which is all the port can be: it has no Keycloak sign-in.
+pub const ACCOUNT_TITLE: &str = "Account";
+pub const NOT_SIGNED_IN: &str = "Not signed in";
+pub const NO_ACCOUNT_CHIP: &str = "No account";
+pub const NO_ACCOUNT_TEXT: &str = "Gryt works without an account. What one adds is a way back in: an identity that survives losing this device, and the same you on every server rather than a separate one each time.";
+pub const SIGN_IN_KEEPS: &str = "Signing in keeps the servers you have already joined. They move to your account the next time you connect to each one.";
+pub const SIGN_IN: &str = "Sign in with Gryt";
+pub const SIGN_IN_PHONE: &str = "Sign in with your phone";
+pub const SIGN_IN_MISSING: &str = "Signing in to a Gryt account isn't in this app yet. Sign in with your phone works.";
 /// `DesktopSettings`. Start with Windows only shows in a packaged Gryt, and Hardware
 /// acceleration has nothing to turn off under GPUI, so the page is the tray switch.
 pub const DESKTOP_TITLE: &str = "Desktop";
