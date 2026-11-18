@@ -63,6 +63,11 @@ pub(crate) mod win {
     pub const NIF_MESSAGE: u32 = 1;
     pub const NIF_ICON: u32 = 2;
     pub const NIF_TIP: u32 = 4;
+    pub const NIF_INFO: u32 = 0x10;
+    pub const NIIF_USER: u32 = 4;
+    pub const NIIF_NOSOUND: u32 = 0x10;
+    pub const NIIF_LARGE_ICON: u32 = 0x20;
+    pub const NIN_BALLOONUSERCLICK: u32 = 0x0405;
     pub const MF_STRING: u32 = 0;
     pub const MF_GRAYED: u32 = 1;
     pub const MF_CHECKED: u32 = 8;
@@ -197,6 +202,82 @@ pub(crate) mod win {
 const WM_TRAY: u32 = win::WM_APP + 1;
 #[cfg(windows)]
 const WM_REFRESH: u32 = win::WM_APP + 2;
+#[cfg(windows)]
+const WM_BALLOON: u32 = win::WM_APP + 3;
+
+/// The notification the tray's thread shows next, and whether the last one shown was clicked.
+static BALLOON: Mutex<Option<(String, String)>> = Mutex::new(None);
+static BALLOON_CLICKED: AtomicBool = AtomicBool::new(false);
+
+/// A desktop notification from the tray icon, silent, as Gryt's Electron shows one. Windows draws it as a toast.
+pub fn balloon(title: &str, body: &str) {
+    *BALLOON.lock().expect("tray") = Some((title.to_string(), body.to_string()));
+    #[cfg(windows)]
+    {
+        let tray = TRAY.load(Ordering::Relaxed);
+        if tray != 0 {
+            // SAFETY: posting to the tray's own window.
+            unsafe { win::PostMessageW(tray, WM_BALLOON, 0, 0) };
+        }
+    }
+}
+
+/// True once after the last notification was clicked.
+pub fn balloon_clicked() -> bool {
+    BALLOON_CLICKED.swap(false, Ordering::Relaxed)
+}
+
+/// The port's own window, 0 before its first frame.
+pub fn main_window() -> isize {
+    WINDOW.load(Ordering::Relaxed)
+}
+
+/// What a click on a notification does before the app opens its channel: show, restore and raise the window.
+#[cfg(windows)]
+fn bring_window_forward() {
+    let hwnd = WINDOW.load(Ordering::Relaxed);
+    if hwnd != 0 {
+        // SAFETY: the port's own window handle.
+        unsafe {
+            win::ShowWindow(hwnd, if win::IsIconic(hwnd) != 0 { win::SW_RESTORE } else { win::SW_SHOW });
+            win::SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn show_balloon(hwnd: isize) {
+    use win::*;
+    let Some((title, body)) = BALLOON.lock().expect("tray").take() else { return };
+    let mut data = NotifyIconData {
+        size: std::mem::size_of::<NotifyIconData>() as u32,
+        hwnd,
+        id: 1,
+        flags: NIF_INFO,
+        callback_message: 0,
+        icon: 0,
+        tip: [0; 128],
+        state: 0,
+        state_mask: 0,
+        info: [0; 256],
+        timeout_or_version: 0,
+        info_title: [0; 64],
+        info_flags: NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND,
+        guid: [0; 4],
+        balloon_icon: 0,
+    };
+    for (slot, unit) in data.info_title.iter_mut().take(63).zip(title.encode_utf16()) {
+        *slot = unit;
+    }
+    for (slot, unit) in data.info.iter_mut().take(255).zip(body.encode_utf16()) {
+        *slot = unit;
+    }
+    // SAFETY: a fully initialised NOTIFYICONDATAW for the icon this thread added.
+    let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &mut data) } != 0;
+    if !ok {
+        eprintln!("tray     notification refused");
+    }
+}
 #[cfg(windows)]
 static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -439,9 +520,15 @@ unsafe extern "system" fn window_proc(hwnd: isize, msg: u32, wparam: usize, lpar
         WM_TRAY => match lparam as u32 & 0xffff {
             win::WM_LBUTTONUP => toggle_window(),
             win::WM_RBUTTONUP => popup_menu(hwnd),
+            win::NIN_BALLOONUSERCLICK => {
+                BALLOON_CLICKED.store(true, Ordering::Relaxed);
+                bring_window_forward();
+                crate::wake();
+            }
             _ => {}
         },
         WM_REFRESH => refresh(hwnd, false),
+        WM_BALLOON => show_balloon(hwnd),
         m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => refresh(hwnd, true),
         // SAFETY: everything else goes to Windows' own handling for this window.
         _ => return unsafe { win::DefWindowProcW(hwnd, msg, wparam, lparam) },
