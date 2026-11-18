@@ -39,6 +39,8 @@ mod connected_user;
 mod side_fold;
 mod sounds;
 mod sound_settings;
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod press_scale;
 mod os_notify;
 mod channel_motion;
@@ -246,6 +248,8 @@ gpui::actions!(
 /// Registered once at startup, alongside the composer's own. Alt rather than
 /// ctrl: ctrl-up is the composer's business, and alt is free in a text field.
 pub fn bind_keys(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    app_menu::bind_keys(cx);
     cx.bind_keys([
         gpui::KeyBinding::new("alt-up", ChannelUp, None),
         gpui::KeyBinding::new("alt-down", ChannelDown, None),
@@ -13048,6 +13052,9 @@ fn main() {
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
         icons::load_fonts(cx);
         hotkeys::apply(cx);
+        // After the bindings, which is where the menu reads its shortcuts from.
+        #[cfg(target_os = "macos")]
+        app_menu::install(cx);
         hotkeys::intercept(cx);
         // Gryt's `BrowserWindow`: 1600x900 with a 300x300 floor, and the
         // OS titlebar hidden for its own.
