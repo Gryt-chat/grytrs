@@ -3343,13 +3343,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Services
 
-Nothing here is in the POC's scope, and the plan says no existing repo is
-replaced. Listed so the shape of a full Rust Gryt is written down.
+The server and the SFU are next after the client (decided 2026-11-18, see
+`PLAN.md`). The rest are listed so the shape of a full Rust Gryt is written down.
 
 - [ ] `packages/server` — 116 TypeScript files. Socket handlers, the REST
       routes, SQLite, object storage, the auth middleware. Review-required.
-- [ ] `packages/sfu` — 21 Go files. Already a compiled service; a Rust port
-      buys less here than anywhere else.
+- [ ] `packages/sfu` — 21 Go files. Ported after the client, with the server.
 - [ ] `packages/auth` — Keycloak and its realm. Not code to port.
 - [ ] `packages/crypto` — published to npm, and the one place where getting
       the bytes wrong makes messages already sent unreadable.

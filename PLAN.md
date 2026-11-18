@@ -22,6 +22,17 @@ GPUI comes from our own fork now, Gryt-chat/zed-gpui, pinned by revision in
 
 Linux is still unmeasured.
 
+## Decided, 2026-11-18: all of Gryt moves to Rust
+
+Not only the client. The server and the SFU get rewritten in Rust too, so in the
+end all of Gryt is Rust. Sivert's reasons: it's faster and lighter, and being
+lower level gives more control over everything.
+
+The order stays the same. The client comes first and gets finished. The server and
+the SFU come after it, and each gets its own plan when its turn comes. Until then
+they stay as they are, and the sections below that call them untouched still hold
+for the client work.
+
 ## Mobile is not early any more
 
 | | TypeScript | Source files | Components |
@@ -108,8 +119,8 @@ a different language in the middle.
 
 ## What does come along unchanged
 
-This is the larger half, and it's why this is a client rewrite rather than a
-rewrite of Gryt:
+This stays as it is while the client is ported. The server and the SFU are next
+after the client (decided 2026-11-18, above):
 
 - `sfu` is Go. Untouched.
 - `server`, `auth`, `push`, `reports`, `image-worker` are all server side.
@@ -134,7 +145,7 @@ The Rust crypto goes in its own crate. **`packages/crypto` is not edited**, whic
 matters because it is published to npm and a published version cannot be taken
 back. The conformance corpus is captured *from* it, read-only.
 
-**Nothing server-side changes.** `sfu` is Go, `server`, `auth`, `push`, `reports`
+**Nothing server-side changes while the client is ported.** `sfu` is Go, `server`, `auth`, `push`, `reports`
 and `image-worker` are all server side, and this touches none of them. No
 container, no compose file, no systemd unit, nothing on `the production box`. Releasing the
 Rust client eventually means a GitHub release and an installer, which is not a
