@@ -2105,8 +2105,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       JPEG and SVG all wrote, and the link came out as
       `ui.gryt.chat/avatars?name=Sivert&worn=…`. The tiles spring on hover
       and press as Gryt's do: 1.03, 0.96, and 1.04 and 1.06 for the one worn,
-      on `ease-spring` over 500ms, in `press_scale.rs`. The preview swaps
-      rather than cross-fading. A
+      on `ease-spring` over 500ms, in `press_scale.rs`. A new look fades in
+      over the last for 250ms, ease-out, as `OwlPreview` does. A
       `gryt://owl` link opens the designer on its look, as below. The
       copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
       on rich presence, which is blocked. The tab and the activity live in
