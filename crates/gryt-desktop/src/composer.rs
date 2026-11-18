@@ -1,4 +1,4 @@
-//! A single-line text field, in Gryt's palette.
+//! A text field, in Gryt's palette: one line, or the chat composer's box that wraps and grows.
 //!
 //! GPUI has no text input: a field is a custom `Element` that shapes the line
 //! itself, paints its own cursor, and implements `EntityInputHandler` so the
@@ -17,7 +17,7 @@ use gpui::{
     actions, div, fill, point, prelude::*, px, relative, size, App, Bounds,
     ClipboardItem, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, PaintQuad, Pixels,
-    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
+    SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 use crate::theme::{rgb};
 use gryt_core::session::Command;
@@ -46,6 +46,7 @@ actions!(
         Complete,
         Up,
         Down,
+        Newline,
     ]
 );
 
@@ -54,6 +55,7 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Submit, None),
+        KeyBinding::new("shift-enter", Newline, None),
         KeyBinding::new("tab", Complete, None),
         KeyBinding::new("up", Up, None),
         KeyBinding::new("down", Down, None),
@@ -108,7 +110,9 @@ pub struct Composer {
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
-    last_layout: Option<ShapedLine>,
+    last_layout: Option<Laid>,
+    /// How far a box taller than 66vh is scrolled, to keep the caret in it.
+    scroll_y: Pixels,
     last_bounds: Option<Bounds<Pixels>>,
     /// Read through on every use rather than captured, so switching servers
     /// re-points the composer without rebuilding it and losing a half-typed
@@ -311,6 +315,7 @@ impl Composer {
             selection_reversed: false,
             marked_range: None,
             last_layout: None,
+            scroll_y: px(0.0),
             last_bounds: None,
             target,
             role: Role::Composer,
@@ -570,11 +575,48 @@ impl Composer {
     }
 
     fn up(&mut self, _: &Up, _window: &mut Window, cx: &mut Context<Self>) {
-        self.step_suggestion(-1, cx);
+        if !self.step_suggestion(-1, cx) {
+            self.step_row(-1.0, cx);
+        }
     }
 
     fn down(&mut self, _: &Down, _window: &mut Window, cx: &mut Context<Self>) {
-        self.step_suggestion(1, cx);
+        if !self.step_suggestion(1, cx) {
+            self.step_row(1.0, cx);
+        }
+    }
+
+    /// Whether text wraps and Shift+Enter starts a line: `.chat-editor-textarea`.
+    fn multiline(&self) -> bool {
+        self.role == Role::Composer
+    }
+
+    fn newline(&mut self, _: &Newline, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.multiline() {
+            cx.propagate();
+            return;
+        }
+        self.replace_text_in_range(None, "\n", window, cx);
+    }
+
+    /// The caret a row up or down, as a textarea moves it. False at the first or last row.
+    fn step_row(&mut self, rows: f32, cx: &mut Context<Self>) -> bool {
+        let Some(laid) = self.last_layout.as_ref().filter(|l| l.text == self.content) else { return false };
+        let at = laid.point_for(self.cursor());
+        let y = at.y + laid.line_height * (rows + 0.5);
+        if y < px(0.0) || y > laid.height() {
+            return false;
+        }
+        let to = laid.index_at(point(at.x, y));
+        self.move_to(to, cx);
+        true
+    }
+
+    /// The start or end of the caret's row, as Home and End take it in a textarea.
+    fn row_edge(&self, end: bool) -> Option<usize> {
+        let laid = self.last_layout.as_ref().filter(|l| l.text == self.content && self.multiline())?;
+        let at = laid.point_for(self.cursor());
+        Some(laid.index_at(point(if end { px(1.0e6) } else { px(0.0) }, at.y + laid.line_height * 0.5)))
     }
 
     fn announce_typing(&mut self) {
@@ -942,11 +984,11 @@ impl Composer {
     }
 
     fn home(&mut self, _: &Home, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, cx);
+        self.move_to(self.row_edge(false).unwrap_or(0), cx);
     }
 
     fn end(&mut self, _: &End, _window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), cx);
+        self.move_to(self.row_edge(true).unwrap_or(self.content.len()), cx);
     }
 
     fn copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
@@ -972,9 +1014,9 @@ impl Composer {
             return;
         }
         if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
-            // A pasted newline would submit on the next keystroke rather than
-            // doing nothing, so flatten it.
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            // A one-line field flattens a pasted newline; the composer keeps it, as a textarea does.
+            let text = if self.multiline() { text } else { text.replace('\n', " ") };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -1133,10 +1175,12 @@ impl EntityInputHandler for Composer {
             .map(|r| self.range_from_utf16(r))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-        // Windows hands an unhandled Enter or Backspace back as text, and a newline panics shape_line.
+        // Windows hands an unhandled Enter or Backspace back as text, a one-line field takes no
+        // newline, and the composer takes Windows' "\r" or "\r\n" as one "\n".
         let flat: String;
-        let new_text = if self.role == Role::Field && new_text.chars().any(char::is_control) {
-            flat = new_text.chars().filter(|c| !c.is_control()).collect();
+        let new_text = if new_text.chars().any(char::is_control) {
+            let keep = self.multiline();
+            flat = new_text.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| !c.is_control() || (keep && *c == '\n')).collect();
             flat.as_str()
         } else {
             new_text
@@ -1220,14 +1264,13 @@ impl EntityInputHandler for Composer {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let layout = self.last_layout.as_ref()?;
-        if layout.text != self.content {
-            return None;
-        }
+        let laid = self.last_layout.as_ref().filter(|l| l.text == self.content)?;
         let range = self.range_from_utf16(&range_utf16);
+        let (a, b) = (laid.point_for(range.start), laid.point_for(range.end));
+        let top = bounds.top() - self.scroll_y;
         Some(Bounds::from_corners(
-            point(bounds.left() + layout.x_for_index(range.start), bounds.top()),
-            point(bounds.left() + layout.x_for_index(range.end), bounds.bottom()),
+            point(bounds.left() + a.x, top + a.y),
+            point(bounds.left() + b.x, top + b.y + laid.line_height),
         ))
     }
 
@@ -1250,11 +1293,8 @@ impl EntityInputHandler for Composer {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         let local = self.last_bounds?.localize(&point)?;
-        let layout = self.last_layout.as_ref()?;
-        if layout.text != self.content {
-            return None;
-        }
-        Some(self.offset_to_utf16(layout.closest_index_for_x(local.x)))
+        let laid = self.last_layout.as_ref().filter(|l| l.text == self.content)?;
+        Some(self.offset_to_utf16(laid.index_at(gpui::point(local.x, local.y + self.scroll_y))))
     }
 }
 
@@ -1264,17 +1304,67 @@ impl Focusable for Composer {
     }
 }
 
-/// The line itself. A `div` cannot paint a cursor, so this shapes the text and
-/// draws the caret and selection by hand.
+/// What the last paint laid out: each line's first byte, its wrapped rows and its top.
+struct Laid {
+    text: SharedString,
+    rows: Vec<(usize, WrappedLine, Pixels)>,
+    line_height: Pixels,
+}
+
+impl Laid {
+    fn row_of(&self, ix: usize) -> Option<&(usize, WrappedLine, Pixels)> {
+        self.rows.iter().rev().find(|(start, _, _)| *start <= ix).or(self.rows.first())
+    }
+
+    /// Where byte `ix` sits, from the top left of the text, unscrolled.
+    fn point_for(&self, ix: usize) -> gpui::Point<Pixels> {
+        let Some((start, line, y)) = self.row_of(ix) else { return point(px(0.0), px(0.0)) };
+        let at = line.position_for_index(ix.saturating_sub(*start).min(line.len()), self.line_height).unwrap_or_default();
+        point(at.x, at.y + *y)
+    }
+
+    /// The byte nearest `at`, from the top left of the text, unscrolled.
+    fn index_at(&self, at: gpui::Point<Pixels>) -> usize {
+        let Some((start, line, y)) = self.rows.iter().rev().find(|(_, _, y)| *y <= at.y).or(self.rows.first()) else { return 0 };
+        let local = point(at.x, (at.y - *y).max(px(0.0)).min(line.size(self.line_height).height - px(1.0)));
+        let ix = match line.closest_index_for_position(local, self.line_height) {
+            Ok(ix) | Err(ix) => ix,
+        };
+        (start + ix.min(line.len())).min(self.text.len())
+    }
+
+    fn height(&self) -> Pixels {
+        self.rows.last().map_or(self.line_height, |(_, line, y)| *y + line.size(self.line_height).height)
+    }
+}
+
+fn shape(text: SharedString, runs: &[TextRun], font_size: Pixels, wrap: Option<Pixels>, line_height: Pixels, window: &Window) -> Laid {
+    let lines = window.text_system().shape_text(text.clone(), font_size, runs, wrap, None).unwrap_or_default();
+    let (mut start, mut y) = (0, px(0.0));
+    let rows = lines
+        .into_iter()
+        .map(|line| {
+            let (at, top) = (start, y);
+            start += line.len() + 1;
+            y += line.size(line_height).height;
+            (at, line, top)
+        })
+        .collect();
+    Laid { text, rows, line_height }
+}
+
+/// The text. A `div` cannot paint a cursor, so this shapes the text and draws
+/// the caret and selection by hand. The composer's wraps to its width and grows to 66vh.
 struct Line {
     composer: Entity<Composer>,
 }
 
 struct Prepaint {
-    line: Option<ShapedLine>,
+    laid: Laid,
     cursor: Option<PaintQuad>,
-    selection: Option<PaintQuad>,
+    selection: Vec<PaintQuad>,
     pills: Vec<Range<usize>>,
+    scroll: Pixels,
 }
 
 impl IntoElement for Line {
@@ -1305,8 +1395,29 @@ impl Element for Line {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        style.size.height = window.line_height().into();
-        (window.request_layout(style, [], cx), ())
+        let line_height = window.line_height();
+        if !self.composer.read(cx).multiline() {
+            style.size.height = line_height.into();
+            return (window.request_layout(style, [], cx), ());
+        }
+        // Measured later, outside this element's text style, so it takes the style along.
+        let text_style = window.text_style();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
+        // `max-height: 66vh` on the box, less its 10px padding top and bottom.
+        let most = window.viewport_size().height * 0.66 - px(20.0);
+        let composer = self.composer.clone();
+        let id = window.request_measured_layout(style, move |known, available, window, cx| {
+            let width = known.width.or(match available.width {
+                gpui::AvailableSpace::Definite(w) => Some(w),
+                _ => None,
+            });
+            let c = composer.read(cx);
+            let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
+            let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, background_color: None, underline: None, strikethrough: None };
+            let laid = shape(text, &[run], font_size, width, line_height, window);
+            size(width.unwrap_or_default(), laid.height().min(most).max(line_height))
+        });
+        (id, ())
     }
 
     fn prepaint(
@@ -1323,6 +1434,7 @@ impl Element for Line {
         let selected = composer.selected_range.clone();
         let cursor = composer.cursor();
         let marked = composer.marked_range.clone();
+        let wrap = composer.multiline().then_some(bounds.size.width);
         let style = window.text_style();
 
         let (display, colour) = if content.is_empty() {
@@ -1369,36 +1481,40 @@ impl Element for Line {
             .collect();
 
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window
-            .text_system()
-            .shape_line(display, font_size, &runs, None);
+        let line_height = window.line_height();
+        let laid = shape(display, &runs, font_size, wrap, line_height, window);
 
+        // Scrolled just enough to keep the caret's row in the box.
+        let caret = laid.point_for(cursor);
+        let room = bounds.size.height;
+        let mut scroll = composer.scroll_y;
+        if caret.y < scroll {
+            scroll = caret.y;
+        } else if caret.y + line_height > scroll + room {
+            scroll = caret.y + line_height - room;
+        }
+        let scroll = scroll.min((laid.height() - room).max(px(0.0))).max(px(0.0));
+        let at = |p: gpui::Point<Pixels>| point(bounds.left() + p.x, bounds.top() + p.y - scroll);
+
+        // Gryt styles no `::selection`, so this is Chromium's own highlight, measured on Windows.
+        let highlight = rgb(0x05379b);
         let (selection, cursor) = if selected.is_empty() {
-            (
-                None,
-                Some(fill(
-                    Bounds::new(
-                        point(bounds.left() + line.x_for_index(cursor), bounds.top()),
-                        size(px(2.0), bounds.bottom() - bounds.top()),
-                    ),
-                    rgb(t::ACCENT),
-                )),
-            )
+            (Vec::new(), Some(fill(Bounds::new(at(caret), size(px(2.0), line_height)), rgb(t::ACCENT))))
         } else {
-            (
-                Some(fill(
-                    Bounds::from_corners(
-                        point(bounds.left() + line.x_for_index(selected.start), bounds.top()),
-                        point(bounds.left() + line.x_for_index(selected.end), bounds.bottom()),
-                    ),
-                    // Gryt styles no `::selection`, so this is Chromium's own highlight, measured on Windows.
-                    rgb(0x05379b),
-                )),
-                None,
-            )
+            let (a, b) = (laid.point_for(selected.start), laid.point_for(selected.end));
+            let mut quads = Vec::new();
+            let mut y = a.y;
+            while y <= b.y {
+                let x0 = if y == a.y { a.x } else { px(0.0) };
+                // A row the selection runs past ends at its text and a space's width, as Chromium draws it.
+                let x1 = if y == b.y { b.x } else { laid.point_for(laid.index_at(point(px(1.0e6), y + line_height * 0.5))).x + px(4.0) };
+                quads.push(fill(Bounds::from_corners(at(point(x0, y)), at(point(x1, y + line_height))), highlight));
+                y += line_height;
+            }
+            (quads, None)
         };
 
-        Prepaint { line: Some(line), cursor, selection, pills }
+        Prepaint { laid, cursor, selection, pills, scroll }
     }
 
     fn paint(
@@ -1417,37 +1533,48 @@ impl Element for Line {
             ElementInputHandler::new(bounds, self.composer.clone()),
             cx,
         );
-        let line = prepaint.line.take().expect("prepaint shaped a line");
+        let line_height = window.line_height();
+        let scroll = prepaint.scroll;
         // `ui::lift`'s correction, done here because this element paints its own line.
         let lift = window.text_style().font_size.to_pixels(window.rem_size()) * t::TEXT_LIFT_EM;
-        // `.chat-editor-mention`: accent-a3 under the selection, the line's full height since it's
-        // inline-flex, `--gryt-radius-sm` and 2px of padding a run's own background can't have.
-        for p in &prepaint.pills {
-            let (x0, x1) = (line.x_for_index(p.start), line.x_for_index(p.end));
-            let pill = Bounds::new(point(bounds.origin.x + x0 - px(2.0), bounds.origin.y - lift), gpui::size(x1 - x0 + px(4.0), window.line_height()));
-            window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::radius_sm())));
-        }
-        if let Some(selection) = prepaint.selection.take() {
-            window.paint_quad(selection);
-        }
-        line.paint(
-            point(bounds.origin.x, bounds.origin.y - lift),
-            window.line_height(),
-            gpui::TextAlign::Left,
-            None,
-            window,
-            cx,
-        )
-        .expect("painting a shaped line");
-
-        if focus.is_focused(window) && !self.composer.read(cx).disabled {
-            if let Some(cursor) = prepaint.cursor.take() {
-                window.paint_quad(cursor);
+        let multiline = self.composer.read(cx).multiline();
+        let laid = std::mem::replace(&mut prepaint.laid, Laid { text: SharedString::default(), rows: Vec::new(), line_height });
+        let selection = std::mem::take(&mut prepaint.selection);
+        let cursor = prepaint.cursor.take();
+        let pills = std::mem::take(&mut prepaint.pills);
+        let draw = |window: &mut Window, cx: &mut App| {
+            // `.chat-editor-mention`: accent-a3 under the selection, the line's full height since it's
+            // inline-flex, `--gryt-radius-sm` and 2px of padding a run's own background can't have.
+            for p in &pills {
+                let (a, b) = (laid.point_for(p.start), laid.point_for(p.end));
+                if a.y != b.y {
+                    continue;
+                }
+                let pill = Bounds::new(point(bounds.origin.x + a.x - px(2.0), bounds.origin.y + a.y - scroll - lift), gpui::size(b.x - a.x + px(4.0), line_height));
+                window.paint_quad(gpui::fill(pill, crate::theme::rgba(0x968aff24)).corner_radii(px(t::radius_sm())));
             }
+            for quad in selection {
+                window.paint_quad(quad);
+            }
+            for (_, line, y) in &laid.rows {
+                line.paint(point(bounds.origin.x, bounds.origin.y + *y - scroll - lift), line_height, gpui::TextAlign::Left, None, window, cx)
+                    .expect("painting a shaped line");
+            }
+            if focus.is_focused(window) && !self.composer.read(cx).disabled {
+                if let Some(cursor) = cursor {
+                    window.paint_quad(cursor);
+                }
+            }
+        };
+        if multiline {
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| draw(window, cx));
+        } else {
+            draw(window, cx);
         }
 
         self.composer.update(cx, |composer, _| {
-            composer.last_layout = Some(line);
+            composer.last_layout = Some(laid);
+            composer.scroll_y = scroll;
             composer.last_bounds = Some(bounds);
         });
     }
@@ -1474,6 +1601,7 @@ impl Render for Composer {
                 .cursor(CursorStyle::IBeam)
                 .on_action(cx.listener(Self::submit))
                 .on_action(cx.listener(Self::cancel))
+                .on_action(cx.listener(Self::newline))
                 .on_action(cx.listener(Self::backspace))
                 .on_action(cx.listener(Self::delete))
                 .on_action(cx.listener(Self::left))
@@ -1550,6 +1678,7 @@ impl Render for Composer {
                     .on_action(cx.listener(Self::up))
                     .on_action(cx.listener(Self::down))
                     .on_action(cx.listener(Self::cancel))
+                    .on_action(cx.listener(Self::newline))
                     .on_action(cx.listener(Self::backspace))
                     .on_action(cx.listener(Self::delete))
                     .on_action(cx.listener(Self::left))
