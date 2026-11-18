@@ -181,6 +181,7 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
+- [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). No camera dot, row peek or right-click menu yet, and leaving rows go without the fade
 - [x] `MemberSidebar` — and `.member-row` in `style.css`
 - [x] `MemberIdentityCard` — and `memberCard.css`
 - [x] `MessageRow` — the message row
