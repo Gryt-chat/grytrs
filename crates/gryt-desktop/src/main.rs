@@ -1245,6 +1245,8 @@ pub struct Row {
     /// over the whole list, so it is on the row rather than looked up.
     pub tag: Option<String>,
     pub role: String,
+    /// Every role held, or `role` alone from a server older than several roles each.
+    pub roles: Vec<String>,
     pub presence: String,
     pub level: f32,
     pub target: f32,
@@ -4248,6 +4250,7 @@ impl Client {
             activity: None,
             game: None,
             tier: String::new(),
+            roles: Vec::new(),
             joined_ms: None,
             renames: (None, None),
             fingerprint: None,
@@ -6853,6 +6856,7 @@ impl Client {
                 game: None,
                 // The fakes say nothing, which draws no chip.
                 tier: String::new(),
+                roles: Vec::new(),
                 joined_ms: None,
                 renames: (None, None),
                 fingerprint: None,
@@ -11898,6 +11902,7 @@ fn spawn_session(
                                     tag: tags.get(&m.server_user_id).cloned(),
                                     id: m.server_user_id,
                                     name: m.nickname,
+                                    roles: m.roles.unwrap_or_else(|| vec![m.role.clone()]),
                                     role: m.role,
                                     presence: m.status,
                                     level: 0.0,
