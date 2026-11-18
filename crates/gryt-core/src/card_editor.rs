@@ -7,6 +7,8 @@ use crate::card_style::{for_wire, CardProfile, CardStyle, Fade, Fill};
 pub const TITLE: &str = "Edit my card";
 pub const PAGE_TEXT: &str = "The card people see when they hover your name. It's the same on every server you're on.";
 pub const OPEN_TEXT: &str = "Colours, patterns, banner, bio and styles, with your card beside you the whole time.";
+/// Over `RowPreview`, which `uppercase` sets in capitals.
+pub const IN_MEMBER_LIST: &str = "In the member list";
 pub const OPEN_EDITOR: &str = "Open the card editor";
 pub const NOT_SAVED: &str = "Not saved yet";
 pub const COPY_LINK: &str = "Copy link";

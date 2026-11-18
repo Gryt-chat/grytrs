@@ -888,25 +888,42 @@ fn stage_light(c: &Client) -> bool {
 /// `preview(stage)`: the card on the app's background, in the theme in use at that appearance.
 fn staged(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let light = stage_light(c);
-    let inner = t::scoped(&crate::appearance::vars(light), light, || div().p_4().rounded(px(t::radius_lg() - 1.0)).bg(rgb(t::BG)).children(preview(c, cx)).into_any_element());
+    let inner = t::scoped(&crate::appearance::vars(light), light, || {
+        div().flex().flex_col().gap_2().p_4().rounded(px(t::radius_lg() - 1.0)).bg(rgb(t::BG)).text_color(rgb(t::MUTED)).children(preview(c, cx)).into_any_element()
+    });
     div().flex_none().rounded(px(t::radius_lg())).border_1().border_color(rgb(t::BORDER)).child(inner).into_any_element()
 }
 
-/// The card as it'd be drawn now.
-fn preview(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let card = draft_now(c, cx);
+/// The card as it'd be drawn now, then `RowPreview`: the member-list row in its style.
+fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
     let shared = c.shared.clone();
     let view = shared.lock().expect("ui state");
-    let mut row = my_row(&view)?;
-    row.profile = card;
+    let Some(mut row) = my_row(&view) else { return Vec::new() };
+    // The draft is only seeded when the editor opens; until then the page shows the saved card.
+    if c.card_edit.open {
+        row.profile = draft_now(c, cx);
+    }
     if let Some(pending) = &c.card_edit.banner {
         row.banner = pending.as_ref().map(|p| (p.key.clone(), false));
     }
     row.tag = None;
     row.fingerprint = None;
     static STARTED: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    let in_list = row.clone();
     row.game = if c.card_edit.no_game { None } else { row.game.or_else(|| Some(ce::sample_game(*STARTED.get_or_init(crate::now_ms)))) };
-    crate::member_card::draw(&view, &row, 1.0, None, cx)
+    let label = div()
+        .mt_2()
+        .text_size(px(11.0))
+        .font_family(t::font_body_bold())
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(ce::IN_MEMBER_LIST.to_uppercase());
+    // Drawn but not pressable: the card is yours.
+    let listed = div()
+        .relative()
+        .w(px(240.0))
+        .child(crate::member_row(&in_list, &view, cx))
+        .child(div().absolute().inset_0().occlude());
+    crate::member_card::draw(&view, &row, 1.0, None, cx).into_iter().chain([label.into_any_element(), listed.into_any_element()]).collect()
 }
 
 /// `Group` in `MemberCardEditor`: a bold title, a muted line, then the control.
@@ -1382,7 +1399,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .flex_col()
                 .gap_1()
                 .child(crate::user_settings::heading(ce::TITLE))
-                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::PAGE_TEXT)),
+                .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ce::PAGE_TEXT)),
         )
         .child(
             div()
@@ -1398,7 +1415,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                         .gap_2()
                         .flex_1()
                         .min_w(px(200.0))
-                        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::OPEN_TEXT))
+                        .child(div().text_size(px(t::TEXT_XS)).line_height(px(16.0)).text_color(rgb(t::MUTED)).child(ce::OPEN_TEXT))
                         .child(div().flex().child(ui::button("card-open", ui::Tone::Primary, ui::Size::Small).child(ce::OPEN_EDITOR).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {

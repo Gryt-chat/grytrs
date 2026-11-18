@@ -87,6 +87,14 @@ pub fn party_text(party: Option<&Party>) -> Option<String> {
 
 /// Mirrored icons, never Discord's CDN. Nothing with no id, so nothing is
 /// drawn.
+/// `GameBand`'s party line, which says "in party" even with a size limit, unlike the member list's.
+pub fn band_party_text(party: &Party) -> String {
+    match party.max {
+        Some(max) => format!("{} of {max} in party", party.size),
+        None => format!("{} in party", party.size),
+    }
+}
+
 pub fn game_icon_url(app_id: Option<&str>) -> Option<String> {
     let id = app_id?;
     if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_digit()) {
@@ -169,6 +177,8 @@ mod tests {
         );
         assert_eq!(game_icon_url(Some("not-an-id")), None);
         assert_eq!(game_icon_url(None), None);
+        assert_eq!(band_party_text(&Party { size: 2, max: Some(8) }), "2 of 8 in party");
+        assert_eq!(band_party_text(&Party { size: 3, max: None }), "3 in party");
     }
 
     #[test]
