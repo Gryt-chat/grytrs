@@ -1302,6 +1302,7 @@ struct Client {
     settings_page_scroll: gpui::ScrollHandle,
     /// The server settings page, so the debug socket can scroll it.
     settings_scroll: gpui::ScrollHandle,
+    members_scroll: gpui::ScrollHandle,
     search_scroll: gpui::ScrollHandle,
     search_near_end: std::rc::Rc<std::cell::Cell<bool>>,
     /// What `messages` has been told about, so the splice each frame is the
@@ -10077,6 +10078,7 @@ fn settle_new_message(st: &mut Shared) {
 fn members_pane_or_panel(
     view: &Shared,
     panel: Option<gpui::AnyElement>,
+    scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> gpui::AnyElement {
     match panel {
@@ -10086,7 +10088,7 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
         }
-        None => members_pane(view, cx).into_any_element(),
+        None => members_pane(view, scroll, cx).into_any_element(),
     }
 }
 
@@ -10113,7 +10115,7 @@ fn grouped(value: &str) -> String {
 /// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
 /// There is deliberately no "Members — n" heading above the groups: GRYT-904
 /// took it out because it and a group heading were the same construct.
-fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
+fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Client>) -> impl IntoElement {
     // `groupMembersByRole`: online people by role, highest rank first, then
     // anyone whose role isn't known, then everyone offline.
     let roles: Vec<gryt_core::member_groups::RoleInfo> = view
@@ -10144,6 +10146,8 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
         .overflow_hidden()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
+        .relative()
+        .children(ui::scrollbar(scroll))
         .child(
             div()
                 .id("members")
@@ -10152,8 +10156,10 @@ fn members_pane(view: &Shared, cx: &mut Context<Client>) -> impl IntoElement {
                 .flex_1()
                 .min_h(px(0.0))
                 .p_3()
+                .when(ui::overflows(scroll), |d| d.pr(px(12.0 + ui::SCROLLBAR)))
                 .gap_1()
                 .overflow_y_scroll()
+                .track_scroll(scroll)
                 .children((0..if loading { 4 } else { 0 }).map(|_| skeletons::user()))
                 // The sections share one gapless column, so the list's gap-1 isn't between them.
                 .child(div().flex().flex_col().children(
@@ -10277,11 +10283,13 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                 .min_w(px(0.0))
                 .gap(px(1.0))
                 .child(
+                    // `flex items-center gap-1` at the inherited 16px, which is what the tag's 0.85em is of.
                     div()
                         .flex()
-                        .items_baseline()
-                        .gap(px(2.0))
+                        .items_center()
+                        .gap_1()
                         .text_size(px(t::TEXT_SM))
+                        .line_height(px(20.0))
                         // The role's colour, dimmed to 0.7 rather than greyed
                         // when offline, so it still reads as that role.
                         .child(
@@ -10291,7 +10299,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
                                 .when(m.presence == "offline", |d| d.opacity(0.7))
                                 .child(ui::lift(m.name.clone())),
                         )
-                        .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, t::TEXT_SM))),
+                        .children(m.tag.as_deref().map(|tag| chat::name_tag(tag, 16.0))),
                 )
                 // Only In Voice and AFK say anything. A column of "Online"
                 // under people who are all here says nothing.
@@ -11008,7 +11016,7 @@ impl Render for Client {
                             cx,
                         ))
                         .into_any_element(),
-                    members_pane_or_panel(&view, panel, cx),
+                    members_pane_or_panel(&view, panel, &self.members_scroll, cx),
                 ])
                 .collect(),
             }})
@@ -12937,6 +12945,7 @@ fn main() {
                     settings_rail_scroll: gpui::ScrollHandle::new(),
                     settings_page_scroll: gpui::ScrollHandle::new(),
                     settings_scroll: gpui::ScrollHandle::new(),
+                    members_scroll: gpui::ScrollHandle::new(),
                     search_scroll: gpui::ScrollHandle::new(),
                     search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),

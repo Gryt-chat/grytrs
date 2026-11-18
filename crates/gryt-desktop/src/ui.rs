@@ -520,6 +520,28 @@ pub fn scrollbar(handle: &gpui::ScrollHandle) -> Option<gpui::AnyElement> {
     )
 }
 
+/// `scrollbar` for a `list`, which measures as it goes, so its length is the list's own estimate.
+pub fn list_scrollbar(state: &gpui::ListState) -> Option<gpui::AnyElement> {
+    let max = f32::from(state.max_offset_for_scrollbar().y);
+    let view = f32::from(state.viewport_bounds().size.height);
+    if max <= 0.5 || view <= 0.0 {
+        return None;
+    }
+    let thumb = (view * view / (view + max)).max(SCROLLBAR * 2.0);
+    let scrolled = f32::from(state.scroll_px_offset_for_scrollbar().y).abs().clamp(0.0, max);
+    Some(
+        div()
+            .absolute()
+            .top(px(scrolled / max * (view - thumb)))
+            .right_0()
+            .w(px(SCROLLBAR))
+            .h(px(thumb))
+            .rounded(px(SCROLLBAR / 2.0))
+            .bg(rgba(0xffffff1a))
+            .into_any_element(),
+    )
+}
+
 pub fn surface(elevated: bool) -> Div {
     div()
         .rounded(px(t::radius_surface()))
