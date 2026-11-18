@@ -25,6 +25,27 @@ struct Designer {
 }
 
 static OPEN: Mutex<Option<Designer>> = Mutex::new(None);
+/// The preview's worn code on top, the one it's fading in over, and when it started.
+static FADE: Mutex<Option<(String, Option<String>, i64)>> = Mutex::new(None);
+/// `OwlPreview`'s `Q`: a new look fades in over the last for 250ms, ease-out.
+const FADE_MS: i64 = 250;
+
+/// The preview's two layers and the top one's opacity. The first look shows at once.
+// shortcut: a change mid-fade drops what's under the fading one; Gryt keeps the stack until each settles.
+fn faded(worn: String, now: i64) -> (String, Option<String>, f32) {
+    let mut fade = FADE.lock().expect("owl fade");
+    let (top, under, since) = fade.get_or_insert((worn.clone(), None, 0));
+    if *top != worn {
+        *under = Some(std::mem::replace(top, worn));
+        *since = now;
+        crate::ANIMATE_UNTIL.fetch_max(now + FADE_MS, std::sync::atomic::Ordering::Relaxed);
+    }
+    let p = (now - *since) as f32 / FADE_MS as f32;
+    if p >= 1.0 {
+        *under = None;
+    }
+    (top.clone(), under.clone(), t::cubic_bezier(0.0, 0.0, 0.58, 1.0, p.clamp(0.0, 1.0)))
+}
 
 fn with<R>(f: impl FnOnce(&mut Designer) -> R) -> Option<R> {
     OPEN.lock().expect("owl designer").as_mut().map(f)
@@ -32,6 +53,7 @@ fn with<R>(f: impl FnOnce(&mut Designer) -> R) -> Option<R> {
 
 /// The camera badge: the choice first, as Gryt asks.
 pub fn open(tab: String) {
+    *FADE.lock().expect("owl fade") = None;
     *OPEN.lock().expect("owl designer") = Some(Designer {
         tab,
         designing: false,
@@ -665,7 +687,15 @@ fn designer(c: &Client, d: &Designer, saving: bool, cx: &mut Context<Client>) ->
         .border_l_1()
         .border_color(rgb(t::BORDER))
         .bg(rgb(t::SURFACE))
-        .child(div().size(px(160.0)).children(picture(&seed, &d.look).map(|a| gpui::img(a).size_full().rounded_full())))
+        .child({
+            let (top, under, shown) = faded(encode_worn(&d.look), crate::now_ms());
+            let layer = |worn: &str| (!seed.is_empty()).then(|| crate::owls::designed(&seed, worn)).flatten().map(|a| gpui::img(a).absolute().inset_0().size_full().rounded_full());
+            div()
+                .relative()
+                .size(px(160.0))
+                .children(under.as_deref().and_then(layer))
+                .children(layer(&top).map(|img| img.opacity(shown)))
+        })
         .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(nickname))
         .child(
             div()
