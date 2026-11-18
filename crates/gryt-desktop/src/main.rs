@@ -469,6 +469,8 @@ pub struct Shared {
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
+    /// `memberListMode` came out `avatars`: the member list is a 40px strip of faces.
+    pub member_faces: bool,
     /// The channel header's ⋯ menu.
     pub more_menu: bool,
     /// Where the connect loop is, for the rail's ring and dimming.
@@ -10113,6 +10115,10 @@ fn members_pane_or_panel(
         None if view.panel == Panel::Messages => {
             dm_info::panel(view, cx).unwrap_or_else(|| div().into_any_element())
         }
+        None if view.member_faces => {
+            let width = gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32;
+            side_fold::wrap(side_fold::Side::Right, &view.right_fold, width, face_strip(view, cx), now_ms(), cx)
+        }
         None => side_fold::wrap(side_fold::Side::Right, &view.right_fold, SIDEBAR_WIDTH, members_pane(view, scroll, cx).into_any_element(), now_ms(), cx),
     }
 }
@@ -10219,6 +10225,59 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                 .children(server_plugins::panels(view)),
         )
 
+}
+
+/// `MemberSidebar` with `avatarsOnly`, beside a call with no room for names: a people icon, then each
+/// group's faces at 24px in `MemberItem`'s compact rows, the headings left for screen readers.
+// shortcut: a face opens the card on click; Gryt's opens it on hover after 250ms. Add the hover when the card can follow it.
+fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
+    let roles: Vec<gryt_core::member_groups::RoleInfo> = view
+        .roles
+        .iter()
+        .map(|r| gryt_core::member_groups::RoleInfo { id: &r.id, rank: r.rank, name: &r.name, color: r.color.as_deref() })
+        .collect();
+    let groups = gryt_core::member_groups::group_by_role(&view.members, &roles, |m: &Row| m.name.clone(), |m: &Row| m.role.clone(), |m: &Row| m.presence == "offline");
+    let face = |m: &Row, cx: &mut Context<Client>| {
+        let id = m.id.clone();
+        let picture = view.avatar_url(&m.id).and_then(|url| images::cache().get(&url));
+        div()
+            .id(gpui::SharedString::from(format!("face-{}", m.id)))
+            .relative()
+            .child(probe::probe(format!("member-row:{}", m.id)))
+            .flex()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+            .when(view.card.as_deref() == Some(m.id.as_str()), |d| d.bg(rgb(t::NEUTRAL_4)))
+            .child(ui::avatar_for(&m.name, m.worn.as_deref(), picture, 24.0).text_size(px(10.0)).when(m.presence == "offline", |d| d.opacity(0.4)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                this.toggle_card(&id);
+                cx.notify();
+            }))
+            .into_any_element()
+    };
+    let sections: Vec<gpui::AnyElement> = groups
+        .into_iter()
+        .filter(|g| !g.members.is_empty())
+        .enumerate()
+        .map(|(ix, g)| div().flex().flex_col().gap_1().when(ix > 0, |d| d.mt_2()).children(g.members.iter().map(|m| face(m, cx)).collect::<Vec<_>>()).into_any_element())
+        .collect();
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(gryt_core::narrow_layout::AVATAR_COLUMN_WIDTH as f32))
+        .h_full()
+        .overflow_hidden()
+        .rounded(px(t::radius_lg()))
+        .bg(rgb(t::NEUTRAL_3))
+        .py_3()
+        .px_1()
+        .gap(px(6.0))
+        .child(div().flex().justify_center().pt(px(2.0)).pb(px(6.0)).child(icons::icon(icons::USERS_BOLD, 18.0, t::MUTED)))
+        .child(div().id("member-faces").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().children(sections))
+        .into_any_element()
 }
 
 /// `MemberItem`: `flex items-center gap-2 w-full`, a 32px avatar, then the
@@ -10896,8 +10955,12 @@ impl Render for Client {
                 if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
                 view.left_fold.open(),
             );
-            let room = mode == gryt_core::narrow_layout::MemberListMode::Full;
-            if self.shared.lock().expect("ui state").right_fold.set_room(room, now_ms()) {
+            let room = mode != gryt_core::narrow_layout::MemberListMode::None;
+            let faces = mode == gryt_core::narrow_layout::MemberListMode::Avatars;
+            let mut st = self.shared.lock().expect("ui state");
+            let changed = st.member_faces != faces;
+            st.member_faces = faces;
+            if st.right_fold.set_room(room, now_ms()) || changed {
                 window.request_animation_frame();
             }
         }
