@@ -2586,14 +2586,11 @@ fn rml_button(
         .child(icons::icon(glyph, 18.0, 0xf2f2f5))
 }
 
-/// `CollapsibleText.tsx`: a message past twenty lines is clipped, with a
-/// toggle under it saying how many are hidden.
-///
-/// The real one measures the rendered height and fades the last line out with
-/// a gradient. Here the count is the line count, because `gpui::list` asks for
-/// a row's height before it is laid out and a measured fold would change that
-/// height after the fact.
+/// `CollapsibleText.tsx` folds by rendered height; this counts lines, since `gpui::list`
+/// wants a row's height before layout and a measured fold would change it afterwards.
 const COLLAPSED_MAX_LINES: usize = 20;
+/// Folding only pays once it hides as much as it shows.
+const WORTH_FOLDING_LINES: usize = 20;
 
 fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -> AnyElement {
     div()
@@ -2614,19 +2611,19 @@ fn fold_toggle(ix: usize, hidden: usize, open: bool, cx: &mut Context<Client>) -
         .font_family(t::font_body_medium())
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::NEUTRAL_11))
+        .map(|d| if open {
+            d.child("Show less")
+        } else {
+            // Three flex items, so the 5px gap is the space between the words.
+            d.child("Show")
+                .child(div().text_color(rgb(t::NEUTRAL_12)).child(hidden.to_string()))
+                .child(if hidden == 1 { "more line" } else { "more lines" })
+        })
         .child(icons::icon(
-            if open { icons::CARET_UP_FILL } else { icons::CARET_DOWN_FILL },
+            if open { icons::FOLD_CHEVRON_UP } else { icons::FOLD_CHEVRON_DOWN },
             10.0,
             t::NEUTRAL_11,
         ))
-        .child(if open {
-            "Show less".to_string()
-        } else {
-            format!(
-                "Show {hidden} more {}",
-                if hidden == 1 { "line" } else { "lines" }
-            )
-        })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -2864,6 +2861,7 @@ fn row_inner(
         return system_row(ix, &m, lines);
     }
     let hidden = lines.len().saturating_sub(COLLAPSED_MAX_LINES);
+    let hidden = if hidden < WORTH_FOLDING_LINES { 0 } else { hidden };
     let body: Vec<AnyElement> = if open || hidden == 0 {
         lines
     } else {
@@ -3094,12 +3092,29 @@ fn row_inner(
                 .child(toolbar.child(crate::probe::probe(format!("msg-bar:{probe_id}"))))
         })
         .children(reply_quote(&m, messages, &seen))
-        .children(body)
-        // A row around it, because the toggle is `inline-flex` and the column
-        // it sits in would otherwise stretch it the full width.
-        .children((hidden > 0).then(|| {
-            div().flex().child(fold_toggle(ix, hidden, open, cx))
-        }))
+        // `.message-body` is as wide as its widest child, which the fade spans.
+        .map(|d| {
+            if hidden == 0 {
+                return d.children(body);
+            }
+            let fade = gpui::linear_gradient(180.0, gpui::linear_color_stop(rgba(t::NEUTRAL_1 << 8), 0.0), gpui::linear_color_stop(rgb(t::NEUTRAL_1), 1.0));
+            d.child(
+                div().flex().child(
+                    div()
+                        .relative()
+                        .min_w_0()
+                        .max_w_full()
+                        .flex()
+                        .flex_col()
+                        .children(body)
+                        // A row around it: the toggle is `inline-flex`, so the column mustn't stretch it.
+                        .child(div().flex().child(fold_toggle(ix, hidden, open, cx)))
+                        .when(!open, |d| {
+                            d.child(div().absolute().left_0().right_0().bottom(px(25.6)).h(px(48.0)).bg(fade))
+                        }),
+                ),
+            )
+        })
         // `messageActions.pinned`: 10px neutral-9 under the text.
         .when(m.pinned_at.is_some(), |d| {
             d.child(
