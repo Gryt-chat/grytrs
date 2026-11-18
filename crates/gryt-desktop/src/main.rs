@@ -12712,7 +12712,7 @@ fn main() {
                 });
                 let search_box = cx.new(|cx| {
                     let mut f = composer::Composer::bare(cx, target.clone(), "Search");
-                    f.escape_passes = true;
+                    f.keys_pass = true;
                     f
                 });
                 let settings_search = cx.new(|cx| composer::Composer::settings_search(cx, target.clone(), gryt_core::user_settings::SEARCH_PLACEHOLDER));
