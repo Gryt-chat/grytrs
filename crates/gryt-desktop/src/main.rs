@@ -3774,6 +3774,14 @@ impl Client {
         target.commands = server.commands.clone();
     }
 
+    /// The server the call is on, which stays put while you look at another one. The active one without a call.
+    fn call_server(&self) -> (Arc<Mutex<Shared>>, UnboundedSender<Command>) {
+        self.servers
+            .iter()
+            .find(|s| s.shared.lock().expect("ui state").in_voice.is_some())
+            .map_or_else(|| (self.shared.clone(), self.commands.clone()), |s| (s.shared.clone(), s.commands.clone()))
+    }
+
     /// Tells the list element what changed, with the smallest splice that is
     /// true. A reset loses the scroll position, so that is only for a
     /// different channel.
@@ -3977,8 +3985,11 @@ impl Client {
             });
         }
         let (state, muted, deafened) = {
-            let st = self.shared.lock().expect("ui state");
-            let name = st.rail_servers.iter().find(|(h, _)| *h == st.host).map(|(_, n)| n.clone());
+            // The rail's names live on the server on screen; the call may be on another.
+            let rail = self.shared.lock().expect("ui state").rail_servers.clone();
+            let call = self.call_server().0;
+            let st = call.lock().expect("ui state");
+            let name = rail.iter().find(|(h, _)| *h == st.host).map(|(_, n)| n.clone());
             let state = gryt_core::tray::VoiceState { in_voice: st.in_voice.is_some(), muted: st.muted, deafened: st.deafened, server_name: name };
             (state, st.muted, st.deafened)
         };
@@ -4302,7 +4313,7 @@ impl Client {
         self.shared.lock().expect("ui state").device_switch = None;
     }
 
-    pub fn answer_call(&self) {
+    pub fn answer_call(&mut self) {
         let conversation = {
             let mut st = self.shared.lock().expect("ui state");
             st.ringing.take().map(|r| r.conversation_id)
@@ -8898,7 +8909,11 @@ impl Client {
         });
     }
 
-    pub fn join_voice(&self, channel_id: &str) {
+    pub fn join_voice(&mut self, channel_id: &str) {
+        // One call at a time: joining on another server ends the one you're in there.
+        if !Arc::ptr_eq(&self.call_server().0, &self.shared) {
+            self.leave_voice();
+        }
         {
             let mut st = self.shared.lock().expect("ui state");
             st.status = "asking for a voice seat".into();
@@ -8910,7 +8925,7 @@ impl Client {
 
     /// `handleDisconnect`: leaving because you asked to, which is what plays the disconnect sound.
     pub(crate) fn hang_up(&mut self) {
-        if self.shared.lock().expect("ui state").in_voice.is_some() {
+        if self.call_server().0.lock().expect("ui state").in_voice.is_some() {
             sounds::voice(sounds::Voice::Disconnect);
         }
         self.leave_voice();
@@ -8918,8 +8933,9 @@ impl Client {
 
     fn leave_voice(&mut self) {
         share_ui::stop(self);
+        let (call, commands) = self.call_server();
         {
-            let mut st = self.shared.lock().expect("ui state");
+            let mut st = call.lock().expect("ui state");
             st.in_voice = None;
             st.status = "left voice".into();
         }
@@ -8928,23 +8944,20 @@ impl Client {
         // microphone closes even if the socket is already gone.
         self.engine.send("stop");
         close_sfu();
-        let _ = self.commands.send(Command::VoiceJoined(false));
+        let _ = commands.send(Command::VoiceJoined(false));
     }
 
     /// Mute is the engine's business as well as the server's: `sending 0` stops
     /// the packets, and telling only the server would leave the microphone on.
     fn set_muted(&mut self, muted: bool) {
-        {
-            let mut st = self.shared.lock().expect("ui state");
-            st.muted = muted;
-        }
+        self.call_server().0.lock().expect("ui state").muted = muted;
         self.apply_sending();
         self.push_voice_state();
     }
 
     /// `usePushToTalkGate` for the engine, which has no graph: its mute is the gate.
     fn apply_sending(&self) {
-        let muted = self.shared.lock().expect("ui state").muted;
+        let muted = self.call_server().0.lock().expect("ui state").muted;
         let open = gryt_core::push_to_talk::sending(muted, self.push_to_talk_now(), self.ptt_held);
         SEND_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
         self.engine.sending(open);
@@ -8954,7 +8967,8 @@ impl Client {
     /// microphone too, which is what every client does and what people expect.
     fn set_deafened(&mut self, deafened: bool) {
         {
-            let mut st = self.shared.lock().expect("ui state");
+            let call = self.call_server().0;
+            let mut st = call.lock().expect("ui state");
             st.deafened = deafened;
             if deafened {
                 st.muted = true;
@@ -8966,12 +8980,13 @@ impl Client {
     }
 
     fn push_voice_state(&self) {
+        let (call, commands) = self.call_server();
         let (muted, deafened) = {
-            let st = self.shared.lock().expect("ui state");
+            let st = call.lock().expect("ui state");
             (st.muted, st.deafened)
         };
         let afk = self.voice_afk.is_some_and(|w| w.afk());
-        let _ = self.commands.send(Command::VoiceState { muted, deafened, afk });
+        let _ = commands.send(Command::VoiceState { muted, deafened, afk });
     }
 
     /// `markActivity` for the voice AFK watch: input in the window, or the engine hearing you.
@@ -10879,18 +10894,25 @@ impl Render for Client {
             }
         }
         let discovery_button = discovery::rail_button(view.discovery_opened.is_some(), &hosts, cx);
-        // `MiniControls` mounts only while the call is off screen: another channel open, or the panel hidden.
+        // `MiniControls` mounts only while the call is off screen: another server, another channel, or the panel hidden.
         let call_on_screen = view.in_voice.is_some()
             && view.open == view.in_voice
             && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
+        let call = self.call_server().0;
+        let (rail_call, rail_live, rail_face, rail_muted, rail_deafened) = if Arc::ptr_eq(&call, &self.shared) {
+            (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted, view.deafened)
+        } else {
+            let st = call.lock().expect("ui state");
+            (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened)
+        };
         let rail = server_rail(
             &items,
             self.active,
-            view.in_voice.is_some() && !call_on_screen,
-            view.call_since.is_some(),
-            call_capsule::face(&view, cx),
-            view.muted,
-            view.deafened,
+            rail_call,
+            rail_live,
+            rail_face,
+            rail_muted,
+            rail_deafened,
             &view
                 .members
                 .iter()
