@@ -1,0 +1,157 @@
+//! `incrementUnread` and `showDesktopNotification`: the dock badge and the system notification for a
+//! message `shouldNotifyForMessage` let through.
+
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::Mutex;
+
+pub const BADGE_KEY: &str = "notificationBadgeEnabled";
+pub const DESKTOP_KEY: &str = "desktopNotificationsEnabled";
+
+pub struct Note {
+    pub title: String,
+    pub body: String,
+    /// Host and channel a click opens. None for a direct message.
+    pub to: Option<(String, String)>,
+}
+
+static UNREAD: AtomicU32 = AtomicU32::new(0);
+static WAITING: Mutex<Vec<Note>> = Mutex::new(Vec::new());
+
+pub fn on(key: &str) -> bool {
+    crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true)
+}
+
+/// From a session's thread. Shown on the next main-thread tick.
+pub fn arrived(note: Note) {
+    if on(BADGE_KEY) && !crate::away::focused() {
+        UNREAD.fetch_add(1, Relaxed);
+    }
+    if on(DESKTOP_KEY) {
+        WAITING.lock().expect("notes").push(note);
+    }
+    crate::wake();
+}
+
+/// The window took focus, or the badge was switched off.
+pub fn clear() {
+    UNREAD.store(0, Relaxed);
+    crate::wake();
+}
+
+thread_local! {
+    static SHOWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// On the main thread, every tick. Gives back the channel of a notification that was clicked.
+pub fn tick() -> Option<(String, String)> {
+    let unread = UNREAD.load(Relaxed);
+    if SHOWN.with(|s| s.replace(unread)) != unread {
+        platform::badge(unread);
+    }
+    let waiting = std::mem::take(&mut *WAITING.lock().expect("notes"));
+    for note in waiting {
+        platform::show(&note);
+    }
+    platform::clicked()
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::cell::OnceCell;
+    use std::sync::Mutex;
+
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, ClassType, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::{NSBundle, NSError, NSString};
+    use objc2_user_notifications::{
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions,
+        UNNotificationRequest, UNNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    };
+
+    /// The request id carries where a click goes: host, channel and a count, split by this.
+    const SEP: char = '\u{1f}';
+    static CLICKED: Mutex<Option<String>> = Mutex::new(None);
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "GrytNotificationDelegate"]
+        struct Delegate;
+
+        unsafe impl NSObjectProtocol for Delegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Delegate {
+            // Without this, macOS drops a notification while the app is in front, which is when one
+            // for another server arrives.
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(&self, _: &UNUserNotificationCenter, _: &UNNotification, done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
+                done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List,));
+            }
+
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(&self, _: &UNUserNotificationCenter, response: &UNNotificationResponse, done: &block2::DynBlock<dyn Fn()>) {
+                *CLICKED.lock().expect("clicked") = Some(response.notification().request().identifier().to_string());
+                crate::wake();
+                done.call(());
+            }
+        }
+    );
+
+    thread_local! {
+        static CENTER: OnceCell<Option<(Retained<UNUserNotificationCenter>, Retained<Delegate>)>> = const { OnceCell::new() };
+        static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// The centre throws without a bundle id, so a bare `cargo run` binary gets no notifications.
+    fn center() -> Option<Retained<UNUserNotificationCenter>> {
+        CENTER.with(|c| {
+            c.get_or_init(|| {
+                NSBundle::mainBundle().bundleIdentifier()?;
+                let center = UNUserNotificationCenter::currentNotificationCenter();
+                let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::class(), new] };
+                center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+                center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Badge, &RcBlock::new(|_: Bool, _: *mut NSError| {}));
+                Some((center, delegate))
+            })
+            .as_ref()
+            .map(|(c, _)| c.clone())
+        })
+    }
+
+    pub fn badge(count: u32) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let label = (count > 0).then(|| NSString::from_str(&count.to_string()));
+        NSApplication::sharedApplication(mtm).dockTile().setBadgeLabel(label.as_deref());
+    }
+
+    pub fn show(note: &super::Note) {
+        let Some(center) = center() else { return };
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(&note.title));
+        content.setBody(&NSString::from_str(&note.body));
+        let n = COUNT.with(|c| c.replace(c.get() + 1));
+        let (host, channel) = note.to.clone().unwrap_or_default();
+        let id = NSString::from_str(&format!("{host}{SEP}{channel}{SEP}{n}"));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None);
+        center.addNotificationRequest_withCompletionHandler(&request, None);
+    }
+
+    pub fn clicked() -> Option<(String, String)> {
+        let id = CLICKED.lock().expect("clicked").take()?;
+        let mut parts = id.split(SEP);
+        let (host, channel) = (parts.next()?, parts.next()?);
+        (!host.is_empty() && !channel.is_empty()).then(|| (host.to_string(), channel.to_string()))
+    }
+}
+
+// shortcut: no badge or notification off macOS yet; Windows adds its own module here.
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    pub fn badge(_: u32) {}
+    pub fn show(_: &super::Note) {}
+    pub fn clicked() -> Option<(String, String)> {
+        None
+    }
+}

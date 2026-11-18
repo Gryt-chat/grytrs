@@ -198,7 +198,17 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
         .child(group(np::PER_SERVER_TITLE, np::PER_SERVER_TEXT).child(if servers.is_empty() { quiet(np::NO_SERVERS) } else { div().flex().flex_col().gap_1().children(servers).into_any_element() }))
         .child(rule())
         .child(group(np::OVERRIDES_TITLE, np::OVERRIDES_TEXT).child(if overrides.is_empty() { quiet(np::NO_OVERRIDES) } else { div().flex().flex_col().gap_1().children(overrides).into_any_element() }))
-        // Gryt has Desktop notifications and the unread badge between these; the port has neither yet (GRYT-2151).
+        .child(rule())
+        .child(crate::user_settings::toggle("desktop-notifications", np::DESKTOP_TITLE, np::DESKTOP_TEXT, crate::os_notify::on(crate::os_notify::DESKTOP_KEY), |_, on| {
+            crate::user_store_file::set(crate::os_notify::DESKTOP_KEY, serde_json::json!(on));
+        }, cx))
+        .child(rule())
+        .child(crate::user_settings::toggle("notification-badge", np::BADGE_TITLE, np::BADGE_TEXT, crate::os_notify::on(crate::os_notify::BADGE_KEY), |_, on| {
+            crate::user_store_file::set(crate::os_notify::BADGE_KEY, serde_json::json!(on));
+            if !on {
+                crate::os_notify::clear();
+            }
+        }, cx))
         .child(rule())
         .child(crate::sound_settings::row("message-sound", &crate::sounds::MESSAGE_SOUND, "Message sound", "Play a sound when a new message arrives while the app is not focused", cx))
         .child(rule())
