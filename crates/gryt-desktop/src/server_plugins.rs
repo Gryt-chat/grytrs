@@ -45,6 +45,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .items_center()
             .justify_center()
             .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
             .child(
                 div()
                     .id("server-plugins-popup")

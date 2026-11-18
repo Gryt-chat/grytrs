@@ -294,6 +294,7 @@ pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElem
             .items_center()
             .justify_center()
             .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
             .child(card)
             .into_any_element(),
     )
