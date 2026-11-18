@@ -2731,6 +2731,8 @@ fn date_separator(label: &str) -> AnyElement {
         .items_center()
         .gap_3()
         .py_2()
+        // Inside `MessageRow`'s 14px right padding in Gryt, like the row under it.
+        .pr(px(14.0))
         .relative()
         .child(crate::probe::probe(format!("date-sep:{label}")))
         .child(rule())

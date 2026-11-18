@@ -10328,17 +10328,17 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
         .overflow_hidden()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_3))
-        .relative()
-        .children(ui::scrollbar(scroll))
+        // The pane's padding is outside the scroller, so the thumb and the clip sit 12px in.
+        .p_3()
         .child(
+            div().relative().flex().flex_col().flex_1().min_h(px(0.0)).children(ui::scrollbar(scroll)).child(
             div()
                 .id("members")
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h(px(0.0))
-                .p_3()
-                .when(ui::overflows(scroll), |d| d.pr(px(12.0 + ui::SCROLLBAR)))
+                .when(ui::overflows(scroll), |d| d.pr(px(ui::SCROLLBAR)))
                 .gap_1()
                 .overflow_y_scroll()
                 .track_scroll(scroll)
@@ -10374,6 +10374,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                         }),
                 ))
                 .children(server_plugins::panels(view)),
+            ),
         )
 
 }
