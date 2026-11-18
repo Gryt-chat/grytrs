@@ -10886,6 +10886,21 @@ impl Render for Client {
             true,
             cx,
         );
+        // `memberListMode`. The strip of faces it allows beside a call isn't drawn yet, so that folds too.
+        {
+            let shown = voice_panel.is_some();
+            let mode = gryt_core::narrow_layout::member_list_mode(
+                view.window_width(),
+                if shown { gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) } else { 0 },
+                shown && view.voice_stop == gryt_core::voice_grip::Stop::Full,
+                if view.thread.is_some() { gryt_core::narrow_layout::THREAD_PANEL_WIDTH } else { 0 },
+                view.left_fold.open(),
+            );
+            let room = mode == gryt_core::narrow_layout::MemberListMode::Full;
+            if self.shared.lock().expect("ui state").right_fold.set_room(room, now_ms()) {
+                window.request_animation_frame();
+            }
+        }
         // Only where there is a panel to resize.
         let grip = voice_panel
             .is_some()
