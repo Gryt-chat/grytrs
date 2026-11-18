@@ -44,6 +44,37 @@ pub fn quieter_of(a: Level, b: Level) -> Level {
     if a.loudness() <= b.loudness() { a } else { b }
 }
 
+/// `isDmConversation`: a DM keeps its own level and never takes its server's or a folder's.
+pub fn is_dm_conversation(id: &str) -> bool {
+    id.starts_with("dm_")
+}
+
+/// A message just arrived, as `shouldNotifyForMessage` is asked about it.
+pub struct Arrival<'a> {
+    pub sender: Option<&'a str>,
+    pub me: Option<&'a str>,
+    pub in_thread: bool,
+    pub viewing_this_server: bool,
+    pub window_focused: bool,
+    pub mentions_me: bool,
+}
+
+/// `shouldNotifyForMessage`: whether it badges, sounds and notifies, at the conversation's level under the ceiling.
+pub fn should_notify(level: Level, a: &Arrival) -> bool {
+    if a.me.is_some() && a.sender == a.me {
+        return false;
+    }
+    // On screen in a focused window: in view, or one click away.
+    if a.viewing_this_server && a.window_focused {
+        return false;
+    }
+    if a.mentions_me {
+        return level != Level::None;
+    }
+    // A plain thread reply is news about the thread, and the thread tracker holds it.
+    !a.in_thread && level == Level::All
+}
+
 /// `globalOverrules`: whether the global level is what decides here.
 pub fn global_overrules(global: Level, resolved: Level) -> bool {
     global.loudness() < resolved.loudness()
@@ -110,6 +141,15 @@ impl Prefs {
         quieter_of(self.global, self.level(host, placement))
     }
 
+    /// `conversationLevel` under the ceiling: what a message in `id` is announced at.
+    pub fn conversation_level(&self, host: &str, id: &str, placement: Option<&Placement>) -> Level {
+        let own = if is_dm_conversation(id) {
+            self.servers.get(host).and_then(|s| s.channels.get(id)).copied().unwrap_or(Level::All)
+        } else {
+            self.level(host, placement)
+        };
+        quieter_of(self.global, own)
+    }
     /// `isChannelMuted`: "Nothing", set or inherited. Not the ceiling, which
     /// quietens everything for a different reason.
     pub fn is_muted(&self, host: &str, placement: Option<&Placement>) -> bool {
@@ -289,5 +329,27 @@ mod tests {
         p.global = Level::All;
         p.set_level("h", &Scope::Server, Some(Level::None));
         assert!(p.is_muted("h", None));
+    }
+
+    #[test]
+    fn a_message_notifies_unless_its_yours_in_view_or_too_quiet() {
+        let a = |sender, viewing, focused, mentions, thread| Arrival { sender: Some(sender), me: Some("me"), in_thread: thread, viewing_this_server: viewing, window_focused: focused, mentions_me: mentions };
+        assert!(should_notify(Level::All, &a("x", false, true, false, false)));
+        assert!(should_notify(Level::All, &a("x", true, false, false, false)), "this server, but the window is in the back");
+        assert!(!should_notify(Level::All, &a("me", false, false, false, false)));
+        assert!(!should_notify(Level::All, &a("x", true, true, false, false)));
+        assert!(!should_notify(Level::Mentions, &a("x", false, false, false, false)));
+        assert!(should_notify(Level::Mentions, &a("x", false, false, true, true)), "a mention counts in a thread too");
+        assert!(!should_notify(Level::All, &a("x", false, false, false, true)));
+        assert!(!should_notify(Level::None, &a("x", false, false, true, false)));
+    }
+
+    #[test]
+    fn a_dm_keeps_its_own_level_under_the_ceiling() {
+        let mut p = Prefs::default();
+        p.set_level("h", &Scope::Server, Some(Level::None));
+        assert_eq!(p.conversation_level("h", "dm_abc", None), Level::All);
+        p.global = Level::Mentions;
+        assert_eq!(p.conversation_level("h", "dm_abc", None), Level::Mentions);
     }
 }

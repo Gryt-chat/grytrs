@@ -165,6 +165,7 @@ pub enum Request {
     Quit,
     LeftList(String),
     MoreMenu,
+    Sound(String),
     Shot(String),
 }
 
@@ -827,6 +828,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "leftlist" => send(Request::LeftList(rest.trim().into())),
         // moremenu: opens or shuts the channel header's ⋯ menu
         "moremenu" => send(Request::MoreMenu),
+        // sound message | sound ring: queue the message sound, or ring until `sound ring` again
+        "sound" => send(Request::Sound(rest.trim().into())),
         "shot" => send(Request::Shot(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
