@@ -25,6 +25,8 @@ pub enum Codec {
     Av1 = 2,
     Vp9 = 3,
     Vp8 = 4,
+    /// A share's sound: one 2.5 ms CELT frame per datagram, `frame` its sequence number, always a keyframe.
+    Opus = 5,
 }
 
 impl Codec {
@@ -34,9 +36,31 @@ impl Codec {
             2 => Some(Codec::Av1),
             3 => Some(Codec::Vp9),
             4 => Some(Codec::Vp8),
+            5 => Some(Codec::Opus),
             _ => None,
         }
     }
+}
+
+/// A share's sound rides on its screen track with this bit set, so watching one asks for both.
+pub const AUDIO_TRACK: u8 = 0x80;
+
+/// The id a share's sound plays under in the voice engine: the hub's sender id with the top bit set,
+/// clear of the engine's own voice senders.
+pub fn share_audio_id(sender: u32) -> u32 {
+    sender | 0x8000_0000
+}
+
+/// One frame of a share's sound as the voice engine takes a forwarded packet: the id, then its own
+/// 8-byte header (version 1, flags, seq, 48 kHz timestamp) and the Opus frame.
+pub fn share_audio_for_engine(sender: u32, seq: u16, opus: &[u8]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(12 + opus.len());
+    b.extend_from_slice(&share_audio_id(sender).to_be_bytes());
+    b.extend_from_slice(&[1, 0]);
+    b.extend_from_slice(&seq.to_be_bytes());
+    b.extend_from_slice(&(seq as u32 * 120).to_be_bytes());
+    b.extend_from_slice(opus);
+    b
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +174,14 @@ mod tests {
 
     fn head() -> Header {
         Header { keyframe: true, track: 1, codec: Codec::H264 as u8, frame: 7, piece: 0, pieces: 1, layer: 0, timestamp: 90_000 }
+    }
+
+    #[test]
+    fn share_audio_reaches_the_engine_as_a_forwarded_voice_packet() {
+        let b = share_audio_for_engine(7, 3, &[0xaa, 0xbb]);
+        assert_eq!(b, [0x80, 0, 0, 7, 1, 0, 0, 3, 0, 0, 1, 104, 0xaa, 0xbb]);
+        assert_eq!(Codec::from_byte(5), Some(Codec::Opus));
+        assert_eq!(1 | AUDIO_TRACK, 0x81);
     }
 
     /// Byte for byte what the SFU's video_test.go builds with videoPacket(2, 5, 3).
