@@ -34,6 +34,7 @@ pub mod device_certificate;
 pub mod member_keys;
 pub mod mls;
 pub mod mls_driver;
+pub mod mls_notice;
 pub mod mls_store;
 pub mod discord_import;
 pub mod discord_package;
