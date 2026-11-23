@@ -1,0 +1,154 @@
+//! The driver against a real server, with a raw OpenMLS member on the other side.
+//! `GRYT_TEST_SERVER=127.0.0.1:5013 cargo test -p gryt-core --test mls_driver_live -- --ignored`
+//! on a throwaway server that lets guests join.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use gryt_core::identity::Identity;
+use gryt_core::mls::{Mls, MlsDevice};
+use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, MlsPins, WelcomeDelivery, Wire};
+use gryt_core::session::{Command, Event, Session};
+use gryt_core::socketio::placeholder;
+use gryt_core::transport::{self, MlsChannels, Push};
+use serde_json::json;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+
+struct Client {
+    commands: UnboundedSender<Command>,
+    wire: Wire,
+    pushes: UnboundedReceiver<Push>,
+    events: UnboundedReceiver<Event>,
+    me: String,
+    scope: String,
+}
+
+async fn connect(seed: [u8; 32], name: &str) -> Client {
+    let host = std::env::var("GRYT_TEST_SERVER").expect("GRYT_TEST_SERVER=host:port");
+    let (commands, mut commands_rx) = mpsc::unbounded_channel();
+    let (requests, mut requests_rx) = mpsc::unbounded_channel();
+    let (push_tx, pushes) = mpsc::unbounded_channel();
+    let (event_tx, mut events) = mpsc::unbounded_channel();
+    let (who_tx, mut who) = mpsc::unbounded_channel();
+    let name = name.to_string();
+    tokio::spawn(async move {
+        let mut session = Session::new(Identity::generate(), name, host.clone()).with_seed(seed);
+        let _ = transport::run_with_mls(&host, false, &mut session, &mut commands_rx, Some(MlsChannels { requests: &mut requests_rx, pushes: push_tx }), |s, e| {
+            if e == Event::Ready {
+                let _ = who_tx.send((s.server_user_id().unwrap_or_default(), s.identity_scope()));
+            }
+            let _ = event_tx.send(e);
+            true
+        })
+        .await;
+    });
+    let (me, scope) = who.recv().await.unwrap();
+    while events.try_recv().is_ok() {}
+    Client { commands, wire: Wire::new(requests), pushes, events, me, scope }
+}
+
+/// Pins by person key, for everybody in this test.
+#[derive(Default)]
+struct Pins(Mutex<HashMap<[u8; 32], String>>);
+
+impl MlsPins for Pins {
+    fn person_of(&self, _: &str, key: &[u8; 32]) -> Option<String> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn seen_on_mls(&self, _: &str) -> bool {
+        false
+    }
+    fn mark_seen_on_mls(&self, _: &str) {}
+}
+
+#[derive(Clone, Default)]
+struct Inbox(Arc<Mutex<Vec<Decrypted>>>);
+
+impl MlsEvents for Inbox {
+    fn on_message(&mut self, m: Decrypted) {
+        self.0.lock().unwrap().push(m);
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+async fn feed(driver: &mut Driver, client: &mut Client) {
+    while let Ok(p) = tokio::time::timeout(std::time::Duration::from_millis(400), client.pushes.recv()).await {
+        let Some(p) = p else { return };
+        let v = p.data.first().cloned().unwrap_or_default();
+        match p.name.as_str() {
+            "mls:welcome" => driver.handle_welcome(WelcomeDelivery::read(&v, &p.binary).unwrap()).await.unwrap(),
+            "mls:message" => driver.handle_message(LogEntry::read(&v, &p.binary).unwrap()).await.unwrap(),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server in GRYT_TEST_SERVER"]
+async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_restart() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let mut a = connect(seed_a, "Raw").await;
+    let mut b = connect(seed_b, "Driver").await;
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+
+    let saved = Arc::new(Mutex::new(Vec::new()));
+    let inbox = Inbox::default();
+    let save = { let s = saved.clone(); Box::new(move |b: Vec<u8>| *s.lock().unwrap() = b) };
+    let mut driver = Driver::open(None, seed_b, &b.scope, "Driver", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox.clone()), save).unwrap();
+    driver.start().await.unwrap();
+
+    // The raw side: a device with KeyPackages, a DM, a group, B's package claimed and added.
+    let raw = Mls::new(MlsDevice::create(&seed_a, &a.scope, "Raw", now()).unwrap(), &a.scope, |_| true);
+    let device = raw.device.device_id.clone();
+    let (kp, _) = raw.key_package(now()).unwrap();
+    a.wire.call("mls:keypackages:publish", json!({ "deviceId": device, "keyPackages": [placeholder(0)] }), vec![kp]).await.unwrap();
+    let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
+    b.commands.send(Command::SetContactPrefs(everyone)).unwrap();
+    // A guest takes messages from friends only, and these two aren't.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    a.commands.send(Command::OpenDirectMessage { target_server_user_id: b.me.clone() }).unwrap();
+    let conversation = loop {
+        if let Some(Event::DirectOpened(c)) = a.events.recv().await {
+            break c.conversation_id;
+        }
+    };
+    let mut group = raw.create_group(None).unwrap();
+    a.wire.call("mls:group:create", json!({ "conversationId": conversation, "groupId": hex(group.group_id().as_slice()) }), vec![]).await.unwrap();
+    let claim = a.wire.call("mls:keypackages:claim", json!({ "conversationId": conversation, "deviceId": device }), vec![]).await.unwrap();
+    let theirs = gryt_core::socketio::bytes_of(&claim.body["keyPackages"][0]["keyPackage"], &claim.binary).unwrap().to_vec();
+    let added = raw.add(&mut group, &[theirs], now()).unwrap();
+    let commit = json!({ "conversationId": conversation, "deviceId": device, "commit": placeholder(0), "welcome": placeholder(1) });
+    a.wire.call("mls:commit", commit, vec![added.commit, added.welcome.unwrap()]).await.unwrap();
+    raw.merge(&mut group).unwrap();
+    let send = |m: Vec<u8>| (json!({ "conversationId": conversation, "deviceId": device, "message": placeholder(0) }), vec![m]);
+    let (p, m) = send(raw.encrypt(&mut group, b"hei fra openmls").unwrap());
+    a.wire.call("mls:send", p, m).await.unwrap();
+
+    feed(&mut driver, &mut b).await;
+    assert_eq!(inbox.0.lock().unwrap().iter().map(|m| m.plaintext.clone()).collect::<Vec<_>>(), vec![b"hei fra openmls".to_vec()]);
+
+    // Closed, a message sent meanwhile, opened again from what it saved: it catches up.
+    drop(driver);
+    let (p, m) = send(raw.encrypt(&mut group, b"while you were away").unwrap());
+    a.wire.call("mls:send", p, m).await.unwrap();
+    while b.pushes.try_recv().is_ok() {}
+    let sealed = saved.lock().unwrap().clone();
+    let save = { let s = saved.clone(); Box::new(move |b: Vec<u8>| *s.lock().unwrap() = b) };
+    let mut driver = Driver::open(Some(&sealed), seed_b, &b.scope, "Driver", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox.clone()), save).unwrap();
+    driver.start().await.unwrap();
+    let got: Vec<_> = inbox.0.lock().unwrap().iter().map(|m| (m.seq, m.plaintext.clone(), m.sender_server_user_id.clone())).collect();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(got[1].1, b"while you were away");
+    assert_eq!(got[1].2, a.me);
+    assert!(got[1].0 > got[0].0);
+}
