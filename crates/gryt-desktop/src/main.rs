@@ -10955,6 +10955,7 @@ fn voice_rail_controls(
             if muted { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
+        .aria_label(if muted { "Unmute microphone" } else { "Mute microphone" })
         .child(icons::icon(
             if muted {
                 icons::MICROPHONE_SLASH_FILL
@@ -10977,6 +10978,7 @@ fn voice_rail_controls(
             if deafened { ui::Tone::Danger } else { ui::Tone::Ghost },
             ui::Size::XSmall,
         )
+        .aria_label(if deafened { "Undeafen" } else { "Deafen" })
         .child(icons::icon(
             if deafened {
                 icons::SPEAKER_SLASH_FILL
@@ -10995,6 +10997,7 @@ fn voice_rail_controls(
         )
         .into_any_element(),
         ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
+            .aria_label("Leave voice channel")
             .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
             .on_mouse_down(
                 MouseButton::Left,

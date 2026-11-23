@@ -120,6 +120,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
         .child(div().flex().items_center().gap_2().child(icons::icon(icons::ENVELOPE_FILL, 16.0, t::TEXT)).child(title(id::TITLE)))
         .child(
             ui::icon_button("invite-x", ui::Tone::Ghost, ui::Size::XSmall)
+                .aria_label("Close")
                 .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                     close(this);
