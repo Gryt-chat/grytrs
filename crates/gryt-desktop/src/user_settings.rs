@@ -611,9 +611,39 @@ fn about(cx: &mut Context<Client>) -> AnyElement {
 
 /// `YourDevicesSettings`. The device list is `OwnDevicesSection`, which reads
 /// MLS, and `MessageKeySection` is only for a signed-in account.
-fn your_devices(cx: &mut Context<Client>) -> AnyElement {
+fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::own_devices as od;
+    let servers: Vec<gpui::Div> = c.servers.iter().enumerate().map(|(ix, server)| {
+        let mut st = server.shared.lock().expect("ui state");
+        let up = st.link == gryt_core::server_ring::Link::Up;
+        // Asked for the first time the page draws it; a removal or Retry asks again.
+        if st.own_devices.is_none() && up && let Some(mls) = st.mls.clone() {
+            st.own_devices = Some(Ok(Vec::new()));
+            let _ = mls.send(crate::mls_desktop::Job::OwnDevices);
+        }
+        let name = if st.server.is_empty() { server.host.clone() } else { st.server.clone() };
+        let body: AnyElement = match (&st.own_devices, st.mls.is_some(), up) {
+            (_, false, _) => muted_xs(od::NO_MLS).into_any_element(),
+            (_, _, false) => muted_xs(od::NOT_CONNECTED).into_any_element(),
+            (Some(Err(_)), _, _) => {
+                let shared = server.shared.clone();
+                div().flex().items_center().gap_2().child(muted_xs(od::FAILED)).child(ui::button(("own-devices-retry", ix), ui::Tone::Neutral, ui::Size::XSmall).child("Retry").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    shared.lock().expect("ui state").own_devices = None;
+                    cx.notify();
+                }))).into_any_element()
+            }
+            (Some(Ok(list)), _, _) if !list.is_empty() => div().flex().flex_col().gap_2().children(od::order(list).into_iter().enumerate().map(|(i, d)| own_device_row(ix, i, &d, server.shared.clone(), cx))).into_any_element(),
+            _ => muted_xs("Loading\u{2026}").into_any_element(),
+        };
+        div().flex().flex_col().gap_2().child(div().text_size(px(t::TEXT_SM)).child(name)).child(body)
+    }).collect();
     container()
         .child(heading(us::DEVICES_TITLE))
+        .child(group(od::TITLE, od::DESCRIPTION).child(if servers.is_empty() {
+            muted_xs(od::NO_SERVERS).into_any_element()
+        } else {
+            div().flex().flex_col().gap_4().children(servers).into_any_element()
+        }))
         .child(group(us::ADD_DEVICE, us::ADD_DEVICE_TEXT).child(div().flex().child(
             ui::button("settings-link-device", ui::Tone::Primary, ui::Size::Small).child(us::LINK_DEVICE).on_mouse_down(
                 MouseButton::Left,
@@ -624,6 +654,68 @@ fn your_devices(cx: &mut Context<Client>) -> AnyElement {
             ),
         )))
         .into_any_element()
+}
+
+/// `DeviceRow`: a device, when it was added and last used, and its remove button.
+fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice, shared: std::sync::Arc<std::sync::Mutex<Shared>>, cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::own_devices as od;
+    let when = |at: &Option<String>, what: &str| at.as_deref().and_then(gryt_core::protocol::iso_to_ms).map(|ms| format!("{what} {}", date(ms)));
+    let added = [when(&d.added_at, "Added"), when(&d.last_seen_at, "Last used").filter(|_| !d.this_device)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+    let remove = (!d.this_device).then(|| {
+        let target = (d.device_id.clone(), d.name.clone());
+        ui::icon_button(("own-device-remove", server * 64 + i), ui::Tone::Ghost, ui::Size::XSmall)
+            .aria_label("Remove device")
+            .tooltip(ui::tip("Remove device"))
+            .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::MUTED))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                shared.lock().expect("ui state").own_device_remove = Some(target.clone());
+                cx.notify();
+            }))
+    });
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .px_3()
+        .rounded(px(t::radius_sm()))
+        .bg(rgba(0xffffff0a))
+        .child(icons::icon(icons::DEVICES_FILL, 18.0, t::NEUTRAL_11))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(div().flex().items_center().gap_2().child(div().text_size(px(t::TEXT_SM)).truncate().child(od::label(d).to_string())).children(d.this_device.then(|| chip(od::THIS_DEVICE, false))))
+                .children((!added.is_empty()).then(|| muted_xs(added))),
+        )
+        .children(remove)
+        .into_any_element()
+}
+
+/// The remove confirmation, for whichever server's device is being removed.
+pub fn own_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (shared, (id, name), server) = c.servers.iter().find_map(|s| {
+        let st = s.shared.lock().expect("ui state");
+        st.own_device_remove.clone().map(|t| (s.shared.clone(), t, if st.server.is_empty() { s.host.clone() } else { st.server.clone() }))
+    })?;
+    let (yes, no) = (shared.clone(), shared);
+    let on_confirm = cx.listener(move |_, _, _, cx| {
+        let mut st = yes.lock().expect("ui state");
+        st.own_device_remove = None;
+        if let Some(mls) = st.mls.clone() {
+            let _ = mls.send(crate::mls_desktop::Job::RemoveOwnDevice(id.clone()));
+        }
+        cx.notify();
+    });
+    let on_cancel = cx.listener(move |_, _, _, cx| {
+        no.lock().expect("ui state").own_device_remove = None;
+        cx.notify();
+    });
+    let mut confirm = crate::confirm_dialog::Confirm::new("own-device-confirm", "Remove device?", "Remove", Box::new(on_confirm), Box::new(on_cancel));
+    confirm.description = Some(div().child(gryt_core::own_devices::remove_warning(name.as_deref(), &server)).into_any_element());
+    Some(crate::confirm_dialog::confirm(confirm))
 }
 
 /// Which of the page's two confirmations is open.
@@ -951,7 +1043,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("behaviour", Some("advanced")) => return crate::debug_overlay::advanced_page(c, cx),
         ("behaviour", Some("hotkeys")) => return hotkey_page(c.push_to_talk_now(), cx),
         ("behaviour", Some("desktop")) => return desktop(cx),
-        ("devices", _) => return your_devices(cx),
+        ("devices", _) => return your_devices(c, cx),
         ("servers", Some("identities")) => return server_identities(cx),
         ("servers", Some("adding-servers")) => {
             let on = !crate::add_server::OFFICIAL_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
