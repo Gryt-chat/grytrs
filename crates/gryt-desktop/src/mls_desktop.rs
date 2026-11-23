@@ -46,7 +46,7 @@ fn file(scope: &str, kind: &str) -> Option<std::path::PathBuf> {
 }
 
 /// Written beside, then renamed over, so a crash mid-write leaves the last good copy.
-fn write(path: &std::path::Path, bytes: &[u8]) {
+pub(crate) fn write(path: &std::path::Path, bytes: &[u8]) {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
@@ -264,6 +264,17 @@ fn open_archive(seed: &[u8; 32], scope: &str) -> (Archive, bool) {
     }
 }
 
+/// `checkOwnDevices`: a device of yours that's new here gets a toast and a notice in Settings.
+async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &str) {
+    let Ok(list) = d.own_devices().await else { return };
+    let host = shared.lock().expect("ui state").host.clone();
+    for n in crate::linked_devices::note(&host, scope, &list) {
+        let servers = crate::linked_devices::servers_for(&n.device_id);
+        crate::pairing::linked_toast(&mut shared.lock().expect("ui state"), &n.device_id, n.name.as_deref(), servers, crate::now_ms());
+    }
+    crate::wake();
+}
+
 /// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
@@ -393,6 +404,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         if let Err(e) = d.start().await {
                             eprintln!("mls      start: {e}");
                         }
+                        check_own_devices(d, &shared, &scope).await;
                         if let (Some(p), Some(s)) = (&people, &store) {
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
@@ -456,7 +468,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 shared.lock().expect("ui state").own_devices = None;
                                 crate::wake();
                             }
-                            d.handle_devices_changed(who).await.map_err(|e| e.message)
+                            let r = d.handle_devices_changed(who).await.map_err(|e| e.message);
+                            if let Some(p) = people.as_ref().filter(|p| p.me == who) {
+                                check_own_devices(d, &shared, &p.scope).await;
+                            }
+                            r
                         }
                         "mls:add:requested" => {
                             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
