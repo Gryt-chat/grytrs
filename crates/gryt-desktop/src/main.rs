@@ -16,6 +16,7 @@ mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
 mod linked_devices;
+mod history_asks;
 mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
@@ -7321,6 +7322,14 @@ impl Client {
                 st.dm_key_warnings_off = true;
                 local_store::set_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY, "1".into());
             }
+            toasts::Action::SendHistory { host, conversation_id, to, name } => {
+                let to_server = |s: &Server| s.host == *host;
+                let mls = if st.host == *host { st.mls.clone() } else { self.servers.iter().find(|s| to_server(s)).and_then(|s| s.shared.lock().expect("ui state").mls.clone()) };
+                if let Some(mls) = mls {
+                    let _ = mls.send(mls_desktop::Job::ShareHistory { conversation_id: conversation_id.clone(), to: to.clone(), name: name.clone() });
+                }
+            }
+            toasts::Action::NotNow => {}
             toasts::Action::YourDevices => {
                 st.user_settings = Some("devices".into());
             }

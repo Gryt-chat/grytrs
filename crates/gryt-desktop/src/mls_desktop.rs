@@ -27,6 +27,10 @@ pub enum Job {
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
     /// A DM was opened: with nothing for it here, ask your other devices for their copy.
     Opened { conversation_id: String },
+    /// "Ask {peer} for their copy" on the notice line.
+    AskCopy { conversation_id: String, name: String },
+    /// "Send my copy" on the card a person's ask brings up.
+    ShareHistory { conversation_id: String, to: String, name: String },
     /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
     RequestAdd { conversation_id: String },
     /// `LocalHistoryProblem`'s two buttons.
@@ -202,6 +206,8 @@ impl MlsEvents for Events {
         // A copy came, so what didn't open here is filled in.
         if matches!(content, Content::History { .. }) {
             self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
+            let host = self.0.lock().expect("archive").shared.lock().expect("ui state").host.clone();
+            crate::history_asks::forget(&host, &m.conversation_id);
         }
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
         let mut s = self.0.lock().expect("archive");
@@ -344,6 +350,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         // Sends that found the connection down, until the next start or their give-up time.
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
         let mut asked_own: std::collections::HashSet<String> = Default::default();
+        // Cards answered this run, so an ask sent again while they wait doesn't bring one back.
+        let mut answered: std::collections::HashSet<String> = Default::default();
+        // The member keys' last evaluation, for whether an ask comes from a key this device trusts.
+        let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
                 None => rx.recv().await,
@@ -446,8 +456,13 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::Members(list) => {
                     if let Some(p) = &people {
                         let mut pins = PEER_PINS.lock().expect("peer pins");
-                        member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
+                        key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
                         save_pins(&pins);
+                    }
+                    // `resendHistoryAsks`: an ask whose person is online goes again, at most every ten minutes.
+                    let host = shared.lock().expect("ui state").host.clone();
+                    for conversation_id in crate::history_asks::due(&host, |id| list.iter().any(|m| m.server_user_id == id && m.status != "offline"), now_ms()) {
+                        let _ = wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await;
                     }
                     members = list;
                 }
@@ -493,6 +508,25 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             if let (Some(p), Some(st), Some(peer)) = (&people, &store, peer) && p.me == from {
                                 let sent = share_history(d, st, &conversation_id, &peer).await;
                                 eprintln!("mls      sent our copy of {conversation_id} to our other device: {sent}");
+                            } else if let Some(p) = &people {
+                                // Offered only while their key is the one this device trusts, so a key nobody checked can't pull history.
+                                let trusted = matches!(key_states.get(&from).map(|k| &k.decision), Some(gryt_core::peer_pins::Decision::Known { .. }));
+                                let name = members.iter().find(|m| m.server_user_id == from).map(|m| m.nickname.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Someone".into());
+                                if trusted && from != p.me && answered.insert(format!("{conversation_id} {from}")) {
+                                    let mut st = shared.lock().expect("ui state");
+                                    let host = st.host.clone();
+                                    crate::toasts::push(&mut st, crate::toasts::Toast {
+                                        id: format!("history-ask-{conversation_id}-{from}"),
+                                        text: gryt_core::mls_notice::ask_card_text(&name),
+                                        action: Some(("Not now".into(), crate::toasts::Action::NotNow)),
+                                        until: i64::MAX,
+                                        tone: crate::toasts::Tone::Plain,
+                                        stacked: true,
+                                        close: false,
+                                        second: Some(("Send my copy".into(), crate::toasts::Action::SendHistory { host, conversation_id, to: from, name })),
+                                    });
+                                    crate::wake();
+                                }
                             }
                             Ok(())
                         }
@@ -567,6 +601,22 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             eprintln!("mls      couldn't ask our devices for {conversation_id}: {e}");
                         }
                     }
+                }
+                Job::AskCopy { conversation_id, name } => {
+                    let peer = people.as_ref().and_then(|p| conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()));
+                    let Some(peer) = peer else { continue };
+                    let host = shared.lock().expect("ui state").host.clone();
+                    crate::history_asks::remember(&host, &conversation_id, &peer, now_ms());
+                    let (text, tone) = match wire.call("dm:history:ask", json!({ "conversationId": conversation_id }), vec![]).await {
+                        Ok(_) => (gryt_core::mls_notice::asked_text(&name), crate::toasts::Tone::Good),
+                        Err(e) => (format!("Couldn't ask: {}", e.message), crate::toasts::Tone::Bad),
+                    };
+                    send_toast(&shared, Some((&text, tone)));
+                }
+                Job::ShareHistory { conversation_id, to, name } => {
+                    let (Some(d), Some(s)) = (driver.as_mut(), &store) else { continue };
+                    let sent = share_history(d, s, &conversation_id, &to).await;
+                    send_toast(&shared, Some((&gryt_core::mls_notice::sent_copy_text(&name, sent), crate::toasts::Tone::Good)));
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
