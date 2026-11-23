@@ -125,6 +125,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         )
         .child(
             ui::icon_button("device-switch-close", ui::Tone::Ghost, ui::Size::XSmall)
+                .aria_label("Close")
                 .absolute()
                 .top(px(12.0))
                 .right(px(12.0))
