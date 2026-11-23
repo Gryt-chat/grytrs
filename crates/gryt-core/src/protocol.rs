@@ -444,6 +444,11 @@ pub struct Member {
     /// An HMAC of their identity, never the identity itself, so it can be read aloud.
     #[serde(rename = "identityFingerprint", default)]
     pub identity_fingerprint: Option<String>,
+    /// Their DM key and MLS person key, each signed by their identity for this server.
+    #[serde(rename = "dmKeyBinding", default)]
+    pub dm_key_binding: Option<String>,
+    #[serde(rename = "personKeyBinding", default)]
+    pub person_key_binding: Option<String>,
     /// How often and when they last changed their name, never what it was.
     #[serde(rename = "nicknameChangeCount", default)]
     pub nickname_change_count: Option<i64>,
