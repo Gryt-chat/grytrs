@@ -792,6 +792,7 @@ fn reply_quote(m: &Message, page: &[Message], channels: &[(String, String)]) -> 
 /// a Phosphor icon in a `p-1` hit area, muted until hovered.
 fn action(
     id: impl Into<gpui::ElementId>,
+    label: &'static str,
     glyph: &'static str,
     colour: u32,
     on_click: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
@@ -799,6 +800,8 @@ fn action(
 ) -> AnyElement {
     div()
         .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .flex()
         .items_center()
         .justify_center()
@@ -1299,6 +1302,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
     if crate::message_style::style() == gryt_core::message_style::Style::Compact {
         return div()
             .id(ix)
+            .role(gpui::Role::ListItem)
             .flex()
             .items_baseline()
             .gap(px(8.0))
@@ -1315,6 +1319,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
     let probe_id: String = m.message_id.chars().take(6).collect();
     div()
         .id(ix)
+        .role(gpui::Role::ListItem)
         .relative()
         .child(crate::probe::probe(format!("sys-row:{probe_id}")))
         .flex()
@@ -3273,6 +3278,7 @@ fn row_inner(
     let menu_for = m.message_id.clone();
     div()
         .id(ix)
+        .role(gpui::Role::ListItem)
         .group(group)
         .relative()
         .child(crate::probe::probe(format!("msg-row:{probe_id}")))
@@ -3537,6 +3543,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 // Search, then `PinsButton`, then More, as `ChatView` orders them.
                 .child(action(
                     "search-panel",
+                    "Search",
                     icons::MAGNIFYING_GLASS_BOLD,
                     if view.panel == Panel::Search { t::ACCENT_11 } else { t::NEUTRAL_11 },
                     |this, _, _| this.open_panel(Panel::Search),
@@ -3547,6 +3554,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .relative()
                         .child(action(
                             "pins-panel",
+                            "Pinned messages",
                             icons::PINNED_MESSAGES,
                             t::NEUTRAL_11,
                             |this, _, _| crate::panels::toggle_pins(this),
@@ -3559,6 +3567,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                         .relative()
                         .child(action(
                             "chat-more",
+                            "More",
                             icons::DOTS_THREE_BOLD,
                             t::NEUTRAL_11,
                             |this, _, _| {
@@ -4107,8 +4116,11 @@ fn format_bar(
 #[allow(clippy::too_many_arguments)]
 /// `ChatView`'s root: a `--gryt-neutral-3` card at `--gryt-radius-lg`, with
 /// the `flex min-w-0 grow flex-col p-3` column inside.
-fn card() -> gpui::Div {
+fn card() -> gpui::Stateful<gpui::Div> {
     div()
+        .id("conversation")
+        .role(gpui::Role::Main)
+        .aria_label("Conversation")
         .relative()
         .flex()
         .flex_col()

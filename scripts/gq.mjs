@@ -7,6 +7,7 @@
 //   GRYT_DEBUG_PORT=7778 node scripts/gq.mjs panel pins
 //   node scripts/gq.mjs shot /tmp/window.png     a build with --features shot; the window can be hidden
 //   node scripts/gq.mjs tree /tmp/layout.json    every element: bounds, nesting, source line, text
+//   node scripts/gq.mjs a11y /tmp/a11y.json      the screen reader tree: roles, labels, states
 //
 // scripts/compare-layout.mjs puts a `tree` beside the web client's scripts/dom-dump.js.
 // GRYT_RS_SEED_FILE=<file> runs on a test identity, with no Keychain prompt after a rebuild.
