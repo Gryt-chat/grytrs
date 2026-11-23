@@ -639,7 +639,7 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     }).collect();
     container()
         .child(heading(us::DEVICES_TITLE))
-        .child(group(od::TITLE, od::DESCRIPTION).children((!servers.is_empty()).then(|| {
+        .child(group(od::TITLE, od::DESCRIPTION).children(linked_notice_rows(c, cx)).children((!servers.is_empty()).then(|| {
             ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 let now = crate::now_ms();
                 let found: Vec<(usize, String)> = this.servers.iter().enumerate().flat_map(|(ix, s)| {
@@ -708,6 +708,64 @@ fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice,
         )
         .children(remove)
         .into_any_element()
+}
+
+/// The server names a set of notices are on, Gryt's way: "A, B and C".
+fn where_on(c: &Client, notices: &[gryt_core::pairing::LinkedDeviceNotice]) -> String {
+    let names: Vec<String> = notices.iter().map(|n| {
+        c.servers.iter().find(|s| s.host == n.host).map(|s| s.shared.lock().expect("ui state").server.clone()).filter(|x| !x.is_empty()).unwrap_or_else(|| n.host.clone())
+    }).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    }
+}
+
+/// `LinkedDeviceNoticeRow`: one per install, until it's dismissed or removed.
+fn linked_notice_rows(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
+    use gryt_core::pairing as p;
+    p::group_linked_device_notices(&crate::linked_devices::all()).into_iter().enumerate().map(|(i, g)| {
+        let when = crate::local(g.at).map(|d| d.format("%b %-d, %-I:%M %p").to_string());
+        let text = format!("{} It\u{2019}s on {}.", p::linked_device_line(g.name.as_deref(), when.as_deref()), where_on(c, &g.notices));
+        let ids: Vec<String> = g.notices.iter().map(|n| n.device_id.clone()).collect();
+        let key = g.key.clone();
+        let remove = ui::button(("linked-remove", i), ui::Tone::Danger, ui::Size::XSmall).child("Remove").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            *LINKED_CONFIRM.lock().expect("linked") = Some(key.clone());
+            cx.notify();
+        }));
+        let mine = ui::button(("linked-mine", i), ui::Tone::Neutral, ui::Size::XSmall).child("It was me").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            crate::linked_devices::dismiss(&ids);
+            cx.notify();
+        }));
+        crate::pairing::alert(crate::pairing::Severity::Warning, div().flex().flex_col().gap_2().child(text).child(div().flex().flex_wrap().gap_2().child(remove).child(mine))).into_any_element()
+    }).collect()
+}
+
+/// The new-device notice whose Remove is being confirmed, by its group's key.
+static LINKED_CONFIRM: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn linked_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let key = LINKED_CONFIRM.lock().expect("linked").clone()?;
+    let group = gryt_core::pairing::group_linked_device_notices(&crate::linked_devices::all()).into_iter().find(|g| g.key == key)?;
+    let text = gryt_core::own_devices::remove_warning(group.name.as_deref(), &where_on(c, &group.notices));
+    let notices = group.notices.clone();
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        *LINKED_CONFIRM.lock().expect("linked") = None;
+        for n in &notices {
+            if let Some(mls) = this.servers.iter().find(|s| s.host == n.host).and_then(|s| s.shared.lock().expect("ui state").mls.clone()) {
+                let _ = mls.send(crate::mls_desktop::Job::RemoveOwnDevices(vec![n.device_id.clone()]));
+            }
+        }
+        crate::linked_devices::dismiss(&notices.iter().map(|n| n.device_id.clone()).collect::<Vec<_>>());
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|_, _, _, cx| {
+        *LINKED_CONFIRM.lock().expect("linked") = None;
+        cx.notify();
+    });
+    let mut confirm = crate::confirm_dialog::Confirm::new("linked-device-confirm", "Remove device?", "Remove", Box::new(on_confirm), Box::new(on_cancel));
+    confirm.description = Some(div().child(text).into_any_element());
+    Some(crate::confirm_dialog::confirm(confirm))
 }
 
 /// "Remove devices not used in 30 days": what was found, by server, until it's answered.
