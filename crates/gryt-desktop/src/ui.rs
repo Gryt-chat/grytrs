@@ -102,6 +102,7 @@ pub fn button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> Statefu
     let (hover_fill, hover_text) = tone_hover(tone);
     let mut d = div()
         .id(id)
+        .role(gpui::Role::Button)
         .flex()
         .items_center()
         .justify_center()
@@ -154,6 +155,7 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, tone: Tone, size: Size) -> St
     };
     let mut d = div()
         .id(id)
+        .role(gpui::Role::Button)
         .flex()
         .flex_none()
         .items_center()

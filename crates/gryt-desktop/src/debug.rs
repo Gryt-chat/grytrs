@@ -171,6 +171,8 @@ pub enum Request {
     Shot(String),
     /// Every element of one frame as JSON, written to this file: bounds, nesting, source line and text.
     Tree(String),
+    /// The accessibility tree a screen reader would get, as JSON, written to this file.
+    A11y(String),
 }
 
 const HELP: &str = "\
@@ -842,6 +844,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "sound" => send(Request::Sound(rest.trim().into())),
         "shot" => send(Request::Shot(rest.into())),
         "tree" => send(Request::Tree(rest.into())),
+        "a11y" => send(Request::A11y(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
         "edit" => match rest.split_once(' ') {
