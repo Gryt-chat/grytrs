@@ -3365,6 +3365,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt's code open the same here, tampering and wrong keys included, and
       the other way 9 of 9 messages sealed here open in `@gryt/crypto`
       (`--example sealed_messages`). Not shown in the DM view yet.
+- [x] MLS identity, as `person_key.rs` and `device_certificate.rs`: the
+      Ed25519 person key per server from the seed, the JWT that binds it to the
+      identity, and the device certificate that is each leaf's `basic`
+      credential, with `mls-authentication.ts`'s check on top. Certificates
+      signed here are byte for byte Gryt's, and every broken binding and
+      certificate fails with Gryt's reason. 75 rows in
+      `tests/crypto_mls_identity_fixtures.jsonl`. The MLS groups come next.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
