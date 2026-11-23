@@ -3398,6 +3398,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server's pushes, through `transport::run_with_mls`. `--example mls_probe`
       joins a server as a guest and publishes KeyPackages through it. The
       server takes them, and the last-resort one comes back as bytes.
+- [x] The MLS driver, receiving half, as `mls_driver.rs`: this device and its
+      KeyPackages on the server (topped up, last-resort one renewed), Welcomes,
+      and each group's log, saved sealed after every step. A seed that no longer
+      certifies the stored device replaces it, as `dmDriver.ts` does after
+      linking. `tests/mls_driver_live.rs` runs it against a real server: it
+      joins from a Welcome, reads a message, and after a restart from its saved
+      state catches up on one it missed. Sending and adding devices come next.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
