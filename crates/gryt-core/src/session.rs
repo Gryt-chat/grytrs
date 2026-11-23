@@ -777,6 +777,12 @@ impl Session {
         self.identity.subject()
     }
 
+    /// The scope this server's keys are worked out under, as the challenge uses it.
+    pub fn identity_scope(&self) -> String {
+        let origin = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&self.host));
+        crate::seed::identity_scope_for(&self.host, origin.as_deref())
+    }
+
     pub fn info(&self) -> Option<&protocol::ServerInfo> {
         self.info.as_ref()
     }
@@ -841,7 +847,7 @@ impl Session {
         }
     }
 
-    fn on_packet(&mut self, packet: Packet) -> Vec<Action> {
+    pub fn on_packet(&mut self, packet: Packet) -> Vec<Action> {
         match packet {
             Packet::Open(h) => {
                 if h.ping_interval_ms > 0 {
@@ -2323,8 +2329,7 @@ impl Session {
             return vec![Action::Event(Event::SignedOutHere)];
         }
         if let Some(seed) = self.seed {
-            let origin = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&self.host));
-            match crate::seed::local_identity(&seed, &crate::seed::identity_scope_for(&self.host, origin.as_deref())) {
+            match crate::seed::local_identity(&seed, &self.identity_scope()) {
                 Ok(id) => self.identity = id,
                 Err(e) => return self.fail(format!("identity: {e}")),
             }

@@ -3394,6 +3394,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       AES-256-GCM under a key from the seed for that server. A device restored
       from it carries on in its groups and still opens Welcomes for KeyPackages
       it published before. `@gryt/core` keeps the same in its `MlsStateStore`.
+- [x] The `mls:*` wire: requests with ack ids and binary attachments, and the
+      server's pushes, through `transport::run_with_mls`. `--example mls_probe`
+      joins a server as a guest and publishes KeyPackages through it. The
+      server takes them, and the last-resort one comes back as bytes.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
