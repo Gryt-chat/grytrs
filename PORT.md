@@ -29,9 +29,9 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    copy" on this side, and Rust to the phone and back. Still open:
    - Waiting on identity: adding a just-linked device to every DM at once
      (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
-2. **Chat.** Working now. The audio and video players (`MessageAttachment`,
-   `ChatMediaPlayer`), on AVFoundation on macOS first (decided 2026-11-23);
-   Windows and Linux get their own decoders later.
+2. **Chat.** Done on macOS (GRYT-2263): the audio and video players play on
+   AVFoundation. Windows and Linux get their own decoders later, as decided
+   on 2026-11-23.
 3. **Settings.** Six rows open.
 4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`.
 5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
@@ -331,15 +331,15 @@ here, ahead of everything else, against the TSX.
       It takes the caret as the picker opens, which is `autoFocusSearch`.
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
       480px single picture, and the 220-340 card with its icon by media type
-- [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players.
+- [x] `MessageAttachment`, `ChatMediaPlayer` — audio and video players.
       On macOS they play (GRYT-2263): `avplayer.rs` drives AVPlayer through
       objc2, and `AVPlayerItemVideoOutput` hands GPUI's surface element 420f
       frames (#249). `media_player.rs` draws `VideoPlayer` and a compact
       audio bar, with one saved volume (#250). DM files are opened into the
-      temp folder first (#251), and the keys work (#252). Still open: the
-      fullscreen button and F, hiding the cursor while playing (GPUI has no
-      hidden cursor style), and Windows and Linux, which keep the file card
-      until they get their own decoders.
+      temp folder first (#251), the keys work (#252), and so does
+      fullscreen (#254). Left: hiding the cursor while playing, which needs a
+      hidden cursor style in the GPUI fork (GRYT-2265), and Windows and Linux,
+      which keep the file card until they get their own decoders.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
 - [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
       beside the rest of the window's rather than under whatever opened it,
