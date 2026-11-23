@@ -5,6 +5,11 @@
 //   node scripts/gq.mjs messages 5
 //   node scripts/gq.mjs send "hello **there**"
 //   GRYT_DEBUG_PORT=7778 node scripts/gq.mjs panel pins
+//   node scripts/gq.mjs shot /tmp/window.png     a build with --features shot; the window can be hidden
+//   node scripts/gq.mjs tree /tmp/layout.json    every element: bounds, nesting, source line, text
+//
+// scripts/compare-layout.mjs puts a `tree` beside the web client's scripts/dom-dump.js.
+// GRYT_RS_SEED_FILE=<file> runs on a test identity, with no Keychain prompt after a rebuild.
 //
 // Exists so the window can be driven from a terminal rather than from the
 // mouse, which is also how its behaviour gets checked without a screenshot.

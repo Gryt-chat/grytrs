@@ -169,6 +169,8 @@ pub enum Request {
     MoreMenu,
     Sound(String),
     Shot(String),
+    /// Every element of one frame as JSON, written to this file: bounds, nesting, source line and text.
+    Tree(String),
 }
 
 const HELP: &str = "\
@@ -839,6 +841,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // sound message | sound ring: queue the message sound, or ring until `sound ring` again
         "sound" => send(Request::Sound(rest.trim().into())),
         "shot" => send(Request::Shot(rest.into())),
+        "tree" => send(Request::Tree(rest.into())),
         "mute" => send(Request::Mute(on_off(Some(rest), true))),
         "deafen" => send(Request::Deafen(on_off(Some(rest), true))),
         "edit" => match rest.split_once(' ') {

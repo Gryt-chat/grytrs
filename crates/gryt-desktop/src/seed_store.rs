@@ -8,13 +8,25 @@ static SEED: std::sync::OnceLock<Result<[u8; SEED_BYTES], String>> = std::sync::
 /// Gryt's message when a saved seed won't open. A new one is never made over it.
 const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
 
+/// Dev runs: a seed in this file instead of the Keychain, so a rebuilt binary starts without
+/// a prompt and a test identity never touches the real one.
+const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
+
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     SEED.get_or_init(|| {
-        let seed = match read()? {
+        let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
+        let stored = match &dev {
+            Some(p) => read_file(p)?,
+            None => read()?,
+        };
+        let seed = match stored {
             Some(s) => s,
             None => {
                 let s = generate_seed();
-                write(&s)?;
+                match &dev {
+                    Some(p) => write_file(p, &s)?,
+                    None => write(&s)?,
+                }
                 s
             }
         };
@@ -69,23 +81,30 @@ fn path() -> Result<std::path::PathBuf, String> {
 
 #[cfg(not(target_os = "macos"))]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
-    match std::fs::read(path()?) {
+    read_file(&path()?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write(seed: &[u8]) -> Result<(), String> {
+    write_file(&path()?, seed)
+}
+
+fn read_file(path: &std::path::Path) -> Result<Option<[u8; SEED_BYTES]>, String> {
+    match std::fs::read(path) {
         Ok(text) => from_hex(&text).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(LOCKED.into()),
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn write(seed: &[u8]) -> Result<(), String> {
-    let path = path()?;
+fn write_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("Couldn't save your identity: {e}");
     std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(fail)?;
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(&path).map_err(fail)?, to_hex(seed).as_bytes()).map_err(fail)
+    std::io::Write::write_all(&mut options.open(path).map_err(fail)?, to_hex(seed).as_bytes()).map_err(fail)
 }
 
 #[cfg(test)]
