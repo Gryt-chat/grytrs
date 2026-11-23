@@ -332,11 +332,14 @@ here, ahead of everything else, against the TSX.
 - [x] `AttachmentGrid`, `ImageAttachment`, `FileCard` — the 180px grid, the
       480px single picture, and the 220-340 card with its icon by media type
 - [ ] `MessageAttachment`, `ChatMediaPlayer` — audio and video players.
-      GPUI has no video element and no audio output. It does paint any
-      image it's handed, which is how Zed shows a screen share. So a player
-      needs a decoder that hands it frames, such as `openh264` for H.264 or
-      `dav1d` for AV1, and an output for the sound, which could be the
-      voice engine. None of that is in yet.
+      On macOS they play (GRYT-2263): `avplayer.rs` drives AVPlayer through
+      objc2, and `AVPlayerItemVideoOutput` hands GPUI's surface element 420f
+      frames (#249). `media_player.rs` draws `VideoPlayer` and a compact
+      audio bar, with one saved volume (#250). DM files are opened into the
+      temp folder first (#251), and the keys work (#252). Still open: the
+      fullscreen button and F, hiding the cursor while playing (GPUI has no
+      hidden cursor style), and Windows and Linux, which keep the file card
+      until they get their own decoders.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
 - [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
       beside the rest of the window's rather than under whatever opened it,
