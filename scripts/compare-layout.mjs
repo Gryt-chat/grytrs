@@ -14,7 +14,7 @@ if (!rustPath || !webPath) {
   process.exit(2);
 }
 
-const norm = (t) => t.replace(/\s+/g, " ").trim().toLowerCase();
+const norm = (t) => t.replace(/[\s\u2009]+/g, " ").trim().toLowerCase();
 
 // The DOM splits a line into many text nodes and GPUI into a few runs, so both sides are
 // joined into lines first: same row, touching or close, in reading order.
