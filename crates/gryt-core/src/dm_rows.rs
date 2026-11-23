@@ -101,6 +101,19 @@ pub fn pin_for(entry: &Entry, own_server_user_id: &str) -> Pin {
 }
 
 /// `key(host, conversationId)` from `useConversationPreviews`.
+/// `previewLine` for a one-to-one DM, which an MLS DM always is.
+pub fn one_to_one_preview(sender_id: &str, text: &str, has_attachments: bool, own_id: Option<&str>) -> String {
+    let body: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = if body.is_empty() && has_attachments { "Sent a file".to_string() } else { body };
+    if body.is_empty() {
+        return body;
+    }
+    if own_id.is_some_and(|id| id == sender_id) {
+        return format!("You: {body}");
+    }
+    body
+}
+
 pub fn preview_key(host: &str, conversation_id: &str) -> String {
     format!("{host}/{conversation_id}")
 }
@@ -117,19 +130,8 @@ pub fn preview_line(
     has_attachments: bool,
     own_id: Option<&str>,
 ) -> String {
-    let body: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let body = if body.is_empty() && has_attachments {
-        "Sent a file".to_string()
-    } else {
-        body
-    };
-    if body.is_empty() {
-        return String::new();
-    }
-    if own_id.is_some_and(|id| id == sender_id) {
-        return format!("You: {body}");
-    }
-    if !entry.conversation.is_group() {
+    let body = one_to_one_preview(sender_id, text, has_attachments, own_id);
+    if body.is_empty() || own_id == Some(sender_id) || !entry.conversation.is_group() {
         return body;
     }
     match entry
