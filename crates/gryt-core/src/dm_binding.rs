@@ -25,10 +25,7 @@ pub fn sign(identity: &Identity, dm_public_key: &[u8; 32], scope: &str, now: i64
     format!("{input}.{}", b64url(&identity.sign_es256(input.as_bytes())))
 }
 
-fn unb64(s: &str) -> Option<Vec<u8>> {
-    use base64::Engine as _;
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).ok()
-}
+use crate::server_pins::base64url_decode as unb64;
 
 pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
     let parts: Vec<&str> = binding.split('.').collect();
