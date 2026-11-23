@@ -4,8 +4,12 @@
 //! No heartbeat timer. In Engine.IO v4 the server pings and the client answers,
 //! so replying to a `2` is the whole of it.
 
+use std::collections::HashMap;
+
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc::UnboundedReceiver;
+use serde_json::{json, Value};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::session::{Action, Command, Event, Session};
@@ -40,6 +44,39 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// One `mls:*` request. The access token is added on the way out, and `reply` gets the ack.
+pub struct Request {
+    pub name: String,
+    pub payload: Value,
+    /// What the payload's placeholders stand for, in order.
+    pub attachments: Vec<Vec<u8>>,
+    pub reply: oneshot::Sender<Reply>,
+}
+
+/// An ack, or an `mls:*` push. Placeholders in `data` name `binary`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub data: Vec<Value>,
+    pub binary: Vec<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Push {
+    pub name: String,
+    pub data: Vec<Value>,
+    pub binary: Vec<Vec<u8>>,
+}
+
+/// The MLS driver's side of the connection: its requests in, the server's `mls:*` pushes out.
+pub struct MlsChannels<'a> {
+    pub requests: &'a mut UnboundedReceiver<Request>,
+    pub pushes: UnboundedSender<Push>,
+}
+
+fn offline() -> Reply {
+    Reply { data: vec![json!({ "ok": false, "error": "offline", "message": "Not signed in to this server yet." })], binary: vec![] }
+}
+
 /// Connects, runs the handshake, then carries frames both ways until the socket
 /// closes or `on_event` returns false. `commands` lets another thread drive it.
 pub async fn run(
@@ -47,6 +84,18 @@ pub async fn run(
     secure: bool,
     session: &mut Session,
     commands: &mut UnboundedReceiver<Command>,
+    on_event: impl FnMut(&Session, Event) -> bool,
+) -> Result<(), Error> {
+    run_with_mls(host, secure, session, commands, None, on_event).await
+}
+
+/// `run`, also carrying the MLS driver's requests and the server's `mls:*` pushes.
+pub async fn run_with_mls(
+    host: &str,
+    secure: bool,
+    session: &mut Session,
+    commands: &mut UnboundedReceiver<Command>,
+    mut mls: Option<MlsChannels<'_>>,
     mut on_event: impl FnMut(&Session, Event) -> bool,
 ) -> Result<(), Error> {
     let url = socketio::url(host, secure);
@@ -75,6 +124,11 @@ pub async fn run(
     tokio::pin!(timer);
     let mut timer_set = false;
 
+    let mut reassembler = socketio::Reassembler::default();
+    let mut acks: HashMap<u64, oneshot::Sender<Reply>> = HashMap::new();
+    let mut next_id: u64 = 0;
+    let mut binary_out: Vec<Vec<u8>> = Vec::new();
+
     let mut pending = session.start();
     loop {
         for action in pending.drain(..) {
@@ -101,6 +155,11 @@ pub async fn run(
             }
         }
 
+        // A request's attachments follow its header, before any other frame.
+        for bytes in binary_out.drain(..) {
+            write.send(Message::Binary(bytes.into())).await.map_err(|e| Error::Socket(e.to_string()))?;
+        }
+
         if session.access_token() != token_seen.as_deref() {
             token_seen = session.access_token().map(String::from);
             refresh.as_mut().reset(refresh_at(host, token_seen.as_deref()));
@@ -113,24 +172,51 @@ pub async fn run(
                     Some(Err(e)) => return Err(Error::Socket(e.to_string())),
                     None => return Err(Error::Closed),
                 };
-                match msg {
-                    Message::Text(t) => pending = session.on_frame(&t),
-                    // Gryt sends no binary frames. Saying so beats ignoring them.
-                    Message::Binary(_) => {
-                        if !on_event(
-                            session,
-                            Event::Undecodable("a binary frame, which Gryt does not send".into()),
-                        ) {
-                            return Ok(());
+                let packet = match msg {
+                    Message::Text(t) => Some(reassembler.text(&t)),
+                    Message::Binary(b) => Some(reassembler.binary(&b)),
+                    Message::Close(_) => return Err(Error::Closed),
+                    Message::Ping(p) => {
+                        write.send(Message::Pong(p)).await.map_err(|e| Error::Socket(e.to_string()))?;
+                        None
+                    }
+                    Message::Pong(_) | Message::Frame(_) => None,
+                };
+                match packet {
+                    Some(Ok(Some(socketio::Packet::Ack { id, data, binary }))) => {
+                        if let Some(reply) = acks.remove(&id) {
+                            let _ = reply.send(Reply { data, binary });
                         }
                     }
-                    Message::Close(_) => return Err(Error::Closed),
-                    Message::Ping(p) => write
-                        .send(Message::Pong(p))
-                        .await
-                        .map_err(|e| Error::Socket(e.to_string()))?,
-                    Message::Pong(_) | Message::Frame(_) => {}
+                    Some(Ok(Some(socketio::Packet::BinaryEvent { name, data, binary }))) if mls.is_some() => {
+                        let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary });
+                    }
+                    Some(Ok(Some(socketio::Packet::Event { name, data }))) if mls.is_some() && name.starts_with("mls:") => {
+                        let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary: vec![] });
+                    }
+                    Some(Ok(Some(p))) => pending = session.on_packet(p),
+                    Some(Ok(None)) | None => {}
+                    Some(Err(e)) => pending = vec![Action::Event(Event::Undecodable(e.to_string()))],
                 }
+            }
+            request = async { mls.as_mut().unwrap().requests.recv().await }, if mls.is_some() => {
+                let Some(r) = request else {
+                    mls = None;
+                    continue;
+                };
+                let Some(token) = session.access_token() else {
+                    let _ = r.reply.send(offline());
+                    continue;
+                };
+                let mut payload = r.payload;
+                if let Value::Object(map) = &mut payload {
+                    map.insert("accessToken".into(), json!(token));
+                }
+                next_id += 1;
+                acks.insert(next_id, r.reply);
+                pending = vec![Action::Send(socketio::encode_request(&r.name, &[payload], next_id, r.attachments.len()))];
+                binary_out = r.attachments;
+                continue;
             }
             command = commands.recv() => {
                 // The sender going away is not a reason to drop the connection.
