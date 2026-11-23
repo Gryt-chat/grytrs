@@ -186,7 +186,9 @@ impl Store {
             })
             .collect();
         if let Some(last) = self.archive.messages(conversation_id).last() {
-            crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), last.text.clone());
+            let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
+            let line = gryt_core::dm_rows::one_to_one_preview(&last.sender_id, &last.text, has_files, Some(&st.me));
+            crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), line);
         }
         st.dm_messages.insert(conversation_id.into(), lines);
         // Read where it lands while it's open.

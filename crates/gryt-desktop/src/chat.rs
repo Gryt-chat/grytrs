@@ -3395,6 +3395,20 @@ fn welcome(view: &Shared) -> AnyElement {
         .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
         .unwrap_or_else(|| "channel".to_string());
     let voice = channel.is_some_and(|c| c.kind == "voice");
+    // `WelcomeMessage` with `conversationKind="dm"`, which here is always on MLS.
+    let dm = open_dm_title(view).map(|n| crate::emoji::shortcodes(&n).into_owned());
+    let (title, line, history) = match &dm {
+        Some(peer) => (
+            format!("You and {peer}."),
+            gryt_core::chat_view::DM_EMPTY_LINE.to_string(),
+            gryt_core::chat_view::dm_history_line(&view.server),
+        ),
+        None => (
+            format!("{}{name} is open.", if voice { "" } else { "#" }),
+            "There\u{2019}s nothing to catch up on. Start wherever you like.".to_string(),
+            "The first message begins the history.".to_string(),
+        ),
+    };
     div()
         .flex()
         .flex_col()
@@ -3438,17 +3452,14 @@ fn welcome(view: &Shared) -> AnyElement {
                                 .text_size(px(30.0))
                                 .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                                 .text_color(rgb(t::NEUTRAL_12))
-                                .child(format!(
-                                    "{}{name} is open.",
-                                    if voice { "" } else { "#" }
-                                )),
+                                .child(title),
                         )
                         .child(
                             div()
                                 .mt_2()
                                 .text_size(px(t::TEXT_LG))
                                 .text_color(rgb(t::MUTED))
-                                .child("There\u{2019}s nothing to catch up on. Start wherever you like."),
+                                .child(line),
                         ),
                 ),
         )
@@ -3460,7 +3471,7 @@ fn welcome(view: &Shared) -> AnyElement {
                 .text_size(px(t::TEXT_XS))
                 .text_color(rgb(t::MUTED))
                 .font_family(t::font_mono())
-                .child("The first message begins the history."),
+                .child(history),
         )
         .into_any_element()
 }
