@@ -501,6 +501,9 @@ pub struct Shared {
     pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
     /// The server took this device out of MLS altogether.
     pub dm_device_removed: bool,
+    /// This server's DM archive is on disk and won't open, so it's left alone and DMs wait.
+    pub dm_archive_failed: bool,
+    pub clear_history_confirm: bool,
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
@@ -10269,9 +10272,8 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
 pub fn shown(mut s: Shared) -> Shared {
     if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
         s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
-        if s.dm_messages.contains_key(&id) {
-            s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
-        }
+        // MLS only, so an open DM is always encrypted, archive or not.
+        s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
         // The list keys on `open`, so the DM is its own conversation there, not the channel's.
         s.open = Some(id);
     }
@@ -11586,6 +11588,7 @@ impl Render for Client {
             .children(pop("user_replace_confirm", &view, |view| user_replace::confirm(&view, cx)))
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
+            .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
