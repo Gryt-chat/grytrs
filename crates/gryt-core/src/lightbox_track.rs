@@ -270,6 +270,73 @@ impl Track {
     }
 }
 
+/// `maxZoom`'s default, and how far a click zooms.
+pub const MAX_ZOOM: f64 = 8.0;
+pub const CLICK_ZOOM: f64 = 2.5;
+/// Pull this far, or let go this fast, and it closes.
+pub const DISMISS: f64 = 120.0;
+pub const DISMISS_SPEED: f64 = 800.0;
+/// The arrow keys' pan while zoomed in.
+pub const KEY_PAN: f64 = 80.0;
+
+/// `clampPan`: a `w`×`h` picture at `s` inside a `bw`×`bh` box can't be panned past its edges.
+pub fn clamp_pan(s: f64, x: f64, y: f64, (w, h): (f64, f64), (bw, bh): (f64, f64)) -> (f64, f64) {
+    let mx = ((w * s - bw) / 2.0).max(0.0);
+    let my = ((h * s - bh) / 2.0).max(0.0);
+    (x.clamp(-mx, mx), y.clamp(-my, my))
+}
+
+/// `zoomAround`: the pan that keeps the point `(px, py)` from the box's centre still while the
+/// zoom goes from `s0` (panned `x`, `y`) to `s`. Clamp it after.
+pub fn zoom_around(s0: f64, (x, y): (f64, f64), s: f64, (px, py): (f64, f64)) -> (f64, f64) {
+    let (qx, qy) = ((px - x) / s0, (py - y) / s0);
+    (px - qx * s, py - qy * s)
+}
+
+/// The Ctrl+wheel zoom for a browser-style `delta_y`.
+pub fn wheel_zoom(s: f64, delta_y: f64) -> f64 {
+    (s * (-delta_y * 0.0025).exp()).clamp(1.0, MAX_ZOOM)
+}
+
+/// `wheelSwipe`: sideways scrolling, or Shift and the wheel, drags the track, and it's let go
+/// 120ms after the last event. Deltas are the browser's: positive is right and down.
+#[derive(Debug, Default, Clone)]
+pub struct WheelSwipe {
+    offset: f64,
+    active: bool,
+    last: f64,
+    velocity: f64,
+}
+
+impl WheelSwipe {
+    /// Takes the event when it's sideways, and says so.
+    pub fn wheel(&mut self, dx: f64, dy: f64, shift: bool, now: f64, track: &mut Track, offsets: &dyn Fn(usize) -> (f64, f64)) -> bool {
+        let dx = if dx != 0.0 { dx } else if shift { dy } else { 0.0 };
+        if !track.many() || dx == 0.0 || dx.abs() <= if shift { 0.0 } else { dy.abs() } {
+            return false;
+        }
+        if !self.active {
+            *self = WheelSwipe { active: true, ..Default::default() };
+            track.pan_start();
+        } else if now > self.last {
+            self.velocity = -dx / (now - self.last) * 1000.0;
+        }
+        self.last = now;
+        self.offset -= dx;
+        track.pan(self.offset, offsets);
+        true
+    }
+
+    /// Lets go once the events stop. True while it's still holding the track.
+    pub fn tick(&mut self, now: f64, track: &mut Track, offsets: &dyn Fn(usize) -> (f64, f64)) -> bool {
+        if self.active && now - self.last >= 120.0 {
+            self.active = false;
+            track.pan_end(self.velocity, now, offsets);
+        }
+        self.active
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +401,31 @@ mod tests {
         t.pan_end(0.0, 6000.0, &even);
         run(&mut t, 6000.0, 8000.0);
         assert_eq!((t.index, t.x), (4, 0.0), "a short drag springs back");
+    }
+
+    #[test]
+    fn zooms_around_a_point_and_stays_inside() {
+        assert_eq!(clamp_pan(1.0, 50.0, 0.0, (400.0, 300.0), (800.0, 600.0)), (0.0, 0.0));
+        assert_eq!(clamp_pan(2.0, 500.0, -500.0, (400.0, 300.0), (400.0, 300.0)), (200.0, -150.0));
+        // The point 100px right of centre stays put going from 1x to 2.5x.
+        let (x, _) = zoom_around(1.0, (0.0, 0.0), 2.5, (100.0, 0.0));
+        assert!((x - (100.0 - 100.0 * 2.5)).abs() < 1e-9);
+        assert_eq!(wheel_zoom(1.0, 1000.0), 1.0);
+        assert!(wheel_zoom(1.0, -100.0) > 1.0);
+    }
+
+    #[test]
+    fn sideways_scroll_drags_the_track() {
+        let mut t = Track::new(3, 0);
+        let mut w = WheelSwipe::default();
+        assert!(!w.wheel(0.0, 40.0, false, 0.0, &mut t, &even), "up and down isn't a swipe");
+        for i in 0..20 {
+            assert!(w.wheel(60.0, 2.0, false, f64::from(i) * 16.0, &mut t, &even));
+        }
+        assert_eq!(t.index, 1, "1200px sideways passed the next stop");
+        assert!(!w.tick(500.0, &mut t, &even));
+        run(&mut t, 500.0, 2500.0);
+        assert_eq!(t.x, 0.0);
     }
 
     #[test]
