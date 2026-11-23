@@ -119,6 +119,7 @@ mod embeds;
 mod debug;
 mod dm_feeds;
 mod discord_import;
+mod discord_job;
 mod dm_info;
 mod dm_list;
 mod dm_space;
@@ -786,6 +787,10 @@ pub struct Shared {
     /// The Discord import: the dialog, the job the card shows, and the receipt.
     pub discord_dialog: Option<discord_import::Dialog>,
     pub discord_job: Option<gryt_core::discord_import::State>,
+    /// The DM `discord_job` belongs to. Another DM shows its own.
+    pub discord_owner: Option<String>,
+    /// DMs where "Not now" was pressed on the offer to add your side, this run.
+    pub discord_asked_dismissed: std::collections::HashSet<String>,
     pub discord_receipt: bool,
     /// The identity prompts: the guest-claim question, key resets and who has
     /// been answered, and the 24-words dialog (inner `Some` once the words show).
@@ -2456,12 +2461,27 @@ impl Client {
                             d.links_until = Some(if arg == "expired" { now - DAY } else { now + 3 * DAY });
                         }
                         "close" => st.discord_dialog = None,
+                        "package" => {
+                            drop(st);
+                            let (shared, path) = (self.shared.clone(), std::path::PathBuf::from(arg));
+                            std::thread::spawn(move || discord_job::read_package(&shared, &path));
+                        }
+                        "pick" => {
+                            if let Some(d) = st.discord_dialog.as_mut() {
+                                d.picked = d.dms.iter().find(|x| x.channel_id == arg || x.name == arg).map(|x| x.channel_id.clone());
+                            }
+                        }
+                        "start" => {
+                            drop(st);
+                            discord_job::start(self.shared.clone());
+                        }
                         "next" => {
                             drop(st);
                             self.discord_next();
                         }
                         "receipt" => st.discord_receipt = arg != "off",
                         "job" => {
+                            st.discord_owner = st.dm_open.clone();
                             st.discord_job = match arg {
                                 "running" | "paused" => Some(State::Running {
                                     paused: arg == "paused",
@@ -6083,8 +6103,12 @@ impl Client {
         }
     }
 
-    /// `next()`: the picked DM, read into a plan.
+    /// `next()`: the picked DM, read into a plan. Without a package, as after the debug
+    /// verb, the picked row alone.
     pub fn discord_next(&self) {
+        if discord_job::has_package() {
+            return discord_job::plan(self.shared.clone());
+        }
         if let Some(d) = self.shared.lock().expect("ui state").discord_dialog.as_mut() {
             let Some(dm) = d.dms.iter().find(|x| Some(&x.channel_id) == d.picked.as_ref()).cloned() else { return };
             d.plan = Some(gryt_core::discord_import::Plan { dm, links_until: d.links_until });
@@ -6092,16 +6116,20 @@ impl Client {
         }
     }
 
+    /// "Dismiss", or "Not now" on the offer to add your side.
     pub fn dismiss_discord(&self) {
-        self.shared.lock().expect("ui state").discord_job = None;
+        let asked = {
+            let st = self.shared.lock().expect("ui state");
+            matches!(discord_job::shown(&st), Some(gryt_core::discord_import::State::Asked { .. })).then(|| st.dm_open.clone()).flatten()
+        };
+        match asked {
+            Some(open) => drop(self.shared.lock().expect("ui state").discord_asked_dismissed.insert(open)),
+            None => discord_job::dismiss(&self.shared),
+        }
     }
 
     pub fn pause_discord(&self) {
-        if let Some(gryt_core::discord_import::State::Running { paused, .. }) =
-            self.shared.lock().expect("ui state").discord_job.as_mut()
-        {
-            *paused = !*paused;
-        }
+        discord_job::pause(&self.shared);
     }
 
     /// Either answer takes the prompt away. Gryt stores it in settings; the
