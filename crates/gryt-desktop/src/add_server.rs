@@ -545,6 +545,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
         .child(
             div().absolute().top_2().right_2().child(
                 ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
+                    .aria_label("Close")
                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                         let joining = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining);

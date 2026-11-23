@@ -361,6 +361,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             }))
     });
     let refresh = ui::icon_button(("audio-refresh", menu as usize), ui::Tone::Neutral, ui::Size::XSmall)
+        .aria_label("Refresh devices")
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             this.engine.send("devices");

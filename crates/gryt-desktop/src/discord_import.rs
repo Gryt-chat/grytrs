@@ -145,6 +145,7 @@ fn backdrop(id: &'static str, inner: impl IntoElement) -> AnyElement {
 
 fn close_button(id: &'static str, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
     ui::icon_button(id, ui::Tone::Ghost, ui::Size::XSmall)
+        .aria_label("Close")
         .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
         .on_mouse_down(
             MouseButton::Left,
@@ -565,6 +566,7 @@ pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(
                     heading(icons::ARCHIVE_FILL, t::ACCENT_11, di::running_title(paused)).child(
                         ui::icon_button("discord-pause", ui::Tone::Neutral, ui::Size::XSmall)
+                            .aria_label(if paused { "Resume" } else { "Pause" })
                             .child(icons::icon(if paused { icons::PLAY_FILL } else { icons::PAUSE_FILL }, 14.0, t::TEXT))
                             .on_mouse_down(
                                 MouseButton::Left,

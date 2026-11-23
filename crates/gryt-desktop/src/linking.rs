@@ -166,6 +166,7 @@ fn qr_code(text: &str) -> AnyElement {
 
 fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Client) + 'static, body: impl IntoElement, cx: &mut Context<Client>) -> AnyElement {
     let x = ui::icon_button(gpui::SharedString::from(format!("{id}-x")), ui::Tone::Ghost, ui::Size::Small)
+        .aria_label("Close")
         .absolute()
         .top_3()
         .right_3()

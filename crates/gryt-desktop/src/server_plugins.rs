@@ -76,6 +76,7 @@ pub fn modal(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                             )
                             .child(
                                 ui::icon_button("server-plugins-close", ui::Tone::Ghost, ui::Size::XSmall)
+                                    .aria_label("Close")
                                     .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
                                     .on_mouse_down(
                                         MouseButton::Left,
