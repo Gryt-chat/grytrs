@@ -141,7 +141,7 @@ fn person_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> An
                 )
                 .children(crate::discord_import::card(view, cx))
                 .children(pinned(view, cx))
-                .child(shared_files(PANEL_WIDTH - 16.0 - 12.0)),
+                .child(shared_files(view, PANEL_WIDTH - 16.0 - 12.0)),
         )
         .child(
             // `footerButton`: `mt-auto` so it sits on the bottom of a short
@@ -482,11 +482,14 @@ fn pinned(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 /// `SharedFiles`. The count and the newest few, read out of this device's own
-/// archive — nothing is asked of the server but the bytes. This port has no
-/// archive, so it says what the real client says when `openLocalArchive`
-/// throws: the section reads as no files, which is what this device holds.
-fn shared_files(room: f32) -> AnyElement {
-    let files: Vec<String> = Vec::new();
+/// archive; nothing is asked of the server but the bytes of a picture.
+fn shared_files(view: &Shared, room: f32) -> AnyElement {
+    let files: Vec<gryt_core::protocol::Attachment> = view
+        .dm_open
+        .as_ref()
+        .and_then(|id| view.dm_messages.get(id))
+        .map(|list| list.iter().rev().flat_map(|m| m.files().to_vec()).collect())
+        .unwrap_or_default();
     let cell = ((room - FILE_GAP * 2.0) / 3.0).floor();
     div()
         .flex()
@@ -508,16 +511,20 @@ fn shared_files(room: f32) -> AnyElement {
                 .flex()
                 .flex_wrap()
                 .gap(px(FILE_GAP))
-                .children(files.iter().take(info::THUMBS).map(|_| {
-                    div()
+                .children(files.iter().take(info::THUMBS).map(|f| {
+                    let picture = f.is_image().then(|| view.file_url(&f.file_id, false)).flatten().and_then(|url| crate::images::cache().get(&url));
+                    let cell_div = div()
                         .flex()
                         .items_center()
                         .justify_center()
                         .size(px(cell))
                         .overflow_hidden()
                         .rounded(px(t::radius_md()))
-                        .bg(rgb(t::NEUTRAL_4))
-                        .child(icons::icon(icons::FILE_FILL, 20.0, t::ACCENT_11))
+                        .bg(rgb(t::NEUTRAL_4));
+                    match picture {
+                        Some(image) => cell_div.child(gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)),
+                        None => cell_div.child(icons::icon(icons::FILE_FILL, 20.0, t::ACCENT_11)),
+                    }
                 }))
                 .into_any_element()
         })
@@ -614,7 +621,7 @@ fn group_panel(view: &Shared, c: &Conversation, cx: &mut Context<Client>) -> Any
                         ),
                 ),
         )
-        .child(shared_files(PANEL_WIDTH - 32.0))
+        .child(shared_files(view, PANEL_WIDTH - 32.0))
         .child(
             div()
                 .id("dm-info-leave")
