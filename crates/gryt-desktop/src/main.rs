@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
+mod lightbox;
 mod linked_devices;
 mod history_asks;
 mod compare_codes;
@@ -3593,6 +3594,28 @@ impl Client {
                             window.dispatch_event(input, cx);
                         });
                     }
+                    // `drag x1 y1 x2 y2 ms`: pressed at one point, moved to the other over `ms`, let go.
+                    if let (&[x1, y1, x2, y2, ms], true) = (&n[..], at.starts_with("drag")) {
+                        let handle = window.window_handle();
+                        let button = gpui::MouseButton::Left;
+                        cx.spawn(async move |_, cx| {
+                            let at = |t: f32| gpui::point(px(x1 + (x2 - x1) * t), px(y1 + (y2 - y1) * t));
+                            let send = |input: gpui::PlatformInput, cx: &mut gpui::AsyncApp| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    window.dispatch_event(input, cx);
+                                });
+                            };
+                            send(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position: at(0.0), click_count: 1, ..Default::default() }), cx);
+                            let steps = (ms / 16.0).max(1.0) as u32;
+                            for i in 1..=steps {
+                                cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
+                                let position = at(i as f32 / steps as f32);
+                                send(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: Some(button), modifiers: Default::default() }), cx);
+                            }
+                            send(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position: at(1.0), click_count: 1, ..Default::default() }), cx);
+                        })
+                        .detach();
+                    }
                     // `x y click`: a left click there, down then up.
                     if let ([x, y], true) = (&n[..], at.trim_end().ends_with("click")) {
                         let position = gpui::point(px(*x), px(*y));
@@ -4395,15 +4418,6 @@ impl Client {
         st.lightbox_at = 0;
     }
 
-    /// Wraps, the way the lightbox's own arrows do.
-    fn step_lightbox(&self, by: i32) {
-        let mut st = self.shared.lock().expect("ui state");
-        if st.lightbox.is_empty() {
-            return;
-        }
-        let n = st.lightbox.len() as i32;
-        st.lightbox_at = (st.lightbox_at as i32 + by).rem_euclid(n) as usize;
-    }
 
     fn open_menu(&self, at: gpui::Point<gpui::Pixels>, message: &str, file: Option<String>) {
         let mut st = self.shared.lock().expect("ui state");
@@ -11267,7 +11281,13 @@ impl Render for Client {
         let playing = media_player::any_playing();
         #[cfg(not(target_os = "macos"))]
         let playing = false;
-        if self.animating() || playing {
+        if lightbox::take_finished() {
+            self.close_lightbox();
+        }
+        if let Some(i) = lightbox::index() {
+            self.shared.lock().expect("ui state").lightbox_at = i;
+        }
+        if self.animating() || playing || lightbox::animating() {
             window.request_animation_frame();
         }
         {
@@ -11622,7 +11642,7 @@ impl Render for Client {
             }))
             // Last, because a later child paints over an earlier one: the
             // lightbox covers the whole window including the rail.
-            .children(chat::lightbox(&view, cx))
+            .children(lightbox::render(&view, window, cx))
             .children(mobile_sheet::button(&view, cx))
             .children(mobile_sheet::voice_sheet(&view, cx))
             // The marks span the whole middle, so they are drawn here
