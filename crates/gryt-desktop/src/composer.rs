@@ -1734,6 +1734,8 @@ impl Render for Composer {
             .child(
                 div()
                     .id("composer-plus")
+                    .role(gpui::Role::Button)
+                    .aria_label("Add")
                     .relative()
                     .child(crate::probe::probe(crate::plus_menu::TRIGGER))
                     .when(live, |d| d.on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -1799,6 +1801,10 @@ impl Render for Composer {
                     .children(self.staged_bar(has_focus, cx))
                     .child(div().flex().items_end().w_full().child(
                         div()
+                            .id("composer-field")
+                            .role(gpui::Role::MultilineTextInput)
+                            .aria_placeholder(self.placeholder.clone())
+                            .aria_value(self.text().to_string())
                             .flex_1()
                             .min_w(px(0.0))
                             .pl(px(18.0))
@@ -1809,6 +1815,8 @@ impl Render for Composer {
                     .child(
                         div()
                             .id("composer-emoji")
+                            .role(gpui::Role::Button)
+                            .aria_label("Insert emoji")
                             .relative()
                             .flex()
                             .flex_none()
