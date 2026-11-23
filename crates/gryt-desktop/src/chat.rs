@@ -710,9 +710,27 @@ fn attachment_elements(
         .filter(|f| !f.is_image() && !f.processing && !f.refused)
         .enumerate()
     {
-        out.push(file_card(ix, a + 8, f, view, cx));
+        out.push(media(f, view, cx).unwrap_or_else(|| file_card(ix, a + 8, f, view, cx)));
     }
     out
+}
+
+/// `MessageAttachment`'s players, where there's one: a server's video or audio, on macOS.
+fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    #[cfg(target_os = "macos")]
+    {
+        let mime = f.mime.as_deref().unwrap_or("");
+        let url = view.file_url(&f.file_id, false).filter(|u| !u.starts_with(crate::sealed_files::PREFIX))?;
+        if mime.starts_with("video/") {
+            let poster = f.has_thumbnail.then(|| view.file_url(&f.file_id, true)).flatten();
+            return Some(crate::media_player::video(f, url, poster, cx));
+        }
+        if mime.starts_with("audio/") {
+            return Some(crate::media_player::audio(f, url, cx));
+        }
+    }
+    let _ = (f, view, cx);
+    None
 }
 
 /// The line above a reply, naming who is being answered and quoting the start
