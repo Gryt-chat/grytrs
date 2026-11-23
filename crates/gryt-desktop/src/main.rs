@@ -6954,6 +6954,9 @@ impl Client {
             st.dm_open = Some(conversation_id.to_string());
             st.dm_message_pins.clear();
             st.unread.remove(conversation_id);
+            if let Some(mls) = st.mls.clone() {
+                let _ = mls.send(mls_desktop::Job::Opened { conversation_id: conversation_id.to_string() });
+            }
         }
         // `Pinned`'s own effect, once per conversation. The hook keeps the
         // list current after that, which `chat:pinned` does here.
