@@ -31,6 +31,7 @@ pub mod debug_overlay;
 pub mod deep_link;
 pub mod desktop_away;
 pub mod device_certificate;
+pub mod member_keys;
 pub mod mls;
 pub mod mls_driver;
 pub mod mls_store;

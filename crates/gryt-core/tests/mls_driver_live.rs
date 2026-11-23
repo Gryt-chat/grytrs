@@ -164,16 +164,40 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
     let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
     let mut a = connect(seed_a, "Ada").await;
     let mut b = connect(seed_b, "Bo").await;
-    let pins = Arc::new(Pins::default());
+    // Both publish their bindings, as every join does, and pin each other off the member list.
+    let mut people = Vec::new();
     for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
-        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+        let identity = gryt_core::seed::local_identity(seed, &c.scope).unwrap();
+        gryt_core::member_keys::publish(&c.wire, &identity, seed, &c.scope, "Mac", 1_790_000_000).await.unwrap();
+    }
+    for (seed, c) in [(&seed_a, &mut a), (&seed_b, &mut b)] {
+        let pins = Arc::new(Mutex::new(gryt_core::peer_pins::Pins::new()));
+        let others_pinned = loop {
+            if let Some(Event::Members(list)) = c.events.recv().await {
+                gryt_core::member_keys::evaluate(&mut pins.lock().unwrap(), &c.scope, None, None, &list, Some(&c.me), 1);
+                if list.iter().any(|m| m.server_user_id != c.me && m.person_key_binding.is_some()) && pins.lock().unwrap().values().any(|p| p.person_public_key.is_some()) {
+                    break pins;
+                }
+            }
+        };
+        people.push(Arc::new(gryt_core::member_keys::PinnedPeople {
+            pins: others_pinned,
+            scope: c.scope.clone(),
+            me: c.me.clone(),
+            own_person_key: gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key,
+            members: Mutex::new(HashMap::new()),
+            seen: Mutex::new(Default::default()),
+        }));
+    }
+    let conversation = dm(&mut a, &b).await;
+    for p in &people {
+        p.members.lock().unwrap().insert(conversation.clone(), vec![a.me.clone(), b.me.clone()]);
     }
     let (inbox_a, inbox_b) = (Inbox::default(), Inbox::default());
-    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, a.wire.clone(), pins.clone(), Box::new(inbox_a.clone()), Box::new(|_| {})).unwrap();
-    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox_b.clone()), Box::new(|_| {})).unwrap();
+    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, a.wire.clone(), people[0].clone(), Box::new(inbox_a.clone()), Box::new(|_| {})).unwrap();
+    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), people[1].clone(), Box::new(inbox_b.clone()), Box::new(|_| {})).unwrap();
     da.start().await.unwrap();
     db.start().await.unwrap();
-    let conversation = dm(&mut a, &b).await;
 
     da.send(&conversation, &b.me, b"hei Bo", &[]).await.unwrap();
     feed(&mut db, &mut b).await;
