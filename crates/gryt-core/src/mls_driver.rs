@@ -677,6 +677,29 @@ impl From<Refusal> for DriverError {
     }
 }
 
+/// One send, kept between attempts: encrypted at most once, then the same bytes each time.
+pub struct Flight {
+    pub conversation_id: String,
+    peer: String,
+    plaintext: Vec<u8>,
+    attachment_ids: Vec<String>,
+    message: Option<Vec<u8>>,
+    pub give_up: std::time::Instant,
+}
+
+impl Flight {
+    pub fn new(conversation_id: &str, peer: &str, plaintext: &[u8], attachment_ids: &[String]) -> Self {
+        Self {
+            conversation_id: conversation_id.into(),
+            peer: peer.into(),
+            plaintext: plaintext.into(),
+            attachment_ids: attachment_ids.into(),
+            message: None,
+            give_up: std::time::Instant::now() + SEND_GIVE_UP,
+        }
+    }
+}
+
 /// Decision 4, per DM.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SealingMode {
@@ -1016,7 +1039,13 @@ impl Driver {
     /// at most once: a send with no answer goes again as the same bytes, which the server
     /// takes as a repeat. Offline, it fails at once and the app keeps the text.
     pub async fn send(&mut self, conversation_id: &str, peer: &str, plaintext: &[u8], attachment_ids: &[String]) -> Result<u64, DriverError> {
-        if attachment_ids.len() > MAX_ATTACHMENT_IDS {
+        self.fly(&mut Flight::new(conversation_id, peer, plaintext, attachment_ids)).await
+    }
+
+    /// Sends a flight. On `offline` it comes back unsent and can fly again after the next
+    /// `start()`, carrying the same bytes once encrypted, until `give_up`.
+    pub async fn fly(&mut self, f: &mut Flight) -> Result<u64, DriverError> {
+        if f.attachment_ids.len() > MAX_ATTACHMENT_IDS {
             return Err(DriverError::new("too_many_attachments", "At most 10 files go with one message."));
         }
         if self.removed {
@@ -1025,14 +1054,16 @@ impl Driver {
         if !self.registered {
             return Err(DriverError::new("no_device", "This device isn't registered for MLS here. Call start() first."));
         }
-        let give_up = std::time::Instant::now() + SEND_GIVE_UP;
-        let mut message: Option<Vec<u8>> = None;
         let mut rejoined = false;
         loop {
-            match self.send_once(conversation_id, peer, plaintext, attachment_ids, &mut message).await {
+            if std::time::Instant::now() >= f.give_up {
+                return Err(DriverError::new("gave_up", "The server didn't answer in time, so the message wasn't sent."));
+            }
+            let Flight { conversation_id, peer, plaintext, attachment_ids, message, .. } = f;
+            match self.send_once(conversation_id, peer, plaintext, attachment_ids, message).await {
                 Ok(seq) => return Ok(seq),
-                Err(e) if e.code == "not_in_group" && !rejoined && !self.left.contains(conversation_id) => rejoined = true,
-                Err(e) if e.code == "timeout" && std::time::Instant::now() < give_up => tokio::time::sleep(RESEND_AFTER).await,
+                Err(e) if e.code == "not_in_group" && !rejoined && !self.left.contains(f.conversation_id.as_str()) => rejoined = true,
+                Err(e) if e.code == "timeout" => tokio::time::sleep(RESEND_AFTER).await,
                 Err(e) => return Err(e),
             }
         }
