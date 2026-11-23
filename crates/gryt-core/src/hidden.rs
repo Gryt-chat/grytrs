@@ -2,12 +2,8 @@
 //! Messages list.
 //!
 //! Per device and per account, and never sent anywhere — the server let go of
-//! this in GRYT-1379. The web client keeps the map in `localStorage` under
-//! `gryt:hiddenConversations:<host>:<serverUserId>`; this POC holds it in
-//! memory, the same as the dismissed security notices, so a hidden row is
-//! back on the next run. That is how a device with no storage behaves there
-//! too: nothing hidden draws every conversation, which is the safe way to be
-//! wrong.
+//! this in GRYT-1379. Kept under `gryt:hiddenConversations:<host>:<serverUserId>`,
+//! in `localStorage` on the web and in `hidden-dms.json` on the desktop.
 
 use std::collections::BTreeMap;
 
