@@ -20,6 +20,9 @@ const WIDTH: f32 = 480.0;
 #[derive(Default)]
 struct Media {
     player: Option<Player>,
+    /// A DM's file being fetched and opened before it can play (`useSealedVideo`).
+    opening: bool,
+    video: bool,
     failed: bool,
     muted: bool,
     awake_until: i64,
@@ -28,6 +31,9 @@ struct Media {
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
+
+/// Opened DM files, by id, handed back from the thread that opened them.
+static OPENED: LazyLock<std::sync::Mutex<HashMap<String, Option<std::path::PathBuf>>>> = LazyLock::new(Default::default);
 
 fn volume_path() -> Option<std::path::PathBuf> {
     Some(crate::local_store::config_base()?.join("gryt-rs").join("chat-media-volume"))
@@ -69,11 +75,16 @@ struct Seen {
 fn look(id: &str) -> Seen {
     MEDIA.with_borrow_mut(|all| {
         let m = all.entry(id.to_string()).or_default();
+        if let Some(opened) = m.opening.then(|| OPENED.lock().expect("opened").remove(id)).flatten() {
+            m.opening = false;
+            let video = m.video;
+            start(m, opened.as_deref().and_then(std::path::Path::to_str), video);
+        }
         let (status, playing, time, duration) = m.player.as_ref().map_or((Status::Loading, false, 0.0, 0.0), |p| (p.status(), p.playing(), p.time(), p.duration()));
         m.failed |= status == Status::Failed;
         let loaded = m.player.is_some();
         let ended = loaded && !playing && duration > 0.0 && time >= duration - 0.05;
-        let state = vp::state(m.failed, loaded, ended, loaded && status == Status::Loading, playing);
+        let state = vp::state(m.failed, loaded || m.opening, ended, m.opening || (loaded && status == Status::Loading), playing);
         let awake = now_ms() < m.awake_until;
         Seen {
             state,
@@ -101,17 +112,36 @@ fn apply_volume(m: &Media) {
     }
 }
 
-/// `togglePlay`: start it, play it again from the top, or flip it.
+/// Opens and plays it, or fails when there's nothing to open.
+fn start(m: &mut Media, source: Option<&str>, video: bool) {
+    m.player = source.and_then(|s| Player::open(s, video));
+    m.failed = m.player.is_none();
+    apply_volume(m);
+    if let Some(p) = &m.player {
+        p.play();
+    }
+}
+
+/// `togglePlay`: start it, play it again from the top, or flip it. A DM's file is fetched and
+/// opened first, on its own thread.
 fn toggle(id: &str, url: &str, video: bool) {
     with(id, |m| {
         match &m.player {
+            None if m.opening => {}
             None => {
                 m.failed = false;
-                m.player = Player::open(url, video);
-                m.failed = m.player.is_none();
-                apply_volume(m);
-                if let Some(p) = &m.player {
-                    p.play();
+                match url.strip_prefix(crate::sealed_files::PREFIX) {
+                    Some(file_id) => {
+                        m.opening = true;
+                        m.video = video;
+                        let file_id = file_id.to_string();
+                        std::thread::spawn(move || {
+                            let path = crate::sealed_files::to_temp(&file_id);
+                            OPENED.lock().expect("opened").insert(file_id, path);
+                            crate::wake();
+                        });
+                    }
+                    None => start(m, Some(url), video),
                 }
             }
             Some(p) if p.playing() => p.pause(),
