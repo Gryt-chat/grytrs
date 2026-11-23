@@ -264,7 +264,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                                 Err(_) => continue,
                             },
                             members: Mutex::new(conversations.clone()),
-                            seen: Mutex::new(Default::default()),
+                            seen: Mutex::new(file(&scope, "seen").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()),
+                            save_seen: Some(Box::new({
+                                let path = file(&scope, "seen");
+                                move |seen| {
+                                    if let (Some(p), Ok(b)) = (&path, serde_json::to_vec(seen)) {
+                                        write(p, &b);
+                                    }
+                                }
+                            })),
                         });
                         let save_to = file(&scope, "state");
                         let save = Box::new(move |b: Vec<u8>| {

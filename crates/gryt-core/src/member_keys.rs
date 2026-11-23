@@ -85,6 +85,8 @@ pub struct PinnedPeople {
     pub own_person_key: [u8; 32],
     pub members: Mutex<HashMap<String, Vec<String>>>,
     pub seen: Mutex<HashSet<String>>,
+    /// Called with the whole set when someone is first seen, to keep it (`seenOnMls.ts`).
+    pub save_seen: Option<Box<dyn Fn(&HashSet<String>) + Send + Sync>>,
 }
 
 impl MlsPins for PinnedPeople {
@@ -103,7 +105,10 @@ impl MlsPins for PinnedPeople {
     }
 
     fn mark_seen_on_mls(&self, who: &str) {
-        self.seen.lock().unwrap_or_else(|e| e.into_inner()).insert(who.into());
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.insert(who.into()) && let Some(save) = &self.save_seen {
+            save(&seen);
+        }
     }
 }
 
