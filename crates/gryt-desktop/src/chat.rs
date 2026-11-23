@@ -3511,9 +3511,16 @@ fn server_chip(name: &str) -> AnyElement {
         .into_any_element()
 }
 
+/// The other person in the open one-to-one DM.
+fn dm_peer(view: &Shared) -> Option<String> {
+    let id = view.dm_open.as_deref()?;
+    let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
+    (!c.is_group()).then(|| c.other.map(|o| o.server_user_id)).flatten()
+}
+
 /// Board 1's DM header: the face where a channel has its icon, and under the name where the
 /// conversation lives and that it's encrypted (`dmHeaderIcon`, `dmHeaderSubtitle`).
-fn dm_header_parts(view: &Shared) -> Option<(AnyElement, AnyElement)> {
+fn dm_header_parts(view: &Shared, cx: &mut Context<Client>) -> Option<(AnyElement, AnyElement)> {
     let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
     let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
     let face = if c.is_group() {
@@ -3533,7 +3540,24 @@ fn dm_header_parts(view: &Shared) -> Option<(AnyElement, AnyElement)> {
     };
     let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
     let lead = if c.is_group() { format!("{} people \u{b7}", c.members.len() + 1) } else { "on".to_string() };
-    // shortcut: plain text until the key comparison dialog is ported (GRYT-2245); then it opens it.
+    let peer = (!c.is_group()).then(|| c.other.clone().unwrap_or_default());
+    let compared = peer.as_ref().and_then(|p| crate::compare_codes::code(view, &p.server_user_id)).and_then(|(_, at)| at).is_some();
+    let ink = if compared { t::SUCCESS_9 } else { t::NEUTRAL_10 };
+    let encrypted = div()
+        .id("dm-header-encrypted")
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_color(rgb(ink))
+        .child(icons::icon(icons::SHIELD_CHECK_FILL, 11.0, ink))
+        .child(if compared { "Encrypted, codes compared" } else { "Encrypted" });
+    let encrypted = match peer {
+        Some(p) => encrypted.role(gpui::Role::Button).cursor_pointer().underline().on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            crate::compare_codes::open(this, &p.server_user_id, &p.nickname);
+            cx.notify();
+        })).into_any_element(),
+        None => encrypted.into_any_element(),
+    };
     let subtitle = div()
         .flex()
         .min_w(px(0.0))
@@ -3544,14 +3568,14 @@ fn dm_header_parts(view: &Shared) -> Option<(AnyElement, AnyElement)> {
         .child(lead)
         .child(server_chip(&server))
         .child("\u{b7}")
-        .child(div().flex().items_center().gap_1().child(icons::icon(icons::SHIELD_CHECK_FILL, 11.0, t::NEUTRAL_10)).child("Encrypted"))
+        .child(encrypted)
         .into_any_element();
     Some((face, subtitle))
 }
 
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
-    let dm_parts = dm_header_parts(view);
+    let dm_parts = dm_header_parts(view, cx);
     let channel = view
         .channels
         .iter()
@@ -4327,9 +4351,11 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     }
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
     // shortcut: guests only, so a removed device is set up again from the recovery words.
-    let text = mn::notice(None, &problems, &peer, false, false)?;
-    let buttons = mn::actions(&problems, &peer).into_iter().enumerate().map(|(i, (label, action))| {
-        let (conversation_id, name) = (id.clone(), peer.clone());
+    let other = dm_peer(view);
+    let key_changed = other.as_ref().and_then(|o| view.key_states.get(o)).is_some_and(|k| matches!(k.decision, gryt_core::peer_pins::Decision::Changed { .. }));
+    let text = mn::notice(None, &problems, &peer, key_changed, false)?;
+    let buttons = mn::actions(&problems, &peer, key_changed).into_iter().enumerate().map(|(i, (label, action))| {
+        let (conversation_id, name, other) = (id.clone(), peer.clone(), other.clone());
         crate::ui::button(("mls-notice-action", i), if i == 0 { crate::ui::Tone::Primary } else { crate::ui::Tone::Neutral }, crate::ui::Size::XSmall)
             .child(label)
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -4341,6 +4367,14 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
                         }
                     }
                     Action::RemoveDevices => st.user_settings = Some("devices".into()),
+                    Action::Compare => {
+                        drop(st);
+                        if let Some(o) = &other {
+                            crate::compare_codes::open(this, o, &name);
+                        }
+                        cx.notify();
+                        return;
+                    }
                     Action::AskCopy => {
                         if let Some(mls) = st.mls.clone() {
                             let _ = mls.send(crate::mls_desktop::Job::AskCopy { conversation_id: conversation_id.clone(), name: name.clone() });
