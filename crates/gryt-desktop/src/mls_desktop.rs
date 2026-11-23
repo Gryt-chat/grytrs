@@ -29,6 +29,8 @@ pub enum Job {
     Opened { conversation_id: String },
     /// "Ask {peer} for their copy" on the notice line.
     AskCopy { conversation_id: String, name: String },
+    /// "They match": the pin is marked compared, and a changed key is trusted first.
+    MarkCompared { peer: String, name: String },
     /// "Send my copy" on the card a person's ask brings up.
     ShareHistory { conversation_id: String, to: String, name: String },
     /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
@@ -459,6 +461,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                         }
                     }
+                    if let (Ok(identity), Ok(dm)) = (gryt_core::seed::local_identity(&seed, &scope), gryt_core::seed::dm_key_pair(&seed, &scope)) {
+                        shared.lock().expect("ui state").own_compare = Some((identity.public_jwk().thumbprint(), gryt_core::identity::b64url(&dm.public_key)));
+                    }
                     if let Ok(identity) = gryt_core::seed::local_identity(&seed, &scope) {
                         if let Err(e) = member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now_ms() / 1000).await {
                             eprintln!("mls      keys not published: {e}");
@@ -494,6 +499,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let mut pins = PEER_PINS.lock().expect("peer pins");
                         key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
                         save_pins(&pins);
+                        shared.lock().expect("ui state").key_states = key_states.clone();
                     }
                     // `resendHistoryAsks`: an ask whose person is online goes again, at most every ten minutes.
                     let host = shared.lock().expect("ui state").host.clone();
@@ -653,6 +659,40 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let (Some(d), Some(s)) = (driver.as_mut(), &store) else { continue };
                     let sent = share_history(d, s, &conversation_id, &to).await;
                     send_toast(&shared, Some((&gryt_core::mls_notice::sent_copy_text(&name, sent), crate::toasts::Tone::Good)));
+                }
+                Job::MarkCompared { peer, name } => {
+                    let Some(p) = &people else { continue };
+                    let decision = key_states.get(&peer).map(|k| k.decision.clone());
+                    let mut pins = PEER_PINS.lock().expect("peer pins");
+                    let changed = if let Some(gryt_core::peer_pins::Decision::Changed { verified, .. }) = &decision {
+                        gryt_core::peer_pins::pin_peer_key(&mut pins, &p.scope, &peer, verified, now_ms());
+                        true
+                    } else {
+                        false
+                    };
+                    // The pin's person key has to match too, so it's read back rather than left out.
+                    let marked = gryt_core::peer_pins::get(&pins, &p.scope, &peer).cloned().is_some_and(|pin| {
+                        gryt_core::peer_pins::mark_compared(&mut pins, &p.scope, &peer, &pin.thumbprint, &pin.dm_public_key, pin.person_public_key.as_deref(), now_ms())
+                    });
+                    key_states = member_keys::evaluate(&mut pins, &p.scope, None, None, &members, Some(&p.me), now_ms());
+                    save_pins(&pins);
+                    drop(pins);
+                    let mut st = shared.lock().expect("ui state");
+                    st.key_states = key_states.clone();
+                    let (text, tone) = match (changed, marked) {
+                        (true, _) => (format!("Trusted {name}\u{2019}s new key"), crate::toasts::Tone::Good),
+                        (false, true) => ("Codes compared".to_string(), crate::toasts::Tone::Good),
+                        (false, false) => ("Their key changed while you were checking. Compare the new code.".to_string(), crate::toasts::Tone::Bad),
+                    };
+                    crate::toasts::push(&mut st, crate::toasts::line("compare", text, tone, crate::now_ms()));
+                    // A new key usually means their old messages are gone, so ours is offered.
+                    match (changed, st.compare.as_mut()) {
+                        (true, Some(c)) => c.offer = true,
+                        (false, _) if marked => st.compare = None,
+                        _ => {}
+                    }
+                    drop(st);
+                    crate::wake();
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {

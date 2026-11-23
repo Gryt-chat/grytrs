@@ -17,6 +17,7 @@ mod mls_desktop;
 mod sealed_files;
 mod linked_devices;
 mod history_asks;
+mod compare_codes;
 mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
@@ -505,6 +506,11 @@ pub struct Shared {
     pub dm_device_removed: bool,
     /// The search panel in the DM view's side column, over this device's own copy.
     pub dm_search: bool,
+    /// The member keys' last evaluation on this server, from the MLS task.
+    pub key_states: std::collections::BTreeMap<String, gryt_core::member_keys::MemberKeyState>,
+    /// This device's half of a comparison code here: its thumbprint and DM key.
+    pub own_compare: Option<(String, String)>,
+    pub compare: Option<compare_codes::Compare>,
     /// This server's DM archive is on disk and won't open, so it's left alone and DMs wait.
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
@@ -11620,6 +11626,7 @@ impl Render for Client {
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
             .children(user_settings::linked_device_confirm(self, cx))
+            .children(compare_codes::dialog(&view, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
