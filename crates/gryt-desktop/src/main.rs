@@ -77,6 +77,8 @@ mod tile_picker;
 mod server_menu;
 mod plus_menu;
 mod attach_upload;
+#[cfg(target_os = "macos")]
+mod avplayer;
 mod account_menu;
 mod local_store;
 mod prefs;
@@ -2424,6 +2426,25 @@ impl Client {
                         _ => println!("identity usage: claim [never]|reset [elsewhere]|words [shown]|off"),
                     }
                 }
+                #[cfg(target_os = "macos")]
+                R::Media(rest) => {
+                    thread_local!(static PLAYER: std::cell::RefCell<Option<avplayer::Player>> = Default::default());
+                    let (verb, arg) = rest.split_once(' ').unwrap_or((rest.as_str(), ""));
+                    PLAYER.with_borrow_mut(|p| match (verb, p.as_ref()) {
+                        ("open", _) => *p = avplayer::Player::open(arg, true),
+                        ("play", Some(p)) => p.play(),
+                        ("pause", Some(p)) => p.pause(),
+                        ("seek", Some(p)) => p.seek(arg.parse().unwrap_or(0.0)),
+                        ("volume", Some(p)) => p.set_volume(arg.parse::<f32>().unwrap_or(100.0) / 100.0, false),
+                        ("state", Some(p)) => {
+                            let frame = p.frame().map(|f| (objc2_core_video::CVPixelBufferGetWidth(&f), objc2_core_video::CVPixelBufferGetPixelFormatType(&f)));
+                            println!("media    {:?} {:.2}/{:.2}s buffered {:.2} size {:?} playing {} frame {:?}", p.status(), p.time(), p.duration(), p.buffered_end(), p.size(), p.playing(), frame);
+                        }
+                        _ => println!("media usage: open <path>|play|pause|seek <s>|volume <0-100>|state"),
+                    });
+                }
+                #[cfg(not(target_os = "macos"))]
+                R::Media(_) => println!("media: macOS only so far"),
                 R::Discord(rest) => {
                     use gryt_core::discord_import::{Count, Dm, LeftOut, Reason, State};
                     let now = now_ms();

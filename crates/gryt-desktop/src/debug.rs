@@ -75,6 +75,8 @@ pub enum Request {
     Notice(String),
     Plugins(String),
     Discord(String),
+    /// `media open <path>|play|pause|seek <s>|volume <0-100>|state`: one AVPlayer, outside any chat.
+    Media(String),
     Identity(String),
     Game(String),
     Pairing(String),
@@ -693,6 +695,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // discord open | error <text> | dms [expired] | next | close | receipt [off]
         // | job running|paused|asked|missing|stopped|done|off: the Discord import
         "discord" => send(Request::Discord(rest.trim().into())),
+        "media" => send(Request::Media(rest.trim().into())),
         // identity claim [never] | reset [elsewhere] | words [shown] | off: the
         // guest-claim question, a key reset, and the 24-words dialog
         "identity" => send(Request::Identity(rest.trim().into())),
