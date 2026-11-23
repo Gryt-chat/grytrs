@@ -563,7 +563,7 @@ pub(crate) fn file_card(
             MouseButton::Left,
             cx.listener(move |_, _, _, cx| {
                 if let Some(url) = &url {
-                    cx.open_url(url);
+                    crate::sealed_files::open_url(cx, url);
                 }
             }),
         )
@@ -2258,27 +2258,30 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             icons::CLOUD_ARROW_DOWN_FILL,
             "Save As".into(),
             t::TEXT,
-            move |_, _, cx| cx.open_url(&save),
+            move |_, _, cx| crate::sealed_files::open_url(cx, &save),
             cx,
         ));
         let copy = url.clone();
-        items.push(menu_item(
-            "menu-copy-link",
-            icons::COPY_FILL,
-            "Copy Link".into(),
-            t::TEXT,
-            move |_, _, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
-            },
-            cx,
-        ));
+        // A sealed file's address means nothing outside this app.
+        if !copy.starts_with(crate::sealed_files::PREFIX) {
+            items.push(menu_item(
+                "menu-copy-link",
+                icons::COPY_FILL,
+                "Copy Link".into(),
+                t::TEXT,
+                move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+                },
+                cx,
+            ));
+        }
         items.push(menu_rule());
         items.push(menu_item(
             "menu-open",
             icons::ARROW_SQUARE_OUT_FILL,
             "Open in Browser".into(),
             t::TEXT,
-            move |_, _, cx| cx.open_url(&url),
+            move |_, _, cx| crate::sealed_files::open_url(cx, &url),
             cx,
         ));
         items.push(menu_rule());
@@ -2524,7 +2527,7 @@ pub fn lightbox(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                         rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
-                                cx.open_url(&u);
+                                crate::sealed_files::open_url(cx, &u);
                                 cx.stop_propagation();
                             }),
                         )

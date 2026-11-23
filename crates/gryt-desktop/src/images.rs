@@ -100,7 +100,10 @@ impl Images {
             // One at a time: a chat page asks for a dozen avatars at once and
             // they are all on the same server.
             while let Ok(url) = rx.recv() {
-                let got = rt.block_on(gryt_core::http::get(&url, CAP));
+                let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
+                    Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
+                    None => rt.block_on(gryt_core::http::get(&url, CAP)),
+                };
                 let image = match got {
                     Ok(r) if r.status == 200 && is_avif(&r.content_type, &r.body) => match avif_as_pam(&r.body) {
                         Some(pam) => Some(Arc::new(Image::from_bytes(ImageFormat::Pnm, pam))),
