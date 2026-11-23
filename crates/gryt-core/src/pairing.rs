@@ -132,7 +132,7 @@ pub fn device_cap_line(server_name: &str) -> String {
 
 /* ── "New device linked" ────────────────────────────────────────────── */
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LinkedDeviceNotice {
     pub host: String,
     pub device_id: String,
