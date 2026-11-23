@@ -77,6 +77,14 @@ fn offline() -> Reply {
     Reply { data: vec![json!({ "ok": false, "error": "offline", "message": "Not signed in to this server yet." })], binary: vec![] }
 }
 
+/// Between connections: every MLS request is answered `offline` at once, not left to time out.
+pub async fn refuse_while_down(requests: &mut UnboundedReceiver<Request>) {
+    while let Some(r) = requests.recv().await {
+        let _ = r.reply.send(offline());
+    }
+    std::future::pending::<()>().await;
+}
+
 /// Connects, runs the handshake, then carries frames both ways until the socket
 /// closes or `on_event` returns false. `commands` lets another thread drive it.
 pub async fn run(
@@ -242,6 +250,22 @@ pub async fn run_with_mls(
                     .filter_map(|c| session.apply(c))
                     .collect();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_request_between_connections_is_answered_offline() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (reply, answer) = oneshot::channel();
+        tx.send(Request { name: "mls:send".into(), payload: Value::Null, attachments: vec![], reply }).unwrap();
+        tokio::select! {
+            _ = refuse_while_down(&mut rx) => unreachable!(),
+            r = answer => assert_eq!(r.unwrap().data[0]["error"], "offline"),
         }
     }
 }
