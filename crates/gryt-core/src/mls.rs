@@ -298,6 +298,25 @@ impl Mls {
         group.merge_pending_commit(&self.provider).map_err(|e| e.to_string())
     }
 
+    /// The server refused the commit, so the group stays where it was.
+    pub fn clear_pending(&self, group: &mut MlsGroup) -> Result<(), String> {
+        group.clear_pending_commit(self.provider.storage()).map_err(|e| format!("{e:?}"))
+    }
+
+    /// The device ids with a leaf in a GroupInfo's tree. Nothing is verified: it's for telling
+    /// whether anybody is left to add this device, never for trusting anyone.
+    pub fn group_info_device_ids(&self, group_info: &[u8]) -> Result<Vec<String>, String> {
+        let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
+            return Err("That isn't a GroupInfo.".into());
+        };
+        let tree = info.extensions().ratchet_tree().ok_or("That GroupInfo has no tree.")?;
+        Ok(tree
+            .ratchet_tree()
+            .leaves()
+            .filter_map(|l| device_certificate::read(l.credential().serialized_content(), &self.scope).ok().map(|c| c.device_id))
+            .collect())
+    }
+
     pub fn join(&self, welcome: &[u8]) -> Result<MlsGroup, String> {
         let MlsMessageBodyIn::Welcome(welcome) = unwire(welcome)? else {
             return Err("That isn't a Welcome.".into());

@@ -85,6 +85,7 @@ async fn feed(driver: &mut Driver, client: &mut Client) {
         match p.name.as_str() {
             "mls:welcome" => driver.handle_welcome(WelcomeDelivery::read(&v, &p.binary).unwrap()).await.unwrap(),
             "mls:message" => driver.handle_message(LogEntry::read(&v, &p.binary).unwrap()).await.unwrap(),
+            "mls:devices:changed" => driver.handle_devices_changed(v["serverUserId"].as_str().unwrap()).await.unwrap(),
             _ => {}
         }
     }
@@ -112,16 +113,7 @@ async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_res
     let device = raw.device.device_id.clone();
     let (kp, _) = raw.key_package(now()).unwrap();
     a.wire.call("mls:keypackages:publish", json!({ "deviceId": device, "keyPackages": [placeholder(0)] }), vec![kp]).await.unwrap();
-    let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
-    b.commands.send(Command::SetContactPrefs(everyone)).unwrap();
-    // A guest takes messages from friends only, and these two aren't.
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    a.commands.send(Command::OpenDirectMessage { target_server_user_id: b.me.clone() }).unwrap();
-    let conversation = loop {
-        if let Some(Event::DirectOpened(c)) = a.events.recv().await {
-            break c.conversation_id;
-        }
-    };
+    let conversation = dm(&mut a, &b).await;
     let mut group = raw.create_group(None).unwrap();
     a.wire.call("mls:group:create", json!({ "conversationId": conversation, "groupId": hex(group.group_id().as_slice()) }), vec![]).await.unwrap();
     let claim = a.wire.call("mls:keypackages:claim", json!({ "conversationId": conversation, "deviceId": device }), vec![]).await.unwrap();
@@ -151,4 +143,44 @@ async fn a_driver_joins_from_a_welcome_reads_messages_and_catches_up_after_a_res
     assert_eq!(got[1].1, b"while you were away");
     assert_eq!(got[1].2, a.me);
     assert!(got[1].0 > got[0].0);
+}
+
+/// A guest takes messages from friends only, and these two aren't, so B opens up first.
+async fn dm(a: &mut Client, b: &Client) -> String {
+    let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
+    b.commands.send(Command::SetContactPrefs(everyone)).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    a.commands.send(Command::OpenDirectMessage { target_server_user_id: b.me.clone() }).unwrap();
+    loop {
+        if let Some(Event::DirectOpened(c)) = a.events.recv().await {
+            return c.conversation_id;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway server in GRYT_TEST_SERVER"]
+async fn two_drivers_open_a_dm_and_talk_both_ways() {
+    let (seed_a, seed_b) = (gryt_core::seed::generate_seed(), gryt_core::seed::generate_seed());
+    let mut a = connect(seed_a, "Ada").await;
+    let mut b = connect(seed_b, "Bo").await;
+    let pins = Arc::new(Pins::default());
+    for (seed, c) in [(&seed_a, &a), (&seed_b, &b)] {
+        pins.0.lock().unwrap().insert(gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key, c.me.clone());
+    }
+    let (inbox_a, inbox_b) = (Inbox::default(), Inbox::default());
+    let mut da = Driver::open(None, seed_a, &a.scope, "Ada's Mac", &a.me, a.wire.clone(), pins.clone(), Box::new(inbox_a.clone()), Box::new(|_| {})).unwrap();
+    let mut db = Driver::open(None, seed_b, &b.scope, "Bo's Mac", &b.me, b.wire.clone(), pins.clone(), Box::new(inbox_b.clone()), Box::new(|_| {})).unwrap();
+    da.start().await.unwrap();
+    db.start().await.unwrap();
+    let conversation = dm(&mut a, &b).await;
+
+    da.send(&conversation, &b.me, b"hei Bo", &[]).await.unwrap();
+    feed(&mut db, &mut b).await;
+    assert_eq!(inbox_b.0.lock().unwrap().last().map(|m| m.plaintext.clone()), Some(b"hei Bo".to_vec()));
+
+    db.send(&conversation, &a.me, b"hei Ada", &[]).await.unwrap();
+    feed(&mut da, &mut a).await;
+    assert_eq!(inbox_a.0.lock().unwrap().last().map(|m| (m.plaintext.clone(), m.sender_server_user_id.clone())), Some((b"hei Ada".to_vec(), b.me.clone())));
+    assert_eq!(da.mode_for(&conversation, &b.me, true).await.unwrap(), gryt_core::mls_driver::SealingMode::Mls);
 }
