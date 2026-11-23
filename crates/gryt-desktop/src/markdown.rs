@@ -302,6 +302,8 @@ fn url_end(s: &str) -> usize {
     end
 }
 
+const PILL_SIDE: &str = "\u{2009}";
+
 struct Out {
     text: String,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
@@ -480,6 +482,9 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                             let (pill, word, tag) = pill_for(&target, label, ctx);
                             let click = matches!(pill, Pill::Plain)
                                 && matches!(target, gryt_core::mentions::Target::Channel { .. });
+                            // `pillStyle`'s 2px side padding is in the flow there; a thin space
+                            // (2.2px in Atkinson at 16px) on each side, outside the tint, does that here.
+                            out.push(PILL_SIDE, marks, None);
                             out.push(
                                 &word,
                                 Marks { mention: pill, ..marks },
@@ -489,6 +494,7 @@ fn inline(mut rest: &str, marks: Marks, out: &mut Out, ctx: &Ctx, blurs: &mut us
                                 out.push(" ", Marks { mention: pill, ..marks }, None);
                                 out.push(&tag, Marks { mention: pill, name_tag: true, ..marks }, None);
                             }
+                            out.push(PILL_SIDE, marks, None);
                         }
                         None => out.push(label, Marks { link: true, ..marks }, Some(href)),
                     }
@@ -746,10 +752,11 @@ three")), [0.0, 0.0, 1.5]);
         let ctx = Ctx { me: "abc", ..Ctx::default() };
         let mine = parse_with("[@me](mention:abc)", &ctx)[0].line.clone();
         let theirs = parse_with("[@you](mention:xyz)", &ctx)[0].line.clone();
-        assert_eq!(mine.text, "@me");
-        assert_eq!(theirs.text, "@you");
+        // A thin space either side stands in for the pill's padding, outside the tint.
+        assert_eq!(mine.text, "\u{2009}@me\u{2009}");
+        assert_eq!(theirs.text, "\u{2009}@you\u{2009}");
         assert_ne!(mine.pills[0].1, theirs.pills[0].1, "accent-a5 when it named you, accent-a3 when it did not");
-        assert_eq!(mine.pills[0].0, 0..3);
+        assert_eq!(mine.pills[0].0, 3..6);
         assert_eq!(mine.highlights[0].1.background_color, None, "the tint is painted round, behind the text");
         assert!(mine.links.is_empty(), "a user pill goes nowhere");
     }
@@ -759,10 +766,10 @@ three")), [0.0, 0.0, 1.5]);
         let channels = vec![("general".to_string(), "general".to_string())];
         let ctx = Ctx { channels: &channels, ..Ctx::default() };
         let seen = parse_with("[#x](channel:general)", &ctx)[0].line.clone();
-        assert_eq!(seen.text, "#general");
+        assert_eq!(seen.text.trim_matches('\u{2009}'), "#general");
         assert_eq!(seen.links.len(), 1, "a channel pill is a link");
         let hidden = parse_with("[#x](channel:secret)", &ctx)[0].line.clone();
-        assert_eq!(hidden.text, "#private-channel");
+        assert_eq!(hidden.text.trim_matches('\u{2009}'), "#private-channel");
         assert!(hidden.links.is_empty());
     }
 

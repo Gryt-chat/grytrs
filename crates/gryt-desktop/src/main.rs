@@ -9705,24 +9705,23 @@ fn sidebar(
         .gap_4()
         .child(
             ui::surface(false)
+                // `ServerHeader`'s trigger is `-m-4 p-4` inside this surface: it fills the card,
+                // so the card's padding is the trigger's, and its hover reaches every edge.
+                .p_0()
                 .w_full()
                 .flex_none()
                 .flex()
                 .flex_col()
                 .child(
-                    // The header button's `py-1` around a 24px line: 32px, measured on Gryt.
-                    // `-mx-2 px-2` on `w-full`: the hover reaches 8px left, and stops 8px short on the right.
                     div()
                         .id(server_menu::TRIGGER)
                         .relative()
                         .flex()
                         .w_full()
-                        .ml(px(-8.0))
-                        .px_2()
+                        .p_4()
                         .items_center()
                         .gap_2()
-                        .py(px(4.0))
-                        .rounded(px(8.0))
+                        .rounded(px(t::radius_lg()))
                         .cursor_pointer()
                         .hover(|d| d.bg(rgb(t::NEUTRAL_3)))
                         .child(probe::probe(server_menu::TRIGGER))
