@@ -1,7 +1,8 @@
 // Writes crates/gryt-core/tests/crypto_seed_fixtures.jsonl from Gryt's own code (the 24
 // words, the guest P-256 key per server, the DM X25519 key) and the BIP-39 word list, and
 // crypto_binding_fixtures.jsonl (DM key bindings, comparison codes, peer pins) and
-// crypto_sealed_fixtures.jsonl (DMs sealed before MLS). With a third argument, checks what
+// crypto_sealed_fixtures.jsonl (DMs sealed before MLS) and crypto_mls_identity_fixtures.jsonl
+// (person keys, their bindings, device certificates). With a third argument, checks what
 // the Rust made: `--example dm_bindings` and `--example sealed_messages` output.
 //
 //   git -C <gryt>/packages/crypto archive origin/main package.json src | tar -x -C <dir>
@@ -278,6 +279,113 @@ for (const [name, members, self] of [
 const sealedOut = join(import.meta.dirname, "..", "crates/gryt-core/tests/crypto_sealed_fixtures.jsonl");
 writeFileSync(sealedOut, sealedRows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 console.log(`${sealedRows.length} rows -> ${sealedOut}`);
+
+const mlsRows: object[] = [];
+for (let i = 0; i < 4; i++) {
+  for (const scope of scopes.slice(0, 4)) {
+    const pk = crypto.derivePersonKeyPair(seedOf(800 + i), crypto.asIdentityScope(scope));
+    mlsRows.push({ kind: "person", seed: hex(seedOf(800 + i)), scope, private: hex(pk.privateKey), public: hex(pk.publicKey) });
+  }
+}
+const verifyPerson = async (binding: string, scope: string) => {
+  try {
+    const v = await crypto.verifyPersonKeyBinding(binding, crypto.asIdentityScope(scope));
+    return { ok: { person: b64(v.personPublicKey), thumbprint: v.identityThumbprint, scope: v.scope, iat: v.signedAt } };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+for (const [i, p] of people.entries()) {
+  const person = crypto.derivePersonKeyPair(seedOf(900 + i), crypto.asIdentityScope(p.scope)).publicKey;
+  const binding = await crypto.signPersonKeyBinding({
+    personPublicKey: person,
+    scope: crypto.asIdentityScope(p.scope),
+    identityPrivateKey: async (bytes: Uint8Array) => p256.sign(sha256(bytes), p.d, { prehash: false }),
+    identityPublicJwk: p.jwk,
+    now: 1_790_100_000 + i,
+  });
+  mlsRows.push({ kind: "person_binding", binding, scope: p.scope, ...(await verifyPerson(binding, p.scope)) });
+  mlsRows.push({ kind: "person_binding", binding, scope: "srv:elsewhere", ...(await verifyPerson(binding, "srv:elsewhere")) });
+}
+const personPayload = { iss: "gryt:mls-person-key", scope: p0.scope, person: b64(seedOf(950)), iat: 1_790_100_100 };
+for (const [header, payload] of [
+  [{ ...goodHeader, alg: "RS256" }, personPayload],
+  [{ alg: "ES256", typ: "JWT" }, personPayload],
+  [{ ...goodHeader, jwk: { ...p0.jwk, d: "x" } }, personPayload],
+  [{ ...goodHeader, jwk: { kty: "OKP", crv: "Ed25519", x: "abc" } }, personPayload],
+  [goodHeader, { ...personPayload, iss: "gryt:dm-key" }],
+  [goodHeader, { ...personPayload, iat: null }],
+  [goodHeader, { ...personPayload, person: b64(new Uint8Array(33)) }],
+  [{ ...goodHeader, jwk: { ...p0.jwk, x: b64(new Uint8Array(31)) } }, personPayload],
+]) {
+  const binding = signRaw(p0.d, header, payload);
+  mlsRows.push({ kind: "person_binding", binding, scope: p0.scope, ...(await verifyPerson(binding, p0.scope)) });
+}
+for (const binding of ["x.y", "%%%.%%%.%%%"]) {
+  mlsRows.push({ kind: "person_binding", binding, scope: p0.scope, ...(await verifyPerson(binding, p0.scope)) });
+}
+
+const readCert = (bytes: Uint8Array, scope: string) => {
+  try {
+    const c = crypto.readDeviceCertificate(bytes, crypto.asIdentityScope(scope));
+    return { ok: { scope: c.scope, person: hex(c.personPublicKey), leaf: hex(c.leafSignatureKey), deviceId: c.deviceId, deviceName: c.deviceName, signedAt: c.signedAt } };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+const signCert = (args: Record<string, unknown>) => {
+  try {
+    return { cert: hex(crypto.signDeviceCertificate(args as never)) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+const certPerson = crypto.derivePersonKeyPair(seedOf(960), crypto.asIdentityScope("srv:abc123"));
+const leaf = (n: number) => new Uint8Array(createHash("sha256").update(`leaf-${n}`).digest());
+const deviceId = (n: number) => b64(new Uint8Array(createHash("sha256").update(`device-${n}`).digest()).subarray(0, 16));
+const certArgs = [
+  { scope: "srv:abc123", leaf: 0, device: 0, name: "Sivert's Mac", now: 1_790_200_000 },
+  { scope: "srv:abc123", leaf: 1, device: 1, name: "æøå 🦉 phone", now: 0 },
+  { scope: "localhost:5001", leaf: 2, device: 2, name: "x".repeat(64), now: 9_007_199_254_740_991 },
+  { scope: "srv:" + "s".repeat(1020), leaf: 3, device: 3, name: "long scope", now: 1 },
+];
+for (const a of certArgs) {
+  const args = { personPrivateKey: certPerson.privateKey, scope: a.scope, leafSignatureKey: leaf(a.leaf), deviceId: deviceId(a.device), deviceName: a.name, now: a.now };
+  const signed = signCert(args);
+  const row = { kind: "cert_sign", person_private: hex(certPerson.privateKey), scope: a.scope, leaf: hex(leaf(a.leaf)), deviceId: deviceId(a.device), name: a.name, now: a.now, ...signed };
+  mlsRows.push(row);
+  if ("cert" in signed) {
+    const bytes = Uint8Array.from(Buffer.from(signed.cert, "hex"));
+    mlsRows.push({ kind: "cert_read", cert: signed.cert, scope: a.scope, ...readCert(bytes, a.scope) });
+    mlsRows.push({ kind: "cert_read", cert: signed.cert, scope: "srv:other", ...readCert(bytes, "srv:other") });
+    const flipped = bytes.slice();
+    flipped[flipped.length - 70] ^= 1;
+    mlsRows.push({ kind: "cert_read", cert: hex(flipped), scope: a.scope, ...readCert(flipped, a.scope) });
+    mlsRows.push({ kind: "cert_read", cert: hex(bytes.subarray(0, bytes.length - 1)), scope: a.scope, ...readCert(bytes.subarray(0, bytes.length - 1), a.scope) });
+    const extra = new Uint8Array([...bytes, 0]);
+    mlsRows.push({ kind: "cert_read", cert: hex(extra), scope: a.scope, ...readCert(extra, a.scope) });
+    const v2 = bytes.slice();
+    v2[0] = 2;
+    mlsRows.push({ kind: "cert_read", cert: hex(v2), scope: a.scope, ...readCert(v2, a.scope) });
+  }
+}
+for (const bad of [
+  { scope: "", leaf: 0, device: 0, name: "a", now: 1 },
+  { scope: "srv:abc123", leaf: 0, device: 0, name: "", now: 1 },
+  { scope: "srv:abc123", leaf: 0, device: 0, name: "y".repeat(65), now: 1 },
+  { scope: "srv:abc123", leaf: 0, device: 0, name: "a", now: -1 },
+  { scope: "srv:abc123", leaf: 0, device: 0, name: "a", now: 1.5 },
+]) {
+  const args = { personPrivateKey: certPerson.privateKey, scope: bad.scope, leafSignatureKey: leaf(bad.leaf), deviceId: deviceId(bad.device), deviceName: bad.name, now: bad.now };
+  mlsRows.push({ kind: "cert_sign", person_private: hex(certPerson.privateKey), scope: bad.scope, leaf: hex(leaf(bad.leaf)), deviceId: deviceId(bad.device), name: bad.name, now: bad.now, ...signCert(args) });
+}
+mlsRows.push({ kind: "cert_sign", person_private: hex(certPerson.privateKey), scope: "srv:abc123", leaf: hex(leaf(0)), deviceId: "short", name: "a", now: 1, ...signCert({ personPrivateKey: certPerson.privateKey, scope: "srv:abc123", leafSignatureKey: leaf(0), deviceId: "short", deviceName: "a", now: 1 }) });
+for (const cut of ["", "01", "0100"]) {
+  mlsRows.push({ kind: "cert_read", cert: cut, scope: "srv:abc123", ...readCert(Uint8Array.from(Buffer.from(cut, "hex")), "srv:abc123") });
+}
+const mlsOut = join(import.meta.dirname, "..", "crates/gryt-core/tests/crypto_mls_identity_fixtures.jsonl");
+writeFileSync(mlsOut, mlsRows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+console.log(`${mlsRows.length} rows -> ${mlsOut}`);
 
 const rustSigned = process.argv[3];
 if (rustSigned) {

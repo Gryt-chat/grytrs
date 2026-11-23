@@ -62,11 +62,12 @@ pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
     let (Some(x), Some(y)) = (text("x"), text("y")) else {
         return Err("That DM key binding's key has no coordinates.".into());
     };
-    let (xb, yb) = (unb64(x).unwrap_or_default(), unb64(y).unwrap_or_default());
+    let not_b64 = || "Not base64url".to_string();
+    let (xb, yb) = (unb64(x).ok_or_else(not_b64)?, unb64(y).ok_or_else(not_b64)?);
     if xb.len() != 32 || yb.len() != 32 {
         return Err("A P-256 coordinate is 32 bytes.".into());
     }
-    let signature = unb64(parts[2]).unwrap_or_default();
+    let signature = unb64(parts[2]).ok_or_else(not_b64)?;
     if signature.len() != 64 {
         return Err("A DM key binding's signature is 64 bytes.".into());
     }
@@ -77,7 +78,7 @@ pub fn verify(binding: &str, expected_scope: &str) -> Result<Verified, String> {
     if !checks {
         return Err("That DM key binding's signature does not check out.".into());
     }
-    let dm = unb64(dm).unwrap_or_default();
+    let dm = unb64(dm).ok_or_else(not_b64)?;
     let dm_public_key: [u8; 32] =
         dm.as_slice().try_into().map_err(|_| format!("A DM public key is 32 bytes, and this one is {}.", dm.len()))?;
     let thumbprint = PublicJwk { crv: "P-256".into(), kty: "EC".into(), x: x.into(), y: y.into() }.thumbprint();
