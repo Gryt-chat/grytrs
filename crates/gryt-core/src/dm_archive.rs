@@ -350,6 +350,19 @@ pub fn apply_reaction(reactions: &mut Vec<Reaction>, emoji: &str, user: &str, ad
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Archive {
     pub conversations: BTreeMap<String, Vec<Archived>>,
+    /// `outbox`: text sends waiting for the connection, so quitting doesn't lose them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outbox: Vec<Outboxed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outboxed {
+    pub conversation_id: String,
+    pub id: String,
+    pub text: String,
+    pub reply_to: Option<String>,
+    pub at: i64,
 }
 
 /// `MAX_HISTORY_BATCH_BYTES` and `MAX_HISTORY_ENTRIES` from `content.ts`.
@@ -535,6 +548,16 @@ impl Archive {
 #[cfg(test)]
 mod import_tests {
     use super::*;
+
+    #[test]
+    fn an_outbox_survives_sealing_and_old_archives_still_open() {
+        let mut a = Archive::default();
+        a.outbox.push(Outboxed { conversation_id: "dm_1".into(), id: "m1".into(), text: "hei".into(), reply_to: None, at: 5 });
+        let seed = [7u8; 32];
+        assert_eq!(Archive::open(&seed, "s", &a.seal(&seed, "s")).unwrap().outbox, a.outbox);
+        let old: Archive = serde_json::from_str(r#"{"conversations":{}}"#).unwrap();
+        assert!(old.outbox.is_empty());
+    }
 
     #[test]
     fn imports_are_read_checked_and_filed_under_the_sender() {

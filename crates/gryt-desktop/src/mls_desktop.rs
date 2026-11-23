@@ -137,6 +137,10 @@ struct Store {
     archive: Archive,
     /// New messages held offline, by conversation, with when each was first held.
     held: Vec<(String, Content, i64)>,
+    /// The outbox from the last run, sent again once its conversation is known.
+    resume: Vec<(String, Content, i64)>,
+    /// What arrived while the archive wouldn't open, put into it once it does.
+    unsaved: Vec<(String, String, Option<String>, Content, i64)>,
     /// The file is there and didn't open: never written over until it opens or is cleared.
     failed: bool,
     seed: [u8; 32],
@@ -162,6 +166,15 @@ impl Store {
         for id in ids {
             self.show(&id);
         }
+    }
+
+    /// `apply` and save, or with the archive not open, kept for when it is.
+    fn apply(&mut self, conversation_id: &str, sender: &str, device: Option<&str>, content: Content, at: i64) {
+        if self.failed {
+            self.unsaved.push((conversation_id.into(), sender.into(), device.map(String::from), content.clone(), at));
+        }
+        self.archive.apply(conversation_id, sender, device, content, at);
+        self.save();
     }
 
     fn save(&self) {
@@ -237,8 +250,7 @@ impl MlsEvents for Events {
         }
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
         let mut s = self.0.lock().expect("archive");
-        s.archive.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
-        s.save();
+        s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
         s.show(&m.conversation_id);
     }
 
@@ -359,6 +371,24 @@ async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_i
 }
 
 /// Shows what's held offline as rows: new ones appear, sent or dropped ones go.
+/// A message left waiting when the app last closed goes again, once its conversation is known.
+/// The sent copy may have landed first: it wins.
+async fn resume(d: &mut Driver, me: &str, s: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, conversations: &HashMap<String, Vec<String>>) -> Vec<(Flight, Content)> {
+    let due: Vec<(String, Content)> = {
+        let mut st = s.lock().expect("archive");
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.resume).into_iter().partition(|(c, _, _)| conversations.contains_key(c));
+        st.resume = rest;
+        due.into_iter().filter(|(c, content, _)| !matches!(content, Content::Message { id, .. } if st.archive.messages(c).iter().any(|m| &m.message_id == id))).map(|(c, content, _)| (c, content)).collect()
+    };
+    let mut out = Vec::new();
+    for (c, content) in due {
+        let Some(peer) = conversations[&c].iter().find(|u| *u != me).cloned() else { continue };
+        let f = Flight::new(&c, &peer, &dm_archive::encode(&content), &[]);
+        out.extend(deliver(d, me, s, shared, f, content).await);
+    }
+    out
+}
+
 fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
     let Some(store) = store else { return };
     let mut s = store.lock().expect("archive");
@@ -372,8 +402,23 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
             (f.conversation_id.clone(), c.clone(), at)
         })
         .collect();
+    let next: Vec<(String, Content, i64)> = next.into_iter().chain(s.resume.iter().cloned()).collect();
     let mut touched: Vec<String> = s.held.iter().chain(next.iter()).map(|(c, _, _)| c.clone()).collect();
     touched.dedup();
+    // Files would need their bytes kept too, so only text goes in the outbox, as in Gryt.
+    let outbox: Vec<dm_archive::Outboxed> = next
+        .iter()
+        .filter_map(|(c, content, at)| match content {
+            Content::Message { id, text, reply_to, attachments } if attachments.as_ref().is_none_or(|a| a.is_empty()) => {
+                Some(dm_archive::Outboxed { conversation_id: c.clone(), id: id.clone(), text: text.clone(), reply_to: reply_to.clone(), at: *at })
+            }
+            _ => None,
+        })
+        .collect();
+    if s.archive.outbox != outbox {
+        s.archive.outbox = outbox;
+        s.save();
+    }
     s.held = next;
     for c in touched {
         s.show(&c);
@@ -386,8 +431,7 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
         Ok(_) => {
             let mut s = store.lock().expect("archive");
             let device = d.device_id().to_string();
-            s.archive.apply(&f.conversation_id, me, Some(&device), content, now_ms());
-            s.save();
+            s.apply(&f.conversation_id, me, Some(&device), content, now_ms());
             s.show(&f.conversation_id);
             drop(s);
             send_toast(shared, None);
@@ -462,7 +506,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
                         shared.lock().expect("ui state").dm_archive_failed = failed;
-                        let s = Arc::new(Mutex::new(Store { archive, held: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let resume: Vec<(String, Content, i64)> = archive
+                            .outbox
+                            .iter()
+                            .map(|o| (o.conversation_id.clone(), Content::Message { id: o.id.clone(), text: o.text.clone(), reply_to: o.reply_to.clone(), attachments: None }, o.at))
+                            .collect();
+                        let s = Arc::new(Mutex::new(Store { archive, held: resume.clone(), resume, unsaved: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -523,6 +572,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                             }
+                            waiting.extend(resume(d, &p.me, s, &shared, &conversations).await);
                             sync_held(&store, &waiting);
                         }
                     }
@@ -554,6 +604,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     if let Some(p) = &people {
                         *p.members.lock().expect("members") = conversations.clone();
+                    }
+                    if let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) {
+                        waiting.extend(resume(d, &p.me, s, &shared, &conversations).await);
+                        sync_held(&store, &waiting);
                     }
                     let (ready, waiting): (Vec<_>, Vec<_>) = held.drain(..).partition(|w| w.conversation_id.as_ref().is_some_and(|c| conversations.contains_key(c)));
                     held = waiting;
@@ -667,6 +721,12 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     let (archive, failed) = open_archive(&s.seed, &s.scope);
                     (s.archive, s.failed) = (archive, failed);
+                    if !failed {
+                        for (c, sender, device, content, at) in std::mem::take(&mut s.unsaved) {
+                            s.archive.apply(&c, &sender, device.as_deref(), content, at);
+                        }
+                        s.save();
+                    }
                     s.shared.lock().expect("ui state").dm_archive_failed = failed;
                     let ids: Vec<String> = s.archive.conversations.keys().cloned().collect();
                     for id in ids {
@@ -692,8 +752,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let sent = match d.fly(&mut f).await {
                         Ok(_) => {
                             let mut s = s.lock().expect("archive");
-                            s.archive.apply(&conversation_id, &p.me, Some(d.device_id()), content, now_ms());
-                            s.save();
+                            s.apply(&conversation_id, &p.me, Some(d.device_id()), content, now_ms());
                             s.show(&conversation_id);
                             Ok(())
                         }
@@ -764,8 +823,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::Imported { conversation_id, sender, id, entries, at } => {
                     let Some(s) = &store else { continue };
                     let mut s = s.lock().expect("archive");
-                    s.archive.apply(&conversation_id, &sender, None, Content::Import { id, entries }, at);
-                    s.save();
+                    s.apply(&conversation_id, &sender, None, Content::Import { id, entries }, at);
                     s.show(&conversation_id);
                 }
                 Job::Diagnose { conversation_id, path } => {
