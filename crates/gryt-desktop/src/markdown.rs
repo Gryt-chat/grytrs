@@ -234,6 +234,8 @@ impl Marks {
             Pill::Hit | Pill::Plain if self.name_tag => {
                 s.color = Some(rgba(t::NEUTRAL_10, 1.0));
                 s.font_weight = Some(FontWeight::MEDIUM);
+                // `.gryt-name-tag` is 0.85em of the message text.
+                s.font_size = Some(gpui::px(crate::display::chat_font() * 0.85));
             }
             Pill::Hit | Pill::Plain => {
                 s.color = Some(rgba(t::ACCENT_11, 1.0));

@@ -1493,7 +1493,7 @@ impl Element for Line {
             });
             let c = composer.read(cx);
             let text = if c.content.is_empty() { c.placeholder.clone() } else { c.content.clone() };
-            let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: text.len(), font: text_style.font(), color: text_style.color, ..Default::default() };
             let laid = shape(text, &[run], font_size, width, line_height, window);
             size(width.unwrap_or_default(), laid.height().min(most).max(least))
         });
@@ -1527,9 +1527,7 @@ impl Element for Line {
             len: display.len(),
             font: style.font(),
             color: colour,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
+            ..Default::default()
         };
         // Composition underlining tells somebody mid-IME the text isn't committed yet.
         // `.chat-editor-mention`: accent-11 on accent-a3 at 600. GPUI can't round or pad a run.
