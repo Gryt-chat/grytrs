@@ -756,6 +756,9 @@ pub struct Message {
         default
     )]
     pub enriched_attachments: Option<Vec<Attachment>>,
+    /// A DM message held until the connection is back, drawn with `WAITING_LINE` under it.
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 /// One upload on a message, as the server enriches it.
