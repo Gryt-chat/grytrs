@@ -30,6 +30,9 @@ pub enum Job {
     /// `LocalHistoryProblem`'s two buttons.
     RetryArchive,
     ClearArchive,
+    /// Settings, Your devices: list them, or remove one and list again.
+    OwnDevices,
+    RemoveOwnDevice(String),
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -91,6 +94,11 @@ pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
     let _ = jobs.send(job);
 }
 
+/// This device was removed on that server and hasn't been restored since.
+fn removed_here(scope: &str) -> bool {
+    file(scope, "removed").is_some_and(|p| p.exists())
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -119,8 +127,27 @@ struct Store {
 }
 
 impl Store {
+    /// `wipeServer`: the server removed this device, so its state and archive here go, and
+    /// the marker keeps a new device from being set up until the identity is restored.
+    // shortcut: nothing clears the marker yet, since the desktop can't restore from recovery words.
+    fn wipe(&mut self) {
+        if let Some(p) = file(&self.scope, "removed") {
+            write(&p, crate::now_ms().to_string().as_bytes());
+        }
+        for kind in ["archive", "state"] {
+            if let Some(p) = file(&self.scope, kind) {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        self.archive = Archive::default();
+        let ids: Vec<String> = self.shared.lock().expect("ui state").dm_messages.keys().cloned().collect();
+        for id in ids {
+            self.show(&id);
+        }
+    }
+
     fn save(&self) {
-        if self.failed {
+        if self.failed || removed_here(&self.scope) {
             return;
         }
         if let Some(p) = file(&self.scope, "archive") {
@@ -178,6 +205,7 @@ impl MlsEvents for Events {
     }
 
     fn on_device_removed(&mut self) {
+        self.0.lock().expect("archive").wipe();
         self.problem(None, |_| {});
     }
 
@@ -297,6 +325,17 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
             let Some(job) = next else { break };
             match job {
                 Job::Ready { scope, me } => {
+                    // Wiped again on every start while removed, so a crash mid-wipe leaves nothing.
+                    if removed_here(&scope) {
+                        for kind in ["archive", "state"] {
+                            if let Some(p) = file(&scope, kind) {
+                                let _ = std::fs::remove_file(p);
+                            }
+                        }
+                        shared.lock().expect("ui state").dm_device_removed = true;
+                        crate::wake();
+                        continue;
+                    }
                     if driver.is_none() {
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
@@ -322,8 +361,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             })),
                         });
                         let save_to = file(&scope, "state");
+                        let save_scope = scope.clone();
                         let save = Box::new(move |b: Vec<u8>| {
-                            if let Some(path) = &save_to {
+                            if let Some(path) = &save_to && !removed_here(&save_scope) {
                                 write(path, &b);
                             }
                         });
@@ -409,7 +449,15 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             Some(w) => d.handle_welcome(w).await.map_err(|e| e.to_string()),
                             None => Ok(()),
                         },
-                        "mls:devices:changed" => d.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+                        "mls:devices:changed" => {
+                            let who = v["serverUserId"].as_str().unwrap_or_default();
+                            // Yours changed, so Settings asks again the next time it draws.
+                            if people.as_ref().is_some_and(|p| p.me == who) {
+                                shared.lock().expect("ui state").own_devices = None;
+                                crate::wake();
+                            }
+                            d.handle_devices_changed(who).await.map_err(|e| e.message)
+                        }
                         "mls:add:requested" => {
                             let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
                             d.handle_add_request(&s("conversationId"), &s("serverUserId"), &s("deviceId")).await.map_err(|e| e.message)
@@ -419,6 +467,24 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Err(e) = r {
                         eprintln!("mls      {}: {e}", p.name);
                     }
+                }
+                Job::OwnDevices | Job::RemoveOwnDevice(_) => {
+                    let Some(d) = driver.as_mut() else {
+                        shared.lock().expect("ui state").own_devices = Some(Err("not ready".into()));
+                        crate::wake();
+                        continue;
+                    };
+                    if let Job::RemoveOwnDevice(id) = &job {
+                        let (text, tone) = match d.remove_own_device(id).await {
+                            Ok(()) => ("Device removed".to_string(), crate::toasts::Tone::Good),
+                            Err(e) => (e.message, crate::toasts::Tone::Bad),
+                        };
+                        let mut st = shared.lock().expect("ui state");
+                        crate::toasts::push(&mut st, crate::toasts::line("own-device", text, tone, crate::now_ms()));
+                    }
+                    let listed = d.own_devices().await.map_err(|e| e.message);
+                    shared.lock().expect("ui state").own_devices = Some(listed);
+                    crate::wake();
                 }
                 Job::RetryArchive | Job::ClearArchive => {
                     let Some(s) = &store else { continue };

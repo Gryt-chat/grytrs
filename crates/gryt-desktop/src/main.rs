@@ -504,6 +504,10 @@ pub struct Shared {
     /// This server's DM archive is on disk and won't open, so it's left alone and DMs wait.
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
+    /// Settings, Your devices: this server's MLS devices once asked for. `Err` is a failed load.
+    pub own_devices: Option<Result<Vec<gryt_core::mls_driver::OwnDevice>, String>>,
+    /// The device whose removal is being confirmed: its id and name.
+    pub own_device_remove: Option<(String, Option<String>)>,
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
@@ -11589,6 +11593,7 @@ impl Render for Client {
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
+            .children(user_settings::own_device_confirm(self, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
