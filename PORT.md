@@ -3357,6 +3357,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `tests/crypto_binding_fixtures.jsonl`, and the other way round, 12 of 12
       bindings signed here verify in `@gryt/crypto` (`--example dm_bindings`).
       The person-key half of the pins comes with MLS. Nothing calls them yet.
+- [x] DMs sealed before MLS, as `sealed_message.rs`: `message-keys.ts` and
+      `conversation-encryption.ts`. One content key per message under
+      AES-256-GCM, wrapped for each recipient with the DM shared secret, and
+      attachment keys sealed beside the body. `decideSealing` too: sealed for
+      everyone with a pinned key, plain if anyone can't be. 41 rows from
+      Gryt's code open the same here, tampering and wrong keys included, and
+      the other way 9 of 9 messages sealed here open in `@gryt/crypto`
+      (`--example sealed_messages`). Not shown in the DM view yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

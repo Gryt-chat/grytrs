@@ -73,6 +73,7 @@ pub mod friend_list;
 pub mod gallery;
 pub mod forum_tags;
 pub mod game_detect;
+pub mod sealed_message;
 pub mod seed;
 pub mod watched_programs;
 pub mod push_to_talk;

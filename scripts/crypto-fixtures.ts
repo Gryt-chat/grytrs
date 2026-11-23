@@ -1,7 +1,8 @@
 // Writes crates/gryt-core/tests/crypto_seed_fixtures.jsonl from Gryt's own code (the 24
 // words, the guest P-256 key per server, the DM X25519 key) and the BIP-39 word list, and
-// crypto_binding_fixtures.jsonl (DM key bindings, comparison codes, peer pins).
-// With a third argument, checks DM key bindings the Rust signed (`cargo run --example dm_bindings`).
+// crypto_binding_fixtures.jsonl (DM key bindings, comparison codes, peer pins) and
+// crypto_sealed_fixtures.jsonl (DMs sealed before MLS). With a third argument, checks what
+// the Rust made: `--example dm_bindings` and `--example sealed_messages` output.
 //
 //   git -C <gryt>/packages/crypto archive origin/main package.json src | tar -x -C <dir>
 //   git -C <gryt>/packages/client show origin/main:src/packages/common/src/auth/identity-seed.ts \
@@ -212,6 +213,72 @@ const bindOut = join(import.meta.dirname, "..", "crates/gryt-core/tests/crypto_b
 writeFileSync(bindOut, binds.map((r) => JSON.stringify(r)).join("\n") + "\n");
 console.log(`${binds.length} rows -> ${bindOut}`);
 
+const sealedRows: object[] = [];
+const dmOf = (n: number) => crypto.deriveDmKeyPair(seedOf(600 + n), crypto.asIdentityScope("srv:abc123"));
+const [ka, kb, kc, kd] = [0, 1, 2, 3].map(dmOf);
+const recipients = [
+  { memberId: "1001", publicKey: ka.publicKey },
+  { memberId: "1002", publicKey: kb.publicKey },
+  { memberId: "u-æøå", publicKey: kc.publicKey },
+];
+const keysHex = (k: { privateKey: Uint8Array; publicKey: Uint8Array }) => ({ private: hex(k.privateKey), public: hex(k.publicKey) });
+const tryOpen = async (sealed: string, conversation: string, member: string, keys: { privateKey: Uint8Array; publicKey: Uint8Array }) => {
+  try {
+    const opened = await crypto.openForConversation({ sealed, conversationId: conversation, memberId: member, recipientKeys: keys });
+    return { opened };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+const attachment = { id: "att-1", key: b64(seedOf(700)), iv: b64(seedOf(701).subarray(0, 12)), name: "photo of the cat.png", type: "image/png", size: 123456 };
+for (const [i, text] of ["hello", "", "æøå 🦉 multi\nline", "x".repeat(5000)].entries()) {
+  const conversation = `dm-${i}`;
+  const sealed = JSON.stringify(await crypto.sealMessage({ plaintext: text, conversationId: conversation, senderKeys: ka, recipients, attachments: i === 2 ? { "att-1": attachment } : undefined }));
+  for (const [member, keys] of [["1001", ka], ["1002", kb], ["u-æøå", kc], ["9999", kd], ["1002", kc]] as const) {
+    sealedRows.push({ kind: "open", sealed, conversation, member, keys: keysHex(keys), ...(await tryOpen(sealed, conversation, member, keys)) });
+  }
+  sealedRows.push({ kind: "open", sealed, conversation: "dm-other", member: "1002", keys: keysHex(kb), ...(await tryOpen(sealed, "dm-other", "1002", kb)) });
+  const env = JSON.parse(sealed);
+  const tampered = JSON.stringify({ ...env, body: b64(fromB64(env.body).map((x, j) => (j === 0 ? x ^ 1 : x))) });
+  sealedRows.push({ kind: "open", sealed: tampered, conversation, member: "1002", keys: keysHex(kb), ...(await tryOpen(tampered, conversation, "1002", kb)) });
+  const swapped = JSON.stringify({ ...env, keys: { ...env.keys, "1002": env.keys["1001"] } });
+  sealedRows.push({ kind: "open", sealed: swapped, conversation, member: "1002", keys: keysHex(kb), ...(await tryOpen(swapped, conversation, "1002", kb)) });
+}
+for (const sealed of ["not json", JSON.stringify({ type: "gryt-sealed-message", version: 2 }), JSON.stringify({ type: "something-else", version: 1 })]) {
+  sealedRows.push({ kind: "open", sealed, conversation: "dm-0", member: "1002", keys: keysHex(kb), ...(await tryOpen(sealed, "dm-0", "1002", kb)) });
+}
+for (const [name, list] of [
+  ["none", []],
+  ["twice", [recipients[0], recipients[1], { ...recipients[1] }]],
+  ["no sender", [recipients[1], recipients[2]]],
+] as const) {
+  try {
+    await crypto.sealMessage({ plaintext: "hi", conversationId: "dm-0", senderKeys: ka, recipients: list as never });
+    sealedRows.push({ kind: "seal_error", name, error: null });
+  } catch (e) {
+    sealedRows.push({ kind: "seal_error", name, members: list.map((r) => r.memberId), error: (e as Error).message });
+  }
+}
+const verifiedFor = (n: number) => ({ dmPublicKey: dmOf(n).publicKey });
+for (const [name, members, self] of [
+  ["no self", [{ memberId: "1002", keyState: { decision: { kind: "known", verified: verifiedFor(1) } } }], null],
+  ["all good", [{ memberId: "1002", keyState: { decision: { kind: "first", verified: verifiedFor(1) } } }, { memberId: "1003", keyState: { decision: { kind: "known", verified: verifiedFor(2) } } }], "1001"],
+  ["blocked", [{ memberId: "1002" }, { memberId: "1003", keyState: { decision: { kind: "none" } } }, { memberId: "1004", keyState: { decision: { kind: "unusable" } } }, { memberId: "1005", keyState: { decision: { kind: "changed", verified: verifiedFor(3) } } }, { memberId: "1006", keyState: { decision: { kind: "known", verified: verifiedFor(1) } } }], "1001"],
+] as const) {
+  const d = crypto.decideSealing({ members: members as never, self: self ? { memberId: self, publicKey: ka.publicKey } : null });
+  const asRow = (m: { memberId: string; keyState?: { decision: { kind: string; verified?: { dmPublicKey: Uint8Array } } } }) => ({ memberId: m.memberId, kind: m.keyState?.decision.kind ?? null, dm: m.keyState?.decision.verified ? b64(m.keyState.decision.verified.dmPublicKey) : null });
+  sealedRows.push({
+    kind: "decide",
+    name,
+    members: (members as never[]).map(asRow),
+    self: self ? { memberId: self, dm: b64(ka.publicKey) } : null,
+    result: d.kind === "seal" ? { kind: "seal", recipients: d.recipients.map((r) => ({ memberId: r.memberId, dm: b64(r.publicKey) })) } : d,
+  });
+}
+const sealedOut = join(import.meta.dirname, "..", "crates/gryt-core/tests/crypto_sealed_fixtures.jsonl");
+writeFileSync(sealedOut, sealedRows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+console.log(`${sealedRows.length} rows -> ${sealedOut}`);
+
 const rustSigned = process.argv[3];
 if (rustSigned) {
   const { readFileSync } = await import("node:fs");
@@ -219,10 +286,17 @@ if (rustSigned) {
   const lines = readFileSync(rustSigned, "utf8").trim().split("\n");
   for (const line of lines) {
     const r = JSON.parse(line);
+    if (r.sealed) {
+      const keys = { privateKey: Uint8Array.from(Buffer.from(r.keys.private, "hex")), publicKey: Uint8Array.from(Buffer.from(r.keys.public, "hex")) };
+      const got = await tryOpen(r.sealed, r.conversation, r.member, keys);
+      const want = r.text === null ? null : { text: r.text, attachments: r.attachments };
+      if (JSON.stringify("opened" in got ? got.opened : got) !== JSON.stringify(want)) bad++, console.log("WRONG", JSON.stringify(got));
+      continue;
+    }
     const v = await verify(r.binding, r.scope);
     const ok = "ok" in v && v.ok.dm === r.dm && v.ok.thumbprint === r.thumbprint && v.ok.iat === r.iat;
     if (!ok) bad++, console.log("REJECTED", JSON.stringify(v));
   }
-  console.log(`${lines.length - bad} of ${lines.length} Rust-signed bindings verify in @gryt/crypto`);
+  console.log(`${lines.length - bad} of ${lines.length} things the Rust made check out in @gryt/crypto`);
   if (bad) process.exit(1);
 }
