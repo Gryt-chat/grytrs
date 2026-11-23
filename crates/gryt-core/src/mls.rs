@@ -135,6 +135,13 @@ fn check_lifetime(kp: &KeyPackage, now: u64) -> Result<u64, String> {
     Ok(not_after)
 }
 
+const NOT_IN_A_DM: &str = "That commit or proposal isn't allowed in a DM.";
+
+/// DMs take adds, removes and updates from members, and nothing else.
+fn dm_proposal(p: &QueuedProposal) -> bool {
+    matches!(p.sender(), Sender::Member(_)) && matches!(p.proposal(), Proposal::Add(_) | Proposal::Remove(_) | Proposal::Update(_))
+}
+
 fn capabilities() -> Capabilities {
     Capabilities::new(None, Some(&[CIPHERSUITE]), None, None, None)
 }
@@ -282,14 +289,23 @@ impl Mls {
             return Err("That message is for another group.".into());
         }
         let processed = group.process_message(&self.provider, message).map_err(|e| e.to_string())?;
+        let sender = processed.sender().clone();
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(m) => Ok(Processed::Application(m.into_bytes())),
             ProcessedMessageContent::ProposalMessage(p) => {
+                if !dm_proposal(&p) {
+                    return Err(NOT_IN_A_DM.into());
+                }
                 self.check_proposal(p.proposal())?;
                 group.store_pending_proposal(self.provider.storage(), *p).map_err(|e| e.to_string())?;
                 Ok(Processed::Handshake { removed: false })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
+                match sender {
+                    Sender::Member(_) if staged.queued_proposals().all(dm_proposal) => {}
+                    Sender::NewMemberCommit => self.check_external_join(group, &staged)?,
+                    _ => return Err(NOT_IN_A_DM.into()),
+                }
                 for p in staged.queued_proposals() {
                     self.check_proposal(p.proposal())?;
                 }
@@ -301,7 +317,7 @@ impl Mls {
                 Ok(Processed::Handshake { removed })
             }
             ProcessedMessageContent::OwnPrivateMessage | ProcessedMessageContent::OwnPendingCommit => Ok(Processed::Own),
-            ProcessedMessageContent::ExternalJoinProposalMessage(_) => Err("That commit or proposal isn't allowed in a DM.".into()),
+            ProcessedMessageContent::ExternalJoinProposalMessage(_) => Err(NOT_IN_A_DM.into()),
         }
     }
 
@@ -311,6 +327,91 @@ impl Mls {
             Proposal::Update(u) => self.check_leaf(u.leaf_node()),
             _ => Ok(()),
         }
+    }
+
+    fn person_of(&self, credential: &Credential) -> Result<[u8; 32], String> {
+        device_certificate::read(credential.serialized_content(), &self.scope)
+            .map(|c| c.person_public_key)
+            .map_err(|_| "A leaf in this group has no certificate, which the checks should have refused.".to_string())
+    }
+
+    /// An external commit: one external_init, at most its own person's old leaves removed, and
+    /// the joiner a person already in the group. A valid certificate can't add a person.
+    fn check_external_join(&self, group: &MlsGroup, staged: &StagedCommit) -> Result<(), String> {
+        let kinds: Vec<_> = staged.queued_proposals().map(|p| p.proposal().proposal_type()).collect();
+        let inits = kinds.iter().filter(|k| **k == ProposalType::ExternalInit).count();
+        if inits != 1 || !kinds.iter().all(|k| matches!(k, ProposalType::ExternalInit | ProposalType::Remove)) {
+            return Err(NOT_IN_A_DM.into());
+        }
+        let joiner = self.person_of(staged.update_path_leaf_node().ok_or(NOT_IN_A_DM)?.credential())?;
+        let before = group.members().map(|m| Ok((m.index, self.person_of(&m.credential)?))).collect::<Result<Vec<_>, String>>()?;
+        if !before.iter().any(|(_, p)| *p == joiner) {
+            return Err("An external join may only bring in a device of somebody already in this DM.".into());
+        }
+        for r in staged.remove_proposals() {
+            let removed = r.remove_proposal().removed();
+            if before.iter().any(|(i, p)| *i == removed && *p != joiner) {
+                return Err("An external join may only take out its own person's leaf.".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes every leaf whose certificate carries one of these device ids.
+    pub fn remove(&self, group: &mut MlsGroup, device_ids: &[String]) -> Result<Commit, String> {
+        let leaves: Vec<_> = self
+            .members(group)?
+            .into_iter()
+            .filter(|(_, c)| device_ids.contains(&c.device_id))
+            .map(|(i, _)| LeafNodeIndex::new(i))
+            .collect();
+        if leaves.is_empty() {
+            return Err("None of those devices are in this group.".into());
+        }
+        let (commit, _, _) = group.remove_members(&self.provider, &self.device, &leaves).map_err(|e| e.to_string())?;
+        Ok(Commit { commit: wire(&commit)?, welcome: None })
+    }
+
+    /// A commit with only this leaf's path, which gives it fresh keys. The design has one a week.
+    pub fn update(&self, group: &mut MlsGroup) -> Result<Commit, String> {
+        let bundle = group.self_update(&self.provider, &self.device, LeafNodeParameters::default()).map_err(|e| e.to_string())?;
+        Ok(Commit { commit: wire(bundle.commit())?, welcome: None })
+    }
+
+    /// What a device outside the group needs to join it by itself: the GroupInfo with the
+    /// external public key and the tree, signed by this member. Public, so the server may hold it.
+    pub fn group_info_for_joining(&self, group: &MlsGroup) -> Result<Vec<u8>, String> {
+        wire(&group.export_group_info(self.provider.crypto(), &self.device, true).map_err(|e| e.to_string())?)
+    }
+
+    /// Joins from a GroupInfo with an external commit. A leaf this device left behind is
+    /// replaced. The group is already in the new epoch; drop it if the server refuses the commit.
+    pub fn join_external(&self, group_info: &[u8]) -> Result<(MlsGroup, Vec<u8>), String> {
+        let MlsMessageBodyIn::GroupInfo(info) = unwire(group_info)? else {
+            return Err("That isn't a GroupInfo.".into());
+        };
+        // Members refuse a join by a person with no leaf left, so don't send one.
+        let me = self.person_of(&self.device.credential().credential)?;
+        let tree = info.extensions().ratchet_tree().ok_or("That GroupInfo has no tree.")?;
+        if !tree.ratchet_tree().leaves().any(|l| self.person_of(l.credential()).is_ok_and(|p| p == me)) {
+            return Err("None of your devices is in this DM any more, so a member has to add this one.".into());
+        }
+        let (mut group, bundle) = ExternalCommitBuilder::new()
+            .with_config(Self::join_config())
+            .build_group(&self.provider, info, self.device.credential())
+            .map_err(|e| e.to_string())?
+            .leaf_node_parameters(LeafNodeParameters::builder().with_capabilities(capabilities()).build())
+            .load_psks(self.provider.storage())
+            .map_err(|e| e.to_string())?
+            .build(self.provider.rand(), self.provider.crypto(), &self.device, |_| true)
+            .map_err(|e| e.to_string())?
+            .finalize(&self.provider)
+            .map_err(|e| e.to_string())?;
+        if group.members().any(|m| !self.trusted(&m.credential, &m.signature_key)) {
+            let _ = group.delete(self.provider.storage());
+            return Err("A device in that group has no certificate we trust.".into());
+        }
+        Ok((group, wire(bundle.commit())?))
     }
 
     /// Who's in the group, one entry per device, with the certificate each leaf carries.
@@ -363,5 +464,35 @@ mod tests {
         let mut g = a.create_group(None).unwrap();
         let welcome = a.add(&mut g, &[kp], now()).unwrap().welcome.unwrap();
         assert_eq!(lone.join(&welcome).err().unwrap(), "A device in that group has no certificate we trust.");
+    }
+
+    #[test]
+    fn a_member_refuses_an_external_join_by_somebody_new() {
+        let (a, b) = (member(1, true), member(2, true));
+        let (kp, _) = b.key_package(now()).unwrap();
+        let mut ga = a.create_group(None).unwrap();
+        let welcome = a.add(&mut ga, &[kp], now()).unwrap().welcome.unwrap();
+        a.merge(&mut ga).unwrap();
+        let mut gb = b.join(&welcome).unwrap();
+
+        // Built by hand, past join_external's own check, as a hostile client would.
+        let stranger = member(9, true);
+        let MlsMessageBodyIn::GroupInfo(info) = unwire(&a.group_info_for_joining(&ga).unwrap()).unwrap() else { panic!() };
+        let (_, bundle) = ExternalCommitBuilder::new()
+            .with_config(Mls::join_config())
+            .build_group(&stranger.provider, info, stranger.device.credential())
+            .unwrap()
+            .load_psks(stranger.provider.storage())
+            .unwrap()
+            .build(stranger.provider.rand(), stranger.provider.crypto(), &stranger.device, |_| true)
+            .unwrap()
+            .finalize(&stranger.provider)
+            .unwrap();
+        let commit = wire(bundle.commit()).unwrap();
+        let epoch = gb.epoch();
+        assert_eq!(b.process(&mut gb, &commit).err().unwrap(), "An external join may only bring in a device of somebody already in this DM.");
+        assert_eq!(gb.epoch(), epoch);
+        let m = a.encrypt(&mut ga, b"still here").unwrap();
+        assert!(matches!(b.process(&mut gb, &m).unwrap(), Processed::Application(t) if t == b"still here"));
     }
 }

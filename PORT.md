@@ -3379,7 +3379,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       out as public messages with the ratchet tree. `tests/mls_matches_gryt.rs`
       runs it live against ts-mls through `scripts/mls-peer.ts`. OpenMLS pads
       the ciphertext to 256 bytes, where Gryt pads the plaintext; both hide length
-      to the same step. Removes, updates and external joins come next.
+      to the same step.
+- [x] MLS removes, updates, external joins and the DM rules, in `mls.rs`: a
+      device of somebody already in the DM can let itself in, a lost device
+      takes its old leaf back, and a commit from anyone else is refused, as
+      `processMlsMessage` refuses it. Joins between Rust and the TS apps need
+      `@gryt/ts-mls` 1.6.4-gryt.2, which writes `external_pub` as RFC 9420
+      does. A GroupInfo the older apps uploaded can't be read here until the
+      next commit replaces it.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
