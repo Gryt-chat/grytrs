@@ -3434,7 +3434,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `--example mls_echo_bot` on a throwaway server: the message went out, the
       bot read it, and its answer showed in the DM. Replies, edits, deletes and
       reactions go the same way, checked both ways against the web client.
-      No attachments yet (GRYT-2245).
+      Files too: sealed per file as `@gryt/crypto` does (`sealed_attachment.rs`),
+      uploaded as ciphertext, and opened by the image loader or into a temporary
+      copy (`sealed_files.rs`). A send made offline waits for the reconnect.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
