@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
 mod h264;
@@ -192,7 +193,7 @@ use gpui::{
 };
 use crate::theme::{rgb, rgba};
 use gpui_platform::application;
-use gryt_core::identity::{b64url, Identity, SELF_ISSUER};
+use gryt_core::identity::{Identity, SELF_ISSUER};
 use gryt_core::protocol::Message;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport;
@@ -3808,10 +3809,9 @@ impl Client {
         self.servers.len() - 1
     }
 
-    /// The key every added server joins with. Started without `--secret`,
-    /// the first one made here is kept, so a join and its session match.
-    pub fn join_key(&mut self) -> String {
-        self.session.secret.get_or_insert_with(|| b64url(&Identity::generate().secret_bytes())).clone()
+    /// The `--secret` every added server joins with, or none for a guest on the stored seed.
+    pub fn join_key(&self) -> Option<String> {
+        self.session.secret.clone()
     }
 
     /// A notification's click: its server, then its channel, as Gryt's `notification-click` does.
@@ -11717,12 +11717,20 @@ fn spawn_session(
                 .expect("--secret is base64url");
             Identity::from_secret(&bytes, SELF_ISSUER).expect("--secret is a P-256 scalar")
         }
-        None => Identity::generate(),
+        None => match seed_store::seed() {
+            Ok(seed) => {
+                let origin = pins_store::shared().lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&host);
+                gryt_core::seed::local_identity(&seed, &gryt_core::seed::identity_scope_for(&host, origin.as_deref())).expect("a usable seed")
+            }
+            Err(e) => {
+                shared.lock().expect("ui state").status = e;
+                return;
+            }
+        },
     };
     println!("subject  {}  on {host}", identity.subject());
-    if key.is_none() {
-        println!("secret   {}", b64url(&identity.secret_bytes()));
-    }
+    // Without --secret this is a guest, and each server's key comes from the seed at its challenge.
+    let seed = if key.is_none() { seed_store::seed().ok() } else { None };
 
     let nudge = std::sync::Arc::new(tokio::sync::Notify::new());
     {
@@ -11753,6 +11761,9 @@ fn spawn_session(
             let refused = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
             let mut session = Session::new(identity, &nickname, &host).with_pins(pins_store::shared());
+            if let Some(seed) = seed {
+                session = session.with_seed(seed);
+            }
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }

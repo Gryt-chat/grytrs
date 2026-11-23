@@ -121,7 +121,7 @@ pub fn start_join(c: &mut Client, origin: Origin, host: String, code: Option<Str
             },
             _ => Ok(()),
         };
-        let result = looked_up.and_then(|()| join_once(&host, secure, &nickname, &key, code.clone(), &note));
+        let result = looked_up.and_then(|()| join_once(&host, secure, &nickname, key.as_deref(), code.clone(), &note));
         ANSWERS.lock().expect("answers").push(Answer { origin, host, code, result });
         crate::wake();
     });
@@ -405,13 +405,24 @@ fn action(s: &AddServer, c: &Client, cx: &App) -> (Join, Option<String>) {
 
 /// `joinServerOnce`: one join on the key the session will use, for the
 /// server's answer, before anything goes in the rail.
-fn join_once(host: &str, secure: bool, nickname: &str, key: &str, code: Option<String>, note: &str) -> Result<(), (a::Refused, String)> {
+fn join_once(host: &str, secure: bool, nickname: &str, key: Option<&str>, code: Option<String>, note: &str) -> Result<(), (a::Refused, String)> {
     use base64::Engine as _;
     use gryt_core::session::Event;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key).map_err(|_| a::describe_join_error("connect_error", None))?;
-    let identity = gryt_core::identity::Identity::from_secret(&bytes, gryt_core::identity::SELF_ISSUER)
-        .map_err(|_| a::describe_join_error("connect_error", None))?;
+    let (identity, seed) = match key {
+        Some(key) => {
+            let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(key).map_err(|_| a::describe_join_error("connect_error", None))?;
+            (gryt_core::identity::Identity::from_secret(&bytes, gryt_core::identity::SELF_ISSUER).map_err(|_| a::describe_join_error("connect_error", None))?, None)
+        }
+        // The session works out this server's key at its challenge, once it's pinned.
+        None => {
+            let seed = crate::seed_store::seed().map_err(|e| (a::Refused::Error, e))?;
+            (gryt_core::seed::local_identity(&seed, host).map_err(|e| (a::Refused::Error, e))?, Some(seed))
+        }
+    };
     let mut session = gryt_core::session::Session::new(identity, nickname, host).with_note(note).with_pins(crate::pins_store::shared());
+    if let Some(seed) = seed {
+        session = session.with_seed(seed);
+    }
     if let Some(code) = code {
         session = session.with_invite(code);
     }

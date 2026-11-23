@@ -3344,7 +3344,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       per server from the client's `identity-seed.ts`, and `dm-keys.ts`'s
       X25519 key and shared secret. 126 rows from Gryt's own code in
       `tests/crypto_seed_fixtures.jsonl`, written by `scripts/crypto-fixtures.ts`.
-      Not wired in yet: the port still signs in with a random key (GRYT-2232).
+      The port signs in with it now. Without `--secret` it's a guest: the
+      seed is made once and kept in the macOS Keychain (`seed_store.rs`), and
+      each server's key is worked out at its challenge, under `srv:` and the
+      server's lineage once it's pinned, as `identityScopeFor` does. Outside
+      macOS it's a file for now; Windows needs DPAPI first (GRYT-2232).
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

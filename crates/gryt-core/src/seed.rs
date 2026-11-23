@@ -17,6 +17,15 @@ const DM_SALT: &str = "gryt-dm-v1";
 static WORDS: std::sync::LazyLock<Vec<&'static str>> =
     std::sync::LazyLock::new(|| include_str!("bip39_english.txt").lines().collect());
 
+/// A fresh seed, as the client's `generateSeed`.
+pub fn generate_seed() -> [u8; SEED_BYTES] {
+    use rand_core::RngCore as _;
+    let mut seed = [0u8; SEED_BYTES];
+    rand_core::OsRng.fill_bytes(&mut seed);
+    assert_usable_seed(&seed).expect("the OS random source is broken");
+    seed
+}
+
 /// Gryt's own messages, word for word, since the words dialog shows them.
 pub fn assert_usable_seed(seed: &[u8]) -> Result<(), String> {
     if seed.len() != SEED_BYTES {
@@ -109,6 +118,14 @@ pub fn local_identity(seed: &[u8], scope: &str) -> Result<Identity, String> {
     Identity::from_secret(&bytes[16..], SELF_ISSUER).map_err(|e| e.to_string())
 }
 
+/// `identityScopeFor`: the server's lineage id once it's pinned, its address before that.
+pub fn identity_scope_for(host: &str, origin_key_id: Option<&str>) -> String {
+    match origin_key_id {
+        Some(origin) if !origin.is_empty() => format!("srv:{origin}"),
+        _ => host.to_string(),
+    }
+}
+
 pub struct DmKeyPair {
     pub private_key: [u8; 32],
     pub public_key: [u8; 32],
@@ -133,4 +150,16 @@ pub fn dm_shared_secret(private_key: &[u8; 32], their_public: &[u8; 32], convers
     let mut out = [0u8; 32];
     out.copy_from_slice(&hkdf_sha256(shared.as_bytes(), b"gryt-dm-v1-shared", conversation_id.as_bytes(), 32));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_is_the_lineage_once_pinned_and_the_address_before() {
+        assert_eq!(identity_scope_for("chat.example.com", Some("abc")), "srv:abc");
+        assert_eq!(identity_scope_for("chat.example.com", None), "chat.example.com");
+        assert_eq!(identity_scope_for("chat.example.com", Some("")), "chat.example.com");
+    }
 }
