@@ -14,6 +14,10 @@ use gpui::{px, svg, AnyElement, IntoElement, Styled};
 // GENERATED BEGIN
 /// Every icon, by the path `svg()` asks for.
 pub const ICONS: &[(&str, &[u8])] = &[
+    ("icons/arrow-counter-clockwise-bold.svg", include_bytes!("../assets/icons/arrow-counter-clockwise-bold.svg")),
+    ("icons/film-strip-regular.svg", include_bytes!("../assets/icons/film-strip-regular.svg")),
+    ("icons/speaker-low-fill.svg", include_bytes!("../assets/icons/speaker-low-fill.svg")),
+    ("icons/speaker-x-fill.svg", include_bytes!("../assets/icons/speaker-x-fill.svg")),
     ("icons/airplane-tilt-bold.svg", include_bytes!("../assets/icons/airplane-tilt-bold.svg")),
     ("icons/archive-fill.svg", include_bytes!("../assets/icons/archive-fill.svg")),
     ("icons/arrow-bend-up-left-bold.svg", include_bytes!("../assets/icons/arrow-bend-up-left-bold.svg")),
@@ -351,6 +355,10 @@ pub const SMILEY_WINK_BOLD: &str = "icons/smiley-wink-bold.svg";
 pub const SMILEY_WINK_FILL: &str = "icons/smiley-wink-fill.svg";
 pub const SOCCER_BALL_BOLD: &str = "icons/soccer-ball-bold.svg";
 pub const SPARKLE_BOLD: &str = "icons/sparkle-bold.svg";
+pub const ARROW_COUNTER_CLOCKWISE_BOLD: &str = "icons/arrow-counter-clockwise-bold.svg";
+pub const FILM_STRIP_REGULAR: &str = "icons/film-strip-regular.svg";
+pub const SPEAKER_LOW_FILL: &str = "icons/speaker-low-fill.svg";
+pub const SPEAKER_X_FILL: &str = "icons/speaker-x-fill.svg";
 pub const SPEAKER_HIGH_FILL: &str = "icons/speaker-high-fill.svg";
 pub const SPEAKER_SLASH_FILL: &str = "icons/speaker-slash-fill.svg";
 pub const SIDEBAR_SIMPLE_FILL: &str = "icons/sidebar-simple-fill.svg";
