@@ -187,6 +187,7 @@ async fn two_drivers_open_a_dm_and_talk_both_ways() {
             own_person_key: gryt_core::person_key::derive(seed, &c.scope).unwrap().public_key,
             members: Mutex::new(HashMap::new()),
             seen: Mutex::new(Default::default()),
+            save_seen: None,
         }));
     }
     let conversation = dm(&mut a, &b).await;
