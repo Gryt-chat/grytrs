@@ -64,6 +64,7 @@ async fn main() {
             own_person_key: gryt_core::person_key::derive(&seed, &scope).unwrap().public_key,
             members: Mutex::new(HashMap::new()),
             seen: Mutex::new(Default::default()),
+            save_seen: None,
         });
         let (inbox_tx, mut inbox) = mpsc::unbounded_channel();
         let mut driver = Driver::open(None, seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(|_| {})).unwrap();
