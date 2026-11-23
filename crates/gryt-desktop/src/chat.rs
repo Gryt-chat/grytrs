@@ -1019,8 +1019,7 @@ pub fn picker_overlay(view: &Shared, search: &gpui::Entity<crate::composer::Comp
     let anchor = if id == COMPOSER_EMOJI {
         crate::probe::bounds(COMPOSER_EMOJI)?
     } else {
-        let probe_id: String = id.chars().take(6).collect();
-        crate::probe::bounds(&format!("msg-box:{probe_id}"))?
+        crate::probe::bounds(&format!("msg-box:{id}"))?
     };
     let (top, bottom) = (f32::from(anchor.top()), f32::from(anchor.bottom()));
     let above = top >= 520.0 || top >= view.real_height - bottom;
@@ -1317,7 +1316,7 @@ fn system_row(ix: usize, m: &Message, text: Vec<AnyElement>) -> AnyElement {
             .into_any_element();
     }
     // `mt-1` as padding: a list item's root margin is lost to the next row.
-    let probe_id: String = m.message_id.chars().take(6).collect();
+    let probe_id = m.message_id.clone();
     div()
         .id(ix)
         .role(gpui::Role::ListItem)
@@ -3104,7 +3103,7 @@ fn row_inner(
         Some(view.me.as_str()),
         Some((crate::notify_prefs::suppress_everyone(&view.host), roles.as_slice())),
     );
-    let probe_id: String = m.message_id.chars().take(6).collect();
+    let probe_id = m.message_id.clone();
     // `.gryt-jump-mark`: a 2px accent-9 outline 2px outside the content box, its radius grown to match.
     let marked = view.jump_mark.as_ref().is_some_and(|(id, until)| *id == m.message_id && crate::now_ms() < *until);
     let box_radius = if bubbles { t::radius_md() + 10.0 } else { t::radius_md() + 8.0 };
@@ -3134,8 +3133,9 @@ fn row_inner(
             // `hoverBarPlacement`: just above the highlight's far end, or its start when a
             // message on the left is narrower than the bar. Widths are last frame's.
             let width = |name: String| crate::probe::bounds(&name).map(|b| f32::from(b.size.width));
-            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(200.0);
-            let short = !align_right && width(format!("msg-box:{probe_id}")).is_some_and(|w| w < bar);
+            // Before a first measure, the start: the far end can push the bar off the pane.
+            let bar = width(format!("msg-bar:{probe_id}")).unwrap_or(330.0);
+            let short = !align_right && width(format!("msg-box:{probe_id}")).is_none_or(|w| w < bar);
             div()
                 .absolute()
                 .bottom(gpui::relative(1.0))
