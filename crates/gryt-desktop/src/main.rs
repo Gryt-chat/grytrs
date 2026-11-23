@@ -11862,10 +11862,7 @@ fn show_down(st: &mut Shared, gave_up: bool) {
         st.reports_loading = false;
         st.reports_error = Some(gryt_core::reports::LOST.to_string());
     }
-    // `forgetHost`: a server that is gone stops contributing rows, rather
-    // than leaving a list nothing can open.
-    dm_feeds::store().forget_host(&st.host.clone());
-    friends::store().forget_host(&st.host.clone());
+    // Rows stay while it reconnects, as `HostFeed` keeps them; removing the server forgets them.
 }
 
 /// The session runs on its own thread with its own current-thread runtime and

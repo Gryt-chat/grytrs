@@ -2334,7 +2334,7 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
             cx,
         ));
     }
-    if mine && !m.body().is_empty() && view.may_here("edit_own_messages") {
+    if mine && !m.waiting && !m.body().is_empty() && view.may_here("edit_own_messages") {
         items.push(menu_item(
             "menu-edit",
             icons::PENCIL_SIMPLE_FILL,
@@ -2966,7 +2966,8 @@ fn row_inner(
                     }),
                 )
         });
-    if mine {
+    // A held message isn't sent yet, so there's nothing to edit.
+    if mine && !m.waiting {
         let on = id_edit.clone();
         toolbar = toolbar.child(
             bar_button("edit", cx).aria_label("Edit")
@@ -3171,6 +3172,7 @@ fn row_inner(
                 .py(px(2.0))
                 .children(attachment_elements(ix, &m, view, cx))
         }))
+        .children(m.waiting.then(|| div().mt(px(2.0)).text_size(px(t::TEXT_XS)).text_color(rgb(t::NEUTRAL_9)).child(gryt_core::chat_view::WAITING_LINE)))
         // `PollCard`, which sits where the text would be.
         .children(poll_card(ix, &m, poll_first, view, cx))
         // `MessageCards`: what a webhook posted, before the link cards.
