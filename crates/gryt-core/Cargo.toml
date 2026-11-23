@@ -28,6 +28,8 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 webpki-roots = "1.0.11"
 # rustls's own crypto, already in the tree. Seals video datagrams as the SFU's chacha20poly1305 does.
 ring = "0.17"
+# The DM key is a raw X25519 scalar from HKDF, which ring cannot import. OpenMLS brings it too.
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
 
 [dev-dependencies]
 # The fixtures hold JavaScript's shortest float text; the default parser can land one ulp off it.

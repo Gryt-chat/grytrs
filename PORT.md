@@ -3339,6 +3339,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       or counted as not a picture, empty or too large. It matches Gryt's own function on
       80 zips in `tests/emoji_zip_fixtures.json`, cut and damaged ones
       included. The emoji tab doesn't call it yet.
+- [x] The 24 words and the keys a guest works out from them, as `seed.rs`:
+      `seed-words.ts` both ways with its error messages, the guest P-256 key
+      per server from the client's `identity-seed.ts`, and `dm-keys.ts`'s
+      X25519 key and shared secret. 126 rows from Gryt's own code in
+      `tests/crypto_seed_fixtures.jsonl`, written by `scripts/crypto-fixtures.ts`.
+      Not wired in yet: the port still signs in with a random key (GRYT-2232).
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
