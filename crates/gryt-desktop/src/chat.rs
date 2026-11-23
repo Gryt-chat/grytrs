@@ -4157,6 +4157,71 @@ fn mute_line(view: &Shared) -> Option<AnyElement> {
     )
 }
 
+/// `LocalHistoryProblem`, compact, above a DM's composer. Try again never deletes anything.
+fn local_history_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::mls_notice as mn;
+    view.dm_open.as_ref().filter(|_| view.dm_archive_failed && view.panel == crate::Panel::Messages)?;
+    let job = |job: fn() -> crate::mls_desktop::Job| {
+        cx.listener(move |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut Window, _: &mut Context<Client>| {
+            if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
+                let _ = mls.send(job());
+            }
+        })
+    };
+    let retry = crate::ui::button("history-retry", crate::ui::Tone::Neutral, crate::ui::Size::XSmall).child("Try again").on_mouse_down(MouseButton::Left, job(|| crate::mls_desktop::Job::RetryArchive));
+    let clear = crate::ui::button("history-clear", crate::ui::Tone::Danger, crate::ui::Size::XSmall).child(mn::CLEAR_LOCAL_HISTORY).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|this, _, _, cx| {
+            this.shared.lock().expect("ui state").clear_history_confirm = true;
+            cx.notify();
+        }),
+    );
+    Some(
+        div()
+            .mb(px(6.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .px_1()
+            .text_size(px(t::TEXT_XS))
+            .line_height(px(t::TEXT_XS * 1.375))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(6.0))
+                    .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::WARNING_FILL, 13.0, t::WARNING_11)))
+                    .child(format!("{} Until then, you can't send messages here. Nothing has been deleted.", mn::LOCAL_HISTORY_PROBLEM)),
+            )
+            .child(div().flex().flex_wrap().gap_2().child(retry).child(clear))
+            .into_any_element(),
+    )
+}
+
+/// `ConfirmDialog` for clearing local history, which can't be undone.
+pub fn clear_history_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::mls_notice as mn;
+    if !view.clear_history_confirm {
+        return None;
+    }
+    let on_confirm = cx.listener(|this, _, _, cx| {
+        let mut st = this.shared.lock().expect("ui state");
+        st.clear_history_confirm = false;
+        if let Some(mls) = st.mls.clone() {
+            let _ = mls.send(crate::mls_desktop::Job::ClearArchive);
+        }
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").clear_history_confirm = false;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("clear-history-confirm", mn::CLEAR_CONFIRM_TITLE, "Clear local history", Box::new(on_confirm), Box::new(on_cancel));
+    c.description = Some(div().child(mn::CLEAR_CONFIRM_TEXT).into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
+}
+
 /// `MlsNoticeLine`: what MLS says about the open DM, above the composer, with its button.
 fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     use gryt_core::mls_notice::{self as mn, Action, Lost};
@@ -4366,7 +4431,8 @@ pub fn pane(
                 .pt_3()
                 .children(composing_banner(view, cx))
                 .children(mute_line(view))
-                .children(mls_notice_line(view, cx))
+                .children(local_history_line(view, cx))
+                .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
                 // `TypingIndicator`: above the composer, and no height at all while nobody types.
                 // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
                 .children(view.typing_line().map(|label| {

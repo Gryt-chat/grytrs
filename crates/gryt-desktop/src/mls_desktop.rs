@@ -27,6 +27,9 @@ pub enum Job {
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
     /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
     RequestAdd { conversation_id: String },
+    /// `LocalHistoryProblem`'s two buttons.
+    RetryArchive,
+    ClearArchive,
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -108,6 +111,8 @@ fn new_id() -> String {
 
 struct Store {
     archive: Archive,
+    /// The file is there and didn't open: never written over until it opens or is cleared.
+    failed: bool,
     seed: [u8; 32],
     scope: String,
     shared: Arc<Mutex<Shared>>,
@@ -115,6 +120,9 @@ struct Store {
 
 impl Store {
     fn save(&self) {
+        if self.failed {
+            return;
+        }
         if let Some(p) = file(&self.scope, "archive") {
             write(&p, &self.archive.seal(&self.seed, &self.scope));
         }
@@ -217,6 +225,17 @@ fn status(shared: &Arc<Mutex<Shared>>, text: String) {
     crate::wake();
 }
 
+/// The archive, and whether a file that's there failed to open. No file is a fresh start.
+fn open_archive(seed: &[u8; 32], scope: &str) -> (Archive, bool) {
+    match file(scope, "archive").and_then(|p| std::fs::read(p).ok()) {
+        None => (Archive::default(), false),
+        Some(b) => match Archive::open(seed, scope, &b) {
+            Ok(a) => (a, false),
+            Err(_) => (Archive::default(), true),
+        },
+    }
+}
+
 /// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
@@ -280,8 +299,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                 Job::Ready { scope, me } => {
                     if driver.is_none() {
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
-                        let archive = file(&scope, "archive").and_then(|p| std::fs::read(p).ok()).and_then(|b| Archive::open(&seed, &scope, &b).ok()).unwrap_or_default();
-                        let s = Arc::new(Mutex::new(Store { archive, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let (archive, failed) = open_archive(&seed, &scope);
+                        shared.lock().expect("ui state").dm_archive_failed = failed;
+                        let s = Arc::new(Mutex::new(Store { archive, failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -400,6 +420,23 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         eprintln!("mls      {}: {e}", p.name);
                     }
                 }
+                Job::RetryArchive | Job::ClearArchive => {
+                    let Some(s) = &store else { continue };
+                    let mut s = s.lock().expect("archive");
+                    if matches!(job, Job::ClearArchive) {
+                        if let Some(p) = file(&s.scope, "archive") {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                    let (archive, failed) = open_archive(&s.seed, &s.scope);
+                    (s.archive, s.failed) = (archive, failed);
+                    s.shared.lock().expect("ui state").dm_archive_failed = failed;
+                    let ids: Vec<String> = s.archive.conversations.keys().cloned().collect();
+                    for id in ids {
+                        s.show(&id);
+                    }
+                    crate::wake();
+                }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
                         send_toast(&shared, Some((&format!("Couldn't ask to be added: {}", e.message), crate::toasts::Tone::Bad)));
@@ -410,6 +447,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Encrypted messages aren't ready on this server yet.".into());
                         continue;
                     };
+                    if s.lock().expect("archive").failed {
+                        send_toast(&shared, Some(("Not sent. Your local history won't open, so nothing is sent until it does.", crate::toasts::Tone::Bad)));
+                        continue;
+                    }
                     let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
