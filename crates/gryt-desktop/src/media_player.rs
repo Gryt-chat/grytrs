@@ -23,6 +23,7 @@ struct Media {
     /// A DM's file being fetched and opened before it can play (`useSealedVideo`).
     opening: bool,
     video: bool,
+    focus: Option<gpui::FocusHandle>,
     failed: bool,
     muted: bool,
     awake_until: i64,
@@ -188,6 +189,27 @@ fn fraction(name: &str, x: gpui::Pixels) -> Option<f64> {
     (w > 0.0).then(|| (f64::from((f32::from(x) - f32::from(b.origin.x)) / w)).clamp(0.0, 1.0))
 }
 
+/// `onKeyDown`: space or K plays and pauses, the arrows jump `SEEK_STEP`, M mutes.
+fn key(id: &str, url: &str, video: bool, e: &gpui::KeyDownEvent) -> bool {
+    let m = &e.keystroke.modifiers;
+    if m.control || m.alt || m.platform {
+        return false;
+    }
+    match e.keystroke.key.as_str() {
+        "space" | "k" => toggle(id, url, video),
+        "m" => toggle_mute(id),
+        k @ ("left" | "right") => with(id, |m| {
+            if let Some(p) = &m.player {
+                let step = if k == "left" { -vp::SEEK_STEP } else { vp::SEEK_STEP };
+                p.seek((p.time() + step).clamp(0.0, p.duration()));
+            }
+            wake(m);
+        }),
+        _ => return false,
+    }
+    true
+}
+
 fn seek_to(id: &str, name: &str, x: gpui::Pixels) {
     let Some(f) = fraction(name, x) else { return };
     with(id, |m| {
@@ -278,8 +300,10 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
     let chrome = !matches!(s.state, State::Idle | State::Error);
     let thin = !s.shown;
     let (i1, i2, i3, i4, i5, i6) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
-    let (u1, u2, u3) = (url.clone(), url.clone(), url);
+    let (u1, u2, u3) = (url.clone(), url.clone(), url.clone());
     let pct = |a: f64| if s.duration > 0.0 { (a / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let focus = MEDIA.with_borrow_mut(|all| all.entry(id.clone()).or_default().focus.get_or_insert_with(|| cx.focus_handle()).clone());
+    let (ik, uk, fk) = (id.clone(), url.clone(), focus.clone());
 
     let picture: AnyElement = match (&s.frame, poster) {
         (Some(f), _) => gpui::surface(f.clone()).size_full().into_any_element(),
@@ -296,6 +320,14 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
         .overflow_hidden()
         .rounded(px(t::radius_md()))
         .bg(rgb(0x000000))
+        .track_focus(&focus)
+        .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
+            if key(&ik, &uk, true, e) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }))
+        .capture_any_mouse_down(cx.listener(move |_, _, window, cx| window.focus(&fk, cx)))
         .child(picture)
         .on_mouse_move(cx.listener(move |_, _: &gpui::MouseMoveEvent, _, cx| {
             with(&i1, wake);
