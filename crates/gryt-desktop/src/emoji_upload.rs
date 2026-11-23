@@ -214,6 +214,7 @@ fn row(
         }))
         .child(
             ui::icon_button(("emoji-send", at as u64), Tone::Ghost, Size::XSmall)
+                .aria_label("Upload")
                 .when(blocked, |d| d.opacity(0.4))
                 .child(icons::icon(icons::UPLOAD_SIMPLE_FILL, 14.0, t::MUTED))
                 .on_mouse_down(
@@ -228,6 +229,7 @@ fn row(
         )
         .child(
             ui::icon_button(("emoji-drop", at as u64), Tone::Danger, Size::XSmall)
+                .aria_label("Remove")
                 .when(busy, |d| d.opacity(0.4))
                 .child(icons::icon(icons::X_BOLD, 14.0, t::DANGER_11))
                 .on_mouse_down(

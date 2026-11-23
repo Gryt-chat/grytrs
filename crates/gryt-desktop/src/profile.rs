@@ -388,6 +388,7 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().text_size(px(t::TEXT_XS)).font_family(t::font_mono()).child(ps::EPHEMERAL_DEVICE_ID))
                 .child(
                     ui::icon_button("profile-copy-id", ui::Tone::Ghost, ui::Size::XSmall)
+                        .aria_label(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID })
                         .flex_none()
                         .tooltip(ui::tip(if copied { ps::COPIED_TIP } else { ps::COPY_USER_ID }))
                         .child(icons::icon(if copied { icons::CHECK_REGULAR } else { icons::COPY_FILL }, 12.0, t::TEXT))

@@ -290,6 +290,7 @@ pub fn pane(view: &Shared, hosts: &[String], cx: &mut Context<Client>) -> Option
                 .child(div().text_size(px(20.0)).line_height(px(28.0)).child(ld::TITLE))
                 .child(
                     ui::icon_button("discovery-again", ui::Tone::Neutral, ui::Size::XSmall)
+                        .aria_label("Look again")
                         .ml_auto()
                         .child(icons::icon(icons::ARROWS_CLOCKWISE_BOLD, 14.0, t::TEXT))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {

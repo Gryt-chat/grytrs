@@ -106,6 +106,7 @@ fn row(
                     .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
                     .child(
                         ui::icon_button("emoji-save", Tone::Ghost, Size::XSmall)
+                            .aria_label("Save")
                             .child(icons::icon(icons::CHECK_BOLD, 14.0, t::MUTED))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -118,6 +119,7 @@ fn row(
                     )
                     .child(
                         ui::icon_button("emoji-cancel", Tone::Ghost, Size::XSmall)
+                            .aria_label("Cancel")
                             .child(icons::icon(icons::X_BOLD, 14.0, t::MUTED))
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -159,6 +161,7 @@ fn row(
         )
         .child(
             ui::icon_button(("emoji-rename", taken as u64), Tone::Ghost, Size::XSmall)
+                .aria_label(format!("Rename :{name}:"))
                 .child(icons::icon(icons::PENCIL_SIMPLE_FILL, 14.0, t::MUTED))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -170,6 +173,7 @@ fn row(
         )
         .child(
             ui::icon_button(("emoji-delete", taken as u64), Tone::Ghost, Size::XSmall)
+                .aria_label(format!("Delete :{name}:"))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 14.0, t::MUTED))
                 .on_mouse_down(
                     MouseButton::Left,

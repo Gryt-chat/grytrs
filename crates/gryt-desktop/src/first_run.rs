@@ -102,6 +102,7 @@ pub fn welcome(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         return None;
     }
     let x = ui::icon_button("welcome-x", ui::Tone::Ghost, ui::Size::Small)
+        .aria_label("Close")
         .absolute()
         .top_3()
         .right_3()

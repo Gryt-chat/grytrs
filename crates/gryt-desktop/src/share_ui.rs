@@ -224,9 +224,10 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                 .rounded(px(10.0))
                 .text_size(px(t::TEXT_SM))
                 .child(badge("1", 22.0))
-                .child(div().flex_1().truncate().font_weight(gpui::FontWeight::BOLD).child(name))
+                .child(div().flex_1().truncate().font_weight(gpui::FontWeight::BOLD).child(name.clone()))
                 .child(
                     ui::icon_button("share-stop-one", ui::Tone::Ghost, ui::Size::XSmall)
+                        .aria_label(format!("Stop sharing {name}"))
                         .child(icons::icon(icons::X, 14.0, t::DANGER))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                             stop(this);

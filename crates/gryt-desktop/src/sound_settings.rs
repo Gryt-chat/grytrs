@@ -17,6 +17,7 @@ fn store(key: &str, value: serde_json::Value) {
 
 fn reset_button(id: (&'static str, usize), tip: String, live: bool, on: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> AnyElement {
     let button = ui::icon_button(id, ui::Tone::Ghost, ui::Size::XSmall)
+        .aria_label(tip.clone())
         .tooltip(ui::tip(tip))
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT));
     if !live {
