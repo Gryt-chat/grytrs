@@ -431,6 +431,9 @@ fn snapshot(st: &Shared) -> Value {
 }
 
 fn messages(st: &Shared, n: usize) -> Value {
+    // What the window shows, so an open DM reads as its archive.
+    let shown = crate::shown(st.clone());
+    let st = &shown;
     let from = st.messages.len().saturating_sub(n);
     json!(st.messages[from..]
         .iter()

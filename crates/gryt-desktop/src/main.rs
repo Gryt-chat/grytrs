@@ -1508,9 +1508,10 @@ impl Client {
                 R::Send(text) => {
                     // As the composer does: an open DM goes to MLS.
                     {
-                        let st = self.shared.lock().expect("ui state");
+                        let mut st = self.shared.lock().expect("ui state");
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
-                            let _ = mls.send(mls_desktop::Job::Send { conversation_id, text, reply_to: None });
+                            let reply_to = st.replying_to.take().map(|m| m.message_id);
+                            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content: mls_desktop::message(text, reply_to) });
                             continue;
                         }
                     }
@@ -1556,7 +1557,10 @@ impl Client {
                 R::Switch(ix) => self.switch_to(ix),
                 R::React { message_id, src } => self.react(&message_id, &src),
                 R::Edit { message_id, text } => {
-                    if let Some(conversation_id) =
+                    if let Some((conversation_id, mls)) = self.dm_shown() {
+                        let content = gryt_core::dm_archive::Content::Edit { id: message_id, text };
+                        let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+                    } else if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
                     {
                         let _ = self.commands.send(Command::Edit {
@@ -8809,14 +8813,29 @@ impl Client {
         }
     }
 
+    /// The open DM and its server's MLS task, when the chat pane is showing one.
+    fn dm_shown(&self) -> Option<(String, tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>)> {
+        let st = self.shared.lock().expect("ui state");
+        match (st.panel, st.dm_open.clone(), st.mls.clone()) {
+            (Panel::Messages, Some(id), Some(mls)) => Some((id, mls)),
+            _ => None,
+        }
+    }
+
     fn react(&self, message_id: &str, src: &str) {
-        let (open, host) = {
+        let (open, host, mine) = {
             let st = self.shared.lock().expect("ui state");
-            (st.open.clone(), st.host.clone())
+            let mine = shown_message(&st, message_id).and_then(|m| m.reactions).is_some_and(|r| r.iter().any(|r| r.src == src && r.users.contains(&st.me)));
+            (st.open.clone(), st.host.clone(), mine)
         };
-        let Some(conversation_id) = open else { return };
         // `recordReaction`, which the hover bar and the picker read back.
         crate::reactions::record(&host, src);
+        if let Some((conversation_id, mls)) = self.dm_shown() {
+            let content = gryt_core::dm_archive::Content::Reaction { id: message_id.into(), emoji: src.into(), add: !mine };
+            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+            return;
+        }
+        let Some(conversation_id) = open else { return };
         let _ = self.commands.send(Command::React {
             conversation_id,
             message_id: message_id.to_string(),
@@ -8826,11 +8845,7 @@ impl Client {
 
     fn reply_to(&self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
-        st.replying_to = st
-            .messages
-            .iter()
-            .find(|m| m.message_id == message_id)
-            .cloned();
+        st.replying_to = shown_message(&st, message_id);
         st.editing = None;
         st.picking_for = None;
     }
@@ -8841,7 +8856,7 @@ impl Client {
     fn start_edit(&self, message_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = {
             let mut st = self.shared.lock().expect("ui state");
-            let Some(m) = st.messages.iter().find(|m| m.message_id == message_id).cloned() else {
+            let Some(m) = shown_message(&st, message_id) else {
                 return;
             };
             st.editing = Some(message_id.to_string());
@@ -8865,6 +8880,11 @@ impl Client {
     }
 
     fn delete(&self, message_id: &str) {
+        if let Some((conversation_id, mls)) = self.dm_shown() {
+            let content = gryt_core::dm_archive::Content::Delete { id: message_id.into() };
+            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+            return;
+        }
         let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
             return;
         };
@@ -10224,6 +10244,15 @@ pub fn shown(mut s: Shared) -> Shared {
         s.open = Some(id);
     }
     s
+}
+
+/// A message in what the chat pane shows, the open DM's included.
+fn shown_message(st: &Shared, id: &str) -> Option<Message> {
+    let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+        (Panel::Messages, Some(c), true) => st.dm_messages.get(c),
+        _ => None,
+    };
+    dm.unwrap_or(&st.messages).iter().find(|m| m.message_id == id).cloned()
 }
 
 fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
