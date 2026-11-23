@@ -3515,6 +3515,12 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     st.hovering = (!id.is_empty()).then_some(id);
                 }
+                R::MlsDiagnose(path) => {
+                    let st = self.shared.lock().expect("ui state");
+                    if let (Some(conversation_id), Some(mls)) = (st.dm_open.clone(), st.mls.clone()) {
+                        let _ = mls.send(mls_desktop::Job::Diagnose { conversation_id, path });
+                    }
+                }
                 R::MlsProblem(what) => {
                     let mut st = self.shared.lock().expect("ui state");
                     let Some(id) = st.dm_open.clone() else { continue };
