@@ -29,6 +29,8 @@ pub enum Job {
     Opened { conversation_id: String },
     /// "Ask {peer} for their copy" on the notice line.
     AskCopy { conversation_id: String, name: String },
+    /// Debug: the open DM as the driver sees it, written to a file.
+    Diagnose { conversation_id: String, path: String },
     /// "They match": the pin is marked compared, and a changed key is trusted first.
     MarkCompared { peer: String, name: String },
     /// "Send my copy" on the card a person's ask brings up.
@@ -693,6 +695,14 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     drop(st);
                     crate::wake();
+                }
+                Job::Diagnose { conversation_id, path } => {
+                    let report = match driver.as_mut() {
+                        Some(d) => d.diagnose(&conversation_id).await,
+                        None => json!(null),
+                    };
+                    let _ = std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap_or_default());
+                    eprintln!("mls      diagnose {conversation_id} -> {path}");
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
