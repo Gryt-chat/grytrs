@@ -451,9 +451,10 @@ fn grid_tile(
         .rounded(px(t::radius_md()))
         .bg(rgb(t::NEUTRAL_3))
         .cursor_pointer()
+        .child(crate::probe::probe(format!("thumb-fill:{}", file.file_id)))
         .children(picture.map(|image| {
             // `object-fit: cover` on a square.
-            img(image).size_full().into_any_element()
+            img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element()
         }))
         .children((more > 0).then(|| {
             div()
@@ -604,7 +605,9 @@ fn single_image(
     Some(
         div()
             .id(("single", ix as u64))
+            .relative()
             .cursor_pointer()
+            .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
             .child(
                 img(image)
                     .max_w(px(480.0))
@@ -2484,123 +2487,8 @@ pub fn context_menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElemen
     )
 }
 
-/// `ImageLightbox.tsx` and `.rml.gryt-lightbox`: the picture over a
-/// `rgba(6, 7, 10, 0.94)` backdrop, a toolbar of 18px buttons at the top, and
-/// 24px carets either side when there is more than one.
-///
-/// The real one is `react-medium-lightbox` with Gryt's variables on it, so
-/// what is ported is those variables and the controls it is given: copy, save,
-/// close, previous, next.
-pub fn lightbox(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if view.lightbox.is_empty() {
-        return None;
-    }
-    let at = view.lightbox_at.min(view.lightbox.len() - 1);
-    let file = view.lightbox[at].clone();
-    let many = view.lightbox.len() > 1;
-    let url = view.file_url(&file, false);
-    let picture = url.clone().and_then(|u| images::cache().get(&u));
-
-    Some(
-        div()
-            .id("lightbox")
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            // --rml-backdrop.
-            .bg(rgba(0x06070af0))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.close_lightbox();
-                    cx.notify();
-                }),
-            )
-            .child(
-                // --rml-padding: 1rem top, clamp(1rem, 4vw, 3rem) either side.
-                div()
-                    .absolute()
-                    .top_4()
-                    .left_4()
-                    .right_4()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(t::TEXT_SM))
-                            .text_color(rgba(0xffffff8c))
-                            .child(if many {
-                                format!("{} of {}", at + 1, view.lightbox.len())
-                            } else {
-                                String::new()
-                            }),
-                    )
-                    .children(url.map(|u| {
-                        rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |_, _, _, cx| {
-                                crate::sealed_files::open_url(cx, &u);
-                                cx.stop_propagation();
-                            }),
-                        )
-                    }))
-                    .child(rml_button("lightbox-close", icons::X_BOLD, cx).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.close_lightbox();
-                            cx.notify();
-                        }),
-                    )),
-            )
-            .children(many.then(|| {
-                div()
-                    .absolute()
-                    .left_4()
-                    .child(rml_button("lightbox-prev", icons::CARET_LEFT_BOLD, cx).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.step_lightbox(-1);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    ))
-            }))
-            .children(many.then(|| {
-                div()
-                    .absolute()
-                    .right_4()
-                    .child(rml_button("lightbox-next", icons::CARET_RIGHT_BOLD, cx).on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.step_lightbox(1);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    ))
-            }))
-            .child(match picture {
-                Some(image) => img(image)
-                    .max_w(px(1100.0))
-                    .max_h(px(700.0))
-                    .rounded(px(t::radius_sm()))
-                    .into_any_element(),
-                None => div()
-                    .text_size(px(t::TEXT_SM))
-                    .text_color(rgba(0xffffff8c))
-                    .child("This picture could not be decoded.")
-                    .into_any_element(),
-            })
-            .into_any_element(),
-    )
-}
-
 /// `.rml-button`: a round, bordered control on the backdrop, 18px icon.
-fn rml_button(
+pub(crate) fn rml_button(
     id: &'static str,
     glyph: &'static str,
     cx: &mut Context<Client>,

@@ -1,0 +1,410 @@
+//! `ImageLightbox` on react-motion-lightbox's moves: it opens out of the thumbnail and closes
+//! back into it, and the pictures sit on a track that drags, flicks and glides. Zoom and pulling
+//! down to close are the next part of GRYT-2266.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use gpui::{div, img, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
+use gryt_core::lightbox_track::{self as lt, Track};
+
+use crate::theme::{self as t, rgba};
+use crate::{icons, images, now_ms, Client, Shared};
+
+const OPEN_MS: f64 = 500.0;
+const CLOSE_MS: f64 = 450.0;
+/// `FADE`: with no thumbnail to come out of, it fades and grows from 0.96.
+const FADE_MS: f64 = 220.0;
+/// `EASE_OUT`: `cubic-bezier(0.16, 1, 0.3, 1)`.
+const EASE_OUT: [f32; 4] = [0.16, 1.0, 0.3, 1.0];
+const RADIUS: f32 = 12.0;
+/// The room the toolbar and the thumbnail row take, and either side for the carets.
+const TOP: f32 = 68.0;
+const BOTTOM: f32 = 96.0;
+const SIDE: f32 = 72.0;
+const THUMB: f32 = 48.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Opening(f64),
+    Open,
+    Closing(f64),
+}
+
+struct Drag {
+    from: f32,
+    last: f32,
+    at: f64,
+    velocity: f64,
+    moved: bool,
+    on_picture: bool,
+}
+
+struct Motion {
+    items: Vec<String>,
+    track: Track,
+    phase: Phase,
+    /// The thumbnail it came out of, and the part of the picture that showed.
+    origin: Option<(Bounds<Pixels>, [f64; 4])>,
+    drag: Option<Drag>,
+    sizes: HashMap<String, (f64, f64)>,
+    focus: Option<gpui::FocusHandle>,
+    /// Where the middle picture was drawn last, to tell a press on it from one on the backdrop.
+    shown: Option<Bounds<Pixels>>,
+    finished: bool,
+}
+
+thread_local!(static M: RefCell<Option<Motion>> = Default::default());
+
+fn ease(t: f64) -> f32 {
+    let [a, b, c, d] = EASE_OUT;
+    crate::theme::cubic_bezier(a, b, c, d, t.clamp(0.0, 1.0) as f32)
+}
+
+fn lerp(a: f32, b: f32, p: f32) -> f32 {
+    a + (b - a) * p
+}
+
+/// Its pixels, read off the encoded file's header once.
+fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f64)> {
+    if let Some(s) = sizes.get(url) {
+        return Some(*s);
+    }
+    let image = images::cache().get(url)?;
+    let (w, h) = image::ImageReader::new(std::io::Cursor::new(image.bytes())).with_guessed_format().ok()?.into_dimensions().ok()?;
+    sizes.insert(url.to_string(), (f64::from(w), f64::from(h)));
+    Some((f64::from(w), f64::from(h)))
+}
+
+/// While it opens, closes or glides, the window draws every frame.
+pub fn animating() -> bool {
+    M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some()))
+}
+
+/// The close animation ended: the shell drops the lightbox's state.
+pub fn take_finished() -> bool {
+    M.with_borrow_mut(|m| {
+        let done = m.as_ref().is_some_and(|m| m.finished);
+        if done {
+            *m = None;
+        }
+        done
+    })
+}
+
+pub fn index() -> Option<usize> {
+    M.with_borrow(|m| m.as_ref().map(|m| m.track.index))
+}
+
+/// The thumbnail an item opens out of and closes into, and the crop it showed: the whole
+/// picture, or for a grid tile filling its square, a NaN that asks for its middle at 1:1.
+fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
+    if let Some(b) = crate::probe::bounds(&format!("thumb:{file_id}")) {
+        return Some((b, [0.0, 0.0, 1.0, 1.0]));
+    }
+    crate::probe::bounds(&format!("thumb-fill:{file_id}")).map(|b| (b, [f64::NAN; 4]))
+}
+
+/// Esc, the close button or a press on the backdrop: it goes back into its thumbnail.
+pub fn close() {
+    M.with_borrow_mut(|m| {
+        if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+            m.origin = m.items.get(m.track.index).and_then(|f| origin_of(f));
+            m.phase = Phase::Closing(now_ms() as f64);
+        }
+    });
+}
+
+pub fn go(step: i8, offsets: &dyn Fn(usize) -> (f64, f64)) {
+    M.with_borrow_mut(|m| {
+        if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+            m.track.go(step, now_ms() as f64, offsets);
+        }
+    });
+}
+
+pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if view.lightbox.is_empty() {
+        M.with_borrow_mut(|m| *m = None);
+        return None;
+    }
+    let now = now_ms() as f64;
+    let size = window.viewport_size();
+    let (vw, vh) = (f32::from(size.width), f32::from(size.height));
+    let (bw, bh) = ((vw - 2.0 * SIDE).max(80.0), (vh - TOP - BOTTOM).max(80.0));
+    let (cx0, cy0) = (vw / 2.0, TOP + bh / 2.0);
+    let urls: Vec<String> = view.lightbox.iter().map(|f| view.file_url(f, false).unwrap_or_default()).collect();
+
+    M.with_borrow_mut(|m| {
+        if m.as_ref().is_none_or(|m| m.items != view.lightbox) {
+            let at = view.lightbox_at.min(view.lightbox.len() - 1);
+            let origin = origin_of(&view.lightbox[at]);
+            *m = Some(Motion {
+                items: view.lightbox.clone(),
+                track: Track::new(view.lightbox.len(), at),
+                phase: Phase::Opening(now),
+                origin,
+                drag: None,
+                sizes: HashMap::new(),
+                focus: None,
+                shown: None,
+                finished: false,
+            });
+        }
+    });
+
+    // Every slide's size in the box, which also gives the track its stops.
+    let fitted: Vec<(f64, f64)> = M.with_borrow_mut(|m| {
+        let m = m.as_mut().expect("just made");
+        urls.iter()
+            .map(|u| {
+                let (w, h, known) = natural(&mut m.sizes, u).map_or((16.0, 9.0, false), |(w, h)| (w, h, true));
+                lt::fit(f64::from(bw), f64::from(bh), w, h, known)
+            })
+            .collect()
+    });
+    let widths: Vec<f64> = fitted.iter().map(|f| f.0).collect();
+    let offsets = move |i: usize| lt::offsets(&widths, i);
+
+    let (index, x, phase, origin, many, n, focus) = M.with_borrow_mut(|m| {
+        let m = m.as_mut().expect("just made");
+        m.track.tick(now, &offsets);
+        m.phase = match m.phase {
+            Phase::Opening(s) if now - s >= if m.origin.is_some() { OPEN_MS } else { FADE_MS } => Phase::Open,
+            Phase::Closing(s) if now - s >= if m.origin.is_some() { CLOSE_MS } else { FADE_MS } => {
+                m.finished = true;
+                m.phase
+            }
+            p => p,
+        };
+        let focus = m.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus)
+    });
+    if !focus.is_focused(window) {
+        window.focus(&focus, cx);
+    }
+
+    // How far open it is, 0 to 1.
+    let p = match phase {
+        Phase::Opening(s) => ease((now - s) / if origin.is_some() { OPEN_MS } else { FADE_MS }),
+        Phase::Open => 1.0,
+        Phase::Closing(s) => 1.0 - ease((now - s) / if origin.is_some() { CLOSE_MS } else { FADE_MS }),
+    };
+    let (next_off, prev_off) = offsets(index);
+
+    let slide = |k: i32| -> Option<AnyElement> {
+        let i = ((index as i32 + k).rem_euclid(n as i32)) as usize;
+        let (w, h) = fitted[i];
+        let (w, h) = (w as f32, h as f32);
+        let shift = match k {
+            1 => next_off as f32,
+            -1 => -(prev_off as f32),
+            _ => 0.0,
+        };
+        let (left, top) = (cx0 + x + shift - w / 2.0, cy0 - h / 2.0);
+        let picture = images::cache().get(&urls[i]).map(|image| img(image).size_full().into_any_element());
+        let picture = picture.unwrap_or_else(|| div().size_full().bg(rgba(0xffffff14)).into_any_element());
+        let el = match (k, origin) {
+            // Out of the thumbnail: the box runs from the thumbnail to its place, and the picture
+            // inside from the crop that showed to the whole of it.
+            (0, Some((b, crop))) if p < 1.0 => {
+                let crop = if crop[0].is_nan() {
+                    let (nw, nh) = M.with_borrow(|m| m.as_ref().and_then(|m| m.sizes.get(&urls[i]).copied())).unwrap_or((w as f64, h as f64));
+                    let tw = f64::from(f32::from(b.size.width));
+                    let th = f64::from(f32::from(b.size.height));
+                    lt::crop_of(nw, nh, (0.5, 0.5), 1.0, tw / th.max(1.0))
+                } else {
+                    crop
+                };
+                let (tl, tt, tw, th) = (f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height));
+                let scale0 = tw / (crop[2] as f32 * w);
+                let (iw, ih) = (lerp(w * scale0, w, p), lerp(h * scale0, h, p));
+                div()
+                    .absolute()
+                    .left(px(lerp(tl, left, p)))
+                    .top(px(lerp(tt, top, p)))
+                    .w(px(lerp(tw, w, p)))
+                    .h(px(lerp(th, h, p)))
+                    .overflow_hidden()
+                    .rounded(px(RADIUS))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(-(crop[0] as f32) * iw * (1.0 - p)))
+                            .top(px(-(crop[1] as f32) * ih * (1.0 - p)))
+                            .w(px(iw))
+                            .h(px(ih))
+                            .child(picture),
+                    )
+                    .into_any_element()
+            }
+            _ => {
+                let grow = if k == 0 && origin.is_none() { lerp(0.96, 1.0, p) } else { 1.0 };
+                div()
+                    .absolute()
+                    .left(px(cx0 + x + shift - w * grow / 2.0))
+                    .top(px(cy0 - h * grow / 2.0))
+                    .w(px(w * grow))
+                    .h(px(h * grow))
+                    .overflow_hidden()
+                    .rounded(px(RADIUS))
+                    .when(k == 0 && origin.is_none(), |d| d.opacity(p))
+                    // The neighbours only show once it's fully open.
+                    .when(k != 0, |d| d.opacity(if phase == Phase::Open { 1.0 } else { 0.0 }))
+                    .child(picture)
+                    .into_any_element()
+            }
+        };
+        if k == 0 {
+            M.with_borrow_mut(|m| {
+                if let Some(m) = m.as_mut() {
+                    m.shown = Some(Bounds::new(gpui::point(px(left), px(top)), gpui::size(px(w), px(h))));
+                }
+            });
+        }
+        Some(el)
+    };
+
+    let chrome = |d: gpui::Div| d.opacity(if phase == Phase::Open { 1.0 } else { p });
+    let thumbs = many.then(|| {
+        chrome(div())
+            .absolute()
+            .bottom(px(16.0))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .gap_2()
+            .children(urls.iter().enumerate().map(|(i, u)| {
+                let on = i == index;
+                let o = offsets.clone();
+                div()
+                    .id(("lightbox-thumb", i))
+                    .size(px(THUMB))
+                    .flex_none()
+                    .overflow_hidden()
+                    .rounded(px(8.0))
+                    .cursor_pointer()
+                    .border_2()
+                    .border_color(if on { rgba(0xffffffff) } else { rgba(0x00000000) })
+                    .opacity(if on { 1.0 } else { 0.55 })
+                    .children(images::cache().get(u).map(|image| img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        M.with_borrow_mut(|m| {
+                            if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+                                m.track.show(i, now_ms() as f64, &o);
+                            }
+                        });
+                        cx.notify();
+                    }))
+            }))
+    });
+
+    let (o_move, o_up, o_key) = (offsets.clone(), offsets.clone(), offsets.clone());
+    let caret = |id: &'static str, glyph: &'static str, step: i8, cx: &mut Context<Client>| {
+        let o = offsets.clone();
+        crate::chat::rml_button(id, glyph, cx).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            cx.stop_propagation();
+            go(step, &o);
+            cx.notify();
+        }))
+    };
+
+    Some(
+        div()
+            .id("lightbox")
+            .absolute()
+            .inset_0()
+            .track_focus(&focus)
+            // --rml-backdrop, faded in with the opening.
+            .bg(rgba(0x06070a00 | (240.0 * p) as u32))
+            .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
+                match e.keystroke.key.as_str() {
+                    "escape" => close(),
+                    "left" => go(-1, &o_key),
+                    "right" => go(1, &o_key),
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+                let at = f32::from(e.position.x);
+                M.with_borrow_mut(|m| {
+                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return };
+                    let on_picture = m.shown.is_some_and(|b| b.contains(&e.position));
+                    m.track.pan_start();
+                    m.drag = Some(Drag { from: at, last: at, at: now_ms() as f64, velocity: 0.0, moved: false, on_picture });
+                });
+                cx.notify();
+            }))
+            .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+                if e.pressed_button != Some(MouseButton::Left) {
+                    return;
+                }
+                let at = f32::from(e.position.x);
+                M.with_borrow_mut(|m| {
+                    let Some(m) = m.as_mut() else { return };
+                    let Some(d) = m.drag.as_mut() else { return };
+                    let t = now_ms() as f64;
+                    if t > d.at {
+                        d.velocity = 0.6 * f64::from(at - d.last) / ((t - d.at) / 1000.0) + 0.4 * d.velocity;
+                    }
+                    d.last = at;
+                    d.at = t;
+                    d.moved |= (at - d.from).abs() > 4.0;
+                    if d.moved {
+                        let dx = f64::from(at - d.from);
+                        m.track.pan(dx, &o_move);
+                    }
+                });
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                let mut shut = false;
+                M.with_borrow_mut(|m| {
+                    let Some(m) = m.as_mut() else { return };
+                    let Some(d) = m.drag.take() else { return };
+                    if d.moved {
+                        m.track.pan_end(d.velocity, now_ms() as f64, &o_up);
+                    } else {
+                        m.track.pan_end(0.0, now_ms() as f64, &o_up);
+                        shut = !d.on_picture;
+                    }
+                });
+                if shut {
+                    close();
+                }
+                cx.notify();
+            }))
+            .children(if many { vec![slide(-1), slide(1)] } else { vec![] }.into_iter().flatten())
+            .children(slide(0))
+            .child(
+                chrome(div())
+                    .absolute()
+                    .top_4()
+                    .left_4()
+                    .right_4()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().text_size(px(t::TEXT_SM)).text_color(rgba(0xffffff8c)).child(if many { format!("{} / {}", index + 1, n) } else { String::new() }))
+                    .children(urls.get(index).cloned().filter(|u| !u.is_empty()).map(|u| {
+                        crate::chat::rml_button("lightbox-save", icons::CLOUD_ARROW_DOWN_FILL, cx).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            crate::sealed_files::open_url(cx, &u);
+                        }))
+                    }))
+                    .child(crate::chat::rml_button("lightbox-close", icons::X_BOLD, cx).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                        cx.stop_propagation();
+                        close();
+                        cx.notify();
+                    }))),
+            )
+            .children(many.then(|| chrome(div()).absolute().left_4().top(px(cy0 - 18.0)).child(caret("lightbox-prev", icons::CARET_LEFT_BOLD, -1, cx))))
+            .children(many.then(|| chrome(div()).absolute().right_4().top(px(cy0 - 18.0)).child(caret("lightbox-next", icons::CARET_RIGHT_BOLD, 1, cx))))
+            .children(thumbs)
+            .into_any_element(),
+    )
+}
