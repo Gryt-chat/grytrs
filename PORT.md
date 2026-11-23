@@ -3372,6 +3372,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       signed here are byte for byte Gryt's, and every broken binding and
       certificate fails with Gryt's reason. 75 rows in
       `tests/crypto_mls_identity_fixtures.jsonl`. The MLS groups come next.
+- [x] MLS groups, as `mls.rs` on OpenMLS 0.9: KeyPackages (30 days from an hour
+      back), reading one as the server and `readMlsKeyPackage` do, create, add,
+      join from a Welcome, encrypt and process. Every leaf is checked with the
+      device certificate, as ts-mls's authentication service does. Commits go
+      out as public messages with the ratchet tree. `tests/mls_matches_gryt.rs`
+      runs it live against ts-mls through `scripts/mls-peer.ts`. OpenMLS pads
+      the ciphertext to 256 bytes, where Gryt pads the plaintext; both hide length
+      to the same step. Removes, updates and external joins come next.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

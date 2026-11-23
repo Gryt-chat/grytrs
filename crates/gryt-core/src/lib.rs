@@ -31,6 +31,7 @@ pub mod debug_overlay;
 pub mod deep_link;
 pub mod desktop_away;
 pub mod device_certificate;
+pub mod mls;
 pub mod discord_import;
 pub mod discord_package;
 pub mod dm;
