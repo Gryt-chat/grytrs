@@ -3,7 +3,8 @@
 
 use gryt_core::comparison_code::{comparison_code, Side};
 use gryt_core::identity::b64url;
-use gryt_core::{dm_binding, peer_pins};
+use gryt_core::server_pins::base64url_decode;
+use gryt_core::{device_certificate, dm_binding, peer_pins, person_key};
 use serde_json::{json, Value};
 
 fn rows(kind: &str) -> Vec<Value> {
@@ -74,6 +75,32 @@ fn pins_follow_the_same_run_of_operations() {
             "compare" => {
                 let (thumbprint, dm) = (args[1].as_str().unwrap(), args[2].as_str().unwrap());
                 json!(peer_pins::mark_compared(&mut pins, scope, member, thumbprint, dm, None, args[3].as_i64().unwrap()))
+            }
+            "person_evaluate" => match peer_pins::evaluate_person(&pins, scope, member, args[1].as_str()) {
+                peer_pins::PersonDecision::None => json!({ "kind": "none" }),
+                peer_pins::PersonDecision::Unusable(reason) => json!({ "kind": "unusable", "reason": reason }),
+                peer_pins::PersonDecision::Unpinned(_) => json!({ "kind": "unpinned" }),
+                peer_pins::PersonDecision::First { .. } => json!({ "kind": "first" }),
+                peer_pins::PersonDecision::Known { .. } => json!({ "kind": "known" }),
+                peer_pins::PersonDecision::Changed { changed_identity, changed_key, .. } => {
+                    json!({ "kind": "changed", "changedIdentity": changed_identity, "changedKey": changed_key })
+                }
+            },
+            "person_pin" => {
+                let v = person_key::verify_binding(args[1].as_str().unwrap(), scope).unwrap();
+                serde_json::to_value(peer_pins::pin_person_key(&mut pins, scope, member, &v, args[2].as_i64().unwrap())).unwrap()
+            }
+            "trust" => {
+                let key = |i: usize| -> [u8; 32] { base64url_decode(args[i].as_str().unwrap()).unwrap().try_into().unwrap() };
+                let cert = device_certificate::DeviceCertificate {
+                    scope: scope.into(),
+                    person_public_key: key(1),
+                    leaf_signature_key: [0; 32],
+                    device_id: String::new(),
+                    device_name: String::new(),
+                    signed_at: 0,
+                };
+                json!(peer_pins::trusts_person_key(&pins, scope, &[member.to_string()], &key(2), &cert))
             }
             "forget" => {
                 peer_pins::forget(&mut pins, scope, member);

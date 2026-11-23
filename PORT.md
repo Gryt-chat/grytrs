@@ -3353,10 +3353,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `comparison_code.rs` and `peer_pins.rs`. A binding verifies or fails with
       `dm-key-binding.ts`'s own reason, in its order. The sixty digits match
       from either side. Pinning, comparing and forgetting follow `peer-keys.ts`
-      step by step, store included. 51 rows from Gryt's code in
+      step by step, store included, and so does the person-key half: checking a
+      member's person key binding, adding it to their pin, and which person
+      keys a DM trusts. 71 rows from Gryt's code in
       `tests/crypto_binding_fixtures.jsonl`, and the other way round, 12 of 12
       bindings signed here verify in `@gryt/crypto` (`--example dm_bindings`).
-      The person-key half of the pins comes with MLS. Nothing calls them yet.
+      Nothing calls them yet.
 - [x] DMs sealed before MLS, as `sealed_message.rs`: `message-keys.ts` and
       `conversation-encryption.ts`. One content key per message under
       AES-256-GCM, wrapped for each recipient with the DM shared secret, and
