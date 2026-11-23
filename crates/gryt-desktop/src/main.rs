@@ -503,6 +503,8 @@ pub struct Shared {
     pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
     /// The server took this device out of MLS altogether.
     pub dm_device_removed: bool,
+    /// The search panel in the DM view's side column, over this device's own copy.
+    pub dm_search: bool,
     /// This server's DM archive is on disk and won't open, so it's left alone and DMs wait.
     pub dm_archive_failed: bool,
     pub clear_history_confirm: bool,
@@ -1593,7 +1595,12 @@ impl Client {
                 R::Pin { message_id, on } => self.pin(&message_id, on),
                 R::Reply(id) => self.reply_to(&id),
                 R::Search(query) => {
-                    if self.shared.lock().expect("ui state").panel != Panel::Search {
+                    let (panel, in_dm) = { let st = self.shared.lock().expect("ui state"); (st.panel, st.dm_search) };
+                    if panel == Panel::Messages {
+                        if !in_dm {
+                            search_panel::toggle_dm(self);
+                        }
+                    } else if panel != Panel::Search {
                         self.open_panel(Panel::Search);
                     }
                     self.search_box.update(cx, |b, cx| b.set_text_quietly(query, cx));
@@ -3907,7 +3914,11 @@ impl Client {
     // shortcut: no paging older or not-found toast yet (GRYT-2167).
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
-        let Some(ix) = st.messages.iter().position(|m| m.message_id == message_id) else {
+        let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
+            (Panel::Messages, Some(id), true) => st.dm_messages.get(id),
+            _ => None,
+        };
+        let Some(ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
             st.pending_jump = Some(message_id.to_string());
             return;
         };
