@@ -147,3 +147,9 @@ pub fn dm_history_line(server_name: &str) -> String {
 
 /// Under a message held until the server answers (`waitingNote`'s fallback).
 pub const WAITING_LINE: &str = "Waiting for the server";
+
+/// `discord-import-tag` beside an imported message's time, and its tooltip.
+pub const DISCORD_TAG: &str = "Discord";
+pub const DISCORD_TAG_TIP: &str = "Imported from Discord";
+/// Between the last imported message and the first one after it.
+pub const DISCORD_ENDS: &str = "Discord history ends here";

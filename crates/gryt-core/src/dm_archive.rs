@@ -33,6 +33,16 @@ pub struct HistoryEntry {
     pub reactions: Vec<(String, Vec<String>)>,
 }
 
+/// `MlsImportEntry`: one message from the sender's own Discord data. Who wrote it is never in
+/// here; the reader takes the MLS sender.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportEntry {
+    pub id: String,
+    pub sent_at: i64,
+    pub text: String,
+    pub attachments: Option<Map<String, Value>>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Content {
     Message { id: String, text: String, reply_to: Option<String>, attachments: Option<Map<String, Value>> },
@@ -41,6 +51,10 @@ pub enum Content {
     Reaction { id: String, emoji: String, add: bool },
     /// The sender's own record, for a device that joined later (GRYT-1875).
     History { id: String, entries: Vec<HistoryEntry> },
+    /// The sender's Discord history, `source` "discord".
+    Import { id: String, entries: Vec<ImportEntry> },
+    /// An import too big for messages: its entries in one sealed upload, id to key.
+    ImportBundle { id: String, attachments: Map<String, Value> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +163,29 @@ fn read_history_entry(v: &Value) -> Option<HistoryEntry> {
     Some(e)
 }
 
+fn read_import_entry(v: &Value) -> Option<ImportEntry> {
+    if !v.is_object() {
+        return None;
+    }
+    let mut e = ImportEntry { id: is_id(&v["id"])?, sent_at: is_count(&v["sentAt"])?, text: is_text(&v["text"])?, attachments: None };
+    if let Some(a) = v.get("attachments") {
+        e.attachments = Some(read_attachments(a)?);
+    }
+    Some(e)
+}
+
+/// `readImportBundle`: a bundle's entries, or `None` for junk. A peer wrote it, so each is checked.
+pub fn read_import_bundle(bytes: &[u8]) -> Option<Vec<ImportEntry>> {
+    let raw: Value = serde_json::from_slice(bytes).ok()?;
+    if raw["v"] != json!(VERSION) {
+        return None;
+    }
+    raw["entries"].as_array()?.iter().map(read_import_entry).collect()
+}
+
+/// Discord's epoch: nothing there is older.
+const DISCORD_EPOCH: i64 = 1_420_070_400_000;
+
 fn from_raw(raw: &Value) -> Option<Content> {
     if raw["v"] != json!(VERSION) {
         return None;
@@ -171,6 +208,14 @@ fn from_raw(raw: &Value) -> Option<Content> {
             };
             Some(Content::Message { id, text, reply_to, attachments })
         }
+        "import" if raw["source"] == "discord" => {
+            let entries = raw["entries"].as_array().filter(|e| !e.is_empty() && e.len() <= MAX_HISTORY_ENTRIES)?;
+            Some(Content::Import { id, entries: entries.iter().map(read_import_entry).collect::<Option<_>>()? })
+        }
+        "import_bundle" if raw["source"] == "discord" => {
+            let attachments = read_attachments(&raw["attachments"]).filter(|a| a.len() == 1)?;
+            Some(Content::ImportBundle { id, attachments })
+        }
         "edit" => Some(Content::Edit { id, text: is_text(&raw["text"])? }),
         "delete" => Some(Content::Delete { id }),
         "reaction" => {
@@ -187,7 +232,7 @@ fn from_raw(raw: &Value) -> Option<Content> {
 
 const KNOWN: [&str; 7] = ["message", "edit", "delete", "reaction", "history", "import", "import_bundle"];
 
-/// `readMlsDmContent`. Imports aren't read here yet, so they count as newer and are skipped.
+/// `readMlsDmContent`.
 pub fn read(bytes: &[u8]) -> Read {
     let Ok(raw) = std::str::from_utf8(bytes).map_err(drop).and_then(|s| serde_json::from_str::<Value>(s).map_err(drop)) else {
         return Read::Junk;
@@ -202,7 +247,7 @@ pub fn read(bytes: &[u8]) -> Read {
     let named = !kind.is_empty() && kind.len() <= 32 && kind.starts_with(|c: char| c.is_ascii_lowercase()) && kind.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     let newer = named
         && if raw["v"] == json!(VERSION) {
-            (!KNOWN.contains(&kind) || kind.starts_with("import")) && is_id(&raw["id"]).is_some()
+            !KNOWN.contains(&kind) && is_id(&raw["id"]).is_some()
         } else {
             raw["v"].as_u64().is_some_and(|v| v > VERSION)
         };
@@ -225,6 +270,12 @@ pub fn encode(content: &Content) -> Vec<u8> {
         Content::Edit { id, text } => json!({ "v": VERSION, "type": "edit", "id": id, "text": text }),
         Content::Delete { id } => json!({ "v": VERSION, "type": "delete", "id": id }),
         Content::Reaction { id, emoji, add } => json!({ "v": VERSION, "type": "reaction", "id": id, "emoji": emoji, "action": if *add { "add" } else { "remove" } }),
+        Content::Import { id, entries } => json!({ "v": VERSION, "type": "import", "id": id, "source": "discord", "entries": entries.iter().map(|e| {
+            let mut b = json!({ "id": e.id, "sentAt": e.sent_at, "text": e.text });
+            if let Some(a) = e.attachments.as_ref().filter(|a| !a.is_empty()) { b["attachments"] = Value::Object(a.clone()); }
+            b
+        }).collect::<Vec<_>>() }),
+        Content::ImportBundle { id, attachments } => json!({ "v": VERSION, "type": "import_bundle", "id": id, "source": "discord", "attachments": attachments }),
         Content::History { id, entries } => json!({ "v": VERSION, "type": "history", "id": id, "entries": entries.iter().map(|e| {
             let mut b = json!({ "id": e.id, "senderId": e.sender_id, "sentAt": e.sent_at, "text": e.text });
             if let Some(r) = &e.reply_to { b["replyTo"] = json!(r); }
@@ -264,6 +315,9 @@ pub struct Archived {
     /// Set on an entry from someone else's shared history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_by: Option<String>,
+    /// "discord" for a message the sender imported from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_from: Option<String>,
 }
 
 /// `applyMlsReaction`: adding twice or removing what isn't there changes nothing.
@@ -349,13 +403,25 @@ impl Archive {
     pub fn apply(&mut self, conversation_id: &str, sender_id: &str, sender_device_id: Option<&str>, content: Content, at: i64) {
         let find = |a: &Self, id: &str| a.messages(conversation_id).iter().find(|m| m.message_id == id).cloned();
         match content {
+            // `acceptImport`: filed under the MLS sender, and dated between Discord's start and now.
+            Content::Import { entries, .. } => {
+                for e in entries.into_iter().filter(|e| (DISCORD_EPOCH..=at).contains(&e.sent_at)) {
+                    if find(self, &e.id).is_some() {
+                        continue;
+                    }
+                    let m = Archived { message_id: e.id, sent_at: e.sent_at, sender_id: sender_id.into(), sender_device_id: None, text: e.text, reply_to: None, attachments: e.attachments, reactions: Vec::new(), edited_at: None, shared_by: None, imported_from: Some("discord".into()) };
+                    self.put(conversation_id, m);
+                }
+            }
+            // The session opens these into an `Import` first.
+            Content::ImportBundle { .. } => {}
             Content::History { entries, .. } => {
                 for e in entries {
                     if find(self, &e.id).is_some() {
                         continue;
                     }
                     let reactions = e.reactions.into_iter().map(|(src, users)| Reaction { src, amount: users.len(), users }).collect();
-                    let m = Archived { message_id: e.id, sent_at: e.sent_at, sender_id: e.sender_id, sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: e.attachments, reactions, edited_at: None, shared_by: Some(sender_id.into()) };
+                    let m = Archived { message_id: e.id, sent_at: e.sent_at, sender_id: e.sender_id, sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: e.attachments, reactions, edited_at: None, shared_by: Some(sender_id.into()), imported_from: None };
                     self.put(conversation_id, m);
                 }
             }
@@ -383,6 +449,7 @@ impl Archive {
                     reactions: existing.map(|e| e.reactions).unwrap_or_default(),
                     edited_at: None,
                     shared_by: None,
+                    imported_from: None,
                 };
                 self.put(conversation_id, m);
             }
@@ -410,6 +477,26 @@ impl Archive {
     pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Self, String> {
         let plain = mls_store::open_as(ARCHIVE_LABEL, seed, scope, sealed)?;
         serde_json::from_slice(&plain).map_err(|_| "That archive is damaged.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn imports_are_read_checked_and_filed_under_the_sender() {
+        let body = br#"{"v":1,"type":"import","id":"i1","source":"discord","entries":[{"id":"d1","sentAt":1700000000000,"text":"old"},{"id":"d2","sentAt":1000,"text":"too old"}]}"#;
+        let Read::Content(content) = read(body) else { panic!("unread") };
+        assert_eq!(read(&encode(&content)), Read::Content(content.clone()));
+        let mut a = Archive::default();
+        a.apply("dm", "alice", None, content, 1_800_000_000_000);
+        let m = a.messages("dm");
+        assert_eq!((m.len(), m[0].sender_id.as_str(), m[0].imported_from.as_deref()), (1, "alice", Some("discord")));
+        // Another source, or a bundle with two files, is junk rather than newer.
+        assert_eq!(read(br#"{"v":1,"type":"import","id":"i1","source":"slack","entries":[{"id":"d1","sentAt":1,"text":"x"}]}"#), Read::Junk);
+        assert!(read_import_bundle(br#"{"v":1,"entries":[{"id":"d1","sentAt":1700000000000,"text":"hi"}]}"#).is_some_and(|e| e.len() == 1));
+        assert!(read_import_bundle(br#"{"v":1,"entries":[{"id":"","sentAt":1,"text":"hi"}]}"#).is_none());
     }
 }
 
