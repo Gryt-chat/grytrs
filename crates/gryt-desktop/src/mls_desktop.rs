@@ -10,6 +10,7 @@ use gryt_core::member_keys::{self, PinnedPeople};
 use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
 use gryt_core::peer_pins::Pins;
 use gryt_core::protocol::{Member, Message};
+use gryt_core::sealed_attachment::SealedAttachmentKey;
 use gryt_core::session::{Command, Event, Session};
 use gryt_core::transport::Push;
 use serde_json::json;
@@ -125,7 +126,15 @@ impl Store {
             .messages(conversation_id)
             .iter()
             .filter_map(|m| {
+                // What the row draws for each file comes from its key; the file itself opens later.
+                let files: Vec<serde_json::Value> = m.attachments.iter().flatten().filter_map(|(id, key)| {
+                    let key: SealedAttachmentKey = serde_json::from_value(key.clone()).ok()?;
+                    let row = json!({ "file_id": id, "mime": key.mime, "size": key.size, "original_name": key.name, "width": key.width, "height": key.height, "open_sealed": true });
+                    crate::sealed_files::register(id, conversation_id, key, self.shared.clone());
+                    Some(row)
+                }).collect();
                 serde_json::from_value(json!({
+                    "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
                     "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions,
                 }))

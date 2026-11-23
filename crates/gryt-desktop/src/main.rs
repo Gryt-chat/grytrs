@@ -14,6 +14,7 @@
 
 mod call_bubbles;
 mod mls_desktop;
+mod sealed_files;
 mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
@@ -1134,6 +1135,11 @@ impl Shared {
     /// reads uploads. `thumb` asks for the small copy, which is what an avatar
     /// wants.
     pub fn file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
+        sealed_files::url(file_id).or_else(|| self.server_file_url(file_id, thumb))
+    }
+
+    /// Where the server keeps it, which for a DM's file is ciphertext.
+    pub fn server_file_url(&self, file_id: &str, thumb: bool) -> Option<String> {
         if self.file_access.is_none() || self.host.is_empty() || file_id.is_empty() {
             return None;
         }
