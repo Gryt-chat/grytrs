@@ -10443,6 +10443,8 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                                         .text_size(px(t::TEXT_XS))
                                         .line_height(px(16.0))
                                         .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
+                                        // `tracking-wide`: 0.025em.
+                                        .letter_spacing(px(t::TEXT_XS * 0.025))
                                         .text_color(rgb(t::MUTED))
                                         .child(ui::lift(format!("{} \u{2014} {count}", title.to_uppercase()))),
                                 )
