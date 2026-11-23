@@ -728,17 +728,25 @@ impl Composer {
         if text_empty && self.staged.is_empty() {
             return;
         }
-        // An open DM goes to its server's MLS task; attachments aren't sent there yet (GRYT-2245).
+        // An open DM goes to its server's MLS task, its files sealed and uploaded first.
         let dm = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
             match (st.panel, st.dm_open.clone(), st.mls.clone(), self.thread) {
-                (crate::Panel::Messages, Some(conversation_id), Some(mls), false) if !text_empty => {
-                    let content = match st.editing.take() {
-                        Some(id) => gryt_core::dm_archive::Content::Edit { id, text: text.clone() },
-                        None => crate::mls_desktop::message(text.clone(), st.replying_to.take().map(|m| m.message_id)),
-                    };
-                    Some(mls.send(crate::mls_desktop::Job::Send { conversation_id, content }))
+                (crate::Panel::Messages, Some(conversation_id), Some(mls), false) => {
+                    use crate::mls_desktop::Job;
+                    let reply_to = st.replying_to.take().map(|m| m.message_id);
+                    match st.editing.take() {
+                        Some(id) if !text_empty => {
+                            let _ = mls.send(Job::Send { conversation_id, content: gryt_core::dm_archive::Content::Edit { id, text: text.clone() }, attachment_ids: Vec::new() });
+                        }
+                        Some(_) => {}
+                        None if self.staged.is_empty() => {
+                            let _ = mls.send(Job::Send { conversation_id, content: crate::mls_desktop::message(text.clone(), reply_to), attachment_ids: Vec::new() });
+                        }
+                        None => crate::attach_upload::send_sealed(&target.shared, (st.http_base(), st.token.clone()), mls, conversation_id, std::mem::take(&mut self.staged), text.clone(), reply_to),
+                    }
+                    Some(())
                 }
                 _ => None,
             }
