@@ -86,6 +86,21 @@ fn application(p: Processed) -> String {
 
 #[test]
 #[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
+fn ts_adds_rust_from_its_last_resort_key_package() {
+    let (a, b) = (seed(1), seed(2));
+    let mut ts = Peer::start(&a);
+    let me = rust(&b, vec![person(&a), person(&b)]);
+    let kp = me.new_key_package(now(), true).unwrap().bytes;
+    assert!(me.read_key_package(&kp, now()).is_ok());
+    ts.ok(json!({"op": "read_key_package", "keyPackage": hex(&kp)}));
+    ts.ok(json!({"op": "create"}));
+    let added = ts.ok(json!({"op": "add", "keyPackages": [hex(&kp)]}));
+    ts.ok(json!({"op": "merge"}));
+    assert_eq!(me.members(&me.join(&unhex(&added["welcome"])).unwrap()).unwrap().len(), 2);
+}
+
+#[test]
+#[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
 fn rust_joins_a_group_made_in_ts_and_messages_go_both_ways() {
     let (a, b) = (seed(1), seed(2));
     let mut ts = Peer::start(&a);
