@@ -3,6 +3,8 @@
 // `<dir>/src` copy as scripts/crypto-fixtures.ts says, then:
 //
 //   GRYT_CRYPTO_SRC=<dir>/src cargo test -p gryt-core --test mls_matches_gryt -- --ignored
+//
+// The external join tests need @gryt/ts-mls 1.6.4-gryt.2 or later in <dir>/node_modules.
 
 import { createInterface } from "node:readline";
 import { join } from "node:path";
