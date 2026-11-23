@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
+mod linked_devices;
 mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
@@ -11595,6 +11596,7 @@ impl Render for Client {
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
+            .children(user_settings::linked_device_confirm(self, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))
