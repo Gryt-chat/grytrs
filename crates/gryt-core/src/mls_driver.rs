@@ -27,6 +27,9 @@ const PUBLISH_BATCH: usize = 9;
 /// The server keeps Welcomes 30 days; a last-resort package is replaced with a week to go.
 const WELCOME_KEEP_S: u64 = 30 * 86_400;
 const RENEW_BEFORE_S: u64 = 7 * 86_400;
+/// Last-resort packages made before this didn't list their extension in the leaf, so they
+/// don't validate; the next top-up replaces one that old.
+const LAST_RESORT_FIXED_MS: i64 = 1_795_449_600_000;
 /// Devices per person per server. Must match the server's MLS_MAX_DEVICES.
 const MAX_DEVICES_PER_PERSON: usize = 100;
 const COMMIT_ATTEMPTS: usize = 5;
@@ -372,7 +375,7 @@ impl Driver {
             self.persist();
         }
         let newest_last = self.records.key_packages.iter().filter(|k| k.last_resort).max_by_key(|k| k.created_at_ms);
-        let running_out = newest_last.is_some_and(|k| k.expires_at.saturating_sub(now) < RENEW_BEFORE_S);
+        let running_out = newest_last.is_some_and(|k| k.expires_at.saturating_sub(now) < RENEW_BEFORE_S || k.created_at_ms < LAST_RESORT_FIXED_MS);
         let (unclaimed, target) = (counts["unclaimed"].as_u64().unwrap_or(0), counts["target"].as_u64().unwrap_or(0));
         let wanted = if !self.registered || unclaimed < target / 2 { target.saturating_sub(unclaimed) } else { 0 };
         let need_last = counts["lastResort"] != true || force_last_resort || running_out;
