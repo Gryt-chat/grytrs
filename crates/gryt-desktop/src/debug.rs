@@ -93,6 +93,7 @@ pub enum Request {
     /// A synthetic pointer move to window coordinates, for hover and tooltips.
     Pointer(String),
     MlsProblem(String),
+    MlsDiagnose(String),
     Hotkey(String),
     UserMenu(String),
     Mentions(String),
@@ -810,6 +811,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "pointer" => send(Request::Pointer(rest.trim().into())),
         // mlsproblem undecryptable <n> | lost <reason> | removed | clear: the open DM's MLS state
         "mlsproblem" => send(Request::MlsProblem(rest.trim().into())),
+        // mlsdiag <file>: the open DM as the MLS driver sees it (`diagnose`)
+        "mlsdiag" => send(Request::MlsDiagnose(rest.trim().into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
         // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it
