@@ -32,6 +32,8 @@ struct Media {
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
+/// The video filling the window, if one is: its file and address.
+thread_local!(static FULL: RefCell<Option<(Attachment, String)>> = Default::default());
 
 /// Opened DM files, by id, handed back from the thread that opened them.
 static OPENED: LazyLock<std::sync::Mutex<HashMap<String, Option<std::path::PathBuf>>>> = LazyLock::new(Default::default);
@@ -290,9 +292,31 @@ fn track(name: String, done: f32, behind: f32, thin: bool, on: impl Fn(&str, gpu
         .into_any_element()
 }
 
-/// `MessageAttachment`'s video: the `VideoPlayer` in the chat's 480px box.
+/// `toggleFullscreen`: the window goes fullscreen with this video filling it, or back.
+fn toggle_full(file: &Attachment, url: &str, window: &mut gpui::Window) {
+    FULL.with_borrow_mut(|f| *f = if f.is_some() { None } else { Some((file.clone(), url.to_string())) });
+    window.toggle_fullscreen();
+}
+
+/// The fullscreen player, drawn last over the whole window.
+pub fn fullscreen(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let (file, url) = FULL.with_borrow(Clone::clone)?;
+    Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, true, cx)).into_any_element())
+}
+
+/// `MessageAttachment`'s video: the `VideoPlayer` in the chat's 480px box. While it fills the
+/// window, the box here stays black.
 pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Context<Client>) -> AnyElement {
+    if FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == file.file_id)) {
+        let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
+        return div().w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())).bg(rgb(0x000000)).into_any_element();
+    }
+    player(file, url, poster, false, cx)
+}
+
+fn player(file: &Attachment, url: String, poster: Option<String>, full: bool, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
+    let tag = if full { "full:" } else { "" };
     let s = look(&id);
     let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
     let label = vp::media_label(Some(file.name()), file.size);
@@ -304,6 +328,8 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
     let pct = |a: f64| if s.duration > 0.0 { (a / s.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let focus = MEDIA.with_borrow_mut(|all| all.entry(id.clone()).or_default().focus.get_or_insert_with(|| cx.focus_handle()).clone());
     let (ik, uk, fk) = (id.clone(), url.clone(), focus.clone());
+    let (ff, uf) = (file.clone(), url.clone());
+    let (fb, ub) = (file.clone(), url.clone());
 
     let picture: AnyElement = match (&s.frame, poster) {
         (Some(f), _) => gpui::surface(f.clone()).size_full().into_any_element(),
@@ -312,22 +338,37 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
     };
 
     div()
-        .id(gpui::SharedString::from(format!("video:{id}")))
+        .id(gpui::SharedString::from(format!("video:{tag}{id}")))
         .relative()
-        .w(px(WIDTH))
-        .max_w_full()
-        .h(px(WIDTH / ratio))
         .overflow_hidden()
-        .rounded(px(t::radius_md()))
         .bg(rgb(0x000000))
+        .when(full, |d| d.size_full())
+        .when(!full, |d| d.w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())))
         .track_focus(&focus)
-        .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
-            if key(&ik, &uk, true, e) {
+        .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, window, cx| {
+            let k = e.keystroke.key.as_str();
+            let plain = !(e.keystroke.modifiers.control || e.keystroke.modifiers.alt || e.keystroke.modifiers.platform);
+            let handled = match k {
+                "f" if plain => {
+                    toggle_full(&ff, &uf, window);
+                    true
+                }
+                "escape" if full => {
+                    toggle_full(&ff, &uf, window);
+                    true
+                }
+                _ => key(&ik, &uk, true, e),
+            };
+            if handled {
+                window.focus(&fk, cx);
                 cx.stop_propagation();
                 cx.notify();
             }
         }))
-        .capture_any_mouse_down(cx.listener(move |_, _, window, cx| window.focus(&fk, cx)))
+        .capture_any_mouse_down(cx.listener({
+            let fk = focus.clone();
+            move |_, _, window, cx| window.focus(&fk, cx)
+        }))
         .child(picture)
         .on_mouse_move(cx.listener(move |_, _: &gpui::MouseMoveEvent, _, cx| {
             with(&i1, wake);
@@ -434,7 +475,7 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
                             })),
                     )
                     .child(div().w(px(64.0)).pr_2().child(track(
-                        format!("video-level:{iv}"),
+                        format!("video-level:{tag}{iv}"),
                         if s.silent { 0.0 } else { f32::from(level()) / 100.0 },
                         0.0,
                         false,
@@ -448,7 +489,18 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
                             }
                         },
                         cx,
-                    ))),
+                    )))
+                    .child(
+                        ui::icon_button("video-full", ui::Tone::Ghost, ui::Size::XSmall)
+                            .aria_label(if full { "Exit fullscreen" } else { "Fullscreen" })
+                            .tooltip(ui::tip(if full { "Exit fullscreen (F)" } else { "Fullscreen (F)" }))
+                            .child(icons::icon(if full { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }, 18.0, 0xffffff))
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, window, cx| {
+                                cx.stop_propagation();
+                                toggle_full(&fb, &ub, window);
+                                cx.notify();
+                            })),
+                    ),
             )
             .child({
                 let i = i5.clone();
@@ -456,7 +508,7 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
                     .absolute()
                     .when(thin, |d| d.left_0().right_0().bottom_0())
                     .when(!thin, |d| d.left(px(8.0)).right(px(8.0)).bottom(px(8.0)))
-                    .child(track(format!("video-seek:{i}"), pct(s.time), pct(s.buffered), thin, move |name, x| seek_to(&i, name, x), cx))
+                    .child(track(format!("video-seek:{tag}{i}"), pct(s.time), pct(s.buffered), thin, move |name, x| seek_to(&i, name, x), cx))
             })
         })
         .into_any_element()
