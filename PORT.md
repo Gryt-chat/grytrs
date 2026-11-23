@@ -16,7 +16,7 @@ the size of the job is written down rather than discovered.
 One area at a time, finished against the web client before the next one
 starts. Decided 2026-11-23. The open rows for each area are further down.
 
-1. **Direct messages.** Working now (GRYT-2245). Over MLS both ways: text,
+1. **Direct messages.** Done (GRYT-2245). Over MLS both ways: text,
    replies, edits, deletes, reactions and files; a send made offline waits
    for the reconnect; the notice line and a local history that won't open;
    your devices listed, removed and announced when new; history for a new
@@ -26,13 +26,12 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-23). A text send waiting for the connection survives quitting
    (#241), and hidden DMs stay hidden (#245). Checked live on 2026-11-23:
    editing from the pencil, comparing codes after a key changed, "Send my
-   copy" on this side, and Rust to the phone. Still open:
-   - The phone writing to Rust isn't checked yet: the test phone stopped at
-     the terms prompt, which needs Sivert's go-ahead.
+   copy" on this side, and Rust to the phone and back. Still open:
    - Waiting on identity: adding a just-linked device to every DM at once
      (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
-2. **Chat.** The audio and video players (`MessageAttachment`,
-   `ChatMediaPlayer`).
+2. **Chat.** Working now. The audio and video players (`MessageAttachment`,
+   `ChatMediaPlayer`), on AVFoundation on macOS first (decided 2026-11-23);
+   Windows and Linux get their own decoders later.
 3. **Settings.** Six rows open.
 4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`.
 5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
@@ -3024,8 +3023,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       list opens it so far. Gryt also opens it from voice tiles and from a name in the
       chat. The popup doesn't flip at the window's edge the way Base UI's
       positioner does.
-- [ ] `ServerChip`. Its only caller is the DM conversation header, so it's
-      on the DM list in Order of work now that the DM view exists.
+- [x] `ServerChip`, in the DM conversation header (#232).
 
 ## Core — the logic the client and the phone share
 
