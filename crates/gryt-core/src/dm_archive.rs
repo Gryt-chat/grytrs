@@ -254,6 +254,19 @@ pub fn read(bytes: &[u8]) -> Read {
     if newer { Read::Newer } else { Read::Junk }
 }
 
+fn import_body(e: &ImportEntry) -> Value {
+    let mut b = json!({ "id": e.id, "sentAt": e.sent_at, "text": e.text });
+    if let Some(a) = e.attachments.as_ref().filter(|a| !a.is_empty()) {
+        b["attachments"] = Value::Object(a.clone());
+    }
+    b
+}
+
+/// `encodeImportBundle`: the file an `import_bundle` points at.
+pub fn encode_import_bundle(entries: &[ImportEntry]) -> Vec<u8> {
+    serde_json::to_vec(&json!({ "v": VERSION, "entries": entries.iter().map(import_body).collect::<Vec<_>>() })).expect("entries serialise")
+}
+
 /// `encodeMlsDmContent` for what this app sends.
 pub fn encode(content: &Content) -> Vec<u8> {
     let body = match content {
@@ -270,11 +283,7 @@ pub fn encode(content: &Content) -> Vec<u8> {
         Content::Edit { id, text } => json!({ "v": VERSION, "type": "edit", "id": id, "text": text }),
         Content::Delete { id } => json!({ "v": VERSION, "type": "delete", "id": id }),
         Content::Reaction { id, emoji, add } => json!({ "v": VERSION, "type": "reaction", "id": id, "emoji": emoji, "action": if *add { "add" } else { "remove" } }),
-        Content::Import { id, entries } => json!({ "v": VERSION, "type": "import", "id": id, "source": "discord", "entries": entries.iter().map(|e| {
-            let mut b = json!({ "id": e.id, "sentAt": e.sent_at, "text": e.text });
-            if let Some(a) = e.attachments.as_ref().filter(|a| !a.is_empty()) { b["attachments"] = Value::Object(a.clone()); }
-            b
-        }).collect::<Vec<_>>() }),
+        Content::Import { id, entries } => json!({ "v": VERSION, "type": "import", "id": id, "source": "discord", "entries": entries.iter().map(import_body).collect::<Vec<_>>() }),
         Content::ImportBundle { id, attachments } => json!({ "v": VERSION, "type": "import_bundle", "id": id, "source": "discord", "attachments": attachments }),
         Content::History { id, entries } => json!({ "v": VERSION, "type": "history", "id": id, "entries": entries.iter().map(|e| {
             let mut b = json!({ "id": e.id, "senderId": e.sender_id, "sentAt": e.sent_at, "text": e.text });
@@ -368,6 +377,49 @@ pub fn history_batches(mut entries: Vec<HistoryEntry>, mut new_id: impl FnMut() 
         out.push(batch);
     }
     out.into_iter().map(|entries| Content::History { id: new_id(), entries }).collect()
+}
+
+const MAX_FILES_PER_SEND: usize = 10;
+
+/// `importBatches`: split as `historyBatches` splits, then so no send carries over ten files.
+/// An entry a reader would refuse is left out.
+pub fn import_batches(mut entries: Vec<ImportEntry>, mut new_id: impl FnMut() -> String) -> Vec<Content> {
+    let size = |batch: &[ImportEntry]| encode(&Content::Import { id: "x".repeat(MAX_ID), entries: batch.to_vec() }).len();
+    entries.sort_by_key(|e| e.sent_at);
+    let mut sized: Vec<Vec<ImportEntry>> = Vec::new();
+    let mut batch: Vec<ImportEntry> = Vec::new();
+    for e in entries {
+        if read_import_entry(&import_body(&e)).is_none() || size(std::slice::from_ref(&e)) > MAX_HISTORY_BATCH_BYTES {
+            continue;
+        }
+        batch.push(e);
+        if batch.len() > MAX_HISTORY_ENTRIES || size(&batch) > MAX_HISTORY_BATCH_BYTES {
+            let last = batch.pop().expect("just pushed");
+            sized.push(std::mem::take(&mut batch));
+            batch.push(last);
+        }
+    }
+    if !batch.is_empty() {
+        sized.push(batch);
+    }
+    let mut out = Vec::new();
+    for batch in sized {
+        let mut current: Vec<ImportEntry> = Vec::new();
+        let mut files = 0;
+        for e in batch {
+            let count = e.attachments.as_ref().map_or(0, Map::len);
+            if !current.is_empty() && files + count > MAX_FILES_PER_SEND {
+                out.push(Content::Import { id: new_id(), entries: std::mem::take(&mut current) });
+                files = 0;
+            }
+            current.push(e);
+            files += count;
+        }
+        if !current.is_empty() {
+            out.push(Content::Import { id: new_id(), entries: current });
+        }
+    }
+    out
 }
 
 impl Archive {
@@ -540,6 +592,23 @@ mod history_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batches_an_import_as_gryt_does() {
+        let sealed = serde_json::to_value(crate::sealed_attachment::seal(b"x", "dm", None, None, None).1).unwrap();
+        let key = |n: usize| (0..n).map(|i| (format!("f{i}"), sealed.clone())).collect::<Map<String, Value>>();
+        let e = |i: i64, files: usize| ImportEntry { id: format!("discord-{i}"), sent_at: 1_600_000_000_000 + i, text: "x".repeat(300), attachments: (files > 0).then(|| key(files)) };
+        let mut n = 0;
+        let batches = import_batches((0..450).rev().map(|i| e(i, 0)).chain([e(1000, 6), e(1001, 6)]).collect(), || { n += 1; n.to_string() });
+        let sizes: Vec<usize> = batches.iter().map(|b| match b { Content::Import { entries, .. } => entries.len(), _ => 0 }).collect();
+        assert!(batches.iter().all(|b| encode(b).len() <= MAX_HISTORY_BATCH_BYTES));
+        assert_eq!(sizes.iter().sum::<usize>(), 452);
+        assert_eq!(sizes.last(), Some(&1), "the second six-file entry goes on its own");
+        let Content::Import { entries, .. } = &batches[0] else { panic!() };
+        assert_eq!(entries[0].id, "discord-0");
+        let bundle = encode_import_bundle(&[e(1, 0)]);
+        assert_eq!(read_import_bundle(&bundle), Some(vec![e(1, 0)]));
+    }
 
     fn msg(id: &str, text: &str) -> Content {
         Content::Message { id: id.into(), text: text.into(), reply_to: None, attachments: None }
