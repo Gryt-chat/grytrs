@@ -62,6 +62,10 @@ pub enum Action {
     SoundSettings,
     /// `setMicSilentWarningDismissed(true)`, which the Audio page turns back on.
     SilenceMicWarning,
+    /// `sendOurCopy`: this DM's history to the person who asked for it.
+    SendHistory { host: String, conversation_id: String, to: String, name: String },
+    /// A button that only closes its toast.
+    NotNow,
 }
 
 /// Gone before the next thing you do. `react-hot-toast`'s own default for a
