@@ -51,6 +51,11 @@ pub async fn fetch(file_id: &str) -> Result<gryt_core::http::Response, gryt_core
     Ok(r)
 }
 
+/// Decrypted copies opened on an earlier run, gone before this one shows anything.
+pub fn clear_temp() {
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join("gryt-dm-files"));
+}
+
 /// `cx.open_url`, except a sealed file is opened into a temporary copy and handed to the system.
 pub fn open_url(cx: &mut gpui::App, url: &str) {
     let Some(file_id) = url.strip_prefix(PREFIX).map(String::from) else {
