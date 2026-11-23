@@ -52,6 +52,19 @@ impl MlsDevice {
         Ok(Self { key, certificate: certificate?, device_id: device_id.into() })
     }
 
+    /// A device read back from storage. The certificate is kept as it was, since the leaves carry it.
+    pub fn restore(key: SigningKey, certificate: Vec<u8>, device_id: String, scope: &str) -> Result<Self, String> {
+        let c = device_certificate::read(&certificate, scope)?;
+        if c.leaf_signature_key != key.verifying_key().to_bytes() || c.device_id != device_id {
+            return Err("That device's certificate is for a different key or device.".into());
+        }
+        Ok(Self { key, certificate, device_id })
+    }
+
+    pub(crate) fn secret_key(&self) -> [u8; 32] {
+        self.key.to_bytes()
+    }
+
     pub fn leaf_key(&self) -> [u8; 32] {
         self.key.verifying_key().to_bytes()
     }

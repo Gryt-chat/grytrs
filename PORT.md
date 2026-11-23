@@ -3389,6 +3389,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `@gryt/ts-mls` 1.6.4-gryt.2, which writes `external_pub` as RFC 9420
       does. A GroupInfo the older apps uploaded can't be read here until the
       next commit replaces it.
+- [x] MLS state as bytes, in `mls_store.rs`: the leaf key, certificate,
+      OpenMLS's storage and the app's own records in one snapshot, sealed with
+      AES-256-GCM under a key from the seed for that server. A device restored
+      from it carries on in its groups and still opens Welcomes for KeyPackages
+      it published before. `@gryt/core` keeps the same in its `MlsStateStore`.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
