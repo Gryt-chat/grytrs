@@ -294,6 +294,7 @@ pub fn dialog(
                 )
                 .child(
                     ui::icon_button("create-close", Tone::Ghost, Size::XSmall)
+                        .aria_label("Close")
                         .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
                         .on_mouse_down(
                             MouseButton::Left,

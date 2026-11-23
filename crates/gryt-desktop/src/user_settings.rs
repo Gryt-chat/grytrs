@@ -746,6 +746,7 @@ fn known_row(i: usize, pin: &gryt_core::server_pins::ServerPin, cx: &mut Context
         )
         .child(
             ui::icon_button(gpui::SharedString::from(format!("forget-{i}")), ui::Tone::Danger, ui::Size::XSmall)
+                .aria_label(us::FORGET_SERVER)
                 .tooltip(ui::tip(us::FORGET_SERVER))
                 .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::DANGER_11))
                 .on_mouse_down(
@@ -1001,6 +1002,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
     let query = search.read(cx).text().to_string();
     let searching = !query.trim().is_empty();
     let close = ui::icon_button("settings-x", ui::Tone::Ghost, ui::Size::Medium)
+        .aria_label("Close")
         .absolute()
         .top_2()
         .right_2()
@@ -1015,6 +1017,7 @@ pub fn dialog(view: &Shared, c: &Client, search: &Entity<crate::composer::Compos
         .child(search.clone())
         .children(searching.then(|| {
             ui::icon_button("settings-clear", ui::Tone::Ghost, ui::Size::Small)
+                .aria_label("Clear search")
                 .absolute()
                 .top(px(4.0))
                 .right_2()

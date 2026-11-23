@@ -210,6 +210,7 @@ fn user_card(
 
     let mut buttons = div().flex().flex_none().flex_col().items_center().gap_2().child(icon_button(
         format!("ur-dismiss-{id}"),
+        format!("Dismiss the reports about {name}"),
         icons::CHECK_REGULAR,
         false,
         {
@@ -224,6 +225,7 @@ fn user_card(
         let id = id.clone();
         buttons = buttons.child(icon_button(
             format!("ur-kick-{id}"),
+            format!("Kick {name} from the server"),
             icons::BOOT_FILL,
             true,
             cx.listener(move |this, _, _, cx| {
@@ -236,6 +238,7 @@ fn user_card(
         let id = id.clone();
         buttons = buttons.child(icon_button(
             format!("ur-ban-{id}"),
+            format!("Ban {name} from the server"),
             icons::PROHIBIT_FILL,
             true,
             cx.listener(move |this, _, _, cx| {
@@ -316,10 +319,11 @@ fn message_card(
     }
 
     let id = report.message_id.clone();
-    let action_button = |suffix: &str, glyph: &'static str, danger: bool, action: MessageAction, cx: &mut Context<Client>| {
+    let action_button = |suffix: &str, label: &str, glyph: &'static str, danger: bool, action: MessageAction, cx: &mut Context<Client>| {
         let id = id.clone();
         icon_button(
             format!("mr-{suffix}-{id}"),
+            label.to_string(),
             glyph,
             danger,
             cx.listener(move |this, _, _, cx| {
@@ -360,9 +364,9 @@ fn message_card(
                         .flex_col()
                         .items_center()
                         .gap_2()
-                        .child(action_button("approve", icons::CHECK_REGULAR, false, MessageAction::Approve, cx))
-                        .child(action_button("delete", icons::TRASH_SIMPLE_FILL, true, MessageAction::Delete, cx))
-                        .child(action_button("ban", icons::PROHIBIT_FILL, true, MessageAction::DeleteAllAndBan, cx)),
+                        .child(action_button("approve", "Dismiss, the message is fine", icons::CHECK_REGULAR, false, MessageAction::Approve, cx))
+                        .child(action_button("delete", if report.unverified { "Close this report" } else { "Delete this message" }, icons::TRASH_SIMPLE_FILL, true, MessageAction::Delete, cx))
+                        .child(action_button("ban", "Delete all messages from this person and ban them", icons::PROHIBIT_FILL, true, MessageAction::DeleteAllAndBan, cx)),
                 ),
         )
         .into_any_element()
@@ -418,12 +422,15 @@ fn chip(text: &str, danger: bool) -> AnyElement {
 /// `IconButton size="medium"`: 40px, no fill, the tone in the glyph.
 fn icon_button(
     id: String,
+    label: String,
     glyph: &'static str,
     danger: bool,
     on_click: impl Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     div()
         .id(gpui::SharedString::from(id))
+        .role(gpui::Role::Button)
+        .aria_label(label)
         .flex()
         .flex_none()
         .items_center()

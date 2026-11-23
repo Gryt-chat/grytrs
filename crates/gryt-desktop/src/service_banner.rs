@@ -82,6 +82,7 @@ pub fn strip(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(body)
             .child(
                 ui::icon_button("status-dismiss", ui::Tone::Ghost, ui::Size::XSmall)
+                    .aria_label("Dismiss")
                     .ml_auto()
                     .flex_none()
                     .child(icons::icon(icons::X_REGULAR, 12.0, t::MUTED))

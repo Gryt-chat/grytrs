@@ -1260,6 +1260,7 @@ fn bar_button(
     let _ = cx;
     div()
         .id(id)
+        .role(gpui::Role::Button)
         .flex()
         .flex_none()
         .items_center()
@@ -2916,7 +2917,7 @@ fn row_inner(
         .children(crate::reactions::frequent(&view.host, 4).into_iter().enumerate().map(|(i, src)| {
             let src = src.to_string();
             let on = id_react.clone();
-            bar_button(("quick", i as u64), cx)
+            bar_button(("quick", i as u64), cx).aria_label(format!("React with {src}"))
                 // 21px, from the GRYT-1722 drafts.
                 .child(div().text_size(px(21.0)).child(src.clone()))
                 .on_mouse_down(
@@ -2929,7 +2930,7 @@ fn row_inner(
         }))
         .child({
             let on = id_picker.clone();
-            bar_button("open-picker", cx)
+            bar_button("open-picker", cx).aria_label("React with another emoji")
                 .child(icons::icon(icons::SMILEY_WINK_BOLD, 20.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2948,7 +2949,7 @@ fn row_inner(
         )
         .child({
             let on = id_reply.clone();
-            bar_button("reply", cx)
+            bar_button("reply", cx).aria_label("Reply")
                 .child(icons::icon(
                     icons::ARROW_BEND_UP_LEFT_BOLD,
                     20.0,
@@ -2965,7 +2966,7 @@ fn row_inner(
     if mine {
         let on = id_edit.clone();
         toolbar = toolbar.child(
-            bar_button("edit", cx)
+            bar_button("edit", cx).aria_label("Edit")
                 .child(icons::icon(icons::PENCIL_SIMPLE_BOLD, 20.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -2979,7 +2980,7 @@ fn row_inner(
     if may_moderate {
         let on = id_pin.clone();
         toolbar = toolbar.child(
-            bar_button("pin", cx)
+            bar_button("pin", cx).aria_label(if pinned { "Unpin" } else { "Pin" })
                 .child(icons::icon(
                     icons::PUSH_PIN_FILL,
                     20.0,
@@ -2997,7 +2998,7 @@ fn row_inner(
     if mine || may_moderate {
         let on = id_delete.clone();
         toolbar = toolbar.child(
-            bar_button("delete", cx)
+            bar_button("delete", cx).aria_label("Delete")
                 .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 20.0, t::DANGER_11))
                 .on_mouse_down(
                     MouseButton::Left,

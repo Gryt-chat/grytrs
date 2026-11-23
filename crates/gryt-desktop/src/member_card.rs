@@ -244,6 +244,7 @@ fn presence(status: &str) -> (&'static str, Option<u32>) {
 fn icon_button(id: impl Into<gpui::ElementId>, glyph: &'static str, plain: bool, ink: Rgba, muted: Rgba, raised: Rgba, border: Rgba, hover: Rgba) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
+        .role(gpui::Role::Button)
         .flex()
         .flex_none()
         .items_center()
@@ -560,20 +561,20 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .flex()
             .items_center()
             .gap_1()
-            .child(still("preview-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text))
+            .child(still("preview-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text).aria_label("Message"))
             .child(still("preview-friend", icons::USER_PLUS_FILL, true, text))
-            .child(still("preview-mention", icons::AT_BOLD, false, text))
-            .children(row.worn.is_some().then(|| still("preview-copy", icons::COPY_FILL, false, text)))
+            .child(still("preview-mention", icons::AT_BOLD, false, text).aria_label("Mention"))
+            .children(row.worn.is_some().then(|| still("preview-copy", icons::COPY_FILL, false, text).aria_label("Copy avatar")))
             .child(div().flex_1())
-            .child(icon_button("preview-report", icons::FLAG_FILL, false, danger, danger, raised, border, hover).cursor_default())
-            .child(still("preview-more", icons::DOTS_THREE_BOLD, false, text))
+            .child(icon_button("preview-report", icons::FLAG_FILL, false, danger, danger, raised, border, hover).aria_label("Report").cursor_default())
+            .child(still("preview-more", icons::DOTS_THREE_BOLD, false, text).aria_label("More"))
     } else {
         div()
         .flex()
         .items_center()
         .gap_1()
         .when(can_message, |d| {
-            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).on_mouse_down(
+            d.child(icon_button("card-message", icons::CHAT_TEARDROP_TEXT_FILL, true, text, muted, raised, border, hover).aria_label("Message").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
                     this.message_person(&dm_host, &dm_id);
@@ -584,7 +585,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         })
         .children(friend_buttons)
         .when(!mine, |d| {
-            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).on_mouse_down(
+            d.child(icon_button("card-mention", icons::AT_BOLD, false, text, muted, raised, border, hover).aria_label("Mention").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     this.mention(&mention_name, window, cx);
@@ -595,7 +596,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         })
         // `onEdit` on your own card: quiet, first in the row, opens Edit my card.
         .when(mine, |d| {
-            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).on_mouse_down(
+            d.child(icon_button("card-edit", icons::PENCIL_SIMPLE_FILL, false, text, muted, raised, border, hover).aria_label("Edit my card").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     this.shared.lock().expect("ui state").card = None;
@@ -606,7 +607,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         })
         .child(div().flex_1())
         .when(can_report, |d| {
-            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).on_mouse_down(
+            d.child(icon_button("card-report", icons::FLAG_FILL, false, text, muted, raised, border, hover).aria_label("Report").on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
                     this.open_report_user(report_target.clone(), window, cx);
@@ -617,7 +618,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .child(
             div()
                 .relative()
-                .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).on_mouse_down(
+                .child(icon_button("card-more", icons::DOTS_THREE_BOLD, false, text, muted, raised, border, hover).aria_label("More").on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
