@@ -3425,6 +3425,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the sender editing or deleting. The archive is sealed under the seed
       with its own key. Imports are skipped as newer, and the reaction check is
       looser than Gryt's Unicode one; both are marked in the code.
+- [x] DMs in the desktop over MLS, in `mls_desktop.rs`: one driver per server on
+      the connection's runtime, its sealed state and archive under `gryt-rs/mls/`,
+      the peer pins in `peer-pins.json`, the computer's name on the device
+      certificate, and a Welcome for a DM not listed yet held until it is. An
+      open DM draws its archive in the chat pane with its own header and
+      placeholder, and the composer sends it over MLS. Checked against
+      `--example mls_echo_bot` on a throwaway server: the message went out, the
+      bot read it, and its answer showed in the DM. Text only so far (GRYT-2245).
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
