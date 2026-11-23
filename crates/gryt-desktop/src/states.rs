@@ -117,6 +117,10 @@ fn retry(cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
 /// What the pane shows instead of the channel, or nothing when the server is
 /// answering.
 pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    // The DM space stays up while its server is down, as on the web: sends wait for the reconnect.
+    if view.panel == crate::Panel::Messages {
+        return None;
+    }
     if !view.failed {
         // `!hasTimedOut`: nothing has gone wrong and nothing has arrived, so
         // the sidebar's shape stands in for the sidebar.

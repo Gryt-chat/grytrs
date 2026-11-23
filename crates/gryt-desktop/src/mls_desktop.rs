@@ -125,6 +125,8 @@ fn new_id() -> String {
 
 struct Store {
     archive: Archive,
+    /// New messages held offline, by conversation, with when each was first held.
+    held: Vec<(String, Content, i64)>,
     /// The file is there and didn't open: never written over until it opens or is cleared.
     failed: bool,
     seed: [u8; 32],
@@ -184,6 +186,14 @@ impl Store {
                 }))
                 .ok()
             })
+            .chain(self.held.iter().filter(|(c, _, _)| c == conversation_id).filter_map(|(_, content, at)| {
+                let Content::Message { id, text, reply_to, .. } = content else { return None };
+                serde_json::from_value(json!({
+                    "conversationId": conversation_id, "messageId": id, "senderServerUserId": st.me, "senderNickname": name(&st.me),
+                    "text": text, "createdAt": at, "replyToMessageId": reply_to, "waiting": true,
+                }))
+                .ok()
+            }))
             .collect();
         if let Some(last) = self.archive.messages(conversation_id).last() {
             let has_files = last.attachments.as_ref().is_some_and(|a| !a.is_empty());
@@ -306,6 +316,28 @@ async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_i
     sent
 }
 
+/// Shows what's held offline as rows: new ones appear, sent or dropped ones go.
+fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
+    let Some(store) = store else { return };
+    let mut s = store.lock().expect("archive");
+    let now = now_ms();
+    let id_of = |c: &Content| if let Content::Message { id, .. } = c { Some(id.clone()) } else { None };
+    let next: Vec<(String, Content, i64)> = waiting
+        .iter()
+        .filter(|(_, c)| matches!(c, Content::Message { .. }))
+        .map(|(f, c)| {
+            let at = s.held.iter().find(|(_, h, _)| id_of(h) == id_of(c)).map_or(now, |h| h.2);
+            (f.conversation_id.clone(), c.clone(), at)
+        })
+        .collect();
+    let mut touched: Vec<String> = s.held.iter().chain(next.iter()).map(|(c, _, _)| c.clone()).collect();
+    touched.dedup();
+    s.held = next;
+    for c in touched {
+        s.show(&c);
+    }
+}
+
 /// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
@@ -364,6 +396,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     Err(_) => {
                         let now = std::time::Instant::now();
                         waiting.retain(|(f, _)| f.give_up > now);
+                        sync_held(&store, &waiting);
                         send_toast(&shared, Some(("Not sent: the server didn't answer in time.", crate::toasts::Tone::Bad)));
                         continue;
                     }
@@ -387,7 +420,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
                         let (archive, failed) = open_archive(&seed, &scope);
                         shared.lock().expect("ui state").dm_archive_failed = failed;
-                        let s = Arc::new(Mutex::new(Store { archive, failed, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let s = Arc::new(Mutex::new(Store { archive, held: Vec::new(), failed, seed, scope: scope.clone(), shared: shared.clone() }));
                         let p = Arc::new(PinnedPeople {
                             pins: PEER_PINS.clone(),
                             scope: scope.clone(),
@@ -445,6 +478,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                             }
+                            sync_held(&store, &waiting);
                         }
                     }
                     if let Some(s) = &store {
@@ -640,6 +674,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     };
                     let f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &attachment_ids);
                     waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
+                    sync_held(&store, &waiting);
                 }
             }
         }
