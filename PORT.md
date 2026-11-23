@@ -24,10 +24,11 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    comparing codes; `diagnose`; and Discord imports, sent and received. The
    Rust client only talks MLS, so the older sealed format isn't wanted
    (2026-11-23). A text send waiting for the connection survives quitting
-   (#241). Still open:
-   - Not tested yet: the phone, the edit button clicked in the window, the
-     "Send my copy" card on this side, and comparing codes after a key
-     changed.
+   (#241), and hidden DMs stay hidden (#245). Checked live on 2026-11-23:
+   editing from the pencil, comparing codes after a key changed, "Send my
+   copy" on this side, and Rust to the phone. Still open:
+   - The phone writing to Rust isn't checked yet: the test phone stopped at
+     the terms prompt, which needs Sivert's go-ahead.
    - Waiting on identity: adding a just-linked device to every DM at once
      (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
 2. **Chat.** The audio and video players (`MessageAttachment`,
