@@ -25,6 +25,8 @@ pub enum Job {
     Conversations(Vec<Conversation>),
     /// `attachment_ids` are the sealed uploads whose keys are inside `content`.
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
+    /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
+    RequestAdd { conversation_id: String },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -168,8 +170,33 @@ impl MlsEvents for Events {
     }
 
     fn on_device_removed(&mut self) {
-        let s = self.0.lock().expect("archive");
-        s.shared.lock().expect("ui state").status = "This device was removed from encrypted messages here.".into();
+        self.problem(None, |_| {});
+    }
+
+    fn on_undecryptable(&mut self, conversation_id: &str, _seq: u64, _reason: &str) {
+        self.problem(Some(conversation_id), |p| p.undecryptable += 1);
+    }
+
+    fn on_group_lost(&mut self, conversation_id: &str, reason: &str) {
+        let lost = gryt_core::mls_notice::Lost::from_reason(reason);
+        self.problem(Some(conversation_id), |p| p.lost = Some(lost));
+    }
+
+    fn on_joined(&mut self, conversation_id: &str, _group_id: &str) {
+        self.problem(Some(conversation_id), |p| p.lost = None);
+    }
+}
+
+impl Events {
+    /// One DM's problems changed, or with no DM, the whole device was removed here.
+    fn problem(&self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
+        let shared = self.0.lock().expect("archive").shared.clone();
+        let mut st = shared.lock().expect("ui state");
+        match conversation_id {
+            Some(id) => change(st.dm_problems.entry(id.into()).or_default()),
+            None => st.dm_device_removed = true,
+        }
+        drop(st);
         crate::wake();
     }
 }
@@ -208,7 +235,7 @@ async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &A
             Some((f, content))
         }
         Err(e) => {
-            send_toast(shared, Some((&format!("Not sent: {}", e.message), crate::toasts::Tone::Bad)));
+            send_toast(shared, Some((&gryt_core::mls_notice::send_failure(e.code), crate::toasts::Tone::Bad)));
             None
         }
     }
@@ -371,6 +398,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     };
                     if let Err(e) = r {
                         eprintln!("mls      {}: {e}", p.name);
+                    }
+                }
+                Job::RequestAdd { conversation_id } => {
+                    if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
+                        send_toast(&shared, Some((&format!("Couldn't ask to be added: {}", e.message), crate::toasts::Tone::Bad)));
                     }
                 }
                 Job::Send { conversation_id, content, attachment_ids } => {
