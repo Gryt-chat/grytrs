@@ -1,0 +1,102 @@
+//! The identity seed, made once on first use and kept the way Gryt's `identity-keys.ts`
+//! keeps it: in the macOS Keychain. Every guest key is worked out from it per server.
+
+use gryt_core::seed::{assert_usable_seed, generate_seed, SEED_BYTES};
+
+static SEED: std::sync::OnceLock<Result<[u8; SEED_BYTES], String>> = std::sync::OnceLock::new();
+
+/// Gryt's message when a saved seed won't open. A new one is never made over it.
+const LOCKED: &str = "Your saved identity could not be unlocked. If this computer's keychain was reset, restore it from your 24 words.";
+
+pub fn seed() -> Result<[u8; SEED_BYTES], String> {
+    SEED.get_or_init(|| {
+        let seed = match read()? {
+            Some(s) => s,
+            None => {
+                let s = generate_seed();
+                write(&s)?;
+                s
+            }
+        };
+        assert_usable_seed(&seed)?;
+        Ok(seed)
+    })
+    .clone()
+}
+
+fn from_hex(text: &[u8]) -> Result<[u8; SEED_BYTES], String> {
+    let text = std::str::from_utf8(text).map_err(|_| LOCKED.to_string())?.trim();
+    let bytes: Vec<u8> = (0..text.len())
+        .step_by(2)
+        .map(|i| text.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| LOCKED.to_string())?;
+    bytes.try_into().map_err(|_| LOCKED.to_string())
+}
+
+fn to_hex(seed: &[u8]) -> String {
+    seed.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(target_os = "macos")]
+const SERVICE: &str = "gryt-rs";
+#[cfg(target_os = "macos")]
+const ACCOUNT: &str = "identity-seed";
+
+#[cfg(target_os = "macos")]
+fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
+    const NOT_FOUND: i32 = -25300;
+    match security_framework::passwords::get_generic_password(SERVICE, ACCOUNT) {
+        Ok(text) => from_hex(&text).map(Some),
+        Err(e) if e.code() == NOT_FOUND => Ok(None),
+        Err(_) => Err(LOCKED.into()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn write(seed: &[u8]) -> Result<(), String> {
+    security_framework::passwords::set_generic_password(SERVICE, ACCOUNT, to_hex(seed).as_bytes())
+        .map_err(|e| format!("Couldn't save your identity to the keychain: {e}"))
+}
+
+// shortcut: a plain file outside macOS, readable only by this user on Unix. Windows needs
+// DPAPI like Gryt's safeStorage before the port ships there (GRYT-2232).
+#[cfg(not(target_os = "macos"))]
+fn path() -> Result<std::path::PathBuf, String> {
+    let base = crate::local_store::config_base().ok_or("No folder to keep your identity in.")?;
+    Ok(base.join("gryt-rs").join("identity-seed"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
+    match std::fs::read(path()?) {
+        Ok(text) => from_hex(&text).map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(LOCKED.into()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write(seed: &[u8]) -> Result<(), String> {
+    let path = path()?;
+    let fail = |e: std::io::Error| format!("Couldn't save your identity: {e}");
+    std::fs::create_dir_all(path.parent().expect("has a parent")).map_err(fail)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(&path).map_err(fail)?, to_hex(seed).as_bytes()).map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_round_trips_and_junk_is_locked_not_replaced() {
+        let seed = generate_seed();
+        assert_eq!(from_hex(to_hex(&seed).as_bytes()).unwrap(), seed);
+        assert_eq!(from_hex(b"zz").unwrap_err(), LOCKED);
+        assert_eq!(from_hex(b"0102").unwrap_err(), LOCKED);
+    }
+}
