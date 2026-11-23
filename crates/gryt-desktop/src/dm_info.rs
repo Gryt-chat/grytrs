@@ -417,6 +417,8 @@ fn option(
                     // Search is the DM search panel's own row.
                     if what == info::IMPORT_LABEL {
                         this.open_discord_dialog();
+                    } else if what == info::SEARCH_LABEL {
+                        crate::search_panel::toggle_dm(this);
                     } else {
                         this.say_not_ported(&what);
                     }
