@@ -759,6 +759,9 @@ pub struct Message {
     /// A DM message held until the connection is back, drawn with `WAITING_LINE` under it.
     #[serde(default)]
     pub waiting: bool,
+    /// "discord" for a DM message its sender imported from there.
+    #[serde(default)]
+    pub imported_from: Option<String>,
 }
 
 /// One upload on a message, as the server enriches it.

@@ -2733,10 +2733,28 @@ pub fn row_of(
     let divider = (day.is_some() && day != prev_day)
         .then(|| m.created_at_ms().map(|ms| date_separator(&crate::day_label(ms, crate::now_ms()))))
         .flatten();
+    // The first message after an imported run gets the line above it.
+    let discord_ends = ix.checked_sub(1).and_then(|p| messages.get(p)).is_some_and(|p| p.imported_from.is_some()) && m.imported_from.is_none();
+    let ends = discord_ends.then(|| {
+        let rule = || div().flex_1().h(px(1.0)).bg(rgb(t::NEUTRAL_5));
+        div()
+            .flex()
+            .w_full()
+            .items_center()
+            .gap_3()
+            .py_2()
+            .pr(px(14.0))
+            .text_size(px(t::TEXT_XS))
+            .text_color(rgb(t::NEUTRAL_10))
+            .child(rule())
+            .child(div().flex().items_center().gap(px(6.0)).child(icons::icon(icons::ARCHIVE_FILL, 11.0, t::NEUTRAL_10)).child(gryt_core::chat_view::DISCORD_ENDS))
+            .child(rule())
+            .into_any_element()
+    });
     let row = row_inner(messages, ix, m, view, actions, cx);
-    match divider {
-        Some(d) => div().flex().flex_col().w_full().child(d).child(row).into_any_element(),
-        None => row,
+    match (divider, ends) {
+        (None, None) => row,
+        (d, e) => div().flex().flex_col().w_full().children(d).children(e).child(row).into_any_element(),
     }
 }
 
@@ -3049,6 +3067,20 @@ fn row_inner(
                         .text_color(rgb(t::NEUTRAL_11))
                         .child(crate::ui::lift(clock(&m))),
                 )
+                .children(m.imported_from.is_some().then(|| {
+                    div()
+                        .id(("discord-tag", ix))
+                        .tooltip(crate::ui::tip(gryt_core::chat_view::DISCORD_TAG_TIP))
+                        .px(px(6.0))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_7))
+                        .text_size(px(10.0))
+                        .font_family(t::font_body_bold())
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(rgb(t::NEUTRAL_10))
+                        .child(gryt_core::chat_view::DISCORD_TAG)
+                }))
                 .children(edited.then(|| {
                     div()
                         .text_size(px(10.0))
