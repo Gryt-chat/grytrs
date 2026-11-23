@@ -720,7 +720,7 @@ fn media(f: &gryt_core::protocol::Attachment, view: &Shared, cx: &mut Context<Cl
     #[cfg(target_os = "macos")]
     {
         let mime = f.mime.as_deref().unwrap_or("");
-        let url = view.file_url(&f.file_id, false).filter(|u| !u.starts_with(crate::sealed_files::PREFIX))?;
+        let url = view.file_url(&f.file_id, false)?;
         if mime.starts_with("video/") {
             let poster = f.has_thumbnail.then(|| view.file_url(&f.file_id, true)).flatten();
             return Some(crate::media_player::video(f, url, poster, cx));
