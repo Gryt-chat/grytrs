@@ -875,6 +875,10 @@ impl Session {
                 vec![Action::Event(Event::Refused(why.describe(), why))]
             }
             Packet::Event { name, data } => self.on_event(&name, data),
+            // Nothing sends requests with ack ids yet, and bytes need the transport to reassemble them.
+            Packet::Ack { .. } | Packet::BinaryEvent { .. } | Packet::AwaitingBinary { .. } => {
+                vec![Action::Event(Event::Undecodable("an ack or binary packet, which nothing asked for yet".into()))]
+            }
         }
     }
 
