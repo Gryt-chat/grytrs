@@ -144,3 +144,6 @@ pub fn dm_history_line(server_name: &str) -> String {
     let server = if server_name.is_empty() { "this server" } else { server_name };
     format!("This conversation is on {server}. Messaging them on another server starts a separate one.")
 }
+
+/// Under a message held until the server answers (`waitingNote`'s fallback).
+pub const WAITING_LINE: &str = "Waiting for the server";
