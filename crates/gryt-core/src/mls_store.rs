@@ -84,22 +84,28 @@ impl Mls {
     }
 }
 
-fn state_key(seed: &[u8], scope: &str) -> LessSafeKey {
-    let key = hkdf_sha256(seed, LABEL.as_bytes(), scope.as_bytes(), 32);
+fn state_key(label: &str, seed: &[u8], scope: &str) -> LessSafeKey {
+    let key = hkdf_sha256(seed, label.as_bytes(), scope.as_bytes(), 32);
     LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).expect("a 32-byte key"))
-}
-
-fn aad(scope: &str) -> Vec<u8> {
-    format!("{LABEL}/{scope}").into_bytes()
 }
 
 /// A fresh nonce each time: the same state is written many times over.
 pub fn seal(seed: &[u8], scope: &str, snapshot: &[u8]) -> Vec<u8> {
+    seal_as(LABEL, seed, scope, snapshot)
+}
+
+pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
+    open_as(LABEL, seed, scope, sealed)
+}
+
+/// `seal` under another label, so each kind of file has its own key.
+pub fn seal_as(label: &str, seed: &[u8], scope: &str, plain: &[u8]) -> Vec<u8> {
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);
-    let mut buf = snapshot.to_vec();
-    state_key(seed, scope)
-        .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad(scope)), &mut buf)
+    let mut buf = plain.to_vec();
+    let aad = format!("{label}/{scope}");
+    state_key(label, seed, scope)
+        .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad.as_bytes()), &mut buf)
         .expect("AES-GCM seals");
     let mut out = vec![FORMAT];
     out.extend_from_slice(&nonce);
@@ -107,14 +113,15 @@ pub fn seal(seed: &[u8], scope: &str, snapshot: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
+pub fn open_as(label: &str, seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Vec<u8>, String> {
     if sealed.len() < 1 + 12 + 16 || sealed[0] != FORMAT {
         return Err(NOT_OURS.into());
     }
     let nonce: [u8; 12] = sealed[1..13].try_into().unwrap();
     let mut buf = sealed[13..].to_vec();
-    let plain = state_key(seed, scope)
-        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad(scope)), &mut buf)
+    let aad = format!("{label}/{scope}");
+    let plain = state_key(label, seed, scope)
+        .open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad.as_bytes()), &mut buf)
         .map_err(|_| NOT_OURS.to_string())?;
     Ok(plain.to_vec())
 }
