@@ -3539,6 +3539,7 @@ impl Client {
                     cx.quit();
                 }
                 R::Shot(path) => shot(path, window, cx),
+                R::Tree(path) => tree(path, window, cx),
             }
         }
         let _ = window;
@@ -9863,6 +9864,23 @@ fn shot(path: String, window: &mut Window, cx: &mut Context<Client>) {
 #[cfg(not(feature = "shot"))]
 fn shot(_: String, _: &mut Window, _: &mut Context<Client>) {
     eprintln!("shot     needs a build with --features shot");
+}
+
+/// The debug socket's DOM: every element of one frame with its bounds, nesting, source
+/// line and text, written to `path` as JSON.
+fn tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
+    window.capture_layout();
+    window.defer(cx, move |window, cx| {
+        window.draw(cx).clear(cx);
+        match window.debug_layout_json() {
+            Some(json) => match std::fs::write(&path, json) {
+                Ok(()) => println!("tree     {path}"),
+                Err(e) => eprintln!("tree     {path}: {e}"),
+            },
+            None => eprintln!("tree     nothing captured yet; ask again"),
+        }
+        window.refresh();
+    });
 }
 
 fn start_away(cx: &mut Context<Client>) {
