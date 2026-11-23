@@ -3413,6 +3413,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the app keeps the text, where Gryt waits up to five minutes. Two drivers
       open a DM and talk both ways in `tests/mls_driver_live.rs`. Adding your own
       new device (pairing) and the device list are left.
+- [x] Keys from the member list, as `member_keys.rs` (`member-keys.ts`): DM
+      and person keys pinned on first sight, never from your own row, and no
+      person key while the DM key is disputed; your own row flagged when the
+      server shows a key you didn't publish. `publish` sends this device's two
+      bindings, and `PinnedPeople` is the driver's pins. In the live test two
+      clients publish, pin each other off the member list and talk over MLS.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
