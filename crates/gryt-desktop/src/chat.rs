@@ -4157,6 +4157,43 @@ fn mute_line(view: &Shared) -> Option<AnyElement> {
     )
 }
 
+/// `MlsNoticeLine`: what MLS says about the open DM, above the composer, with its button.
+fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    use gryt_core::mls_notice::{self as mn, Action, Lost};
+    let id = view.dm_open.as_ref().filter(|_| view.panel == crate::Panel::Messages && view.mls.is_some())?;
+    let mut problems = view.dm_problems.get(id).cloned().unwrap_or_default();
+    if view.dm_device_removed {
+        problems.lost = Some(Lost::DeviceRemoved);
+    }
+    let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
+    // shortcut: guests only, so a removed device is set up again from the recovery words.
+    let text = mn::notice(None, &problems, &peer, false, false)?;
+    let buttons = mn::actions(&problems).into_iter().filter(|(_, a)| *a == Action::Ask).enumerate().map(|(i, (label, _))| {
+        let conversation_id = id.clone();
+        crate::ui::button(("mls-notice-action", i), if i == 0 { crate::ui::Tone::Primary } else { crate::ui::Tone::Neutral }, crate::ui::Size::XSmall)
+            .child(label)
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, _| {
+                if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
+                    let _ = mls.send(crate::mls_desktop::Job::RequestAdd { conversation_id: conversation_id.clone() });
+                }
+            }))
+    });
+    Some(
+        div()
+            .mb(px(6.0))
+            .flex()
+            .items_start()
+            .gap(px(6.0))
+            .px_1()
+            .text_size(px(t::TEXT_XS))
+            .line_height(px(t::TEXT_XS * 1.375))
+            .text_color(rgb(t::NEUTRAL_11))
+            .child(div().flex_none().mt(px(1.0)).child(icons::icon(icons::INFO_FILL, 13.0, t::NEUTRAL_11)))
+            .child(div().flex().flex_col().gap_2().min_w(px(0.0)).child(text).child(div().flex().flex_wrap().gap_2().children(buttons)))
+            .into_any_element(),
+    )
+}
+
 /// The thread box's placeholder and lock: "Reply to thread…" where the channel takes posts, and
 /// shut by a mute as the channel's is.
 pub fn set_thread_placeholder(view: &Shared, composer: &gpui::Entity<crate::composer::Composer>, cx: &mut Context<Client>) {
@@ -4329,6 +4366,7 @@ pub fn pane(
                 .pt_3()
                 .children(composing_banner(view, cx))
                 .children(mute_line(view))
+                .children(mls_notice_line(view, cx))
                 // `TypingIndicator`: above the composer, and no height at all while nobody types.
                 // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
                 .children(view.typing_line().map(|label| {
