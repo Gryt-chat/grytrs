@@ -1,7 +1,6 @@
 //! `DiscordImportDialog`, `DiscordImportCard` and `DiscordImportReceipt`.
 //! The three steps, the card in the DM panel and the receipt draw here. The
-//! package reader and the import itself aren't ported, so a debug verb puts
-//! them in each state.
+//! reading and the job are `discord_job`.
 
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
@@ -180,7 +179,7 @@ fn button(
         .into_any_element()
 }
 
-fn peer_name(view: &Shared) -> String {
+pub(crate) fn peer_name(view: &Shared) -> String {
     let open = view.dm_open.clone().unwrap_or_default();
     crate::dm_feeds::store()
         .all()
@@ -253,10 +252,7 @@ pub fn dialog(
                 )
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.say_not_ported("Reading a Discord data package");
-                        cx.notify();
-                    }),
+                    cx.listener(|this, _, _, cx| crate::discord_job::choose_package(this.shared.clone(), cx)),
                 )
                 .into_any_element(),
             div().children(d.error.clone().map(error_hint)).into_any_element(),
@@ -385,7 +381,7 @@ pub fn dialog(
                             ui::Tone::Primary,
                             di::start_label(expired),
                             true,
-                            |c, _, _| c.say_not_ported("The import itself"),
+                            |c, _, _| crate::discord_job::start(c.shared.clone()),
                             cx,
                         ))
                         .into_any_element(),
@@ -450,7 +446,7 @@ fn small(id: &'static str, tone: ui::Tone, label: &'static str, on: impl Fn(&mut
 
 /// `DiscordImportCard`, for the DM panel's import section.
 pub fn card(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let state = view.discord_job.as_ref()?;
+    let state = &crate::discord_job::shown(view)?;
     let peer = peer_name(view);
     let now = crate::now_ms();
     let open_dialog = |c: &mut Client| c.open_discord_dialog();
@@ -593,7 +589,7 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if !view.discord_receipt {
         return None;
     }
-    let left_out = match view.discord_job.as_ref()? {
+    let left_out = match crate::discord_job::shown(view)? {
         di::State::Done { left_out, .. } | di::State::Missing { left_out, .. } => left_out.clone(),
         _ => return None,
     };
@@ -601,6 +597,15 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let big: Vec<_> = left_out.iter().filter(|f| f.reason == di::Reason::TooLarge).cloned().collect();
     let gone: Vec<_> = left_out.iter().filter(|f| f.reason == di::Reason::NotDownloaded).cloned().collect();
     let close = |c: &mut Client| c.shared.lock().expect("ui state").discord_receipt = false;
+    let can_retry = crate::discord_job::can_retry();
+    // `again`: the receipt closes and only those files go again.
+    let again = |files: &[di::LeftOut]| {
+        let urls: Vec<String> = files.iter().map(|f| f.url.clone()).collect();
+        move |c: &mut Client| {
+            c.shared.lock().expect("ui state").discord_receipt = false;
+            crate::discord_job::retry(c.shared.clone(), urls.clone());
+        }
+    };
 
     let list = |id: &'static str, files: &[di::LeftOut]| {
         div()
@@ -641,16 +646,20 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(section_title(di::TOO_BIG_HEADING))
                 .child(hint(di::too_big_hint(can_change, di::need_mb(&left_out))))
                 .child(list("discord-big", &big))
-                .child(div().flex().child(small(
-                    "discord-drop-again",
-                    ui::Tone::Primary,
-                    "Drop the package to try again",
-                    |c| {
-                        c.shared.lock().expect("ui state").discord_receipt = false;
-                        c.open_discord_dialog();
-                    },
-                    cx,
-                )))
+                .child(div().flex().child(if can_retry {
+                    small("discord-big-again", ui::Tone::Primary, "Try again", again(&big), cx)
+                } else {
+                    small(
+                        "discord-drop-again",
+                        ui::Tone::Primary,
+                        "Drop the package to try again",
+                        |c| {
+                            c.shared.lock().expect("ui state").discord_receipt = false;
+                            c.open_discord_dialog();
+                        },
+                        cx,
+                    )
+                }))
         }))
         .children((!gone.is_empty()).then(|| {
             div()
@@ -660,6 +669,7 @@ pub fn receipt(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .child(section_title(di::GONE_HEADING))
                 .child(hint(di::GONE_HINT))
                 .child(list("discord-gone", &gone))
+                .children(can_retry.then(|| div().flex().child(small("discord-gone-again", ui::Tone::Neutral, "Try again", again(&gone), cx))))
         }))
         .child(div().flex().justify_end().child(small("discord-receipt-close", ui::Tone::Neutral, "Close", close, cx)));
     Some(backdrop("discord-receipt-backdrop", popup))
