@@ -79,6 +79,8 @@ mod plus_menu;
 mod attach_upload;
 #[cfg(target_os = "macos")]
 mod avplayer;
+#[cfg(target_os = "macos")]
+mod media_player;
 mod account_menu;
 mod local_store;
 mod prefs;
@@ -11261,7 +11263,11 @@ impl Render for Client {
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
-        if self.animating() {
+        #[cfg(target_os = "macos")]
+        let playing = media_player::any_playing();
+        #[cfg(not(target_os = "macos"))]
+        let playing = false;
+        if self.animating() || playing {
             window.request_animation_frame();
         }
         {
