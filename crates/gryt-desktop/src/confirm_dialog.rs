@@ -48,7 +48,7 @@ impl Confirm {
     }
 }
 
-fn backdrop(id: &'static str, popup: gpui::Div) -> AnyElement {
+pub(crate) fn backdrop(id: &'static str, popup: gpui::Div) -> AnyElement {
     div()
         .id(id)
         .absolute()
@@ -63,7 +63,7 @@ fn backdrop(id: &'static str, popup: gpui::Div) -> AnyElement {
         .into_any_element()
 }
 
-fn popup(width: f32, title: SharedString) -> gpui::Div {
+pub(crate) fn popup(width: f32, title: SharedString) -> gpui::Div {
     div()
         .flex()
         .flex_col()
