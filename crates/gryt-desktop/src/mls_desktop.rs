@@ -23,7 +23,8 @@ pub enum Job {
     Push(Push),
     Members(Vec<Member>),
     Conversations(Vec<Conversation>),
-    Send { conversation_id: String, content: Content },
+    /// `attachment_ids` are the sealed uploads whose keys are inside `content`.
+    Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -364,7 +365,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         eprintln!("mls      {}: {e}", p.name);
                     }
                 }
-                Job::Send { conversation_id, content } => {
+                Job::Send { conversation_id, content, attachment_ids } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
                         status(&shared, "Encrypted messages aren't ready on this server yet.".into());
                         continue;
@@ -373,7 +374,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
-                    let f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &[]);
+                    let f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &attachment_ids);
                     waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                 }
             }
