@@ -7318,7 +7318,7 @@ impl Client {
                 local_store::set_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY, "1".into());
             }
             toasts::Action::YourDevices => {
-                st.user_settings = Some("security".into());
+                st.user_settings = Some("devices".into());
             }
             toasts::Action::SoundSettings => {
                 st.user_settings = Some("sound-video".into());
@@ -11594,6 +11594,7 @@ impl Render for Client {
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
             .children(user_settings::own_device_confirm(self, cx))
+            .children(user_settings::unused_devices_confirm(self, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))
             .children(pop("server_confirm_folder_move", &view, |view| server_confirm::folder_move(&view, cx)))

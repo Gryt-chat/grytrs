@@ -11,6 +11,27 @@ pub const FAILED: &str = "Couldn't load your devices here.";
 pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.";
 pub const THIS_DEVICE: &str = "This device";
 pub const UNUSED_DAYS: i64 = 30;
+pub const REMOVE_UNUSED: &str = "Remove devices not used in 30 days";
+pub const NONE_UNUSED: &str = "No devices have gone unused for 30 days.";
+
+/// `RemoveUnusedDevices`' confirm: its title and text, for `n` devices across `servers`.
+pub fn unused_confirm(n: usize, servers: &[String]) -> (String, String) {
+    let which = if n == 1 { "device" } else { "devices" };
+    (
+        format!("Remove {n} unused {which}?"),
+        format!("None of them has been used for 30 days, on {}. They won't get new encrypted DMs there anymore, and if one connects again it deletes the encrypted DMs it has from there.", servers.join(", ")),
+    )
+}
+
+/// What a removal says after: one, several, or how many didn't go through. True is good news.
+pub fn removed_text(asked: usize, failed: &[String]) -> (String, bool) {
+    match (asked, failed) {
+        (1, []) => ("Device removed".into(), true),
+        (_, []) => (format!("Removed {asked} unused devices"), true),
+        (1, [why]) => (why.clone(), false),
+        (_, _) => (format!("Removed {}, {} didn't go through.", asked - failed.len(), failed.len()), false),
+    }
+}
 
 /// This device first, then the rest oldest first, as the server lists them.
 pub fn order(devices: &[OwnDevice]) -> Vec<OwnDevice> {
@@ -52,5 +73,7 @@ mod tests {
         assert!(is_unused(&device("a", false, None), Some(0), 31 * day));
         assert!(!is_unused(&device("b", true, None), Some(0), 31 * day));
         assert!(!is_unused(&device("a", false, None), None, 31 * day));
+        assert_eq!(unused_confirm(1, &["Home".into()]).0, "Remove 1 unused device?");
+        assert_eq!(removed_text(3, &["x".into()]), ("Removed 2, 1 didn't go through.".into(), false));
     }
 }
