@@ -16,39 +16,39 @@ the size of the job is written down rather than discovered.
 One area at a time, finished against the web client before the next one
 starts. Decided 2026-11-23. The open rows for each area are further down.
 
-1. **Direct messages.** Working now (GRYT-2245). Text, replies, edits,
-   deletes, reactions and files go over MLS both ways, a send made offline
-   waits for the reconnect, and who's been seen on MLS is kept on disk.
+1. **Direct messages.** Working now (GRYT-2245). Over MLS both ways: text,
+   replies, edits, deletes, reactions and files; a send made offline waits
+   for the reconnect; the notice line and a local history that won't open;
+   your devices listed, removed and announced when new; and history for a
+   new device, from your own devices or the other person. The Rust client
+   only talks MLS, so the older sealed format isn't wanted (2026-11-23).
    Still open:
-   - Not wanted: the older sealed format. The Rust client only talks MLS, so
-     it doesn't write to apps from before MLS DMs or read DM history from
-     before them (decided 2026-11-23).
-   - Problem states: `MlsNoticeLine`, `NotEncryptedPopover`,
-     `LocalHistoryProblem` and the "removed here" line. The driver reports a
-     lost group or a message it can't read, and nothing shows it.
-   - Your own devices over MLS: adding, listing and removing them, and sending
-     history to a new one (`ownDevices.ts`, `shareHistory.ts`, `historyAsk.ts`,
-     `localHistoryCopy.ts`).
-   - Discord imports in a DM, and `DiscordMemberSection`.
    - Search inside a DM (`useLocalDmSearch`).
-   - Smaller ones: a "sending" row while a message waits or uploads, the
-     stricter reaction emoji check, file-only messages showing no preview in
-     the list, the Shared files count, and decrypted files left in the temp
-     folder.
-   - Not tested yet: the phone, and the edit button clicked in the window
-     rather than over the debug socket.
+   - Discord imports in a DM, and `DiscordMemberSection`.
+   - `ServerChip` in the DM header.
+   - `diagnose`, one DM as the driver sees it, for bug reports.
+   - Smaller ones: an empty DM shows the channel welcome, a "sending" row
+     while a message waits or uploads, messages that arrive while the archive
+     won't open aren't saved, the stricter reaction emoji check, file-only
+     messages showing no preview in the list, the Shared files count, and
+     decrypted files left in the temp folder.
+   - Not tested yet: the phone, the edit button clicked in the window, and
+     the "Send my copy" card on this side.
+   - Waiting on identity: adding a just-linked device to every DM at once
+     (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
 2. **Chat.** The audio and video players (`MessageAttachment`,
    `ChatMediaPlayer`).
 3. **Settings.** Six rows open.
-4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`,
-   `ServerChip`.
+4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`.
 5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
    sound through the port yet.
 6. **Services.** The server and the SFU, after the client.
 
 Channels and threads, server administration, and identity and onboarding have
-no open rows. Identity still has one gap outside the list: the seed isn't
-protected with DPAPI on Windows yet (GRYT-2232).
+no open rows. Identity still has gaps outside the list: the seed isn't
+protected with DPAPI on Windows yet (GRYT-2232), there's no restoring from
+recovery words (GRYT-2254), and the linking dialogs don't speak the pairing
+protocol yet (GRYT-2256).
 
 ## Client — the look, redone first
 
@@ -471,10 +471,10 @@ here, ahead of everything else, against the TSX.
       `localStorage`, so they come back next run, which is how a device that
       cannot store them behaves there anyway; and `hostedHere` is always
       false, because nothing in this client hosts a server.
-- [ ] `MlsNoticeLine`, `NotEncryptedPopover` — both are about a DM's
-      encryption state: the line above the composer for a conversation on
-      MLS, and "Not encrypted" in its header. Blocked with the DM section
-      below, which needs MLS.
+- [x] `MlsNoticeLine`, with `mls_notice.rs` in Core (client-rs#220): Gryt's
+      line above the composer for a DM on MLS, and its Ask again, Rejoin,
+      Remove unused devices and Ask for their copy. `NotEncryptedPopover`
+      isn't wanted: DMs here are MLS only.
 - [x] `UnreachableServer` — the 200px column with "Can't reach it" and the
       72px plug beside it. "Try now" is real: the connect loop waits on a
       `Notify` as well as its backoff, so the button cuts the wait short.
@@ -492,8 +492,8 @@ here, ahead of everything else, against the TSX.
       process which owns the only peer connection. The spinner is a still
       mark, because a GPUI window that is not drawing has no animation
       clock.
-- [ ] `LocalHistoryProblem` — the local MLS archive failing to open. Blocked
-      with the DM section, which needs MLS.
+- [x] `LocalHistoryProblem` (client-rs#221): an archive that won't open is
+      left alone, with Try again and a confirmed Clear, and DMs wait.
 - [x] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
       `VoiceViewSkeleton`, and `@gryt/ui`'s `Skeleton` itself. White at 9%
       rather than a surface colour, for the reason its own comment gives: four
@@ -3028,8 +3028,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       list opens it so far. Gryt also opens it from voice tiles and from a name in the
       chat. The popup doesn't flip at the window's edge the way Base UI's
       positioner does.
-- [ ] `ServerChip`. Blocked with the DM section. Its only caller is the
-      DM conversation header, and the port has no DM conversation view.
+- [ ] `ServerChip`. Its only caller is the DM conversation header, so it's
+      on the DM list in Order of work now that the DM view exists.
 
 ## Core — the logic the client and the phone share
 
