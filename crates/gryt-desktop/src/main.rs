@@ -10749,7 +10749,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
         .rounded(px(12.0))
         .cursor_pointer()
         .group(group.clone())
-        .children(member_card::row_layers(m, group.clone(), open))
+        .children(member_card::row_layers(m, group.clone(), open, 12.0))
         // `Avatar size="small"`, at 0.4 when offline. The member list has no
         // speaking halo; that's the voice channel's rows and tiles.
         .child(
