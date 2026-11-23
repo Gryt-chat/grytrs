@@ -11,6 +11,48 @@ components, 52 settings components, 35 top-level components, 14 webRTC
 components** and 385 other TypeScript files. This file lists all of them, so
 the size of the job is written down rather than discovered.
 
+## Order of work
+
+One area at a time, finished against the web client before the next one
+starts. Decided 2026-11-23. The open rows for each area are further down.
+
+1. **Direct messages.** Working now (GRYT-2245). Text, replies, edits,
+   deletes, reactions and files go over MLS both ways, a send made offline
+   waits for the reconnect, and who's been seen on MLS is kept on disk.
+   Still open:
+   - People not on MLS. The desktop never uses the older sealed format, so it
+     can't write to them or read what they sent. `mode_for` (decision 4) isn't
+     wired in.
+   - Older history. With a DM on MLS the pane shows only this device's
+     archive, and the server's earlier messages for that conversation are
+     hidden. `mergeTimeline` in `timeline.ts` isn't ported.
+   - Problem states: `MlsNoticeLine`, `NotEncryptedPopover`,
+     `LocalHistoryProblem` and the "removed here" line. The driver reports a
+     lost group or a message it can't read, and nothing shows it.
+   - Your own devices over MLS: adding, listing and removing them, and sending
+     history to a new one (`ownDevices.ts`, `shareHistory.ts`, `historyAsk.ts`,
+     `localHistoryCopy.ts`).
+   - Discord imports in a DM, and `DiscordMemberSection`.
+   - Search inside a DM (`useLocalDmSearch`).
+   - Smaller ones: a "sending" row while a message waits or uploads, the
+     stricter reaction emoji check, file-only messages showing no preview in
+     the list, the Shared files count, and decrypted files left in the temp
+     folder.
+   - Not tested yet: the phone, and the edit button clicked in the window
+     rather than over the debug socket.
+2. **Chat.** The audio and video players (`MessageAttachment`,
+   `ChatMediaPlayer`).
+3. **Settings.** Six rows open.
+4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`,
+   `ServerChip`.
+5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
+   sound through the port yet.
+6. **Services.** The server and the SFU, after the client.
+
+Channels and threads, server administration, and identity and onboarding have
+no open rows. Identity still has one gap outside the list: the seed isn't
+protected with DPAPI on Windows yet (GRYT-2232).
+
 ## Client — the look, redone first
 
 Sivert put Gryt and the port side by side on 2026-11-09, and the parts you
