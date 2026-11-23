@@ -254,6 +254,7 @@ fn header(
         // a drag handle on the panel's edge and is its own row.
         .child(
             ui::icon_button("voice-grip", ui::Tone::Ghost, ui::Size::XSmall)
+                .aria_label("Voice view size")
                 .flex_none()
                 .child(icons::icon(icons::CORNERS_OUT_FILL, 16.0, t::MUTED))
                 .on_mouse_down(
@@ -709,7 +710,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
     let (user, track) = (f.user.clone(), f.track);
     let on = view.voice_fullscreen;
     let icon_button = |id: &str, icon: &'static str| {
-        div().id(gpui::ElementId::Name(format!("focused-{id}").into())).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
+        div().id(gpui::ElementId::Name(format!("focused-{id}").into())).role(gpui::Role::Button).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
     };
     let main = div()
         .id("focused-share")
@@ -785,14 +786,14 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                 .id("focused-controls")
                 .group("focused-controls")
                 .when(!shown_now, |d| d.invisible().group_hover("focused-controls", |s| s.visible()))
-                .when(!own, |d| d.child(icon_button("stop-watching", icons::EYE_SLASH_FILL).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .when(!own, |d| d.child(icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
                 }))))
                 .child(
-                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).on_mouse_down(
+                    icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { "Exit fullscreen" } else { "Fullscreen" }).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
@@ -801,7 +802,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                         }),
                     ),
                 )
-                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                .child(icon_button("minimize", icons::ARROW_LINE_LEFT_FILL).aria_label("Minimize").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     cx.notify();
@@ -1461,6 +1462,7 @@ fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
             .into_any_element()
     } else {
         ui::icon_button("voice-fullscreen", ui::Tone::Neutral, ui::Size::XSmall)
+            .aria_label("Fullscreen voice view")
             .child(icons::icon(icons::CORNERS_OUT_FILL, 18.0, t::TEXT))
             .on_mouse_down(MouseButton::Left, toggle)
             .into_any_element()

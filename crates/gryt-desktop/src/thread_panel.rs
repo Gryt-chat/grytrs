@@ -81,6 +81,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     } else {
         bar.child(
             ui::icon_button("thread-back", Tone::Ghost, Size::XSmall)
+                .aria_label("Back to the conversation")
                 .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -154,6 +155,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     // panel already drew was reachable by nothing but the API.
     .children((thread.status != "closed").then(|| {
         ui::icon_button("thread-more", Tone::Neutral, Size::XSmall)
+            .aria_label("More for this topic")
             .child(icons::icon(icons::DOTS_THREE_VERTICAL_BOLD, 14.0, t::MUTED))
             .on_mouse_down(
                 MouseButton::Left,
@@ -165,6 +167,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     }))
     .child(
         ui::icon_button("thread-expand", Tone::Neutral, Size::XSmall)
+            .aria_label(if open.expanded { "Back to the small panel" } else { "Expand thread" })
             .child(icons::icon(
                 if open.expanded {
                     icons::ARROWS_IN_SIMPLE_BOLD
@@ -184,6 +187,7 @@ fn header(open: &Open, beside: bool, cx: &mut Context<Client>) -> AnyElement {
     )
     .children(beside.then(|| {
         ui::icon_button("thread-close", Tone::Ghost, Size::XSmall)
+            .aria_label("Close the thread panel")
             .child(icons::icon(icons::X_BOLD, 16.0, t::MUTED))
             .on_mouse_down(
                 MouseButton::Left,

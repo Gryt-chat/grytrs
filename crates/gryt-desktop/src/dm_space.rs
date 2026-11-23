@@ -90,7 +90,7 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .overflow_hidden()
         .rounded(px(t::radius_lg()))
         .bg(rgb(t::NEUTRAL_2))
-        .child(header(cx))
+        .child(header(view.left_fold.pinned, cx))
         .child(tabs(view, cx))
         .child(search(view, cx))
         .child(match panel {
@@ -109,7 +109,7 @@ pub fn column(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn header(cx: &mut Context<Client>) -> AnyElement {
+fn header(pinned: bool, cx: &mut Context<Client>) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -122,6 +122,7 @@ fn header(cx: &mut Context<Client>) -> AnyElement {
         // `dm-list-toggle`: unpinning folds the list away until the pointer comes back to its edge.
         .child(
             ui::icon_button("dm-list-toggle", ui::Tone::Ghost, ui::Size::Small)
+                .aria_label(if pinned { "Hide messages" } else { "Keep messages open" })
                 .child(icons::icon(icons::SIDEBAR_SIMPLE_FILL, 17.0, t::NEUTRAL_11))
                 .on_mouse_down(
                     MouseButton::Left,
