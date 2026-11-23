@@ -1,5 +1,7 @@
 // Writes crates/gryt-core/tests/crypto_seed_fixtures.jsonl from Gryt's own code (the 24
-// words, the guest P-256 key per server, the DM X25519 key) and the BIP-39 word list.
+// words, the guest P-256 key per server, the DM X25519 key) and the BIP-39 word list, and
+// crypto_binding_fixtures.jsonl (DM key bindings, comparison codes, peer pins).
+// With a third argument, checks DM key bindings the Rust signed (`cargo run --example dm_bindings`).
 //
 //   git -C <gryt>/packages/crypto archive origin/main package.json src | tar -x -C <dir>
 //   git -C <gryt>/packages/client show origin/main:src/packages/common/src/auth/identity-seed.ts \
@@ -85,3 +87,142 @@ for (let i = 0; i < 8; i++) {
 
 writeFileSync(out, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 console.log(`${rows.length} rows -> ${out}`);
+
+const { p256 } = await import(join(src, "..", "node_modules/@noble/curves/nist.js"));
+const { sha256 } = await import(join(src, "..", "node_modules/@noble/hashes/sha2.js"));
+const b64 = crypto.base64Url as (b: Uint8Array) => string;
+const enc = (v: unknown) => b64(new TextEncoder().encode(JSON.stringify(v)));
+const fromB64 = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
+const binds: object[] = [];
+
+// Signs any header and payload, so a bad binding fails on the rule it's built to break.
+const signRaw = (d: Uint8Array, header: unknown, payload: unknown) => {
+  const input = `${enc(header)}.${enc(payload)}`;
+  return `${input}.${b64(p256.sign(sha256(new TextEncoder().encode(input)), d, { prehash: false }))}`;
+};
+const people = [] as { scope: string; d: Uint8Array; jwk: Record<string, string>; dm: Uint8Array }[];
+for (let i = 0; i < 6; i++) {
+  const scope = scopes[i % scopes.length];
+  const seed = seedOf(400 + i);
+  const jwk = await globalThis.crypto.subtle.exportKey("jwk", (await local.deriveLocalKeyPair(seed, crypto.asIdentityScope(scope))).privateKey);
+  people.push({ scope, d: fromB64(jwk.d!), jwk: { crv: jwk.crv!, kty: jwk.kty!, x: jwk.x!, y: jwk.y! }, dm: crypto.dmPublicKey(seed, crypto.asIdentityScope(scope)) });
+}
+const verify = async (binding: string, scope: string) => {
+  try {
+    const v = await crypto.verifyDmKeyBinding(binding, crypto.asIdentityScope(scope));
+    return { ok: { dm: b64(v.dmPublicKey), thumbprint: v.identityThumbprint, scope: v.scope, iat: v.signedAt } };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+};
+for (const [i, p] of people.entries()) {
+  const binding = await crypto.signDmKeyBinding({
+    dmPublicKey: p.dm,
+    scope: crypto.asIdentityScope(p.scope),
+    identityPrivateKey: async (bytes: Uint8Array) => p256.sign(sha256(bytes), p.d, { prehash: false }),
+    identityPublicJwk: { ...p.jwk, ext: true, key_ops: ["verify"] },
+    now: 1_790_000_000 + i,
+  });
+  binds.push({ kind: "verify", binding, scope: p.scope, ...(await verify(binding, p.scope)) });
+  binds.push({ kind: "verify", binding, scope: "srv:someone-else", ...(await verify(binding, "srv:someone-else")) });
+  const [h, pl, sig] = binding.split(".");
+  const flipped = `${h}.${pl}.${b64(fromB64(sig).map((x, j) => (j === 10 ? x ^ 1 : x)))}`;
+  binds.push({ kind: "verify", binding: flipped, scope: p.scope, ...(await verify(flipped, p.scope)) });
+}
+const p0 = people[0];
+const goodHeader = { alg: "ES256", typ: "JWT", jwk: p0.jwk };
+const goodPayload = { iss: "gryt:dm-key", scope: p0.scope, dm: b64(p0.dm), iat: 1_790_000_100 };
+for (const [header, payload] of [
+  [{ ...goodHeader, alg: "ES384" }, goodPayload],
+  [{ ...goodHeader, typ: "JOSE" }, goodPayload],
+  [{ alg: "ES256", typ: "JWT" }, goodPayload],
+  [{ ...goodHeader, jwk: { ...p0.jwk, d: "secret" } }, goodPayload],
+  [{ ...goodHeader, jwk: { ...p0.jwk, crv: "P-384" } }, goodPayload],
+  [goodHeader, { ...goodPayload, iss: "gryt:self" }],
+  [goodHeader, { ...goodPayload, dm: undefined }],
+  [goodHeader, { ...goodPayload, iat: "soon" }],
+  [goodHeader, { ...goodPayload, dm: b64(new Uint8Array(31).fill(3)) }],
+]) {
+  const binding = signRaw(p0.d, header, payload);
+  binds.push({ kind: "verify", binding, scope: p0.scope, ...(await verify(binding, p0.scope)) });
+}
+for (const binding of ["a.b", "not.json.here", `${enc(goodHeader)}.${enc(goodPayload)}.${b64(new Uint8Array(63))}`]) {
+  binds.push({ kind: "verify", binding, scope: p0.scope, ...(await verify(binding, p0.scope)) });
+}
+
+for (let i = 0; i < 6; i++) {
+  const side = (n: number, person: boolean) => ({
+    thumbprint: crypto.jwkThumbprint(people[n].jwk),
+    dmPublicKey: b64(people[n].dm),
+    ...(person ? { personPublicKey: b64(seedOf(500 + n)) } : {}),
+  });
+  const a = side(i, i % 2 === 0);
+  const b = side((i + 1) % people.length, i % 3 === 0);
+  binds.push({ kind: "comparison", a, b, code: crypto.comparisonCode(a, b), swapped: crypto.comparisonCode(b, a) });
+}
+
+// Peer pins: one store, a run of operations, and what each one returned.
+const memory: Record<string, unknown> = {};
+const store = { read: () => structuredClone(memory) as never, write: (pins: Record<string, unknown>) => { for (const k of Object.keys(memory)) delete memory[k]; Object.assign(memory, structuredClone(pins)); } };
+const signed = (n: number, dm: Uint8Array, scope = people[n].scope) => signRaw(people[n].d, goodHeaderFor(n), { iss: "gryt:dm-key", scope, dm: b64(dm), iat: 1_790_000_200 });
+function goodHeaderFor(n: number) {
+  return { alg: "ES256", typ: "JWT", jwk: people[n].jwk };
+}
+const scope = people[0].scope;
+const ops: [string, ...unknown[]][] = [
+  ["evaluate", "m1", null],
+  ["evaluate", "m1", signed(0, people[0].dm)],
+  ["pin", "m1", signed(0, people[0].dm), 1000],
+  ["evaluate", "m1", signed(0, people[0].dm)],
+  ["compare", "m1", 0, people[0].dm, 2000],
+  ["pin", "m1", signed(0, people[0].dm), 3000],
+  ["evaluate", "m1", signed(0, people[1].dm)],
+  ["evaluate", "m1", signed(1, people[0].dm, scope)],
+  ["pin", "m1", signed(0, people[1].dm), 4000],
+  ["compare", "m1", 0, people[0].dm, 5000],
+  ["evaluate", "m2", "junk"],
+  ["pin", "m2", signed(1, people[1].dm, scope), 6000],
+  ["forget", "m1"],
+  ["evaluate", "m1", signed(0, people[0].dm)],
+  ["forget_scope"],
+];
+for (const op of ops) {
+  let result: unknown;
+  const [name, member] = op as [string, string];
+  if (name === "evaluate") {
+    const d = await crypto.evaluatePeerKey({ store, scope: crypto.asIdentityScope(scope), memberId: member, binding: op[2] as string | null });
+    result = { kind: d.kind, reason: "reason" in d ? d.reason : undefined, changedIdentity: "changedIdentity" in d ? d.changedIdentity : undefined, changedKey: "changedKey" in d ? d.changedKey : undefined };
+  } else if (name === "pin") {
+    const v = await crypto.verifyDmKeyBinding(op[2] as string, crypto.asIdentityScope(scope));
+    result = crypto.pinPeerKey(store, crypto.asIdentityScope(scope), member, v, op[3] as number);
+  } else if (name === "compare") {
+    const n = op[2] as number;
+    result = crypto.markPeerCompared(store, crypto.asIdentityScope(scope), member, { thumbprint: crypto.jwkThumbprint(people[n].jwk), dmPublicKey: b64(op[3] as Uint8Array) }, op[4] as number);
+  } else if (name === "forget") {
+    crypto.forgetPeerPin(store, crypto.asIdentityScope(scope), member);
+  } else {
+    crypto.forgetPeerPinsForScope(store, crypto.asIdentityScope(scope));
+  }
+  const raw = name === "compare" ? [member, crypto.jwkThumbprint(people[op[2] as number].jwk), ...op.slice(3)] : op.slice(1);
+  const args = raw.map((a) => (a instanceof Uint8Array ? b64(a) : a));
+  binds.push({ kind: "pins", scope, op: name, args, result: result ?? null, store: structuredClone(memory) });
+}
+
+const bindOut = join(import.meta.dirname, "..", "crates/gryt-core/tests/crypto_binding_fixtures.jsonl");
+writeFileSync(bindOut, binds.map((r) => JSON.stringify(r)).join("\n") + "\n");
+console.log(`${binds.length} rows -> ${bindOut}`);
+
+const rustSigned = process.argv[3];
+if (rustSigned) {
+  const { readFileSync } = await import("node:fs");
+  let bad = 0;
+  const lines = readFileSync(rustSigned, "utf8").trim().split("\n");
+  for (const line of lines) {
+    const r = JSON.parse(line);
+    const v = await verify(r.binding, r.scope);
+    const ok = "ok" in v && v.ok.dm === r.dm && v.ok.thumbprint === r.thumbprint && v.ok.iat === r.iat;
+    if (!ok) bad++, console.log("REJECTED", JSON.stringify(v));
+  }
+  console.log(`${lines.length - bad} of ${lines.length} Rust-signed bindings verify in @gryt/crypto`);
+  if (bad) process.exit(1);
+}

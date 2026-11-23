@@ -91,7 +91,7 @@ impl PublicJwk {
         b64url(&Sha256::digest(canonical.as_bytes()))
     }
 
-    fn to_json(&self) -> String {
+    pub(crate) fn to_json(&self) -> String {
         format!(
             r#"{{"crv":"{}","kty":"{}","x":"{}","y":"{}"}}"#,
             self.crv, self.kty, self.x, self.y
@@ -181,6 +181,12 @@ impl Identity {
             iat + ASSERTION_TTL_SECS
         );
         self.sign_jws(&claims)
+    }
+
+    /// ES256 over any signing input, as the 64-byte r||s a JWS carries.
+    pub fn sign_es256(&self, input: &[u8]) -> [u8; 64] {
+        let sig: Signature = self.key.sign(input);
+        sig.to_bytes().into()
     }
 
     /// ES256 over `header.payload`. The signature is the fixed 64-byte r||s
