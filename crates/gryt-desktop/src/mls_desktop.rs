@@ -25,6 +25,8 @@ pub enum Job {
     Conversations(Vec<Conversation>),
     /// `attachment_ids` are the sealed uploads whose keys are inside `content`.
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
+    /// A DM was opened: with nothing for it here, ask your other devices for their copy.
+    Opened { conversation_id: String },
     /// `requestAdd`: "Ask again" and "Rejoin" under the notice line.
     RequestAdd { conversation_id: String },
     /// `LocalHistoryProblem`'s two buttons.
@@ -197,6 +199,10 @@ struct Events(Arc<Mutex<Store>>);
 impl MlsEvents for Events {
     fn on_message(&mut self, m: Decrypted) {
         let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
+        // A copy came, so what didn't open here is filled in.
+        if matches!(content, Content::History { .. }) {
+            self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
+        }
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
         let mut s = self.0.lock().expect("archive");
         s.archive.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
@@ -275,6 +281,23 @@ async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &
     crate::wake();
 }
 
+/// `shareHistory`: this device's copy of a DM, in batches over MLS. How many messages went.
+async fn share_history(d: &mut Driver, store: &Arc<Mutex<Store>>, conversation_id: &str, peer: &str) -> usize {
+    let entries = store.lock().expect("archive").archive.history(conversation_id);
+    let mut sent = 0;
+    for batch in dm_archive::history_batches(entries, new_id) {
+        let n = if let Content::History { entries, .. } = &batch { entries.len() } else { 0 };
+        match d.send(conversation_id, peer, &dm_archive::encode(&batch), &[]).await {
+            Ok(_) => sent += n,
+            Err(e) => {
+                eprintln!("mls      history not sent: {}", e.message);
+                break;
+            }
+        }
+    }
+    sent
+}
+
 /// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
@@ -320,6 +343,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut held: Vec<WelcomeDelivery> = Vec::new();
         // Sends that found the connection down, until the next start or their give-up time.
         let mut waiting: Vec<(Flight, Content)> = Vec::new();
+        let mut asked_own: std::collections::HashSet<String> = Default::default();
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
                 None => rx.recv().await,
@@ -461,6 +485,17 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             Some(w) => d.handle_welcome(w).await.map_err(|e| e.to_string()),
                             None => Ok(()),
                         },
+                        // One of your own devices is missing this DM: it gets your copy, unasked.
+                        "dm:history:asked" => {
+                            let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                            let (conversation_id, from) = (s("conversationId"), s("from"));
+                            let peer = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != from).cloned());
+                            if let (Some(p), Some(st), Some(peer)) = (&people, &store, peer) && p.me == from {
+                                let sent = share_history(d, st, &conversation_id, &peer).await;
+                                eprintln!("mls      sent our copy of {conversation_id} to our other device: {sent}");
+                            }
+                            Ok(())
+                        }
                         "mls:devices:changed" => {
                             let who = v["serverUserId"].as_str().unwrap_or_default();
                             // Yours changed, so Settings asks again the next time it draws.
@@ -522,6 +557,16 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         s.show(&id);
                     }
                     crate::wake();
+                }
+                Job::Opened { conversation_id } => {
+                    let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
+                    let unreadable = shared.lock().expect("ui state").dm_problems.get(&conversation_id).is_some_and(|p| p.undecryptable > 0);
+                    // `askOwnDevices`: once per chat per session, since an open one answers at once.
+                    if (empty || unreadable) && asked_own.insert(conversation_id.clone()) {
+                        if let Err(e) = wire.call("dm:history:ask", json!({ "conversationId": conversation_id, "own": true }), vec![]).await {
+                            eprintln!("mls      couldn't ask our devices for {conversation_id}: {e}");
+                        }
+                    }
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {
