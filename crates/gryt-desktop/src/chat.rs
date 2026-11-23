@@ -3638,8 +3638,14 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     "search-panel",
                     "Search",
                     icons::MAGNIFYING_GLASS_BOLD,
-                    if view.panel == Panel::Search { t::ACCENT_11 } else { t::NEUTRAL_11 },
-                    |this, _, _| this.open_panel(Panel::Search),
+                    if view.panel == Panel::Search || view.dm_search { t::ACCENT_11 } else { t::NEUTRAL_11 },
+                    |this, _, _| {
+                        if this.shared.lock().expect("ui state").panel == Panel::Messages {
+                            crate::search_panel::toggle_dm(this);
+                        } else {
+                            this.open_panel(Panel::Search);
+                        }
+                    },
                     cx,
                 ))
                 .child(
