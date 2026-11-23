@@ -40,6 +40,8 @@ pub struct Problems {
 pub enum Action {
     Ask,
     RemoveDevices,
+    /// "Ask {peer} for their copy": `askTheirCopy`.
+    AskCopy,
 }
 
 pub fn removed_here_line(signed_in: bool) -> String {
@@ -79,14 +81,30 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
 
 /// The buttons under the line, as `actions` in `useMlsConversation` gives them. Asking for
 /// their copy and linking this device wait on own devices (GRYT-2245).
-pub fn actions(problems: &Problems) -> Vec<(&'static str, Action)> {
+pub fn actions(problems: &Problems, peer: &str) -> Vec<(String, Action)> {
+    let one = |label: &str, a| vec![(label.to_string(), a)];
     match problems.lost {
-        Some(Lost::NotAdded) => vec![("Ask again", Action::Ask)],
-        Some(Lost::Removed) => vec![("Ask to be added again", Action::Ask)],
-        Some(Lost::OutOfSync | Lost::Gap) => vec![("Rejoin", Action::Ask)],
-        Some(Lost::TooManyDevices) => vec![("Remove unused devices", Action::RemoveDevices)],
+        None if problems.undecryptable > 0 => vec![(format!("Ask {peer} for their copy"), Action::AskCopy)],
+        Some(Lost::NotAdded) => one("Ask again", Action::Ask),
+        Some(Lost::Removed) => one("Ask to be added again", Action::Ask),
+        Some(Lost::OutOfSync | Lost::Gap) => one("Rejoin", Action::Ask),
+        Some(Lost::TooManyDevices) => one("Remove unused devices", Action::RemoveDevices),
         _ => Vec::new(),
     }
+}
+
+/// After asking: when the copy comes.
+pub fn asked_text(peer: &str) -> String {
+    format!("Asked {peer}. Their copy comes in the next time their app is open.")
+}
+
+/// `showHistoryAsk`'s card, on the side that has the messages.
+pub fn ask_card_text(peer: &str) -> String {
+    format!("{peer} is missing messages from your chat. Their device can\u{2019}t open what was sent before it joined. You can send them your copy. It\u{2019}s encrypted to them, like any message.")
+}
+
+pub fn sent_copy_text(peer: &str, n: usize) -> String {
+    format!("Sent {peer} your copy: {n} message{}", if n == 1 { "" } else { "s" })
 }
 
 /// `sendFailure` for the desktop.
@@ -143,9 +161,10 @@ mod tests {
 
     #[test]
     fn offers_what_gryt_offers() {
-        assert_eq!(actions(&lost(Lost::Gap)), vec![("Rejoin", Action::Ask)]);
-        assert_eq!(actions(&lost(Lost::NotAdded)), vec![("Ask again", Action::Ask)]);
-        assert!(actions(&lost(Lost::DeviceRemoved)).is_empty());
+        assert_eq!(actions(&lost(Lost::Gap), "Ada"), vec![("Rejoin".to_string(), Action::Ask)]);
+        assert_eq!(actions(&lost(Lost::NotAdded), "Ada"), vec![("Ask again".to_string(), Action::Ask)]);
+        assert!(actions(&lost(Lost::DeviceRemoved), "Ada").is_empty());
+        assert_eq!(actions(&Problems { undecryptable: 2, lost: None }, "Ada"), vec![("Ask Ada for their copy".to_string(), Action::AskCopy)]);
         assert_eq!(Lost::from_reason("whatever"), Lost::OutOfSync);
         assert!(send_failure("refused").starts_with("Not sent. The server turned it down."));
     }
