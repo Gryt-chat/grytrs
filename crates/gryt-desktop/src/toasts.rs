@@ -122,8 +122,9 @@ pub fn stack(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .items_end()
             .gap_2()
             .children(update)
-            .children(view.game_prompts.iter().map(|(id, name)| game_prompt(id, name.as_deref(), cx)))
-            .children(view.toasts.iter().map(|toast| one(toast, cx)))
+            // Buttons here act on mouse-down, so without this a press also lands on what's underneath.
+            .children(view.game_prompts.iter().map(|(id, name)| div().occlude().child(game_prompt(id, name.as_deref(), cx))))
+            .children(view.toasts.iter().map(|toast| div().occlude().child(one(toast, cx))))
             .into_any_element(),
     )
 }
