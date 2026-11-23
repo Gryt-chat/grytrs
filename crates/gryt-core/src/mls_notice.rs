@@ -118,7 +118,8 @@ pub fn send_failure(code: &str) -> String {
 pub const LOCAL_HISTORY_PROBLEM: &str = "Gryt couldn't open your local history on this device.";
 pub const CLEAR_LOCAL_HISTORY: &str = "Clear local history on this device";
 pub const CLEAR_CONFIRM_TITLE: &str = "Clear local history on this device?";
-pub const CLEAR_CONFIRM_TEXT: &str = "Messages this device already decrypted will be gone for good. Messages from the last 30 days that are still on the server can't be read here either, because their keys go too. After that, this device starts over with new keys. The other person's app adds it back to each conversation by itself.";
+/// Gryt's text also says the keys go. Here only the archive does, and new messages keep coming.
+pub const CLEAR_CONFIRM_TEXT: &str = "Messages this device already decrypted will be gone for good. New messages still arrive here.";
 
 #[cfg(test)]
 mod tests {
