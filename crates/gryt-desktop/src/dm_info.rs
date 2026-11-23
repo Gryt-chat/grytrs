@@ -232,7 +232,8 @@ fn mini_card(view: &Shared, m: &crate::Row, cx: &mut Context<Client>) -> AnyElem
                 .pl(px(10.0))
                 // The member's own card, as their row in the member list paints it.
                 .relative()
-                .children(crate::member_card::row_layers(m, "dm-mini-card".into(), true))
+                // Inside the card's 1px border, so its corner less that.
+                .children(crate::member_card::row_layers(m, "dm-mini-card".into(), true, t::radius_lg() - 1.0))
                 .child(face_with_dot(view, m))
                 .child(
                     div()
