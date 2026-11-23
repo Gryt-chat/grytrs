@@ -13340,6 +13340,7 @@ fn main() {
     }
 
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
+        cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         // After the bindings, which is where the menu reads its shortcuts from.
