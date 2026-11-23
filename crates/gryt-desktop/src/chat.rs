@@ -3491,8 +3491,67 @@ fn open_dm_title(view: &Shared) -> Option<String> {
     Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
 }
 
+/// `ServerChip`: the server a conversation is on, its rail icon and name, in a neutral chip.
+fn server_chip(name: &str) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w(px(14.0 + 16.0 + 2.0))
+        .overflow_hidden()
+        .px_2()
+        .py(px(2.0))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .bg(rgb(t::SURFACE_RAISED))
+        .text_color(rgb(t::MUTED))
+        .child(gpui::img(crate::owls::for_server(name)).flex_none().size(px(14.0)).rounded(px(4.0)))
+        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().child(name.to_string()))
+        .into_any_element()
+}
+
+/// Board 1's DM header: the face where a channel has its icon, and under the name where the
+/// conversation lives and that it's encrypted (`dmHeaderIcon`, `dmHeaderSubtitle`).
+fn dm_header_parts(view: &Shared) -> Option<(AnyElement, AnyElement)> {
+    let id = view.dm_open.as_deref().filter(|_| view.panel == Panel::Messages && view.mls.is_some())?;
+    let c = crate::dm_feeds::store().for_host(&view.host).into_iter().find(|c| c.conversation_id == id)?;
+    let face = if c.is_group() {
+        crate::group_face::face(view, &c, 36.0)
+    } else {
+        let who = c.other.clone().unwrap_or_default();
+        let picture = view.avatar_url(&who.server_user_id).and_then(|url| images::cache().get(&url));
+        let status = view.members.iter().find(|m| m.id == who.server_user_id).map(|m| m.presence.clone()).filter(|p| !p.is_empty());
+        div()
+            .relative()
+            .flex_none()
+            .child(crate::ui::avatar_for(&who.nickname, who.avatar_worn.as_deref(), picture, 36.0))
+            .children(status.map(|p| {
+                div().absolute().right(px(-1.0)).bottom(px(-1.0)).p(px(2.5)).rounded_full().bg(rgb(t::NEUTRAL_2)).child(div().size(px(9.0)).rounded(px(4.5)).bg(rgb(t::presence_colour(&p))))
+            }))
+            .into_any_element()
+    };
+    let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
+    let lead = if c.is_group() { format!("{} people \u{b7}", c.members.len() + 1) } else { "on".to_string() };
+    // shortcut: plain text until the key comparison dialog is ported (GRYT-2245); then it opens it.
+    let subtitle = div()
+        .flex()
+        .min_w(px(0.0))
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(t::TEXT_XS))
+        .text_color(rgb(t::NEUTRAL_10))
+        .child(lead)
+        .child(server_chip(&server))
+        .child("\u{b7}")
+        .child(div().flex().items_center().gap_1().child(icons::icon(icons::SHIELD_CHECK_FILL, 11.0, t::NEUTRAL_10)).child("Encrypted"))
+        .into_any_element();
+    Some((face, subtitle))
+}
+
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let dm = open_dm_title(view);
+    let dm_parts = dm_header_parts(view);
     let channel = view
         .channels
         .iter()
@@ -3518,7 +3577,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .pb_3()
         .border_b_1()
         .border_color(rgb(t::NEUTRAL_6))
-        .child(
+        .children(dm_parts.is_none().then(|| {
             div()
                 .flex_none()
                 .text_size(px(16.0))
@@ -3533,10 +3592,26 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                     },
                     18.0,
                     t::NEUTRAL_11,
-                )),
-        )
-        .child(
-            div()
+                ))
+        }))
+        .child(match dm_parts {
+            Some((face, subtitle)) => div()
+                .flex()
+                .min_w(px(0.0))
+                .items_center()
+                .gap_2()
+                .child(face)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(div().min_w(px(0.0)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_size(px(17.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).text_color(rgb(t::NEUTRAL_12)).child(title.clone()))
+                        .child(subtitle),
+                )
+                .into_any_element(),
+            None => div()
                 .flex_none()
                 .min_w(px(0.0))
                 .overflow_hidden()
@@ -3546,8 +3621,9 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .line_height(px(28.0))
                 .font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(t::NEUTRAL_12))
-                .child(title),
-        )
+                .child(title)
+                .into_any_element(),
+        })
         // `ChannelDescription`, which takes the room the title used to.
         .children(crate::create_channel::beside_the_name(&description))
         .child(div().flex_1().min_w(px(0.0)))
