@@ -126,6 +126,27 @@ pub fn start(st: &mut Shared) {
     st.search = State { filters: start_in.into_iter().collect(), ..Default::default() };
 }
 
+/// Search in a DM: the panel beside it, scoped to it, reading this device's archive. Again closes it.
+pub fn toggle_dm(this: &Client) {
+    let mut st = this.shared.lock().expect("ui state");
+    st.dm_search = !st.dm_search;
+    if st.dm_search {
+        let title = st.dm_open.as_ref().and_then(|id| crate::dm_feeds::store().for_host(&st.host).into_iter().find(|c| &c.conversation_id == id).map(|c| gryt_core::dm::conversation_title(&c)));
+        let start_in = st.dm_open.clone().map(|id| Chip { key: "in", value: id, label: title.unwrap_or_else(|| "this chat".into()) });
+        st.search = State { filters: start_in.into_iter().collect(), ..Default::default() };
+    }
+}
+
+/// The panel closing: the DM's side search, or the channel search panel.
+fn close(this: &Client) {
+    let in_dm = this.shared.lock().expect("ui state").dm_search;
+    if in_dm {
+        this.shared.lock().expect("ui state").dm_search = false;
+    } else {
+        close(this);
+    }
+}
+
 /// A page of hits, kept only if it answers the latest request for its tab.
 pub fn results(st: &mut Shared, r: SearchResults) {
     let kind = if r.kind.as_deref() == Some("files") { SearchKind::Files } else { SearchKind::Messages };
@@ -217,6 +238,18 @@ fn ask_when_still(this: &Client, query: &str, filters: &[Chip]) {
         st.search.sent = Some(key);
         st.search.latest = [None, None];
         st.search.tabs = Default::default();
+        return;
+    }
+    // `useLocalDmSearch`: a DM's search never asks the server, which only holds ciphertext.
+    if st.dm_search && st.panel == Panel::Messages {
+        let chips: Vec<(&str, &str)> = filters.iter().map(|f| (f.key, f.value.as_str())).collect();
+        let lists: Vec<(&str, &[gryt_core::protocol::Message])> = st.dm_messages.iter().map(|(id, l)| (id.as_str(), l.as_slice())).collect();
+        let (messages, files) = gryt_core::dm_search::search(&lists, query, &chips);
+        st.search.sent = Some(key);
+        st.search.active = 0;
+        for (i, items) in [messages, files].into_iter().enumerate() {
+            st.search.tabs[i] = Tab { total: items.len(), items, loading: false, error: None, has_more: false };
+        }
         return;
     }
     let mut pending = PENDING.lock().unwrap();
@@ -359,7 +392,7 @@ fn header(view: &Shared, searching: bool, field: &Entity<Composer>, cx: &mut Con
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
-                                this.open_panel(Panel::None);
+                                close(this);
                                 cx.notify();
                             }),
                         ),
@@ -552,14 +585,22 @@ fn card(view: &Shared, hit: &SearchHit, i: usize, cx: &mut Context<Client>) -> A
 
 /// `open`: marks the card and opens its channel.
 fn open(this: &mut Client, id: &str, conversation: &str, message: &str) {
-    this.shared.lock().expect("ui state").search.opened = Some(id.to_string());
-    this.open_channel(conversation);
+    let in_dm = {
+        let mut st = this.shared.lock().expect("ui state");
+        st.search.opened = Some(id.to_string());
+        st.dm_search && st.dm_messages.contains_key(conversation)
+    };
+    if in_dm {
+        this.open_dm(conversation);
+    } else {
+        this.open_channel(conversation);
+    }
     this.jump_to_message(message);
 }
 
 /// The hits the panel shows: the current tab's, in channels this list knows.
 fn shown(view: &Shared) -> Vec<SearchHit> {
-    view.search.tabs[slot(view.search.tab)].items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id)).cloned().collect()
+    view.search.tabs[slot(view.search.tab)].items.iter().filter(|h| view.channels.iter().any(|c| c.id == h.conversation_id) || (view.dm_search && view.dm_messages.contains_key(&h.conversation_id))).cloned().collect()
 }
 
 /// `onKeyDown`: the picker's keys while a filter is typed, the hits' otherwise.
@@ -568,7 +609,7 @@ fn key_down(this: &mut Client, e: &gpui::KeyDownEvent, cx: &mut Context<Client>)
     let text = this.search_box.read(cx).text().to_string();
     let view = this.shared.lock().expect("ui state").clone();
     if key == "escape" {
-        this.open_panel(Panel::None);
+        close(this);
         return true;
     }
     if key == "backspace" && text.is_empty() && !view.search.filters.is_empty() {
