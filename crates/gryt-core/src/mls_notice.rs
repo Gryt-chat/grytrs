@@ -42,6 +42,8 @@ pub enum Action {
     RemoveDevices,
     /// "Ask {peer} for their copy": `askTheirCopy`.
     AskCopy,
+    /// "Compare codes" or "Show code": `CompareCodesDialog`.
+    Compare,
 }
 
 pub fn removed_here_line(signed_in: bool) -> String {
@@ -81,11 +83,15 @@ pub fn notice(refused: Option<&str>, problems: &Problems, peer: &str, peer_key_c
 
 /// The buttons under the line, as `actions` in `useMlsConversation` gives them. Asking for
 /// their copy and linking this device wait on own devices (GRYT-2245).
-pub fn actions(problems: &Problems, peer: &str) -> Vec<(String, Action)> {
+pub fn actions(problems: &Problems, peer: &str, key_changed: bool) -> Vec<(String, Action)> {
     let one = |label: &str, a| vec![(label.to_string(), a)];
+    // `noticeActions`: a changed key comes first, and a device not added yet can show its code.
+    if key_changed {
+        return one("Compare codes", Action::Compare);
+    }
     match problems.lost {
         None if problems.undecryptable > 0 => vec![(format!("Ask {peer} for their copy"), Action::AskCopy)],
-        Some(Lost::NotAdded) => one("Ask again", Action::Ask),
+        Some(Lost::NotAdded) => vec![("Show code".to_string(), Action::Compare), ("Ask again".to_string(), Action::Ask)],
         Some(Lost::Removed) => one("Ask to be added again", Action::Ask),
         Some(Lost::OutOfSync | Lost::Gap) => one("Rejoin", Action::Ask),
         Some(Lost::TooManyDevices) => one("Remove unused devices", Action::RemoveDevices),
@@ -161,10 +167,11 @@ mod tests {
 
     #[test]
     fn offers_what_gryt_offers() {
-        assert_eq!(actions(&lost(Lost::Gap), "Ada"), vec![("Rejoin".to_string(), Action::Ask)]);
-        assert_eq!(actions(&lost(Lost::NotAdded), "Ada"), vec![("Ask again".to_string(), Action::Ask)]);
-        assert!(actions(&lost(Lost::DeviceRemoved), "Ada").is_empty());
-        assert_eq!(actions(&Problems { undecryptable: 2, lost: None }, "Ada"), vec![("Ask Ada for their copy".to_string(), Action::AskCopy)]);
+        assert_eq!(actions(&lost(Lost::Gap), "Ada", false), vec![("Rejoin".to_string(), Action::Ask)]);
+        assert_eq!(actions(&lost(Lost::NotAdded), "Ada", false), vec![("Show code".to_string(), Action::Compare), ("Ask again".to_string(), Action::Ask)]);
+        assert_eq!(actions(&Problems::default(), "Ada", true), vec![("Compare codes".to_string(), Action::Compare)]);
+        assert!(actions(&lost(Lost::DeviceRemoved), "Ada", false).is_empty());
+        assert_eq!(actions(&Problems { undecryptable: 2, lost: None }, "Ada", false), vec![("Ask Ada for their copy".to_string(), Action::AskCopy)]);
         assert_eq!(Lost::from_reason("whatever"), Lost::OutOfSync);
         assert!(send_failure("refused").starts_with("Not sent. The server turned it down."));
     }
