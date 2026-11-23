@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use gryt_core::dm::Conversation;
 use gryt_core::dm_archive::{self, Archive, Content};
 use gryt_core::member_keys::{self, PinnedPeople};
-use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::mls_driver::{Decrypted, Driver, Flight, LogEntry, MlsEvents, WelcomeDelivery, Wire};
 use gryt_core::peer_pins::Pins;
 use gryt_core::protocol::{Member, Message};
 use gryt_core::session::{Command, Event, Session};
@@ -164,9 +164,44 @@ impl MlsEvents for Events {
     }
 }
 
+/// A DM send's news as a toast, one at a time; `None` takes down the offline notice only.
+fn send_toast(shared: &Arc<Mutex<Shared>>, news: Option<(&str, crate::toasts::Tone)>) {
+    let mut st = shared.lock().expect("ui state");
+    match news {
+        Some((text, tone)) => crate::toasts::push(&mut st, crate::toasts::line("dm-send", text, tone, crate::now_ms())),
+        None => st.toasts.retain(|t| !(t.id == "dm-send" && t.tone == crate::toasts::Tone::Plain)),
+    }
+    drop(st);
+    crate::wake();
+}
+
 fn status(shared: &Arc<Mutex<Shared>>, text: String) {
     shared.lock().expect("ui state").status = text;
     crate::wake();
+}
+
+/// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
+async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
+    match d.fly(&mut f).await {
+        Ok(_) => {
+            let mut s = store.lock().expect("archive");
+            let device = d.device_id().to_string();
+            s.archive.apply(&f.conversation_id, me, Some(&device), content, now_ms());
+            s.save();
+            s.show(&f.conversation_id);
+            drop(s);
+            send_toast(shared, None);
+            None
+        }
+        Err(e) if e.code == "offline" => {
+            send_toast(shared, Some(("Offline. Your message goes when the connection is back.", crate::toasts::Tone::Plain)));
+            Some((f, content))
+        }
+        Err(e) => {
+            send_toast(shared, Some((&format!("Not sent: {}", e.message), crate::toasts::Tone::Bad)));
+            None
+        }
+    }
 }
 
 /// Starts the MLS task on the connection's runtime. Its jobs come from `observe`, the
@@ -188,7 +223,22 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut conversations: HashMap<String, Vec<String>> = HashMap::new();
         // A Welcome for a DM not listed yet: its members are needed to check anyone in it.
         let mut held: Vec<WelcomeDelivery> = Vec::new();
-        while let Some(job) = rx.recv().await {
+        // Sends that found the connection down, until the next start or their give-up time.
+        let mut waiting: Vec<(Flight, Content)> = Vec::new();
+        loop {
+            let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
+                None => rx.recv().await,
+                Some(at) => match tokio::time::timeout_at(at.into(), rx.recv()).await {
+                    Ok(job) => job,
+                    Err(_) => {
+                        let now = std::time::Instant::now();
+                        waiting.retain(|(f, _)| f.give_up > now);
+                        send_toast(&shared, Some(("Not sent: the server didn't answer in time.", crate::toasts::Tone::Bad)));
+                        continue;
+                    }
+                },
+            };
+            let Some(job) = next else { break };
             match job {
                 Job::Ready { scope, me } => {
                     if driver.is_none() {
@@ -237,6 +287,11 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let Some(d) = driver.as_mut() {
                         if let Err(e) = d.start().await {
                             eprintln!("mls      start: {e}");
+                        }
+                        if let (Some(p), Some(s)) = (&people, &store) {
+                            for (f, content) in std::mem::take(&mut waiting) {
+                                waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
+                            }
                         }
                     }
                     if let Some(s) = &store {
@@ -309,16 +364,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
-                    match d.send(&conversation_id, &peer, &dm_archive::encode(&content), &[]).await {
-                        Ok(_) => {
-                            let mut s = s.lock().expect("archive");
-                            let device = d.device_id().to_string();
-                            s.archive.apply(&conversation_id, &p.me, Some(&device), content, now_ms());
-                            s.save();
-                            s.show(&conversation_id);
-                        }
-                        Err(e) => status(&shared, format!("Not sent: {}", e.message)),
-                    }
+                    let f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &[]);
+                    waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
                 }
             }
         }

@@ -13088,7 +13088,10 @@ fn spawn_session(
                     // Whichever comes first: the backoff running out, or
                     // somebody pressing Try now. Having given up, only the latter.
                     if gave_up {
-                        nudge.notified().await;
+                        tokio::select! {
+                            _ = nudge.notified() => {}
+                            _ = transport::refuse_while_down(&mut mls_requests_rx) => {}
+                        }
                         shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
                         misses = 0;
                         backoff = 1;
@@ -13097,6 +13100,7 @@ fn spawn_session(
                     tokio::select! {
                         _ = tokio::time::sleep(std::time::Duration::from_secs(backoff)) => {}
                         _ = nudge.notified() => {}
+                        _ = transport::refuse_while_down(&mut mls_requests_rx) => {}
                     }
                     backoff = (backoff * 2).min(10);
                 }
