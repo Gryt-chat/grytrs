@@ -19,21 +19,19 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 1. **Direct messages.** Working now (GRYT-2245). Over MLS both ways: text,
    replies, edits, deletes, reactions and files; a send made offline waits
    for the reconnect; the notice line and a local history that won't open;
-   your devices listed, removed and announced when new; and history for a
-   new device, from your own devices or the other person. The Rust client
-   only talks MLS, so the older sealed format isn't wanted (2026-11-23).
-   Still open:
-   - Search inside a DM (`useLocalDmSearch`).
-   - Discord imports in a DM, and `DiscordMemberSection`.
-   - `ServerChip` in the DM header.
-   - `diagnose`, one DM as the driver sees it, for bug reports.
-   - Smaller ones: an empty DM shows the channel welcome, a "sending" row
-     while a message waits or uploads, messages that arrive while the archive
-     won't open aren't saved, the stricter reaction emoji check, file-only
-     messages showing no preview in the list, the Shared files count, and
-     decrypted files left in the temp folder.
-   - Not tested yet: the phone, the edit button clicked in the window, and
-     the "Send my copy" card on this side.
+   your devices listed, removed and announced when new; history for a new
+   device, from your own devices or the other person; search inside a DM;
+   comparing codes; `diagnose`; and Discord imports, sent and received. The
+   Rust client only talks MLS, so the older sealed format isn't wanted
+   (2026-11-23). Still open:
+   - A send waiting for the reconnect is only held in memory, so quitting
+     loses it. Gryt keeps an outbox in the archive.
+   - Messages that arrive while the archive won't open aren't saved.
+   - A decrypted file opened this run stays in the temp folder until the
+     next start.
+   - Not tested yet: the phone, the edit button clicked in the window, the
+     "Send my copy" card on this side, and comparing codes after a key
+     changed.
    - Waiting on identity: adding a just-linked device to every DM at once
      (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
 2. **Chat.** The audio and video players (`MessageAttachment`,
@@ -44,9 +42,11 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    sound through the port yet.
 6. **Services.** The server and the SFU, after the client.
 
-Channels and threads, server administration, and identity and onboarding have
-no open rows. Identity still has gaps outside the list: the seed isn't
-protected with DPAPI on Windows yet (GRYT-2232), there's no restoring from
+Server administration, and identity and onboarding have no open rows.
+Channels and threads have one: `DiscordMemberSection`, the "On Discord" list
+in the member list, with the Discord badge on those members' avatars.
+Identity still has gaps outside the list: the seed isn't protected with
+DPAPI on Windows yet (GRYT-2232), there's no restoring from
 recovery words (GRYT-2254), and the linking dialogs don't speak the pairing
 protocol yet (GRYT-2256).
 
@@ -1831,10 +1831,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with `fakedms` on Carlo's DM: each step, the expired links
       turning red, and the running, missing and done cards and the receipt.
       See `findings/discord-import.md`.
-      Blocked in part. Core's `zip.rs` and `discord_package.rs` can open the
-      package and read its DMs now, but nothing in the desktop opens one
-      yet. The import itself sends
-      into the DM's MLS group, which is blocked with the DM section. Dates
+      The import runs now, in `discord_job.rs` on Core's
+      `discord_import_job.rs`, and the other side's import arrives tagged.
+      `discord package <path>|pick <name>|start` drive it headlessly. Dates
       are UTC in en-US words, since the port has no locale or timezone yet.
       Fixed on the way: the DM panel showed whenever a DM was selected, so
       it stayed beside a server channel after the Messages space closed.
@@ -3368,8 +3367,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       V8 also reads `+0100` with no colon and a bare `2023-04-12Z`, so
       those work too. A bare number, which V8 reads as a month of 2001,
       isn't read as a time here. It matches Gryt's own code on 120 made-up packages
-      in `tests/discord_package_fixtures.json`. Nothing in the desktop
-      calls it yet.
+      in `tests/discord_package_fixtures.json`. The import dialog reads
+      packages with it.
 - [x] `extractImagesFromZip` from `emojiFileUtils.ts`, as `images_from_zip`
       in `emoji_files.rs`, on `zip.rs` in place of fflate's `unzipSync`.
       `zip.rs` gained `read_bytes` for it. Every entry is unpacked first,
@@ -3462,8 +3461,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `dm_archive.rs` (`content.ts` and `applyContent.ts`): messages, edits,
       deletes, reactions and shared history, every field checked, and only
       the sender editing or deleting. The archive is sealed under the seed
-      with its own key. Imports are skipped as newer, and the reaction check is
-      looser than Gryt's Unicode one; both are marked in the code.
+      with its own key. Imports, bundles and Gryt's Unicode reaction check came
+      later, in #230 and #236.
 - [x] DMs in the desktop over MLS, in `mls_desktop.rs`: one driver per server on
       the connection's runtime, its sealed state and archive under `gryt-rs/mls/`,
       the peer pins in `peer-pins.json`, the computer's name on the device
