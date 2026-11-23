@@ -115,6 +115,8 @@ struct Motion {
     last_index: usize,
     /// Where the middle picture was drawn last, to tell a press on it from one on the backdrop.
     shown: Option<Bounds<Pixels>>,
+    /// The middle item is a video: a click plays it rather than zooming.
+    video_now: bool,
     finished: bool,
 }
 
@@ -172,7 +174,10 @@ fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
 /// Esc, the close button or a press on the backdrop: it goes back into its thumbnail.
 pub fn close() {
     M.with_borrow_mut(|m| {
-        if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+        if let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) {
             m.zoom.set((1.0, 0.0, 0.0));
             m.pulling = false;
             m.origin = m.items.get(m.track.index).and_then(|f| origin_of(f));
@@ -183,10 +188,25 @@ pub fn close() {
 
 pub fn go(step: i8, offsets: &dyn Fn(usize) -> (f64, f64)) {
     M.with_borrow_mut(|m| {
-        if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+        if let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) {
             m.track.go(step, now_ms() as f64, offsets);
         }
     });
+}
+
+/// Opening and closing end by the clock, so a key that comes before the next frame sees it open.
+fn advance(m: &mut Motion, now: f64) {
+    m.phase = match m.phase {
+        Phase::Opening(s) if now - s >= if m.origin.is_some() { OPEN_MS } else { FADE_MS } => Phase::Open,
+        Phase::Closing(s) if now - s >= if m.origin.is_some() { CLOSE_MS } else { FADE_MS } => {
+            m.finished = true;
+            m.phase
+        }
+        p => p,
+    };
 }
 
 /// The wheel and a pinch zoom straight to `s` around the pointer, with no spring.
@@ -212,6 +232,13 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let (bw, bh) = ((vw - 2.0 * SIDE).max(80.0), (vh - TOP - BOTTOM).max(80.0));
     let (cx0, cy0) = (vw / 2.0, TOP + bh / 2.0);
     let urls: Vec<String> = view.lightbox.iter().map(|f| view.file_url(f, false).unwrap_or_default()).collect();
+    // Each item's attachment, from the chat it was opened in: a video's size and poster.
+    let files: Vec<Option<gryt_core::protocol::Attachment>> = view
+        .lightbox
+        .iter()
+        .map(|id| view.messages.iter().flat_map(|m| m.files()).find(|a| &a.file_id == id).cloned())
+        .collect();
+    let is_video = |i: usize| files[i].as_ref().is_some_and(|a| a.mime.as_deref().unwrap_or("").starts_with("video/"));
 
     M.with_borrow_mut(|m| {
         if m.as_ref().is_none_or(|m| m.items != view.lightbox) {
@@ -226,6 +253,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 sizes: HashMap::new(),
                 focus: None,
                 shown: None,
+                video_now: false,
                 finished: false,
                 zoom: Zoom::default(),
                 wheel: WheelSwipe::default(),
@@ -242,8 +270,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let fitted: Vec<(f64, f64)> = M.with_borrow_mut(|m| {
         let m = m.as_mut().expect("just made");
         urls.iter()
-            .map(|u| {
-                let (w, h, known) = natural(&mut m.sizes, u).map_or((16.0, 9.0, false), |(w, h)| (w, h, true));
+            .enumerate()
+            .map(|(i, u)| {
+                let video = files[i].as_ref().filter(|_| is_video(i)).and_then(|a| Some((f64::from(a.width?), f64::from(a.height?))));
+                let (w, h, known) = video.or_else(|| natural(&mut m.sizes, u)).map_or((16.0, 9.0, false), |(w, h)| (w, h, true));
                 lt::fit(f64::from(bw), f64::from(bh), w, h, known)
             })
             .collect()
@@ -265,20 +295,18 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             m.zoom.set((1.0, 0.0, 0.0));
         }
         let (w, h) = fitted[m.track.index];
+        m.video_now = is_video(m.track.index);
         (m.here, m.room, m.centre) = ((w, h), (f64::from(bw), f64::from(bh)), (cx0, cy0));
-        m.phase = match m.phase {
-            Phase::Opening(s) if now - s >= if m.origin.is_some() { OPEN_MS } else { FADE_MS } => Phase::Open,
-            Phase::Closing(s) if now - s >= if m.origin.is_some() { CLOSE_MS } else { FADE_MS } => {
-                m.finished = true;
-                m.phase
-            }
-            p => p,
-        };
+        advance(m, now);
         let focus = m.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus, m.zoom, m.pulling)
     });
     if !focus.is_focused(window) {
         window.focus(&focus, cx);
+    }
+    // Asked here, since the shell checks before this frame has made the lightbox's state.
+    if animating() {
+        window.request_animation_frame();
     }
 
     // How far open it is, 0 to 1.
@@ -289,7 +317,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     };
     let (next_off, prev_off) = offsets(index);
 
-    let slide = |k: i32| -> Option<AnyElement> {
+    let slide = |k: i32, cx: &mut Context<Client>| -> Option<AnyElement> {
         let i = ((index as i32 + k).rem_euclid(n as i32)) as usize;
         let (w, h) = fitted[i];
         let (w, h) = (w as f32, h as f32);
@@ -299,7 +327,9 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             _ => 0.0,
         };
         let (left, top) = (cx0 + x + shift - w / 2.0, cy0 - h / 2.0);
-        let picture = images::cache().get(&urls[i]).map(|image| img(image).size_full().into_any_element());
+        // A video shows its poster until it's the one in the middle.
+        let still = if is_video(i) { files[i].as_ref().filter(|a| a.has_thumbnail).and_then(|a| view.file_url(&a.file_id, true)) } else { Some(urls[i].clone()) };
+        let picture = still.and_then(|u| images::cache().get(&u)).map(|image| img(image).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element());
         let picture = picture.unwrap_or_else(|| div().size_full().bg(rgba(0xffffff14)).into_any_element());
         let el = match (k, origin) {
             // Out of the thumbnail: the box runs from the thumbnail to its place, and the picture
@@ -334,6 +364,12 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                             .child(picture),
                     )
                     .into_any_element()
+            }
+            #[cfg(target_os = "macos")]
+            (0, _) if phase == Phase::Open && is_video(i) && !pulling => {
+                let file = files[i].clone().expect("a video has its attachment");
+                let poster = file.has_thumbnail.then(|| view.file_url(&file.file_id, true)).flatten();
+                div().absolute().left(px(left)).top(px(top)).child(crate::media_player::sized(&file, urls[i].clone(), poster, (w, h), cx)).into_any_element()
             }
             (0, _) if phase == Phase::Open && (zoom.zoomed() || pulling || zoom.start.is_some()) => {
                 let (zw, zh) = (w * zoom.s as f32, h * zoom.s as f32);
@@ -401,7 +437,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                         cx.stop_propagation();
                         M.with_borrow_mut(|m| {
-                            if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+                            if let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) {
                                 m.track.show(i, now_ms() as f64, &o);
                             }
                         });
@@ -425,6 +464,8 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .id("lightbox")
             .absolute()
             .inset_0()
+            // Nothing under it sees a press, or the chat's video player would take focus and the keys.
+            .occlude()
             .track_focus(&focus)
             // --rml-backdrop, faded in with the opening.
             .bg(rgba(0x06070a00 | (240.0 * p * if pulling { 1.0 - (zoom.y.abs() as f32 / (bh * 0.6)).min(1.0) * 0.8 } else { 1.0 }) as u32))
@@ -438,7 +479,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                     _ => None,
                 };
                 let handled = M.with_borrow_mut(|m| {
-                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return k == "escape" };
+                    let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) else { return k == "escape" };
                     let now = now_ms() as f64;
                     match (k, pan) {
                         ("escape", _) => return true,
@@ -468,7 +512,10 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
                 let at = (f32::from(e.position.x), f32::from(e.position.y));
                 M.with_borrow_mut(|m| {
-                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return };
+                    let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) else { return };
                     let on_picture = m.shown.is_some_and(|b| b.contains(&e.position)) || m.zoom.zoomed();
                     let pan0 = (m.zoom.x, m.zoom.y);
                     m.drag = Some(Drag { from: at, last: at, at: now_ms() as f64, velocity: (0.0, 0.0), moved: false, on_picture, axis: None, pan0, over_edge: false });
@@ -549,6 +596,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                         m.track.pan_end(d.velocity.0, now, &o_up);
                     } else if !d.moved && !m.zoom.zoomed() && !d.on_picture {
                         shut = true;
+                    } else if !d.moved && m.video_now {
                     } else if !d.moved {
                         // `toggleZoom`: in 2.5x around the click, or back out.
                         if m.zoom.zoomed() {
@@ -566,12 +614,15 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 }
                 cx.notify();
             }))
-            .on_scroll_wheel(cx.listener(move |_, e: &gpui::ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |_, e: &gpui::ScrollEvent, _, cx| {
                 // Browser deltas: positive is right and down, which is GPUI's the other way round.
                 let d = e.delta.pixel_delta(px(16.0));
                 let (dx, dy) = (-f64::from(f32::from(d.x)), -f64::from(f32::from(d.y)));
                 M.with_borrow_mut(|m| {
-                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return };
+                    let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) else { return };
                     let now = now_ms() as f64;
                     if e.modifiers.control {
                         zoom_at(m, lt::wheel_zoom(m.zoom.s, dy), e.position);
@@ -585,15 +636,18 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             }))
             .on_pinch(|e: &gpui::PinchEvent, window, _| {
                 M.with_borrow_mut(|m| {
-                    if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+                    if let Some(m) = m.as_mut().map(|m| {
+                        advance(m, now_ms() as f64);
+                        m
+                    }).filter(|m| m.phase == Phase::Open) {
                         let s = (m.zoom.s * (1.0 + f64::from(e.delta))).clamp(1.0, lt::MAX_ZOOM);
                         zoom_at(m, s, e.position);
                     }
                 });
                 window.refresh();
             })
-            .children(if many { vec![slide(-1), slide(1)] } else { vec![] }.into_iter().flatten())
-            .children(slide(0))
+            .children(if many { vec![slide(-1, cx), slide(1, cx)] } else { vec![] }.into_iter().flatten())
+            .children(slide(0, cx))
             .child(
                 chrome(div())
                     .absolute()

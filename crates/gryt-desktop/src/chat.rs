@@ -574,7 +574,7 @@ pub(crate) fn file_card(
 /// `galleryOf`: what the lightbox pages through. Videos stay out until the port can play one.
 pub fn message_gallery(files: &[gryt_core::protocol::Attachment], has_host: bool) -> Vec<String> {
     let ids: Vec<String> = files.iter().map(|f| f.file_id.clone()).collect();
-    gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().filter(|g| g.kind == "image").map(|g| g.file_id).collect()
+    gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().map(|g| g.file_id).collect()
 }
 
 /// The gallery and where this file sits in it. A file the gallery left out, a
