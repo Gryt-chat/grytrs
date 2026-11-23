@@ -639,7 +639,23 @@ fn your_devices(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     }).collect();
     container()
         .child(heading(us::DEVICES_TITLE))
-        .child(group(od::TITLE, od::DESCRIPTION).child(if servers.is_empty() {
+        .child(group(od::TITLE, od::DESCRIPTION).children((!servers.is_empty()).then(|| {
+            ui::button("remove-unused-devices", ui::Tone::Neutral, ui::Size::XSmall).child(od::REMOVE_UNUSED).on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                let now = crate::now_ms();
+                let found: Vec<(usize, String)> = this.servers.iter().enumerate().flat_map(|(ix, s)| {
+                    let st = s.shared.lock().expect("ui state");
+                    let list = st.own_devices.clone().and_then(Result::ok).unwrap_or_default();
+                    list.into_iter().filter(|d| od::is_unused(d, d.last_seen_at.as_deref().and_then(gryt_core::protocol::iso_to_ms), now)).map(|d| (ix, d.device_id)).collect::<Vec<_>>()
+                }).collect();
+                if found.is_empty() {
+                    let mut st = this.shared.lock().expect("ui state");
+                    crate::toasts::push(&mut st, crate::toasts::line("own-device", od::NONE_UNUSED, crate::toasts::Tone::Plain, now));
+                } else {
+                    *UNUSED_CONFIRM.lock().expect("unused") = Some(found);
+                }
+                cx.notify();
+            })).into_any_element()
+        })).child(if servers.is_empty() {
             muted_xs(od::NO_SERVERS).into_any_element()
         } else {
             div().flex().flex_col().gap_4().children(servers).into_any_element()
@@ -694,6 +710,42 @@ fn own_device_row(server: usize, i: usize, d: &gryt_core::mls_driver::OwnDevice,
         .into_any_element()
 }
 
+/// "Remove devices not used in 30 days": what was found, by server, until it's answered.
+static UNUSED_CONFIRM: std::sync::Mutex<Option<Vec<(usize, String)>>> = std::sync::Mutex::new(None);
+
+/// `RemoveUnusedDevices`' confirm: every server's unused devices, removed in one go.
+pub fn unused_devices_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let found = UNUSED_CONFIRM.lock().expect("unused").clone()?;
+    let mut names: Vec<String> = Vec::new();
+    for (ix, _) in &found {
+        if let Some(s) = c.servers.get(*ix) {
+            let st = s.shared.lock().expect("ui state");
+            let name = if st.server.is_empty() { s.host.clone() } else { st.server.clone() };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    let on_confirm = cx.listener(move |this, _, _, cx| {
+        let Some(found) = UNUSED_CONFIRM.lock().expect("unused").take() else { return };
+        for (ix, s) in this.servers.iter().enumerate() {
+            let ids: Vec<String> = found.iter().filter(|(i, _)| *i == ix).map(|(_, id)| id.clone()).collect();
+            if let (false, Some(mls)) = (ids.is_empty(), s.shared.lock().expect("ui state").mls.clone()) {
+                let _ = mls.send(crate::mls_desktop::Job::RemoveOwnDevices(ids));
+            }
+        }
+        cx.notify();
+    });
+    let on_cancel = cx.listener(|_, _, _, cx| {
+        *UNUSED_CONFIRM.lock().expect("unused") = None;
+        cx.notify();
+    });
+    let (title, text) = gryt_core::own_devices::unused_confirm(found.len(), &names);
+    let mut confirm = crate::confirm_dialog::Confirm::new("unused-devices-confirm", title, "Remove", Box::new(on_confirm), Box::new(on_cancel));
+    confirm.description = Some(div().child(text).into_any_element());
+    Some(crate::confirm_dialog::confirm(confirm))
+}
+
 /// The remove confirmation, for whichever server's device is being removed.
 pub fn own_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (shared, (id, name), server) = c.servers.iter().find_map(|s| {
@@ -705,7 +757,7 @@ pub fn own_device_confirm(c: &Client, cx: &mut Context<Client>) -> Option<AnyEle
         let mut st = yes.lock().expect("ui state");
         st.own_device_remove = None;
         if let Some(mls) = st.mls.clone() {
-            let _ = mls.send(crate::mls_desktop::Job::RemoveOwnDevice(id.clone()));
+            let _ = mls.send(crate::mls_desktop::Job::RemoveOwnDevices(vec![id.clone()]));
         }
         cx.notify();
     });

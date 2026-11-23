@@ -4233,14 +4233,21 @@ fn mls_notice_line(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement
     let peer = open_dm_title(view).unwrap_or_else(|| "them".into());
     // shortcut: guests only, so a removed device is set up again from the recovery words.
     let text = mn::notice(None, &problems, &peer, false, false)?;
-    let buttons = mn::actions(&problems).into_iter().filter(|(_, a)| *a == Action::Ask).enumerate().map(|(i, (label, _))| {
+    let buttons = mn::actions(&problems).into_iter().enumerate().map(|(i, (label, action))| {
         let conversation_id = id.clone();
         crate::ui::button(("mls-notice-action", i), if i == 0 { crate::ui::Tone::Primary } else { crate::ui::Tone::Neutral }, crate::ui::Size::XSmall)
             .child(label)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, _| {
-                if let Some(mls) = this.shared.lock().expect("ui state").mls.clone() {
-                    let _ = mls.send(crate::mls_desktop::Job::RequestAdd { conversation_id: conversation_id.clone() });
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                let mut st = this.shared.lock().expect("ui state");
+                match action {
+                    Action::Ask => {
+                        if let Some(mls) = st.mls.clone() {
+                            let _ = mls.send(crate::mls_desktop::Job::RequestAdd { conversation_id: conversation_id.clone() });
+                        }
+                    }
+                    Action::RemoveDevices => st.user_settings = Some("devices".into()),
                 }
+                cx.notify();
             }))
     });
     Some(
