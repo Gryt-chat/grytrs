@@ -3540,6 +3540,7 @@ impl Client {
                 }
                 R::Shot(path) => shot(path, window, cx),
                 R::Tree(path) => tree(path, window, cx),
+                R::A11y(path) => a11y_tree(path, window, cx),
             }
         }
         let _ = window;
@@ -9715,6 +9716,8 @@ fn sidebar(
                 .child(
                     div()
                         .id(server_menu::TRIGGER)
+                        .role(gpui::Role::Button)
+                        .aria_label("Server menu")
                         .relative()
                         .flex()
                         .w_full()
@@ -9789,6 +9792,8 @@ fn sidebar(
                 .child(
             div()
                 .id("channels")
+                .role(gpui::Role::Navigation)
+                .aria_label("Channels")
                 .track_scroll(&scroll)
                 .on_mouse_down(
                     MouseButton::Right,
@@ -9877,6 +9882,23 @@ fn tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
                 Err(e) => eprintln!("tree     {path}: {e}"),
             },
             None => eprintln!("tree     nothing captured yet; ask again"),
+        }
+        window.refresh();
+    });
+}
+
+/// What a screen reader gets: GPUI's accessibility tree, built for one frame without one
+/// connected, and written to `path`.
+fn a11y_tree(path: String, window: &mut Window, cx: &mut Context<Client>) {
+    window.force_a11y_active();
+    window.defer(cx, move |window, cx| {
+        window.draw(cx).clear(cx);
+        match window.debug_a11y_tree_json() {
+            Some(json) => match std::fs::write(&path, json) {
+                Ok(()) => println!("a11y     {path}"),
+                Err(e) => eprintln!("a11y     {path}: {e}"),
+            },
+            None => eprintln!("a11y     nothing built yet; ask again"),
         }
         window.refresh();
     });
@@ -10414,6 +10436,8 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
             div().relative().flex().flex_col().flex_1().min_h(px(0.0)).children(ui::scrollbar(scroll)).child(
             div()
                 .id("members")
+                .role(gpui::Role::Complementary)
+                .aria_label("Members")
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -10437,6 +10461,10 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                                 .when(ix > 0, |d| d.mt_4())
                                 .child(
                                     div()
+                                        .id(gpui::SharedString::from(format!("member-group-{ix}")))
+                                        .role(gpui::Role::Heading)
+                                        .aria_level(3)
+                                        .aria_label(format!("{title} \u{2014} {count}"))
                                         .px_1()
                                         .pt(px(2.0))
                                         .pb(px(6.0))
@@ -10574,6 +10602,8 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
     let group = gpui::SharedString::from(format!("member-row-{}", m.id));
     div()
         .id(gpui::SharedString::from(m.id.clone()))
+        .role(gpui::Role::Button)
+        .aria_expanded(open)
         .relative()
         .child(probe::probe(format!("member-row:{}", m.id)))
         .flex()
@@ -10747,6 +10777,8 @@ fn server_rail(
                 // Above the servers, because a conversation is not one of them.
                 .child(
                     ui::icon_button("dms", if dms_open { ui::Tone::Primary } else { ui::Tone::Ghost }, ui::Size::Medium)
+                        .aria_label("Direct messages")
+                        .aria_toggled(if dms_open { gpui::Toggled::True } else { gpui::Toggled::False })
                         .child(icons::icon(icons::CHATS_TEARDROP_FILL, 20.0, if dms_open { t::ACCENT_11 } else { t::MUTED }))
                         .on_mouse_down(
                             MouseButton::Left,
@@ -10783,6 +10815,9 @@ fn server_rail(
                             let grey = item.failed || reconnecting || item.awaiting;
                             div()
                                 .id(ix)
+                                .role(gpui::Role::Button)
+                                .aria_label(item.name.clone())
+                                .aria_selected(selected)
                                 .relative()
                                 .child(
                                     div()
@@ -10844,6 +10879,7 @@ fn server_rail(
                 )
                 .child(
                     ui::icon_button("add-server", ui::Tone::Neutral, ui::Size::XSmall)
+                        .aria_label("Add new server")
                         .relative()
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
                             add_server::open(this, window, cx);
@@ -10874,6 +10910,8 @@ fn server_rail(
                 .child(
                     div()
                         .id(account_menu::TRIGGER)
+                        .role(gpui::Role::Button)
+                        .aria_label("Settings and account")
                         .relative()
                         .size(px(32.0))
                         .flex()
