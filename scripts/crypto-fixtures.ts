@@ -171,6 +171,8 @@ function goodHeaderFor(n: number) {
   return { alg: "ES256", typ: "JWT", jwk: people[n].jwk };
 }
 const scope = people[0].scope;
+const personKey = (n: number) => crypto.derivePersonKeyPair(seedOf(n), crypto.asIdentityScope(scope)).publicKey as Uint8Array;
+const personSigned = (n: number, key: Uint8Array) => signRaw(people[n].d, goodHeaderFor(n), { iss: "gryt:mls-person-key", scope, person: b64(key), iat: 1_790_000_300 });
 const ops: [string, ...unknown[]][] = [
   ["evaluate", "m1", null],
   ["evaluate", "m1", signed(0, people[0].dm)],
@@ -184,6 +186,26 @@ const ops: [string, ...unknown[]][] = [
   ["compare", "m1", 0, people[0].dm, 5000],
   ["evaluate", "m2", "junk"],
   ["pin", "m2", signed(1, people[1].dm, scope), 6000],
+  ["person_evaluate", "m3", personSigned(0, personKey(0))],
+  ["person_evaluate", "m1", null],
+  ["person_evaluate", "m1", "junk"],
+  ["person_evaluate", "m1", personSigned(0, personKey(0))],
+  ["trust", "m1", personKey(0), personKey(5)],
+  ["person_pin", "m1", personSigned(0, personKey(0)), 6100],
+  ["person_evaluate", "m1", personSigned(0, personKey(0))],
+  ["person_evaluate", "m1", personSigned(0, personKey(1))],
+  ["person_evaluate", "m1", personSigned(1, personKey(0))],
+  ["person_pin", "m1", personSigned(0, personKey(1)), 6200],
+  ["person_pin", "m1", personSigned(1, personKey(0)), 6200],
+  ["person_pin", "m3", personSigned(0, personKey(0)), 6200],
+  ["trust", "m1", personKey(0), personKey(5)],
+  ["trust", "m1", personKey(1), personKey(5)],
+  ["trust", "m2", personKey(0), personKey(5)],
+  ["trust", "m1", personKey(5), personKey(5)],
+  ["pin", "m1", signed(0, people[1].dm), 6300],
+  ["person_evaluate", "m1", personSigned(0, personKey(0))],
+  ["pin", "m1", signed(0, people[0].dm), 6400],
+  ["person_evaluate", "m1", personSigned(0, personKey(0))],
   ["forget", "m1"],
   ["evaluate", "m1", signed(0, people[0].dm)],
   ["forget_scope"],
@@ -200,6 +222,15 @@ for (const op of ops) {
   } else if (name === "compare") {
     const n = op[2] as number;
     result = crypto.markPeerCompared(store, crypto.asIdentityScope(scope), member, { thumbprint: crypto.jwkThumbprint(people[n].jwk), dmPublicKey: b64(op[3] as Uint8Array) }, op[4] as number);
+  } else if (name === "person_evaluate") {
+    const d = await crypto.evaluatePersonKey({ store, scope: crypto.asIdentityScope(scope), memberId: member, binding: op[2] as string | null });
+    result = { kind: d.kind, reason: "reason" in d ? d.reason : undefined, changedIdentity: "changedIdentity" in d ? d.changedIdentity : undefined, changedKey: "changedKey" in d ? d.changedKey : undefined };
+  } else if (name === "person_pin") {
+    const v = await crypto.verifyPersonKeyBinding(op[2] as string, crypto.asIdentityScope(scope));
+    result = crypto.pinPersonKey(store, crypto.asIdentityScope(scope), member, v, op[3] as number);
+  } else if (name === "trust") {
+    const trust = crypto.trustPinnedPersonKeys({ store, scope: crypto.asIdentityScope(scope), memberIds: [member], ownPersonKey: op[3] as Uint8Array });
+    result = await trust({ scope, personPublicKey: op[2] as Uint8Array });
   } else if (name === "forget") {
     crypto.forgetPeerPin(store, crypto.asIdentityScope(scope), member);
   } else {
