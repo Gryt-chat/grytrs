@@ -3419,6 +3419,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server shows a key you didn't publish. `publish` sends this device's two
       bindings, and `PinnedPeople` is the driver's pins. In the live test two
       clients publish, pin each other off the member list and talk over MLS.
+- [x] What goes inside a DM message and this device's archive of them, as
+      `dm_archive.rs` (`content.ts` and `applyContent.ts`): messages, edits,
+      deletes, reactions and shared history, every field checked, and only
+      the sender editing or deleting. The archive is sealed under the seed
+      with its own key. Imports are skipped as newer, and the reaction check is
+      looser than Gryt's Unicode one; both are marked in the code.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

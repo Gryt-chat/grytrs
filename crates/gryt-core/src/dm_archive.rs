@@ -1,0 +1,419 @@
+//! `@gryt/core`'s `mls/content.ts` and the client's `applyContent.ts`: what goes inside an MLS
+//! message in a DM, and this device's archive of the DMs it has read. Everything decrypted is
+//! still a peer's input, so every field is checked. The archive is sealed under the seed.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use crate::mls_store;
+use crate::server_pins::base64url_decode;
+
+pub const VERSION: u64 = 1;
+const MAX_ID: usize = 64;
+const MAX_TEXT: usize = 32_000;
+const MAX_ATTACHMENTS: usize = 10;
+const MAX_LABEL: usize = 255;
+const MAX_HISTORY_ENTRIES: usize = 200;
+const MAX_HISTORY_REACTIONS: usize = 20;
+const MAX_REACTION_USERS: usize = 50;
+const ARCHIVE_LABEL: &str = "gryt-rs-dm-archive-v1";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryEntry {
+    pub id: String,
+    pub sender_id: String,
+    pub sent_at: i64,
+    pub text: String,
+    pub reply_to: Option<String>,
+    pub attachments: Option<Map<String, Value>>,
+    pub reactions: Vec<(String, Vec<String>)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Content {
+    Message { id: String, text: String, reply_to: Option<String>, attachments: Option<Map<String, Value>> },
+    Edit { id: String, text: String },
+    Delete { id: String },
+    Reaction { id: String, emoji: String, add: bool },
+    /// The sender's own record, for a device that joined later (GRYT-1875).
+    History { id: String, entries: Vec<HistoryEntry> },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Read {
+    Content(Content),
+    /// From a newer app: skip it quietly.
+    Newer,
+    /// Worth counting.
+    Junk,
+}
+
+fn is_id(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| !s.is_empty() && s.encode_utf16().count() <= MAX_ID).map(String::from)
+}
+
+fn is_text(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| s.encode_utf16().count() <= MAX_TEXT).map(String::from)
+}
+
+fn is_count(v: &Value) -> Option<i64> {
+    v.as_i64().filter(|n| *n >= 0 && *n <= (1i64 << 53) - 1).filter(|_| v.is_u64())
+}
+
+/// shortcut: Rust has no `\p{Extended_Pictographic}` here, so any non-ASCII run of 1–12 code
+/// points passes, where Gryt's check is stricter; upgrade if a peer's odd reaction matters.
+fn is_reaction_emoji(v: &Value) -> Option<String> {
+    let s = v.as_str()?;
+    let custom = s.len() >= 4 && s.starts_with(':') && s.ends_with(':') && (2..=32).contains(&(s.len() - 2)) && s[1..s.len() - 1].chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let points: Vec<char> = s.chars().collect();
+    let unicode = !points.is_empty() && points.len() <= 12 && points.iter().all(|c| !c.is_whitespace() && !c.is_ascii_alphanumeric()) && points.iter().any(|c| *c as u32 >= 0x2000);
+    (custom || unicode).then(|| s.to_string())
+}
+
+fn decodes_to(v: &Value, bytes: usize) -> bool {
+    v.as_str().and_then(base64url_decode).is_some_and(|b| b.len() == bytes)
+}
+
+/// Only the fields a reader uses, each checked; None for anything off.
+fn read_attachments(v: &Value) -> Option<Map<String, Value>> {
+    let map = v.as_object()?;
+    if map.len() > MAX_ATTACHMENTS {
+        return None;
+    }
+    let mut out = Map::new();
+    for (upload, key) in map {
+        let ok_upload = !upload.is_empty() && upload.len() <= 128 && upload.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !ok_upload || is_id(&key["id"]).is_none() || !decodes_to(&key["key"], 32) || !decodes_to(&key["iv"], 12) {
+            return None;
+        }
+        let mut k = Map::new();
+        for f in ["id", "key", "iv"] {
+            k.insert(f.into(), key[f].clone());
+        }
+        for f in ["name", "mime"] {
+            match key.get(f) {
+                None => {}
+                Some(v) if v.as_str().is_some_and(|s| s.encode_utf16().count() <= MAX_LABEL) => {
+                    k.insert(f.into(), v.clone());
+                }
+                _ => return None,
+            }
+        }
+        for f in ["size", "width", "height"] {
+            match key.get(f) {
+                None => {}
+                Some(v) if is_count(v).is_some() => {
+                    k.insert(f.into(), v.clone());
+                }
+                _ => return None,
+            }
+        }
+        out.insert(upload.clone(), Value::Object(k));
+    }
+    Some(out)
+}
+
+fn read_history_entry(v: &Value) -> Option<HistoryEntry> {
+    let mut e = HistoryEntry {
+        id: is_id(&v["id"])?,
+        sender_id: is_id(&v["senderId"])?,
+        sent_at: is_count(&v["sentAt"])?,
+        text: is_text(&v["text"])?,
+        reply_to: None,
+        attachments: None,
+        reactions: Vec::new(),
+    };
+    if !v.is_object() {
+        return None;
+    }
+    if let Some(r) = v.get("replyTo") {
+        e.reply_to = Some(is_id(r)?);
+    }
+    if let Some(a) = v.get("attachments") {
+        e.attachments = Some(read_attachments(a)?);
+    }
+    if let Some(rs) = v.get("reactions") {
+        let rs = rs.as_array().filter(|a| !a.is_empty() && a.len() <= MAX_HISTORY_REACTIONS)?;
+        for r in rs {
+            let users = r["users"].as_array().filter(|u| !u.is_empty() && u.len() <= MAX_REACTION_USERS)?;
+            let users = users.iter().map(is_id).collect::<Option<Vec<_>>>()?;
+            e.reactions.push((is_reaction_emoji(&r["emoji"])?, users));
+        }
+    }
+    Some(e)
+}
+
+fn from_raw(raw: &Value) -> Option<Content> {
+    if raw["v"] != json!(VERSION) {
+        return None;
+    }
+    let id = is_id(&raw["id"])?;
+    match raw["type"].as_str()? {
+        "history" => {
+            let entries = raw["entries"].as_array().filter(|e| !e.is_empty() && e.len() <= MAX_HISTORY_ENTRIES)?;
+            Some(Content::History { id, entries: entries.iter().map(read_history_entry).collect::<Option<_>>()? })
+        }
+        "message" => {
+            let text = is_text(&raw["text"])?;
+            let reply_to = match raw.get("replyTo") {
+                None => None,
+                Some(r) => Some(is_id(r)?),
+            };
+            let attachments = match raw.get("attachments") {
+                None => None,
+                Some(a) => Some(read_attachments(a)?),
+            };
+            Some(Content::Message { id, text, reply_to, attachments })
+        }
+        "edit" => Some(Content::Edit { id, text: is_text(&raw["text"])? }),
+        "delete" => Some(Content::Delete { id }),
+        "reaction" => {
+            let add = match raw["action"].as_str()? {
+                "add" => true,
+                "remove" => false,
+                _ => return None,
+            };
+            Some(Content::Reaction { id, emoji: is_reaction_emoji(&raw["emoji"])?, add })
+        }
+        _ => None,
+    }
+}
+
+const KNOWN: [&str; 7] = ["message", "edit", "delete", "reaction", "history", "import", "import_bundle"];
+
+/// `readMlsDmContent`. Imports aren't read here yet, so they count as newer and are skipped.
+pub fn read(bytes: &[u8]) -> Read {
+    let Ok(raw) = std::str::from_utf8(bytes).map_err(drop).and_then(|s| serde_json::from_str::<Value>(s).map_err(drop)) else {
+        return Read::Junk;
+    };
+    if !raw.is_object() {
+        return Read::Junk;
+    }
+    if let Some(c) = from_raw(&raw) {
+        return Read::Content(c);
+    }
+    let kind = raw["type"].as_str().unwrap_or_default();
+    let named = !kind.is_empty() && kind.len() <= 32 && kind.starts_with(|c: char| c.is_ascii_lowercase()) && kind.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let newer = named
+        && if raw["v"] == json!(VERSION) {
+            (!KNOWN.contains(&kind) || kind.starts_with("import")) && is_id(&raw["id"]).is_some()
+        } else {
+            raw["v"].as_u64().is_some_and(|v| v > VERSION)
+        };
+    if newer { Read::Newer } else { Read::Junk }
+}
+
+/// `encodeMlsDmContent` for what this app sends.
+pub fn encode(content: &Content) -> Vec<u8> {
+    let body = match content {
+        Content::Message { id, text, reply_to, attachments } => {
+            let mut b = json!({ "v": VERSION, "type": "message", "id": id, "text": text });
+            if let Some(r) = reply_to {
+                b["replyTo"] = json!(r);
+            }
+            if let Some(a) = attachments.as_ref().filter(|a| !a.is_empty()) {
+                b["attachments"] = Value::Object(a.clone());
+            }
+            b
+        }
+        Content::Edit { id, text } => json!({ "v": VERSION, "type": "edit", "id": id, "text": text }),
+        Content::Delete { id } => json!({ "v": VERSION, "type": "delete", "id": id }),
+        Content::Reaction { id, emoji, add } => json!({ "v": VERSION, "type": "reaction", "id": id, "emoji": emoji, "action": if *add { "add" } else { "remove" } }),
+        Content::History { id, entries } => json!({ "v": VERSION, "type": "history", "id": id, "entries": entries.iter().map(|e| {
+            let mut b = json!({ "id": e.id, "senderId": e.sender_id, "sentAt": e.sent_at, "text": e.text });
+            if let Some(r) = &e.reply_to { b["replyTo"] = json!(r); }
+            if let Some(a) = &e.attachments { b["attachments"] = Value::Object(a.clone()); }
+            if !e.reactions.is_empty() { b["reactions"] = e.reactions.iter().map(|(emoji, users)| json!({ "emoji": emoji, "users": users })).collect(); }
+            b
+        }).collect::<Vec<_>>() }),
+    };
+    serde_json::to_vec(&body).expect("content serialises")
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub src: String,
+    pub amount: usize,
+    pub users: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Archived {
+    pub message_id: String,
+    /// Milliseconds.
+    pub sent_at: i64,
+    pub sender_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_device_id: Option<String>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Map<String, Value>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<i64>,
+    /// Set on an entry from someone else's shared history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_by: Option<String>,
+}
+
+/// `applyMlsReaction`: adding twice or removing what isn't there changes nothing.
+pub fn apply_reaction(reactions: &mut Vec<Reaction>, emoji: &str, user: &str, add: bool) {
+    match (reactions.iter_mut().find(|r| r.src == emoji), add) {
+        (None, true) => reactions.push(Reaction { src: emoji.into(), amount: 1, users: vec![user.into()] }),
+        (Some(r), true) if !r.users.iter().any(|u| u == user) => {
+            r.users.push(user.into());
+            r.amount = r.users.len();
+        }
+        (Some(r), false) => {
+            r.users.retain(|u| u != user);
+            r.amount = r.users.len();
+        }
+        _ => {}
+    }
+    reactions.retain(|r| r.amount > 0);
+}
+
+/// One server's DMs as this device read them, oldest first per conversation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Archive {
+    pub conversations: BTreeMap<String, Vec<Archived>>,
+}
+
+impl Archive {
+    pub fn messages(&self, conversation_id: &str) -> &[Archived] {
+        self.conversations.get(conversation_id).map_or(&[], Vec::as_slice)
+    }
+
+    fn put(&mut self, conversation_id: &str, m: Archived) {
+        let list = self.conversations.entry(conversation_id.into()).or_default();
+        list.retain(|x| x.message_id != m.message_id);
+        let at = list.partition_point(|x| x.sent_at <= m.sent_at);
+        list.insert(at, m);
+    }
+
+    /// `applyMlsContent`. Only the sender edits or deletes a message, a peer can't overwrite
+    /// one of yours by reusing its id, and anyone in it can react.
+    pub fn apply(&mut self, conversation_id: &str, sender_id: &str, sender_device_id: Option<&str>, content: Content, at: i64) {
+        let find = |a: &Self, id: &str| a.messages(conversation_id).iter().find(|m| m.message_id == id).cloned();
+        match content {
+            Content::History { entries, .. } => {
+                for e in entries {
+                    if find(self, &e.id).is_some() {
+                        continue;
+                    }
+                    let reactions = e.reactions.into_iter().map(|(src, users)| Reaction { src, amount: users.len(), users }).collect();
+                    let m = Archived { message_id: e.id, sent_at: e.sent_at, sender_id: e.sender_id, sender_device_id: None, text: e.text, reply_to: e.reply_to, attachments: e.attachments, reactions, edited_at: None, shared_by: Some(sender_id.into()) };
+                    self.put(conversation_id, m);
+                }
+            }
+            Content::Reaction { id, emoji, add } => {
+                // A reaction to something this device never had has nothing to go on.
+                if let Some(mut m) = find(self, &id) {
+                    apply_reaction(&mut m.reactions, &emoji, sender_id, add);
+                    self.put(conversation_id, m);
+                }
+            }
+            Content::Message { id, text, reply_to, attachments } => {
+                let existing = find(self, &id);
+                if existing.as_ref().is_some_and(|e| e.sender_id != sender_id) {
+                    return;
+                }
+                let m = Archived {
+                    message_id: id,
+                    // A repeat after a crash keeps its first time, so it doesn't jump down the list.
+                    sent_at: existing.as_ref().map_or(at, |e| e.sent_at),
+                    sender_id: sender_id.into(),
+                    sender_device_id: sender_device_id.map(String::from),
+                    text,
+                    reply_to,
+                    attachments,
+                    reactions: existing.map(|e| e.reactions).unwrap_or_default(),
+                    edited_at: None,
+                    shared_by: None,
+                };
+                self.put(conversation_id, m);
+            }
+            Content::Edit { id, text } => {
+                if let Some(mut m) = find(self, &id).filter(|m| m.sender_id == sender_id) {
+                    m.text = text;
+                    m.edited_at = Some(at);
+                    self.put(conversation_id, m);
+                }
+            }
+            Content::Delete { id } => {
+                if find(self, &id).is_some_and(|m| m.sender_id == sender_id) {
+                    if let Some(list) = self.conversations.get_mut(conversation_id) {
+                        list.retain(|m| m.message_id != id);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn seal(&self, seed: &[u8], scope: &str) -> Vec<u8> {
+        mls_store::seal_as(ARCHIVE_LABEL, seed, scope, &serde_json::to_vec(self).expect("archive serialises"))
+    }
+
+    pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Self, String> {
+        let plain = mls_store::open_as(ARCHIVE_LABEL, seed, scope, sealed)?;
+        serde_json::from_slice(&plain).map_err(|_| "That archive is damaged.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(id: &str, text: &str) -> Content {
+        Content::Message { id: id.into(), text: text.into(), reply_to: None, attachments: None }
+    }
+
+    #[test]
+    fn content_round_trips_and_reads_what_gryt_writes() {
+        for c in [msg("m1", "hei"), Content::Edit { id: "m1".into(), text: "hallo".into() }, Content::Delete { id: "m1".into() }, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }] {
+            assert_eq!(read(&encode(&c)), Read::Content(c));
+        }
+        let gryt = br#"{"v":1,"type":"message","id":"a1","text":"hi","replyTo":"a0"}"#;
+        assert_eq!(read(gryt), Read::Content(Content::Message { id: "a1".into(), text: "hi".into(), reply_to: Some("a0".into()), attachments: None }));
+        assert_eq!(read(br#"{"v":2,"type":"message","id":"a1","text":"hi"}"#), Read::Newer);
+        assert_eq!(read(br#"{"v":1,"type":"sticker","id":"a1"}"#), Read::Newer);
+        assert_eq!(read(br#"{"v":1,"type":"message","id":"a1"}"#), Read::Junk);
+        assert_eq!(read(br#"{"v":1,"type":"reaction","id":"a1","emoji":"a sentence","action":"add"}"#), Read::Junk);
+        assert_eq!(read(b"\xff"), Read::Junk);
+        let long = format!(r#"{{"v":1,"type":"message","id":"{}","text":"x"}}"#, "i".repeat(65));
+        assert_eq!(read(long.as_bytes()), Read::Junk);
+    }
+
+    #[test]
+    fn the_archive_follows_gryts_rules_for_edits_deletes_and_reactions() {
+        let mut a = Archive::default();
+        a.apply("c", "me", Some("d1"), msg("m1", "hei"), 10);
+        a.apply("c", "them", None, msg("m2", "hallo"), 5);
+        assert_eq!(a.messages("c").iter().map(|m| m.message_id.as_str()).collect::<Vec<_>>(), ["m2", "m1"]);
+        // Somebody else can't edit, delete or overwrite your message.
+        a.apply("c", "them", None, Content::Edit { id: "m1".into(), text: "x".into() }, 11);
+        a.apply("c", "them", None, Content::Delete { id: "m1".into() }, 11);
+        a.apply("c", "them", None, msg("m1", "hijacked"), 11);
+        assert_eq!(a.messages("c")[1].text, "hei");
+        a.apply("c", "them", None, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }, 12);
+        a.apply("c", "me", None, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }, 12);
+        a.apply("c", "me", None, Content::Reaction { id: "m1".into(), emoji: "🦉".into(), add: true }, 12);
+        assert_eq!(a.messages("c")[1].reactions[0].amount, 2);
+        a.apply("c", "me", None, Content::Edit { id: "m1".into(), text: "heisann".into() }, 13);
+        a.apply("c", "me", None, msg("m1", "heisann"), 99);
+        assert_eq!((a.messages("c")[1].text.as_str(), a.messages("c")[1].sent_at, a.messages("c")[1].reactions.len()), ("heisann", 10, 1));
+        a.apply("c", "me", None, Content::Delete { id: "m1".into() }, 14);
+        assert_eq!(a.messages("c").len(), 1);
+
+        let sealed = a.seal(&[7u8; 32], "srv:x");
+        assert_eq!(Archive::open(&[7u8; 32], "srv:x", &sealed).unwrap(), a);
+        assert!(Archive::open(&[8u8; 32], "srv:x", &sealed).is_err());
+        assert!(crate::mls_store::open(&[7u8; 32], "srv:x", &sealed).is_err(), "the archive has its own key");
+    }
+}
