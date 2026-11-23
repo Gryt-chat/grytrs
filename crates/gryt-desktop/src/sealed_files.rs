@@ -23,6 +23,11 @@ pub fn register(file_id: &str, conversation_id: &str, key: SealedAttachmentKey, 
     FILES.lock().expect("sealed files").insert(file_id.into(), File { conversation_id: conversation_id.into(), key, shared });
 }
 
+/// Every file with a key here, for the debug socket.
+pub fn ids() -> Vec<String> {
+    FILES.lock().expect("sealed files").keys().cloned().collect()
+}
+
 /// The address a sealed file shows under, if it's one.
 pub fn url(file_id: &str) -> Option<String> {
     FILES.lock().expect("sealed files").contains_key(file_id).then(|| format!("{PREFIX}{file_id}"))

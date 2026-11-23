@@ -50,6 +50,16 @@ pub fn remove_warning(name: Option<&str>, server: &str) -> String {
     format!("{which} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, sign in and approve it like a new device.")
 }
 
+/// `newOwnDevices`: the ids now known and the devices new since. The first look is a baseline.
+pub fn new_own_devices(known: Option<&[String]>, devices: &[OwnDevice]) -> (Vec<String>, Vec<OwnDevice>) {
+    let ids = devices.iter().map(|d| d.device_id.clone());
+    let Some(known) = known else { return (ids.collect(), Vec::new()) };
+    let fresh = devices.iter().filter(|d| !d.this_device && !known.contains(&d.device_id)).cloned().collect();
+    let mut all = known.to_vec();
+    all.extend(ids.filter(|id| !known.contains(id)));
+    (all, fresh)
+}
+
 /// `isUnusedOwnDevice`, with the server's last-seen time already read as milliseconds.
 pub fn is_unused(device: &OwnDevice, last_seen_ms: Option<i64>, now_ms: i64) -> bool {
     !device.this_device && last_seen_ms.is_some_and(|at| now_ms - at > UNUSED_DAYS * 24 * 60 * 60 * 1000)
@@ -74,6 +84,10 @@ mod tests {
         assert!(!is_unused(&device("b", true, None), Some(0), 31 * day));
         assert!(!is_unused(&device("a", false, None), None, 31 * day));
         assert_eq!(unused_confirm(1, &["Home".into()]).0, "Remove 1 unused device?");
+        let list = [device("a", true, None), device("b", false, None)];
+        assert_eq!(new_own_devices(None, &list), (vec!["a".to_string(), "b".to_string()], vec![]));
+        let (known, fresh) = new_own_devices(Some(&["a".to_string()]), &list);
+        assert_eq!((known.len(), fresh.len(), fresh[0].device_id.as_str()), (2, 1, "b"));
         assert_eq!(removed_text(3, &["x".into()]), ("Removed 2, 1 didn't go through.".into(), false));
     }
 }
