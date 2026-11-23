@@ -4287,7 +4287,7 @@ pub fn pane(
                     gpui::list(
                         list,
                         cx.processor(|this, ix: usize, _window, cx| {
-                            let view = this.shared.lock().expect("ui state").clone();
+                            let view = crate::shown(this.shared.lock().expect("ui state").clone());
                             let actions = this.actions.clone();
                             let drawn = row(ix, &view, &actions, cx);
                             match view.messages.get(ix) {
