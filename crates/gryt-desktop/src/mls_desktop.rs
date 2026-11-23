@@ -25,6 +25,10 @@ pub enum Job {
     Conversations(Vec<Conversation>),
     /// `attachment_ids` are the sealed uploads whose keys are inside `content`.
     Send { conversation_id: String, content: Content, attachment_ids: Vec<String> },
+    /// The Discord import's sends: like `Send`, with the outcome back to the job.
+    Import { conversation_id: String, content: Content, attachment_ids: Vec<String>, done: std::sync::mpsc::Sender<Result<(), String>> },
+    /// The ids this device already has in a DM, so a second import skips them.
+    Ids { conversation_id: String, done: std::sync::mpsc::Sender<std::collections::HashSet<String>> },
     /// A DM was opened: with nothing for it here, ask your other devices for their copy.
     Opened { conversation_id: String },
     /// "Ask {peer} for their copy" on the notice line.
@@ -121,7 +125,7 @@ pub fn message(text: String, reply_to: Option<String>) -> Content {
 }
 
 /// A UUID, as Gryt's message ids are.
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     let mut b: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 bytes");
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
@@ -669,6 +673,33 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         s.show(&id);
                     }
                     crate::wake();
+                }
+                Job::Ids { conversation_id, done } => {
+                    let ids = store.as_ref().map(|s| s.lock().expect("archive").archive.messages(&conversation_id).iter().map(|m| m.message_id.clone()).collect()).unwrap_or_default();
+                    let _ = done.send(ids);
+                }
+                Job::Import { conversation_id, content, attachment_ids, done } => {
+                    let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
+                        let _ = done.send(Err("Encrypted messages aren't ready on this server yet.".into()));
+                        continue;
+                    };
+                    let peer = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned());
+                    let (Some(peer), false) = (peer, s.lock().expect("archive").failed) else {
+                        let _ = done.send(Err("This conversation isn't ready to send to.".into()));
+                        continue;
+                    };
+                    let mut f = Flight::new(&conversation_id, &peer, &dm_archive::encode(&content), &attachment_ids);
+                    let sent = match d.fly(&mut f).await {
+                        Ok(_) => {
+                            let mut s = s.lock().expect("archive");
+                            s.archive.apply(&conversation_id, &p.me, Some(d.device_id()), content, now_ms());
+                            s.save();
+                            s.show(&conversation_id);
+                            Ok(())
+                        }
+                        Err(e) => Err(gryt_core::mls_notice::send_failure(e.code).replace(" It's back in the message box. Press Send to try again.", "")),
+                    };
+                    let _ = done.send(sent);
                 }
                 Job::Opened { conversation_id } => {
                     let empty = store.as_ref().is_some_and(|s| s.lock().expect("archive").archive.messages(&conversation_id).is_empty());
