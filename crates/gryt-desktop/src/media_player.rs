@@ -32,7 +32,7 @@ struct Media {
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
-/// The video filling the window, if one is: its file and address.
+// The video filling the window, if one is: its file and address.
 thread_local!(static FULL: RefCell<Option<(Attachment, String)>> = Default::default());
 
 /// Opened DM files, by id, handed back from the thread that opened them.
@@ -301,7 +301,7 @@ fn toggle_full(file: &Attachment, url: &str, window: &mut gpui::Window) {
 /// The fullscreen player, drawn last over the whole window.
 pub fn fullscreen(cx: &mut Context<Client>) -> Option<AnyElement> {
     let (file, url) = FULL.with_borrow(Clone::clone)?;
-    Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, true, cx)).into_any_element())
+    Some(div().absolute().inset_0().bg(rgb(0x000000)).child(player(&file, url, None, None, cx)).into_any_element())
 }
 
 /// `MessageAttachment`'s video: the `VideoPlayer` in the chat's 480px box. While it fills the
@@ -311,12 +311,23 @@ pub fn video(file: &Attachment, url: String, poster: Option<String>, cx: &mut Co
         let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
         return div().w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())).bg(rgb(0x000000)).into_any_element();
     }
-    player(file, url, poster, false, cx)
+    player(file, url, poster, None, cx)
 }
 
-fn player(file: &Attachment, url: String, poster: Option<String>, full: bool, cx: &mut Context<Client>) -> AnyElement {
+/// The lightbox's video, at the slide's size, as `renderVideo` draws `VideoPlayer autoLoad`.
+pub fn sized(file: &Attachment, url: String, poster: Option<String>, (w, h): (f32, f32), cx: &mut Context<Client>) -> AnyElement {
+    player(file, url, poster, Some((w, h)), cx)
+}
+
+/// `size`: the box, with `Some` for the lightbox's slide. Filling the window is `FULL`.
+fn player(file: &Attachment, url: String, poster: Option<String>, size: Option<(f32, f32)>, cx: &mut Context<Client>) -> AnyElement {
     let id = file.file_id.clone();
-    let tag = if full { "full:" } else { "" };
+    let full = size.is_none() && FULL.with_borrow(|f| f.as_ref().is_some_and(|(f, _)| f.file_id == id));
+    let tag = match (full, size) {
+        (true, _) => "full:",
+        (_, Some(_)) => "box:",
+        _ => "",
+    };
     let s = look(&id);
     let ratio = vp::video_ratio(file.width, file.height).unwrap_or(16.0 / 9.0);
     let label = vp::media_label(Some(file.name()), file.size);
@@ -343,7 +354,8 @@ fn player(file: &Attachment, url: String, poster: Option<String>, full: bool, cx
         .overflow_hidden()
         .bg(rgb(0x000000))
         .when(full, |d| d.size_full())
-        .when(!full, |d| d.w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())))
+        .when_some(size, |d, (w, h)| d.w(px(w)).h(px(h)).rounded(px(12.0)))
+        .when(!full && size.is_none(), |d| d.w(px(WIDTH)).max_w_full().h(px(WIDTH / ratio)).rounded(px(t::radius_md())))
         .track_focus(&focus)
         .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, window, cx| {
             let k = e.keystroke.key.as_str();
