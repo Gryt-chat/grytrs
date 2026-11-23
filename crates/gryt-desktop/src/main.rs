@@ -11703,6 +11703,13 @@ impl Render for Client {
             .children(pop("server_plugins_modal", &view, |view| server_plugins::modal(&view, cx)))
             .children(pop("discord_import_dialog", &view, |view| discord_import::dialog(&view, &self.discord_query.clone(), cx)))
             .children(pop("discord_import_receipt", &view, |view| discord_import::receipt(&view, cx)))
+            .children({
+                #[cfg(target_os = "macos")]
+                let full = media_player::fullscreen(cx);
+                #[cfg(not(target_os = "macos"))]
+                let full: Option<AnyElement> = None;
+                full
+            })
             .children(pop("identity_prompts_claim", &view, |view| identity_prompts::claim(&view, cx)))
             .children(pop("identity_prompts_key_reset", &view, |view| identity_prompts::key_reset(&view, cx)))
             .children(pop("identity_prompts_save_words", &view, |view| identity_prompts::save_words(&view, cx)))
