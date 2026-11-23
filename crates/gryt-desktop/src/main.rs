@@ -1517,7 +1517,7 @@ impl Client {
                         let mut st = self.shared.lock().expect("ui state");
                         if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
                             let reply_to = st.replying_to.take().map(|m| m.message_id);
-                            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content: mls_desktop::message(text, reply_to) });
+                            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content: mls_desktop::message(text, reply_to), attachment_ids: Vec::new() });
                             continue;
                         }
                     }
@@ -1565,7 +1565,7 @@ impl Client {
                 R::Edit { message_id, text } => {
                     if let Some((conversation_id, mls)) = self.dm_shown() {
                         let content = gryt_core::dm_archive::Content::Edit { id: message_id, text };
-                        let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+                        let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
                     } else if let Some(conversation_id) =
                         self.shared.lock().expect("ui state").open.clone()
                     {
@@ -8846,7 +8846,7 @@ impl Client {
         crate::reactions::record(&host, src);
         if let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Reaction { id: message_id.into(), emoji: src.into(), add: !mine };
-            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
             return;
         }
         let Some(conversation_id) = open else { return };
@@ -8896,7 +8896,7 @@ impl Client {
     fn delete(&self, message_id: &str) {
         if let Some((conversation_id, mls)) = self.dm_shown() {
             let content = gryt_core::dm_archive::Content::Delete { id: message_id.into() };
-            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content });
+            let _ = mls.send(mls_desktop::Job::Send { conversation_id, content, attachment_ids: Vec::new() });
             return;
         }
         let Some(conversation_id) = self.shared.lock().expect("ui state").open.clone() else {
