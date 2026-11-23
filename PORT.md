@@ -20,12 +20,9 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    deletes, reactions and files go over MLS both ways, a send made offline
    waits for the reconnect, and who's been seen on MLS is kept on disk.
    Still open:
-   - People not on MLS. The desktop never uses the older sealed format, so it
-     can't write to them or read what they sent. `mode_for` (decision 4) isn't
-     wired in.
-   - Older history. With a DM on MLS the pane shows only this device's
-     archive, and the server's earlier messages for that conversation are
-     hidden. `mergeTimeline` in `timeline.ts` isn't ported.
+   - Not wanted: the older sealed format. The Rust client only talks MLS, so
+     it doesn't write to apps from before MLS DMs or read DM history from
+     before them (decided 2026-11-23).
    - Problem states: `MlsNoticeLine`, `NotEncryptedPopover`,
      `LocalHistoryProblem` and the "removed here" line. The driver reports a
      lost group or a message it can't read, and nothing shows it.
