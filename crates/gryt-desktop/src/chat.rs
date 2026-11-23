@@ -3458,14 +3458,28 @@ fn welcome(view: &Shared) -> AnyElement {
 /// `ChatView.tsx`'s header: `flex min-w-0 items-center gap-2`, 16px of margin
 /// under it, 12px of padding above that, and a 1px `--gryt-neutral-6` rule.
 /// The title is `text-lg font-bold` in `--gryt-neutral-12`.
+/// The open DM's name, when the messages space shows one in the middle.
+fn open_dm_title(view: &Shared) -> Option<String> {
+    if view.panel != Panel::Messages || view.mls.is_none() {
+        return None;
+    }
+    let id = view.dm_open.as_deref()?;
+    let held = crate::dm_feeds::store().for_host(&view.host);
+    Some(held.iter().find(|c| c.conversation_id == id).map(gryt_core::dm::conversation_title).unwrap_or_else(|| "Direct message".into()))
+}
+
 fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let dm = open_dm_title(view);
     let channel = view
         .channels
         .iter()
-        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
-    let title = channel
-        .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
-        .unwrap_or_else(|| "Pick a channel".to_string());
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
+        .filter(|_| dm.is_none());
+    let title = dm.clone().unwrap_or_else(|| {
+        channel
+            .map(|c| crate::emoji::shortcodes(&c.name).into_owned())
+            .unwrap_or_else(|| "Pick a channel".to_string())
+    });
     let glyph = gryt_core::chat_view::header_glyph(
         channel.is_some_and(|c| c.layout.as_deref() == Some("forum")),
         channel.is_some_and(|c| c.automated),
@@ -3488,6 +3502,7 @@ fn header(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .text_color(rgb(t::NEUTRAL_11))
                 .child(icons::icon(
                     match glyph {
+                        _ if dm.is_some() => icons::USER_FILL,
                         gryt_core::chat_view::Glyph::Forum => icons::CHATS_TEARDROP_FILL,
                         gryt_core::chat_view::Glyph::Automated => icons::ROBOT_FILL,
                         gryt_core::chat_view::Glyph::Voice => icons::SPEAKER_HIGH_FILL,
@@ -4157,7 +4172,8 @@ fn set_placeholder(
     // A mute is on top of the channel's answer, and server-wide.
     let may_send = view.may_here("send_messages") && view.text_mutes.mute_for(&view.host, crate::now_ms() as f64).is_none();
     let may_read = view.may_here("read_messages");
-    let channel_name = channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned());
+    let dm = open_dm_title(view);
+    let channel_name = dm.clone().or_else(|| channel.map(|c| crate::emoji::shortcodes(&c.name).into_owned()));
     let state = gryt_core::chat_view::Placeholder {
         offline_line: offline.as_deref(),
         voice_text_hidden: false,
@@ -4165,7 +4181,7 @@ fn set_placeholder(
         may_send,
         wait_seconds: view.rate_limited_until.map_or(0, |until| ((until - crate::now_ms()).max(0) as f64 / 1000.0).ceil() as u32),
         channel_name: channel_name.as_deref(),
-        dm: false,
+        dm: dm.is_some(),
         in_clear: false,
     };
     let text = gryt_core::chat_view::placeholder_for(&state);
@@ -4190,11 +4206,12 @@ pub fn pane(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = view.messages.is_empty();
-    // A forum channel lists topics where a chat channel has a stream.
+    // A forum channel lists topics where a chat channel has a stream. An open DM is neither.
     let channel = view
         .channels
         .iter()
-        .find(|c| Some(c.id.as_str()) == view.open.as_deref());
+        .find(|c| Some(c.id.as_str()) == view.open.as_deref())
+        .filter(|_| open_dm_title(view).is_none());
     let forum = channel.is_some_and(|c| c.layout.as_deref() == Some("forum"));
     let palette = channel.map(|c| c.forum_tags.clone()).unwrap_or_default();
     if forum {
