@@ -3349,6 +3349,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       each server's key is worked out at its challenge, under `srv:` and the
       server's lineage once it's pinned, as `identityScopeFor` does. Outside
       macOS it's a file for now; Windows needs DPAPI first (GRYT-2232).
+- [x] DM key bindings, comparison codes and peer pins, as `dm_binding.rs`,
+      `comparison_code.rs` and `peer_pins.rs`. A binding verifies or fails with
+      `dm-key-binding.ts`'s own reason, in its order. The sixty digits match
+      from either side. Pinning, comparing and forgetting follow `peer-keys.ts`
+      step by step, store included. 51 rows from Gryt's code in
+      `tests/crypto_binding_fixtures.jsonl`, and the other way round, 12 of 12
+      bindings signed here verify in `@gryt/crypto` (`--example dm_bindings`).
+      The person-key half of the pins comes with MLS. Nothing calls them yet.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
