@@ -668,6 +668,8 @@ pub struct Session {
     activity: Option<String>,
     /// Shared by every server, so a key seen at one address is known at the next.
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
+    /// Set for a guest: the key is worked out per server at the challenge, once the server is pinned.
+    seed: Option<[u8; crate::seed::SEED_BYTES]>,
     identify_nonce: Option<String>,
 }
 
@@ -682,6 +684,7 @@ impl Session {
             background: None,
             activity: None,
             pins: None,
+            seed: None,
             identify_nonce: None,
             invite_code: None,
             join_note: None,
@@ -700,6 +703,11 @@ impl Session {
     /// `guardSocket`: the server proves its identity before anything else is sent.
     pub fn with_pins(mut self, pins: std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>) -> Self {
         self.pins = Some(pins);
+        self
+    }
+
+    pub fn with_seed(mut self, seed: [u8; crate::seed::SEED_BYTES]) -> Self {
+        self.seed = Some(seed);
         self
     }
 
@@ -2310,6 +2318,13 @@ impl Session {
         if self.signed_out {
             return vec![Action::Event(Event::SignedOutHere)];
         }
+        if let Some(seed) = self.seed {
+            let origin = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).origin_key_id(&self.host));
+            match crate::seed::local_identity(&seed, &crate::seed::identity_scope_for(&self.host, origin.as_deref())) {
+                Ok(id) => self.identity = id,
+                Err(e) => return self.fail(format!("identity: {e}")),
+            }
+        }
         let certificate = match self.identity.certificate() {
             Ok(c) => c,
             Err(e) => return self.fail(format!("certificate: {e}")),
@@ -2534,6 +2549,19 @@ mod tests {
         assert_eq!(reason, "proof_withdrawn");
         assert!(message.starts_with("This server proved its identity before"));
         assert_eq!(pins.lock().unwrap().blocked.len(), 1);
+    }
+
+    #[test]
+    fn a_guest_with_a_seed_signs_with_the_key_worked_out_for_this_server() {
+        let seed: [u8; 32] = core::array::from_fn(|i| i as u8 + 1);
+        let mut s = session().with_seed(seed);
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com"}]"#);
+        let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+        let (_, claims, _) = jws_parts(v[1]["certificate"].as_str().unwrap()).unwrap();
+        let expected = crate::seed::local_identity(&seed, "chat.example.com").unwrap();
+        assert!(claims.contains(&format!(r#""sub":"{}""#, expected.subject())), "{claims}");
     }
 
     #[test]
