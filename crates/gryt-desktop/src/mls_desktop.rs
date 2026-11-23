@@ -32,7 +32,7 @@ pub enum Job {
     ClearArchive,
     /// Settings, Your devices: list them, or remove one and list again.
     OwnDevices,
-    RemoveOwnDevice(String),
+    RemoveOwnDevices(Vec<String>),
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -468,17 +468,21 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         eprintln!("mls      {}: {e}", p.name);
                     }
                 }
-                Job::OwnDevices | Job::RemoveOwnDevice(_) => {
+                Job::OwnDevices | Job::RemoveOwnDevices(_) => {
                     let Some(d) = driver.as_mut() else {
                         shared.lock().expect("ui state").own_devices = Some(Err("not ready".into()));
                         crate::wake();
                         continue;
                     };
-                    if let Job::RemoveOwnDevice(id) = &job {
-                        let (text, tone) = match d.remove_own_device(id).await {
-                            Ok(()) => ("Device removed".to_string(), crate::toasts::Tone::Good),
-                            Err(e) => (e.message, crate::toasts::Tone::Bad),
-                        };
+                    if let Job::RemoveOwnDevices(ids) = &job {
+                        let mut failed = Vec::new();
+                        for id in ids {
+                            if let Err(e) = d.remove_own_device(id).await {
+                                failed.push(e.message);
+                            }
+                        }
+                        let (text, tone) = gryt_core::own_devices::removed_text(ids.len(), &failed);
+                        let tone = if tone { crate::toasts::Tone::Good } else { crate::toasts::Tone::Bad };
                         let mut st = shared.lock().expect("ui state");
                         crate::toasts::push(&mut st, crate::toasts::line("own-device", text, tone, crate::now_ms()));
                     }
