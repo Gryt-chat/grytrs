@@ -15,6 +15,8 @@ const MAX_ID: usize = 64;
 const MAX_TEXT: usize = 32_000;
 const MAX_ATTACHMENTS: usize = 10;
 const MAX_LABEL: usize = 255;
+/// The longest RGI emoji, a kiss with two skin tones, is ten code points.
+const MAX_EMOJI_CODE_POINTS: usize = 12;
 const MAX_HISTORY_ENTRIES: usize = 200;
 const MAX_HISTORY_REACTIONS: usize = 20;
 const MAX_REACTION_USERS: usize = 50;
@@ -62,13 +64,15 @@ fn is_count(v: &Value) -> Option<i64> {
     v.as_i64().filter(|n| *n >= 0 && *n <= (1i64 << 53) - 1).filter(|_| v.is_u64())
 }
 
-/// shortcut: Rust has no `\p{Extended_Pictographic}` here, so any non-ASCII run of 1–12 code
-/// points passes, where Gryt's check is stricter; upgrade if a peer's odd reaction matters.
+/// `isReactionEmoji`: one emoji's worth of emoji characters, so a peer can't put a sentence
+/// on a message as a reaction.
 fn is_reaction_emoji(v: &Value) -> Option<String> {
     let s = v.as_str()?;
     let custom = s.len() >= 4 && s.starts_with(':') && s.ends_with(':') && (2..=32).contains(&(s.len() - 2)) && s[1..s.len() - 1].chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     let points: Vec<char> = s.chars().collect();
-    let unicode = !points.is_empty() && points.len() <= 12 && points.iter().all(|c| !c.is_whitespace() && !c.is_ascii_alphanumeric()) && points.iter().any(|c| *c as u32 >= 0x2000);
+    let unicode = (1..=MAX_EMOJI_CODE_POINTS).contains(&points.len())
+        && points.iter().all(|&c| crate::emoji_props::emoji_part(c))
+        && points.iter().any(|&c| crate::emoji_props::emoji_base(c));
     (custom || unicode).then(|| s.to_string())
 }
 
@@ -406,6 +410,19 @@ impl Archive {
     pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Self, String> {
         let plain = mls_store::open_as(ARCHIVE_LABEL, seed, scope, sealed)?;
         serde_json::from_slice(&plain).map_err(|_| "That archive is damaged.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    #[test]
+    fn reactions_are_what_gryt_takes() {
+        // Each answer is what `isReactionEmoji` in content.ts gives in node.
+        for (v, ok) in [("👍", true), ("👍🏽", true), ("🇳🇴", true), ("1️⃣", true), ("#️⃣", true), (":party_parrot:", true), ("a", false), ("hello", false), ("👍a", false), ("©", true), ("#", false), ("\u{200d}", false), ("❤️", true), ("👨‍👩‍👧‍👦", true), ("★", false), ("→", false)] {
+            assert_eq!(is_reaction_emoji(&Value::from(v)).is_some(), ok, "{v:?}");
+        }
     }
 }
 
