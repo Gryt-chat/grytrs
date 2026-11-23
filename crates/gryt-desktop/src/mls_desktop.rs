@@ -29,6 +29,8 @@ pub enum Job {
     Opened { conversation_id: String },
     /// "Ask {peer} for their copy" on the notice line.
     AskCopy { conversation_id: String, name: String },
+    /// An import bundle's file, opened: its entries filed as an import from `sender`.
+    Imported { conversation_id: String, sender: String, id: String, entries: Vec<dm_archive::ImportEntry>, at: i64 },
     /// Debug: the open DM as the driver sees it, written to a file.
     Diagnose { conversation_id: String, path: String },
     /// "They match": the pin is marked compared, and a changed key is trusted first.
@@ -186,7 +188,7 @@ impl Store {
                 serde_json::from_value(json!({
                     "attachments": files.iter().map(|f| f["file_id"].clone()).collect::<Vec<_>>(), "enriched_attachments": files,
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
-                    "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions,
+                    "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions, "imported_from": m.imported_from,
                 }))
                 .ok()
             })
@@ -219,6 +221,10 @@ struct Events(Arc<Mutex<Store>>);
 impl MlsEvents for Events {
     fn on_message(&mut self, m: Decrypted) {
         let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
+        if let Content::ImportBundle { id, attachments } = content {
+            self.open_bundle(m, id, attachments);
+            return;
+        }
         // A copy came, so what didn't open here is filled in.
         if matches!(content, Content::History { .. }) {
             self.problem(Some(&m.conversation_id), |p| p.undecryptable = 0);
@@ -252,6 +258,34 @@ impl MlsEvents for Events {
 }
 
 impl Events {
+    /// `openBundle`: the import's sealed file, fetched and read off this task, a few tries apart.
+    fn open_bundle(&self, m: Decrypted, id: String, attachments: serde_json::Map<String, serde_json::Value>) {
+        let shared = self.0.lock().expect("archive").shared.clone();
+        let Some((file_id, key)) = attachments.into_iter().next() else { return };
+        let Ok(key) = serde_json::from_value::<gryt_core::sealed_attachment::SealedAttachmentKey>(key) else { return };
+        let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+            for _ in 0..5 {
+                let url = shared.lock().expect("ui state").server_file_url(&file_id, false);
+                let opened = url.and_then(|u| rt.block_on(gryt_core::http::get(&u, 64 * 1024 * 1024)).ok()).filter(|r| r.status == 200)
+                    .and_then(|r| gryt_core::sealed_attachment::open(&r.body, &m.conversation_id, &key).ok())
+                    .and_then(|b| dm_archive::read_import_bundle(&b))
+                    .filter(|e| !e.is_empty());
+                if let Some(entries) = opened {
+                    if let Some(mls) = shared.lock().expect("ui state").mls.clone() {
+                        let _ = mls.send(Job::Imported { conversation_id: m.conversation_id.clone(), sender: m.sender_server_user_id.clone(), id, entries, at });
+                    }
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            eprintln!("mls      an import's file didn't open in {}", m.conversation_id);
+            shared.lock().expect("ui state").dm_problems.entry(m.conversation_id).or_default().undecryptable += 1;
+            crate::wake();
+        });
+    }
+
     /// One DM's problems changed, or with no DM, the whole device was removed here.
     fn problem(&self, conversation_id: Option<&str>, change: impl FnOnce(&mut gryt_core::mls_notice::Problems)) {
         let shared = self.0.lock().expect("archive").shared.clone();
@@ -695,6 +729,13 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     }
                     drop(st);
                     crate::wake();
+                }
+                Job::Imported { conversation_id, sender, id, entries, at } => {
+                    let Some(s) = &store else { continue };
+                    let mut s = s.lock().expect("archive");
+                    s.archive.apply(&conversation_id, &sender, None, Content::Import { id, entries }, at);
+                    s.save();
+                    s.show(&conversation_id);
                 }
                 Job::Diagnose { conversation_id, path } => {
                     let report = match driver.as_mut() {
