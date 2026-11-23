@@ -497,6 +497,10 @@ pub struct Shared {
     pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
     /// Each DM's lines from this device's archive, drawn like a channel's.
     pub dm_messages: std::collections::HashMap<String, Vec<Message>>,
+    /// What MLS reported about each DM: messages that didn't open, or a group this device lost.
+    pub dm_problems: std::collections::HashMap<String, gryt_core::mls_notice::Problems>,
+    /// The server took this device out of MLS altogether.
+    pub dm_device_removed: bool,
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
@@ -3488,6 +3492,20 @@ impl Client {
                 R::Hover(id) => {
                     let mut st = self.shared.lock().expect("ui state");
                     st.hovering = (!id.is_empty()).then_some(id);
+                }
+                R::MlsProblem(what) => {
+                    let mut st = self.shared.lock().expect("ui state");
+                    let Some(id) = st.dm_open.clone() else { continue };
+                    let p = st.dm_problems.entry(id).or_default();
+                    match what.split_once(' ').unwrap_or((what.as_str(), "")) {
+                        ("undecryptable", n) => p.undecryptable = n.parse().unwrap_or(1),
+                        ("lost", reason) => p.lost = Some(gryt_core::mls_notice::Lost::from_reason(reason)),
+                        ("removed", _) => st.dm_device_removed = true,
+                        _ => {
+                            *p = Default::default();
+                            st.dm_device_removed = false;
+                        }
+                    }
                 }
                 R::Pointer(at) => {
                     let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok()).collect();
