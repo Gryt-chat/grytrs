@@ -183,3 +183,115 @@ fn key_packages_are_read_the_same_way_on_both_sides() {
     assert_eq!(ts.call(json!({"op": "read_key_package", "keyPackage": hex(&broken)})).err().unwrap(), "That KeyPackage's signature does not check out.");
     assert_eq!(me.read_key_package(&broken, now()).err().unwrap(), "That KeyPackage's signature does not check out.");
 }
+
+/// A TS member (person `a`) and a Rust member (person `b`) in a group TS made.
+fn pair(a: &[u8; 32], b: &[u8; 32]) -> (Peer, Mls, openmls::prelude::MlsGroup) {
+    let mut ts = Peer::start(a);
+    let me = rust(b, vec![person(a), person(b)]);
+    let (kp, _) = me.key_package(now()).unwrap();
+    ts.ok(json!({"op": "create"}));
+    let added = ts.ok(json!({"op": "add", "keyPackages": [hex(&kp)]}));
+    ts.ok(json!({"op": "merge"}));
+    let group = me.join(&unhex(&added["welcome"])).unwrap();
+    (ts, me, group)
+}
+
+fn say(ts: &mut Peer, me: &Mls, group: &mut openmls::prelude::MlsGroup) {
+    let m = me.encrypt(group, b"ping").unwrap();
+    assert_eq!(ts.ok(json!({"op": "process", "message": hex(&m)}))["text"], "ping");
+    let m = ts.ok(json!({"op": "encrypt", "text": "pong"}));
+    assert_eq!(application(me.process(group, &unhex(&m["message"])).unwrap()), "pong");
+}
+
+fn handshake(p: Processed) -> bool {
+    match p {
+        Processed::Handshake { removed } => removed,
+        _ => panic!("not a handshake"),
+    }
+}
+
+#[test]
+#[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
+fn updates_go_both_ways_and_keep_the_group_talking() {
+    let (mut ts, me, mut group) = pair(&seed(9), &seed(10));
+    let c = me.update(&mut group).unwrap();
+    me.merge(&mut group).unwrap();
+    assert_eq!(ts.ok(json!({"op": "process", "message": hex(&c.commit)}))["kind"], "handshake");
+    say(&mut ts, &me, &mut group);
+    let c = ts.ok(json!({"op": "update"}));
+    ts.ok(json!({"op": "merge"}));
+    assert!(!handshake(me.process(&mut group, &unhex(&c["commit"])).unwrap()));
+    assert_eq!(group.epoch().as_u64(), ts.ok(json!({"op": "members"}))["epoch"].as_u64().unwrap());
+    say(&mut ts, &me, &mut group);
+}
+
+#[test]
+#[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
+fn removes_go_both_ways() {
+    let (mut ts, me, mut group) = pair(&seed(11), &seed(12));
+    let c = ts.ok(json!({"op": "remove", "deviceIds": [me.device.device_id]}));
+    ts.ok(json!({"op": "merge"}));
+    assert!(handshake(me.process(&mut group, &unhex(&c["commit"])).unwrap()));
+
+    let (mut ts, me, mut group) = pair(&seed(13), &seed(14));
+    let theirs = me.members(&group).unwrap().into_iter().find(|(_, c)| c.device_id != me.device.device_id).unwrap().1.device_id;
+    let c = me.remove(&mut group, &[theirs]).unwrap();
+    me.merge(&mut group).unwrap();
+    assert_eq!(ts.ok(json!({"op": "process", "message": hex(&c.commit)}))["removed"], true);
+    assert_eq!(me.remove(&mut group, &["nobody".into()]).err().unwrap(), "None of those devices are in this group.");
+}
+
+#[test]
+#[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
+fn a_second_device_of_a_member_joins_by_itself_both_ways() {
+    let (a, b) = (seed(15), seed(16));
+    let (mut ts, me, mut group) = pair(&a, &b);
+
+    // Rust's second device joins from TS's GroupInfo; TS and Rust's first device take it.
+    let info = unhex(&ts.ok(json!({"op": "group_info"}))["groupInfo"]);
+    let second = rust(&b, vec![person(&a), person(&b)]);
+    let (mut g2, commit) = second.join_external(&info).unwrap();
+    assert_eq!(ts.ok(json!({"op": "process", "message": hex(&commit)}))["kind"], "handshake");
+    assert!(!handshake(me.process(&mut group, &commit).unwrap()));
+    say(&mut ts, &second, &mut g2);
+
+    // TS's second device joins from Rust's GroupInfo.
+    let info = me.group_info_for_joining(&group).unwrap();
+    let mut ts2 = Peer::start(&a);
+    let commit = unhex(&ts2.ok(json!({"op": "join_external", "groupInfo": hex(&info)}))["commit"]);
+    assert!(!handshake(me.process(&mut group, &commit).unwrap()));
+    assert!(!handshake(second.process(&mut g2, &commit).unwrap()));
+    ts.ok(json!({"op": "process", "message": hex(&commit)}));
+    say(&mut ts2, &me, &mut group);
+    assert_eq!(me.members(&group).unwrap().len(), 4);
+
+    // A stranger is turned away before sending anything.
+    let stranger = rust(&seed(17), vec![person(&a), person(&b), person(&seed(17))]);
+    let info = me.group_info_for_joining(&group).unwrap();
+    assert_eq!(stranger.join_external(&info).err().unwrap(), "None of your devices is in this DM any more, so a member has to add this one.");
+}
+
+#[test]
+#[ignore = "needs bun and GRYT_CRYPTO_SRC; see scripts/mls-peer.ts"]
+fn a_device_that_lost_its_state_rejoins_in_place() {
+    let (a, b) = (seed(18), seed(19));
+    let mut ts = Peer::start(&a);
+    let key = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+    let make = || {
+        let d = MlsDevice::from_parts(&b, SCOPE, "Rust", "AAAAAAAAAAAAAAAAAAAAAA", key.clone(), 1_800_000_000).unwrap();
+        Mls::new(d, SCOPE, { let t = vec![person(&a), person(&b)]; move |c| t.contains(&c.person_public_key) })
+    };
+    let me = make();
+    let (kp, _) = me.key_package(now()).unwrap();
+    ts.ok(json!({"op": "create"}));
+    let added = ts.ok(json!({"op": "add", "keyPackages": [hex(&kp)]}));
+    ts.ok(json!({"op": "merge"}));
+    me.join(&unhex(&added["welcome"])).unwrap();
+
+    let fresh = make();
+    let info = unhex(&ts.ok(json!({"op": "group_info"}))["groupInfo"]);
+    let (mut group, commit) = fresh.join_external(&info).unwrap();
+    assert_eq!(ts.ok(json!({"op": "process", "message": hex(&commit)}))["kind"], "handshake");
+    assert_eq!(ts.ok(json!({"op": "members"}))["deviceIds"].as_array().unwrap().len(), 2);
+    say(&mut ts, &fresh, &mut group);
+}
