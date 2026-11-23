@@ -120,6 +120,7 @@ mod debug;
 mod dm_feeds;
 mod discord_import;
 mod discord_job;
+mod hidden_dms;
 mod dm_info;
 mod dm_list;
 mod dm_space;
@@ -952,7 +953,7 @@ pub struct Shared {
     /// `react-hot-toast`'s stack, bottom right.
     pub toasts: Vec<toasts::Toast>,
     /// `hiddenConversations`: what this device holds back from the Messages
-    /// list. In memory, where the web client uses `localStorage`.
+    /// list, saved by `hidden_dms`.
     pub hidden: gryt_core::hidden::HiddenAt,
     /// `MessageEmbeds`: the URLs the reader has said yes to this run, the
     /// ones they have hidden, and the one the dismiss button is asking about.
@@ -7333,6 +7334,7 @@ impl Client {
     pub fn hide_conversation(&self, conversation_id: &str, title: &str) {
         let mut st = self.shared.lock().expect("ui state");
         gryt_core::hidden::hide(&mut st.hidden, conversation_id, now_ms());
+        hidden_dms::save(&st.host, &st.me, &st.hidden);
         /* Otherwise a badge counted for a row nobody can see, and the
            server's own dot kept pointing at a conversation that is not in
            the list. */
@@ -7364,6 +7366,7 @@ impl Client {
         match action {
             toasts::Action::UnhideConversation { conversation_id } => {
                 gryt_core::hidden::show(&mut st.hidden, conversation_id);
+                hidden_dms::save(&st.host, &st.me, &st.hidden);
             }
             toasts::Action::OpenFriendRequest { host, server_user_id } => {
                 st.friend_request_open =
@@ -12079,6 +12082,7 @@ fn spawn_session(
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
+                            st.hidden = hidden_dms::load(&st.host, &st.me);
                             // The contact guard admits a DM you opened by pairing your id with theirs.
                             st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
                             st.contact.host = st.host.clone();
@@ -13747,6 +13751,7 @@ fn hide_dm_with(st: &mut Shared, server_user_id: &str) {
     });
     if let Some(id) = found {
         gryt_core::hidden::hide(&mut st.hidden, &id, now_ms());
+        hidden_dms::save(&st.host, &st.me, &st.hidden);
         st.unread.remove(&id);
         st.first_unread.remove(&id);
     }
