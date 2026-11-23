@@ -63,19 +63,30 @@ pub fn open_url(cx: &mut gpui::App, url: &str) {
         return;
     };
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-        let opened = match rt.block_on(fetch(&file_id)) {
-            Ok(r) if r.status == 200 => r.body,
-            Ok(r) => return eprintln!("sealed   {} for {file_id}", r.status),
-            Err(e) => return eprintln!("sealed   {e} for {file_id}"),
-        };
-        let name = FILES.lock().expect("sealed files").get(&file_id).and_then(|f| f.key.name.clone()).unwrap_or_else(|| "file".into());
-        // The sender's name, kept to its last part so it can't point outside the folder.
-        let name = std::path::Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-        let dir = std::env::temp_dir().join("gryt-dm-files").join(&file_id);
-        let path = dir.join(name);
-        if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).is_ok() {
+        if let Some(path) = to_temp(&file_id) {
             let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(&path).spawn();
         }
     });
+}
+
+/// Downloads and opens one into the temporary folder, blocking. Cleared on quit and start.
+pub fn to_temp(file_id: &str) -> Option<std::path::PathBuf> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    let opened = match rt.block_on(fetch(file_id)) {
+        Ok(r) if r.status == 200 => r.body,
+        Ok(r) => {
+            eprintln!("sealed   {} for {file_id}", r.status);
+            return None;
+        }
+        Err(e) => {
+            eprintln!("sealed   {e} for {file_id}");
+            return None;
+        }
+    };
+    let name = FILES.lock().expect("sealed files").get(file_id).and_then(|f| f.key.name.clone()).unwrap_or_else(|| "file".into());
+    // The sender's name, kept to its last part so it can't point outside the folder.
+    let name = std::path::Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let dir = std::env::temp_dir().join("gryt-dm-files").join(file_id);
+    let path = dir.join(name);
+    std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, opened)).ok().map(|_| path)
 }
