@@ -1176,6 +1176,28 @@ impl Driver {
         Ok(out)
     }
 
+    /// `diagnose`: one DM as this driver sees it, for support, in `MlsDmDiagnostics`' shape.
+    pub async fn diagnose(&mut self, conversation_id: &str) -> Value {
+        let group = self.load(conversation_id);
+        let in_group = group.as_ref().and_then(|g| self.mls.members(g).ok()).map(|ms| {
+            ms.into_iter().map(|(_, c)| json!({ "deviceId": c.device_id, "name": c.device_name, "thisDevice": c.device_id == self.device_id() })).collect::<Vec<_>>()
+        });
+        let record = self.group_record(conversation_id).map(|r| {
+            json!({ "groupId": r.group_id, "epoch": group.as_ref().map_or(-1, |g| g.epoch().as_u64() as i64), "cursor": r.cursor, "joinedEpoch": r.joined_epoch })
+        });
+        let listed = self.call("mls:devices", json!({ "conversationId": conversation_id }), vec![]).await.ok().map(|r| r.body["devices"].clone());
+        json!({
+            "deviceId": self.device_id(),
+            "registered": self.registered,
+            "group": record,
+            "inGroup": in_group,
+            "listed": listed,
+            "left": self.left.contains(conversation_id),
+            "unjoinable": self.unjoinable.contains(conversation_id),
+            "askedSecondsAgo": self.asked.get(conversation_id).map(|t| t.elapsed().as_secs()),
+        })
+    }
+
     /// `removeOwnDevice`: the server refuses that device from now on, and its groups drop it.
     pub async fn remove_own_device(&mut self, device_id: &str) -> Result<(), DriverError> {
         self.call("mls:device:remove", json!({ "deviceId": device_id }), vec![]).await?;
