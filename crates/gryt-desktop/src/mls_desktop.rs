@@ -22,7 +22,7 @@ pub enum Job {
     Push(Push),
     Members(Vec<Member>),
     Conversations(Vec<Conversation>),
-    Send { conversation_id: String, text: String, reply_to: Option<String> },
+    Send { conversation_id: String, content: Content },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -88,6 +88,11 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+/// A new line for `Job::Send`, under a fresh id.
+pub fn message(text: String, reply_to: Option<String>) -> Content {
+    Content::Message { id: new_id(), text, reply_to, attachments: None }
+}
+
 /// A UUID, as Gryt's message ids are.
 fn new_id() -> String {
     let mut b: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 bytes");
@@ -122,7 +127,7 @@ impl Store {
             .filter_map(|m| {
                 serde_json::from_value(json!({
                     "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
-                    "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at,
+                    "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at, "reactions": m.reactions,
                 }))
                 .ok()
             })
@@ -295,7 +300,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         eprintln!("mls      {}: {e}", p.name);
                     }
                 }
-                Job::Send { conversation_id, text, reply_to } => {
+                Job::Send { conversation_id, content } => {
                     let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
                         status(&shared, "Encrypted messages aren't ready on this server yet.".into());
                         continue;
@@ -304,7 +309,6 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                         status(&shared, "Couldn't tell who this conversation is with.".into());
                         continue;
                     };
-                    let content = Content::Message { id: new_id(), text, reply_to, attachments: None };
                     match d.send(&conversation_id, &peer, &dm_archive::encode(&content), &[]).await {
                         Ok(_) => {
                             let mut s = s.lock().expect("archive");
