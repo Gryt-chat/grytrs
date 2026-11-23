@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod mls_desktop;
 mod seed_store;
 #[cfg_attr(target_os = "macos", path = "h264_mac.rs")]
 #[cfg(any(windows, target_os = "macos"))]
@@ -491,6 +492,10 @@ fn apply_webhook_answer(st: &mut Shared, then: Hook, answer: Option<serde_json::
 
 #[derive(Default, Clone)]
 pub struct Shared {
+    /// The MLS task for this server, which a DM send goes to. None without a seed.
+    pub mls: Option<tokio::sync::mpsc::UnboundedSender<mls_desktop::Job>>,
+    /// Each DM's lines from this device's archive, drawn like a channel's.
+    pub dm_messages: std::collections::HashMap<String, Vec<Message>>,
     /// The left list's pin and hover fold, channels and conversations alike.
     pub left_fold: side_fold::Fold,
     pub right_fold: side_fold::Fold,
@@ -1501,6 +1506,14 @@ impl Client {
             match request {
                 R::Open(id) => self.open_channel(&id),
                 R::Send(text) => {
+                    // As the composer does: an open DM goes to MLS.
+                    {
+                        let st = self.shared.lock().expect("ui state");
+                        if let (Panel::Messages, Some(conversation_id), Some(mls)) = (st.panel, st.dm_open.clone(), st.mls.clone()) {
+                            let _ = mls.send(mls_desktop::Job::Send { conversation_id, text, reply_to: None });
+                            continue;
+                        }
+                    }
                     let open = self.shared.lock().expect("ui state").open.clone();
                     let (editing, reply_to, thread_id) = {
                         let mut st = self.shared.lock().expect("ui state");
@@ -11044,7 +11057,14 @@ impl Render for Client {
         }
         // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
-        let view = Arc::new(self.shared.lock().expect("ui state").clone());
+        let mut snapshot = self.shared.lock().expect("ui state").clone();
+        // An open DM draws its archive in the chat pane, where a channel draws its history.
+        if let (Panel::Messages, Some(id), true) = (snapshot.panel, snapshot.dm_open.clone(), snapshot.mls.is_some()) {
+            snapshot.messages = snapshot.dm_messages.get(&id).cloned().unwrap_or_default();
+            // The list keys on `open`, so the DM is its own conversation there, not the channel's.
+            snapshot.open = Some(id);
+        }
+        let view = Arc::new(snapshot);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
@@ -11197,7 +11217,7 @@ impl Render for Client {
                 // `MessagesHome`'s `main` has no panel of its own: it sits on the page.
                 .child(messages_home::pane(&view, cx))
                 .into_any_element()
-        } else if view.panel == Panel::Messages {
+        } else if view.panel == Panel::Messages && view.mls.is_none() {
             // The DM's own `ChatView` needs MLS, so the middle says so rather
             // than showing whichever server channel was open last.
             div()
@@ -11748,6 +11768,12 @@ fn spawn_session(
             .build()
             .expect("runtime");
         rt.block_on(async move {
+            // MLS rides on this connection's runtime; its requests wait here across reconnects.
+            let (mls_requests, mut mls_requests_rx) = tokio::sync::mpsc::unbounded_channel();
+            let mls = seed.map(|seed| mls_desktop::start(seed, gryt_core::mls_driver::Wire::new(mls_requests), shared.clone(), auto_tx.clone()));
+            if let Some((jobs, _)) = &mls {
+                shared.lock().expect("ui state").mls = Some(jobs.clone());
+            }
             // Tokens belong to one connection, so a reconnect is a fresh
             // session on the same key. socket.io's numbers in `useSockets`:
             // the wait doubles to 10s, and 15 misses in a row is giving up.
@@ -11784,8 +11810,13 @@ fn spawn_session(
             let voice_grants = voice_grants.clone();
             let auto_voice = auto_voice.clone();
             let auto_tx = auto_tx.clone();
+            let channels = mls.as_ref().map(|(_, pushes)| transport::MlsChannels { requests: &mut mls_requests_rx, pushes: pushes.clone() });
+            let jobs = mls.as_ref().map(|(jobs, _)| jobs.clone());
             let result =
-                transport::run(&host, secure, &mut session, &mut commands, |s, event| {
+                transport::run_with_mls(&host, secure, &mut session, &mut commands, channels, |s, event| {
+                    if let Some(jobs) = &jobs {
+                        mls_desktop::observe(jobs, s, &event);
+                    }
                     let mut st = shared.lock().expect("ui state");
                     wake();
                     // `installContactGuard` wraps `onevent`, so an event that
@@ -11846,6 +11877,9 @@ fn spawn_session(
                             }
                             st.subject = s.subject().to_string();
                             st.me = s.server_user_id().unwrap_or_default();
+                            // The contact guard admits a DM you opened by pairing your id with theirs.
+                            st.contact.self_id = Some(st.me.clone()).filter(|m| !m.is_empty());
+                            st.contact.host = st.host.clone();
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
                             if let Some(ch) = &auto_voice {

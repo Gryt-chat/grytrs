@@ -1,0 +1,319 @@
+//! One server's MLS DMs in the desktop: the driver on the connection's runtime, its sealed
+//! state and archive files, the peer pins, and the archived messages the chat pane draws.
+
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+use gryt_core::dm::Conversation;
+use gryt_core::dm_archive::{self, Archive, Content};
+use gryt_core::member_keys::{self, PinnedPeople};
+use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::peer_pins::Pins;
+use gryt_core::protocol::{Member, Message};
+use gryt_core::session::{Command, Event, Session};
+use gryt_core::transport::Push;
+use serde_json::json;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+
+use crate::Shared;
+
+pub enum Job {
+    Ready { scope: String, me: String },
+    Push(Push),
+    Members(Vec<Member>),
+    Conversations(Vec<Conversation>),
+    Send { conversation_id: String, text: String, reply_to: Option<String> },
+}
+
+fn dir() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(crate::local_store::config_base()?).join("gryt-rs"))
+}
+
+/// One file per server and kind. The scope is the name, made safe for a file system.
+fn file(scope: &str, kind: &str) -> Option<std::path::PathBuf> {
+    let safe: String = scope.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    Some(dir()?.join("mls").join(format!("{safe}.{kind}")))
+}
+
+/// Written beside, then renamed over, so a crash mid-write leaves the last good copy.
+fn write(path: &std::path::Path, bytes: &[u8]) {
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+/// Everybody's DM and person keys, every server, keyed `"<scope> <member>"` like Gryt's.
+static PEER_PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| {
+    let pins = dir().and_then(|d| std::fs::read_to_string(d.join("peer-pins.json")).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    Arc::new(Mutex::new(pins))
+});
+
+fn save_pins(pins: &Pins) {
+    if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
+        write(&d.join("peer-pins.json"), text.as_bytes());
+    }
+}
+
+/// The certificate's name for this device, as Electron uses the computer's name.
+pub fn device_name() -> String {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().ok().and_then(|o| String::from_utf8(o.stdout).ok());
+    #[cfg(not(target_os = "macos"))]
+    let name = std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok());
+    let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Gryt".into());
+    let mut cut = name.len().min(gryt_core::device_certificate::MAX_DEVICE_NAME_BYTES);
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    name[..cut].to_string()
+}
+
+/// What the session says that MLS needs, sent on before the UI takes the event.
+pub fn observe(jobs: &UnboundedSender<Job>, session: &Session, event: &Event) {
+    let job = match event {
+        Event::Ready => Job::Ready { scope: session.identity_scope(), me: session.server_user_id().unwrap_or_default() },
+        Event::Members(list) => Job::Members(list.clone()),
+        Event::DirectMessages { conversations, .. } => Job::Conversations(conversations.clone()),
+        Event::DirectOpened(c) => Job::Conversations(vec![(**c).clone()]),
+        _ => return,
+    };
+    let _ = jobs.send(job);
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// A UUID, as Gryt's message ids are.
+fn new_id() -> String {
+    let mut b: [u8; 16] = gryt_core::seed::generate_seed()[..16].try_into().expect("16 bytes");
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
+struct Store {
+    archive: Archive,
+    seed: [u8; 32],
+    scope: String,
+    shared: Arc<Mutex<Shared>>,
+}
+
+impl Store {
+    fn save(&self) {
+        if let Some(p) = file(&self.scope, "archive") {
+            write(&p, &self.archive.seal(&self.seed, &self.scope));
+        }
+    }
+
+    /// The open DM's lines as the chat pane draws a channel's, and the row's preview.
+    fn show(&self, conversation_id: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let name = |id: &str| st.members.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_default();
+        let lines: Vec<Message> = self
+            .archive
+            .messages(conversation_id)
+            .iter()
+            .filter_map(|m| {
+                serde_json::from_value(json!({
+                    "conversationId": conversation_id, "messageId": m.message_id, "senderServerUserId": m.sender_id,
+                    "senderNickname": name(&m.sender_id), "text": m.text, "createdAt": m.sent_at, "replyToMessageId": m.reply_to, "editedAt": m.edited_at,
+                }))
+                .ok()
+            })
+            .collect();
+        if let Some(last) = self.archive.messages(conversation_id).last() {
+            crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), last.text.clone());
+        }
+        st.dm_messages.insert(conversation_id.into(), lines);
+        drop(st);
+        crate::wake();
+    }
+}
+
+struct Events(Arc<Mutex<Store>>);
+
+impl MlsEvents for Events {
+    fn on_message(&mut self, m: Decrypted) {
+        let dm_archive::Read::Content(content) = dm_archive::read(&m.plaintext) else { return };
+        let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
+        let mut s = self.0.lock().expect("archive");
+        s.archive.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
+        s.save();
+        s.show(&m.conversation_id);
+    }
+
+    fn on_device_removed(&mut self) {
+        let s = self.0.lock().expect("archive");
+        s.shared.lock().expect("ui state").status = "This device was removed from encrypted messages here.".into();
+        crate::wake();
+    }
+}
+
+fn status(shared: &Arc<Mutex<Shared>>, text: String) {
+    shared.lock().expect("ui state").status = text;
+    crate::wake();
+}
+
+/// Starts the MLS task on the connection's runtime. Its jobs come from `observe`, the
+/// pushes and the composer; its requests go out over `requests`.
+pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: UnboundedSender<Command>) -> (UnboundedSender<Job>, UnboundedSender<Push>) {
+    let (jobs, mut rx) = unbounded_channel::<Job>();
+    let (pushes, mut pushed) = unbounded_channel::<Push>();
+    let forward = jobs.clone();
+    tokio::spawn(async move {
+        while let Some(p) = pushed.recv().await {
+            let _ = forward.send(Job::Push(p));
+        }
+    });
+    tokio::spawn(async move {
+        let mut driver: Option<Driver> = None;
+        let mut people: Option<Arc<PinnedPeople>> = None;
+        let mut store: Option<Arc<Mutex<Store>>> = None;
+        let mut members: Vec<Member> = Vec::new();
+        let mut conversations: HashMap<String, Vec<String>> = HashMap::new();
+        // A Welcome for a DM not listed yet: its members are needed to check anyone in it.
+        let mut held: Vec<WelcomeDelivery> = Vec::new();
+        while let Some(job) = rx.recv().await {
+            match job {
+                Job::Ready { scope, me } => {
+                    if driver.is_none() {
+                        let sealed = file(&scope, "state").and_then(|p| std::fs::read(p).ok());
+                        let archive = file(&scope, "archive").and_then(|p| std::fs::read(p).ok()).and_then(|b| Archive::open(&seed, &scope, &b).ok()).unwrap_or_default();
+                        let s = Arc::new(Mutex::new(Store { archive, seed, scope: scope.clone(), shared: shared.clone() }));
+                        let p = Arc::new(PinnedPeople {
+                            pins: PEER_PINS.clone(),
+                            scope: scope.clone(),
+                            me: me.clone(),
+                            own_person_key: match gryt_core::person_key::derive(&seed, &scope) {
+                                Ok(k) => k.public_key,
+                                Err(_) => continue,
+                            },
+                            members: Mutex::new(conversations.clone()),
+                            seen: Mutex::new(Default::default()),
+                        });
+                        let save_to = file(&scope, "state");
+                        let save = Box::new(move |b: Vec<u8>| {
+                            if let Some(path) = &save_to {
+                                write(path, &b);
+                            }
+                        });
+                        match Driver::open(sealed.as_deref(), seed, &scope, &device_name(), &me, wire.clone(), p.clone(), Box::new(Events(s.clone())), save) {
+                            Ok(d) => {
+                                driver = Some(d);
+                                people = Some(p);
+                                store = Some(s);
+                            }
+                            Err(e) => {
+                                status(&shared, format!("Encrypted messages: {e}"));
+                                continue;
+                            }
+                        }
+                    }
+                    if let Ok(identity) = gryt_core::seed::local_identity(&seed, &scope) {
+                        if let Err(e) = member_keys::publish(&wire, &identity, &seed, &scope, &device_name(), now_ms() / 1000).await {
+                            eprintln!("mls      keys not published: {e}");
+                        }
+                    }
+                    {
+                        let mut pins = PEER_PINS.lock().expect("peer pins");
+                        member_keys::evaluate(&mut pins, &scope, None, None, &members, Some(&me), now_ms());
+                        save_pins(&pins);
+                    }
+                    if let Some(d) = driver.as_mut() {
+                        if let Err(e) = d.start().await {
+                            eprintln!("mls      start: {e}");
+                        }
+                    }
+                    if let Some(s) = &store {
+                        let s = s.lock().expect("archive");
+                        let ids: Vec<String> = s.archive.conversations.keys().cloned().collect();
+                        for id in ids {
+                            s.show(&id);
+                        }
+                    }
+                }
+                Job::Members(list) => {
+                    if let Some(p) = &people {
+                        let mut pins = PEER_PINS.lock().expect("peer pins");
+                        member_keys::evaluate(&mut pins, &p.scope, None, None, &list, Some(&p.me), now_ms());
+                        save_pins(&pins);
+                    }
+                    members = list;
+                }
+                Job::Conversations(list) => {
+                    for c in list {
+                        conversations.insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+                    }
+                    if let Some(p) = &people {
+                        *p.members.lock().expect("members") = conversations.clone();
+                    }
+                    let (ready, waiting): (Vec<_>, Vec<_>) = held.drain(..).partition(|w| w.conversation_id.as_ref().is_some_and(|c| conversations.contains_key(c)));
+                    held = waiting;
+                    if let Some(d) = driver.as_mut() {
+                        for w in ready {
+                            if let Err(e) = d.handle_welcome(w).await {
+                                eprintln!("mls      held welcome: {e}");
+                            }
+                        }
+                    }
+                }
+                Job::Push(p) => {
+                    let Some(d) = driver.as_mut() else { continue };
+                    let v = p.data.first().cloned().unwrap_or_default();
+                    let r = match p.name.as_str() {
+                        "mls:message" => match LogEntry::read(&v, &p.binary) {
+                            Some(e) => d.handle_message(e).await.map_err(|e| e.to_string()),
+                            None => Ok(()),
+                        },
+                        "mls:welcome" => match WelcomeDelivery::read(&v, &p.binary) {
+                            Some(w) if w.conversation_id.as_ref().is_some_and(|c| !conversations.contains_key(c)) => {
+                                held.push(w);
+                                let _ = session.send(Command::ListDirectMessages);
+                                Ok(())
+                            }
+                            Some(w) => d.handle_welcome(w).await.map_err(|e| e.to_string()),
+                            None => Ok(()),
+                        },
+                        "mls:devices:changed" => d.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+                        "mls:add:requested" => {
+                            let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+                            d.handle_add_request(&s("conversationId"), &s("serverUserId"), &s("deviceId")).await.map_err(|e| e.message)
+                        }
+                        _ => Ok(()),
+                    };
+                    if let Err(e) = r {
+                        eprintln!("mls      {}: {e}", p.name);
+                    }
+                }
+                Job::Send { conversation_id, text, reply_to } => {
+                    let (Some(d), Some(p), Some(s)) = (driver.as_mut(), &people, &store) else {
+                        status(&shared, "Encrypted messages aren't ready on this server yet.".into());
+                        continue;
+                    };
+                    let Some(peer) = conversations.get(&conversation_id).and_then(|m| m.iter().find(|u| **u != p.me).cloned()) else {
+                        status(&shared, "Couldn't tell who this conversation is with.".into());
+                        continue;
+                    };
+                    let content = Content::Message { id: new_id(), text, reply_to, attachments: None };
+                    match d.send(&conversation_id, &peer, &dm_archive::encode(&content), &[]).await {
+                        Ok(_) => {
+                            let mut s = s.lock().expect("archive");
+                            let device = d.device_id().to_string();
+                            s.archive.apply(&conversation_id, &p.me, Some(&device), content, now_ms());
+                            s.save();
+                            s.show(&conversation_id);
+                        }
+                        Err(e) => status(&shared, format!("Not sent: {}", e.message)),
+                    }
+                }
+            }
+        }
+    });
+    (jobs, pushes)
+}

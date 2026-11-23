@@ -1,0 +1,129 @@
+//! A guest that answers every MLS DM with "echo: <text>", for checking a client against
+//! something real: `cargo run -p gryt-core --example mls_echo_bot -- 127.0.0.1:5013`
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use gryt_core::dm_archive::{self, Content};
+use gryt_core::identity::Identity;
+use gryt_core::member_keys::{self, PinnedPeople};
+use gryt_core::mls_driver::{Decrypted, Driver, LogEntry, MlsEvents, WelcomeDelivery, Wire};
+use gryt_core::session::{Command, Event, Session};
+use gryt_core::transport::{self, MlsChannels};
+use tokio::sync::mpsc;
+
+struct Inbox(mpsc::UnboundedSender<Decrypted>);
+
+impl MlsEvents for Inbox {
+    fn on_message(&mut self, m: Decrypted) {
+        let _ = self.0.send(m);
+    }
+}
+
+/// The held Welcomes whose DM is known now; the rest keep waiting.
+async fn retry(driver: &mut Driver, held: &mut Vec<WelcomeDelivery>, people: &PinnedPeople) {
+    let known = |w: &WelcomeDelivery| w.conversation_id.as_ref().is_some_and(|c| people.members.lock().unwrap().contains_key(c));
+    let (ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(held).into_iter().partition(known);
+    *held = waiting;
+    for w in ready {
+        if let Err(e) = driver.handle_welcome(w).await {
+            println!("error    held welcome: {e}");
+        }
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    let host = std::env::args().nth(1).expect("host:port");
+    let seed = gryt_core::seed::generate_seed();
+    // Server pins, as every client keeps them, so keys are scoped to the server's identity.
+    let server_pins = Arc::new(Mutex::new(gryt_core::server_pins::Pins::default()));
+    let mut session = Session::new(Identity::generate(), "Echo", host.clone()).with_seed(seed).with_pins(server_pins);
+    let everyone = gryt_core::contact_prefs::Prefs { messages: gryt_core::contact_prefs::Rule::Everyone, calls: gryt_core::contact_prefs::Rule::Everyone };
+    let _ = session.apply(Command::SetContactPrefs(everyone));
+    let (commands_tx, mut commands) = mpsc::unbounded_channel();
+    let (requests_tx, mut requests) = mpsc::unbounded_channel();
+    let (pushes, mut pushed) = mpsc::unbounded_channel::<transport::Push>();
+    let (events_tx, mut events) = mpsc::unbounded_channel::<(Event, Option<(String, String)>)>();
+    let wire = Wire::new(requests_tx);
+
+    let bot = tokio::spawn(async move {
+        let (scope, me) = loop {
+            if let Some((_, Some(who))) = events.recv().await {
+                break who;
+            }
+        };
+        println!("echo     {me}  (scope {scope})");
+        let identity = gryt_core::seed::local_identity(&seed, &scope).unwrap();
+        member_keys::publish(&wire, &identity, &seed, &scope, "Echo bot", 1_790_000_000).await.unwrap();
+        let pins = Arc::new(Mutex::new(gryt_core::peer_pins::Pins::new()));
+        let people = Arc::new(PinnedPeople {
+            pins: pins.clone(),
+            scope: scope.clone(),
+            me: me.clone(),
+            own_person_key: gryt_core::person_key::derive(&seed, &scope).unwrap().public_key,
+            members: Mutex::new(HashMap::new()),
+            seen: Mutex::new(Default::default()),
+        });
+        let (inbox_tx, mut inbox) = mpsc::unbounded_channel();
+        let mut driver = Driver::open(None, seed, &scope, "Echo bot", &me, wire, people.clone(), Box::new(Inbox(inbox_tx)), Box::new(|_| {})).unwrap();
+        driver.start().await.unwrap();
+        let _ = commands_tx.send(Command::ListDirectMessages);
+        // A Welcome for a DM not listed yet waits for the list: its members are needed to check anyone.
+        let mut held: Vec<WelcomeDelivery> = Vec::new();
+        loop {
+            tokio::select! {
+                Some((e, _)) = events.recv() => match e {
+                    Event::Members(list) => { member_keys::evaluate(&mut pins.lock().unwrap(), &scope, None, None, &list, Some(&me), 1); }
+                    Event::DirectMessages { conversations, .. } => {
+                        for c in conversations {
+                            people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+                        }
+                        retry(&mut driver, &mut held, &people).await;
+                    }
+                    Event::DirectOpened(c) => {
+                        people.members.lock().unwrap().insert(c.conversation_id.clone(), c.members.iter().map(|m| m.server_user_id.clone()).collect());
+                        // The server lists a DM to the other side only once it has a message.
+                        retry(&mut driver, &mut held, &people).await;
+                    }
+                    _ => {}
+                },
+                Some(p) = pushed.recv() => {
+                    let v = p.data.first().cloned().unwrap_or_default();
+                    let r = match p.name.as_str() {
+                        "mls:welcome" => {
+                            let w = WelcomeDelivery::read(&v, &p.binary).unwrap();
+                            if w.conversation_id.as_ref().is_some_and(|c| !people.members.lock().unwrap().contains_key(c)) {
+                                held.push(w);
+                                let _ = commands_tx.send(Command::ListDirectMessages);
+                                Ok(())
+                            } else {
+                                driver.handle_welcome(w).await.map_err(|e| e.to_string())
+                            }
+                        }
+                        "mls:message" => driver.handle_message(LogEntry::read(&v, &p.binary).unwrap()).await.map_err(|e| e.to_string()),
+                        "mls:devices:changed" => driver.handle_devices_changed(v["serverUserId"].as_str().unwrap_or_default()).await.map_err(|e| e.message),
+                        _ => Ok(()),
+                    };
+                    if let Err(e) = r { println!("error    {}: {e}", p.name); }
+                }
+                Some(m) = inbox.recv() => {
+                    let dm_archive::Read::Content(Content::Message { text, .. }) = dm_archive::read(&m.plaintext) else { continue };
+                    println!("got      {text:?} from {}", m.sender_server_user_id);
+                    let reply = Content::Message { id: format!("echo-{}", m.seq), text: format!("echo: {text}"), reply_to: None, attachments: None };
+                    match driver.send(&m.conversation_id, &m.sender_server_user_id, &dm_archive::encode(&reply), &[]).await {
+                        Ok(seq) => println!("replied  seq {seq}"),
+                        Err(e) => println!("error    reply: {}", e.message),
+                    }
+                }
+            }
+        }
+    });
+
+    let _ = transport::run_with_mls(&host, false, &mut session, &mut commands, Some(MlsChannels { requests: &mut requests, pushes }), |s, e| {
+        let who = (e == Event::Ready).then(|| (s.identity_scope(), s.server_user_id().unwrap_or_default()));
+        let _ = events_tx.send((e, who));
+        !bot.is_finished()
+    })
+    .await;
+}
