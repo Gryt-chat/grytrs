@@ -13172,6 +13172,7 @@ const RECONNECT_ATTEMPTS: u32 = 15;
 
 fn main() {
     bug_report::mark_started();
+    sealed_files::clear_temp();
     prefs::load();
     let args = match parse() {
         Ok(a) => a,

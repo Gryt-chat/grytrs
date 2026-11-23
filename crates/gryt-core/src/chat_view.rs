@@ -135,3 +135,12 @@ mod tests {
         assert_eq!(header_glyph(false, false, false), Glyph::Chat);
     }
 }
+
+/// `emptyLine` for a DM, which here is always sealed (MLS).
+pub const DM_EMPTY_LINE: &str = "Nothing here yet. What you send is encrypted on this device, so the server stores something it can\u{2019}t open.";
+
+/// `historyLine` for a DM.
+pub fn dm_history_line(server_name: &str) -> String {
+    let server = if server_name.is_empty() { "this server" } else { server_name };
+    format!("This conversation is on {server}. Messaging them on another server starts a separate one.")
+}
