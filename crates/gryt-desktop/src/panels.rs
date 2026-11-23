@@ -462,7 +462,7 @@ pub fn pane(this: &Client, view: &Shared, cx: &mut Context<Client>) -> Option<An
         Panel::Pins => None,
         // `dmSpace`: the column takes the channel list's slot and the info
         // panel the member list's, so this slot draws nothing of its own.
-        Panel::Messages => None,
+        Panel::Messages => view.dm_search.then(|| crate::search_panel::pane(this, view, cx)),
         Panel::Search => Some(crate::search_panel::pane(this, view, cx)),
         Panel::Settings => Some(shell("Voice settings", settings(this, view, cx), cx)),
         Panel::Emoji => Some(shell(
