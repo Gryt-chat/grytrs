@@ -199,7 +199,7 @@ pub async fn run_with_mls(
                     Some(Ok(Some(socketio::Packet::BinaryEvent { name, data, binary }))) if mls.is_some() => {
                         let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary });
                     }
-                    Some(Ok(Some(socketio::Packet::Event { name, data }))) if mls.is_some() && name.starts_with("mls:") => {
+                    Some(Ok(Some(socketio::Packet::Event { name, data }))) if mls.is_some() && (name.starts_with("mls:") || name == "dm:history:asked") => {
                         let _ = mls.as_ref().unwrap().pushes.send(Push { name, data, binary: vec![] });
                     }
                     Some(Ok(Some(p))) => pending = session.on_packet(p),
