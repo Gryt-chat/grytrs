@@ -131,6 +131,10 @@ impl Store {
             crate::dm_feeds::store().set_preview(gryt_core::dm_rows::preview_key(&st.host, conversation_id), last.text.clone());
         }
         st.dm_messages.insert(conversation_id.into(), lines);
+        // Read where it lands while it's open.
+        if st.dm_open.as_deref() == Some(conversation_id) && st.panel == crate::Panel::Messages {
+            st.unread.remove(conversation_id);
+        }
         drop(st);
         crate::wake();
     }

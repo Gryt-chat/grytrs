@@ -10173,6 +10173,20 @@ fn game_icon_slot(app_id: Option<&str>, ink: &BandInk) -> gpui::AnyElement {
 /// Returns false to drop the event. A judgement that fails is recorded so the
 /// Filtered strip has something to show, which is the whole point of holding
 /// it back quietly rather than refusing it loudly.
+/// What the window draws: with a DM open over MLS, its archive in place of the channel's
+/// history. Everything that draws the chat goes through this, rows included.
+pub fn shown(mut s: Shared) -> Shared {
+    if let (Panel::Messages, Some(id), true) = (s.panel, s.dm_open.clone(), s.mls.is_some()) {
+        s.messages = s.dm_messages.get(&id).cloned().unwrap_or_default();
+        if s.dm_messages.contains_key(&id) {
+            s.dm_seal = gryt_core::dm_privacy::Decision::Seal;
+        }
+        // The list keys on `open`, so the DM is its own conversation there, not the channel's.
+        s.open = Some(id);
+    }
+    s
+}
+
 fn guard_lets_in(st: &mut Shared, event: &Event) -> bool {
     use gryt_core::contact_filter::{Judgement, Kind, Reason, ViewKind};
 
@@ -11057,14 +11071,7 @@ impl Render for Client {
         }
         // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
-        let mut snapshot = self.shared.lock().expect("ui state").clone();
-        // An open DM draws its archive in the chat pane, where a channel draws its history.
-        if let (Panel::Messages, Some(id), true) = (snapshot.panel, snapshot.dm_open.clone(), snapshot.mls.is_some()) {
-            snapshot.messages = snapshot.dm_messages.get(&id).cloned().unwrap_or_default();
-            // The list keys on `open`, so the DM is its own conversation there, not the channel's.
-            snapshot.open = Some(id);
-        }
-        let view = Arc::new(snapshot);
+        let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
