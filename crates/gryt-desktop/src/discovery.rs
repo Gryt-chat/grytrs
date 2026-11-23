@@ -217,6 +217,7 @@ pub fn rail_button(open: bool, hosts: &[String], cx: &mut Context<Client>) -> An
         .relative()
         .child(
             ui::icon_button("discovery", ui::Tone::Neutral, ui::Size::XSmall)
+                .aria_label(if count > 0 { format!("Servers on your network, {count} new") } else { "Servers on your network".into() })
                 // `tone="neutral"`: muted until hovered.
                 .child(icons::icon(icons::BROADCAST_FILL, 16.0, t::MUTED))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
