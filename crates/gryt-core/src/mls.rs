@@ -159,6 +159,12 @@ fn capabilities() -> Capabilities {
     Capabilities::new(None, Some(&[CIPHERSUITE]), None, None, None)
 }
 
+pub struct NewKeyPackage {
+    pub bytes: Vec<u8>,
+    pub reference: String,
+    pub expires_at: u64,
+}
+
 pub struct KeyPackageInfo {
     pub certificate: DeviceCertificate,
     pub reference: String,
@@ -208,14 +214,37 @@ impl Mls {
     /// One KeyPackage, good for 30 days from an hour before `now`. Its private half stays in
     /// the provider's storage until a Welcome uses it.
     pub fn key_package(&self, now: u64) -> Result<(Vec<u8>, u64), String> {
+        self.new_key_package(now, false).map(|k| (k.bytes, k.expires_at))
+    }
+
+    /// A last-resort one stays in storage after a Welcome uses it, since the server hands it out again.
+    pub fn new_key_package(&self, now: u64, last_resort: bool) -> Result<NewKeyPackage, String> {
         let not_before = now.checked_sub(KEY_PACKAGE_BACKDATE).ok_or("`now` is whole seconds since the epoch.")?;
-        let bundle = KeyPackage::builder()
+        let mut builder = KeyPackage::builder()
             .key_package_lifetime(Lifetime::init(not_before, not_before + KEY_PACKAGE_LIFETIME))
-            .leaf_node_capabilities(capabilities())
+            .leaf_node_capabilities(capabilities());
+        if last_resort {
+            builder = builder.mark_as_last_resort();
+        }
+        let bundle = builder
             .build(CIPHERSUITE, &self.provider, &self.device, self.device.credential())
             .map_err(|e| e.to_string())?;
+        let reference = bundle.key_package().hash_ref(self.provider.crypto()).map_err(|e| e.to_string())?;
         let out = MlsMessageOut::from(bundle.key_package().clone());
-        Ok((wire(&out)?, not_before + KEY_PACKAGE_LIFETIME))
+        Ok(NewKeyPackage { bytes: wire(&out)?, reference: b64url(reference.as_slice()), expires_at: not_before + KEY_PACKAGE_LIFETIME })
+    }
+
+    /// The KeyPackage refs a Welcome is for, so the app can tell whether one of them is this device's.
+    pub fn welcome_refs(&self, welcome: &[u8]) -> Result<Vec<String>, String> {
+        match unwire(welcome)? {
+            MlsMessageBodyIn::Welcome(w) => Ok(w.secrets().iter().map(|s| b64url(s.new_member().as_slice())).collect()),
+            _ => Err("That isn't a Welcome.".into()),
+        }
+    }
+
+    /// Who this device trusts from now on. The driver sets it per conversation.
+    pub fn set_trust(&mut self, trust: impl Fn(&DeviceCertificate) -> bool + Send + Sync + 'static) {
+        self.trust = Box::new(trust);
     }
 
     /// What the server checks on upload, and a client before adding: suite 1, in date, signed
