@@ -23,12 +23,8 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    device, from your own devices or the other person; search inside a DM;
    comparing codes; `diagnose`; and Discord imports, sent and received. The
    Rust client only talks MLS, so the older sealed format isn't wanted
-   (2026-11-23). Still open:
-   - A send waiting for the reconnect is only held in memory, so quitting
-     loses it. Gryt keeps an outbox in the archive.
-   - Messages that arrive while the archive won't open aren't saved.
-   - A decrypted file opened this run stays in the temp folder until the
-     next start.
+   (2026-11-23). A text send waiting for the connection survives quitting
+   (#241). Still open:
    - Not tested yet: the phone, the edit button clicked in the window, the
      "Send my copy" card on this side, and comparing codes after a key
      changed.
