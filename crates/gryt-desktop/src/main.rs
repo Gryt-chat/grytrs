@@ -3841,6 +3841,14 @@ impl Client {
         self.open_channel(channel);
     }
 
+    /// `switchToServer`: picking a server leaves direct messages, the one you were on included.
+    fn leave_dms(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        if st.panel == Panel::Messages {
+            st.panel = Panel::None;
+        }
+    }
+
     fn switch_to(&mut self, ix: usize) {
         let Some(server) = self.servers.get(ix) else {
             return;
@@ -10880,7 +10888,9 @@ fn server_rail(
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
+                                        this.leave_dms();
                                         this.switch_to(ix);
+                                        this.leave_dms();
                                         cx.notify();
                                     }),
                                 )
