@@ -92,6 +92,7 @@ pub enum Request {
     UserSettings(String),
     /// A synthetic pointer move to window coordinates, for hover and tooltips.
     Pointer(String),
+    MlsProblem(String),
     Hotkey(String),
     UserMenu(String),
     Mentions(String),
@@ -806,6 +807,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
         "pointer" => send(Request::Pointer(rest.trim().into())),
+        // mlsproblem undecryptable <n> | lost <reason> | removed | clear: the open DM's MLS state
+        "mlsproblem" => send(Request::MlsProblem(rest.trim().into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
         // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it
