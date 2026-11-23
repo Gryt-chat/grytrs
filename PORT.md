@@ -3432,7 +3432,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       open DM draws its archive in the chat pane with its own header and
       placeholder, and the composer sends it over MLS. Checked against
       `--example mls_echo_bot` on a throwaway server: the message went out, the
-      bot read it, and its answer showed in the DM. Text only so far (GRYT-2245).
+      bot read it, and its answer showed in the DM. Replies, edits, deletes and
+      reactions go the same way, checked both ways against the web client.
+      No attachments yet (GRYT-2245).
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services

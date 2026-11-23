@@ -728,15 +728,17 @@ impl Composer {
         if text_empty && self.staged.is_empty() {
             return;
         }
-        // An open DM goes to its server's MLS task, text only for now (GRYT-2245).
+        // An open DM goes to its server's MLS task; attachments aren't sent there yet (GRYT-2245).
         let dm = {
             let target = self.target.lock().expect("active target");
             let mut st = target.shared.lock().expect("ui state");
             match (st.panel, st.dm_open.clone(), st.mls.clone(), self.thread) {
                 (crate::Panel::Messages, Some(conversation_id), Some(mls), false) if !text_empty => {
-                    st.editing = None;
-                    let reply_to = st.replying_to.take().map(|m| m.message_id);
-                    Some(mls.send(crate::mls_desktop::Job::Send { conversation_id, text: text.clone(), reply_to }))
+                    let content = match st.editing.take() {
+                        Some(id) => gryt_core::dm_archive::Content::Edit { id, text: text.clone() },
+                        None => crate::mls_desktop::message(text.clone(), st.replying_to.take().map(|m| m.message_id)),
+                    };
+                    Some(mls.send(crate::mls_desktop::Job::Send { conversation_id, content }))
                 }
                 _ => None,
             }
