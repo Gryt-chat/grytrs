@@ -3404,7 +3404,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       certifies the stored device replaces it, as `dmDriver.ts` does after
       linking. `tests/mls_driver_live.rs` runs it against a real server: it
       joins from a Welcome, reads a message, and after a restart from its saved
-      state catches up on one it missed. Sending and adding devices come next.
+      state catches up on one it missed.
+- [x] The MLS driver, sending half: opening a DM's group, keeping its devices in
+      step with the server's list (claimed KeyPackages checked against the pins),
+      commits that retry on a stale epoch, joining by itself from the GroupInfo,
+      a new group when nobody is left, asking to be added, and `modeFor`. A send
+      with no answer goes again as the same bytes; offline, it fails at once and
+      the app keeps the text, where Gryt waits up to five minutes. Two drivers
+      open a DM and talk both ways in `tests/mls_driver_live.rs`. Adding your own
+      new device (pairing) and the device list are left.
 - [ ] MLS — the whole of `packages/crypto`
 
 ## Services
