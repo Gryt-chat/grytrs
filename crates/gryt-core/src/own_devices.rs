@@ -1,0 +1,56 @@
+//! `ownDevices.ts`: the words and order of your MLS devices on a server. The list itself is
+//! `Driver::own_devices`.
+
+use crate::mls_driver::OwnDevice;
+
+pub const TITLE: &str = "Your devices";
+pub const DESCRIPTION: &str = "Each app or browser you use for encrypted DMs is a device. Every server has its own list.";
+pub const NO_MLS: &str = "This server doesn't have encrypted DMs.";
+pub const NOT_CONNECTED: &str = "Connect to this server to see your devices there.";
+pub const FAILED: &str = "Couldn't load your devices here.";
+pub const NO_SERVERS: &str = "No servers yet. Join one and it will show up here.";
+pub const THIS_DEVICE: &str = "This device";
+pub const UNUSED_DAYS: i64 = 30;
+
+/// This device first, then the rest oldest first, as the server lists them.
+pub fn order(devices: &[OwnDevice]) -> Vec<OwnDevice> {
+    devices.iter().filter(|d| d.this_device).chain(devices.iter().filter(|d| !d.this_device)).cloned().collect()
+}
+
+/// A device in none of your DMs with this one has no certificate here to name it.
+pub fn label(device: &OwnDevice) -> &str {
+    device.name.as_deref().unwrap_or("Another device")
+}
+
+/// True because the server refuses that device id from now on, and the app on it wipes that
+/// server's history when it hears so.
+pub fn remove_warning(name: Option<&str>, server: &str) -> String {
+    let which = name.map_or_else(|| "That device".to_string(), |n| format!("\u{201c}{n}\u{201d}"));
+    format!("{which} won't get new encrypted DMs on {server} anymore. The next time it connects, it deletes the encrypted DMs it has from there. To use it again, sign in and approve it like a new device.")
+}
+
+/// `isUnusedOwnDevice`, with the server's last-seen time already read as milliseconds.
+pub fn is_unused(device: &OwnDevice, last_seen_ms: Option<i64>, now_ms: i64) -> bool {
+    !device.this_device && last_seen_ms.is_some_and(|at| now_ms - at > UNUSED_DAYS * 24 * 60 * 60 * 1000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(id: &str, this: bool, name: Option<&str>) -> OwnDevice {
+        OwnDevice { device_id: id.into(), name: name.map(String::from), added_at: None, last_seen_at: None, this_device: this }
+    }
+
+    #[test]
+    fn this_device_first_and_names_as_gryt_does() {
+        let ordered = order(&[device("a", false, None), device("b", true, Some("Mac")), device("c", false, Some("Phone"))]);
+        assert_eq!(ordered.iter().map(|d| d.device_id.as_str()).collect::<Vec<_>>(), ["b", "a", "c"]);
+        assert_eq!(label(&ordered[1]), "Another device");
+        assert!(remove_warning(Some("Phone"), "Home").starts_with("\u{201c}Phone\u{201d} won't get new encrypted DMs on Home anymore."));
+        let day = 24 * 60 * 60 * 1000;
+        assert!(is_unused(&device("a", false, None), Some(0), 31 * day));
+        assert!(!is_unused(&device("b", true, None), Some(0), 31 * day));
+        assert!(!is_unused(&device("a", false, None), None, 31 * day));
+    }
+}
