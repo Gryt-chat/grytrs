@@ -159,6 +159,12 @@ fn capabilities() -> Capabilities {
     Capabilities::new(None, Some(&[CIPHERSUITE]), None, None, None)
 }
 
+/// A last-resort KeyPackage carries that extension, and RFC 9420 wants it in the leaf's
+/// capabilities too, or the package doesn't validate (OpenMLS: `UnsupportedExtension`).
+fn last_resort_capabilities() -> Capabilities {
+    Capabilities::new(None, Some(&[CIPHERSUITE]), Some(&[ExtensionType::LastResort]), None, None)
+}
+
 pub struct NewKeyPackage {
     pub bytes: Vec<u8>,
     pub reference: String,
@@ -222,7 +228,7 @@ impl Mls {
         let not_before = now.checked_sub(KEY_PACKAGE_BACKDATE).ok_or("`now` is whole seconds since the epoch.")?;
         let mut builder = KeyPackage::builder()
             .key_package_lifetime(Lifetime::init(not_before, not_before + KEY_PACKAGE_LIFETIME))
-            .leaf_node_capabilities(capabilities());
+            .leaf_node_capabilities(if last_resort { last_resort_capabilities() } else { capabilities() });
         if last_resort {
             builder = builder.mark_as_last_resort();
         }
@@ -502,6 +508,13 @@ mod tests {
         let seed: [u8; 32] = std::array::from_fn(|i| n ^ i as u8);
         let own = person_key::derive(&seed, SCOPE).unwrap().public_key;
         Mls::new(MlsDevice::create(&seed, SCOPE, "Test", now()).unwrap(), SCOPE, move |c| trust_all || c.person_public_key == own)
+    }
+
+    #[test]
+    fn a_last_resort_key_package_reads_back() {
+        let a = member(1, true);
+        let kp = a.new_key_package(now(), true).unwrap();
+        assert!(a.read_key_package(&kp.bytes, now()).is_ok());
     }
 
     #[test]
