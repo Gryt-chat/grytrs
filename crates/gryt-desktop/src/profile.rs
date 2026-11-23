@@ -11,8 +11,9 @@ use std::sync::Mutex;
 
 /// The tab on screen: "all", or a server's host.
 static TAB: Mutex<String> = Mutex::new(String::new());
-/// `activity` from `useSettings`. Gryt stores it; here it's memory.
-static ACTIVITY: Mutex<String> = Mutex::new(String::new());
+/// `activity` from `useSettings`, kept under the same key.
+static ACTIVITY: std::sync::LazyLock<Mutex<String>> =
+    std::sync::LazyLock::new(|| Mutex::new(crate::local_store::get_item("activity").unwrap_or_default()));
 /// What each field was last filled from, so a change outside it (another tab,
 /// a save) refills it the way `useEffect(() => setDraft(nickname))` does.
 static SYNCED: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
@@ -75,7 +76,8 @@ pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
 pub fn save_activity(c: &mut Client, cx: &mut Context<Client>) {
     let draft = c.profile_activity.read(cx).text().to_string();
     let Some(next) = ps::activity_to_save(&draft, &ACTIVITY.lock().expect("activity")) else { return };
-    *ACTIVITY.lock().expect("activity") = next;
+    *ACTIVITY.lock().expect("activity") = next.clone();
+    crate::local_store::set_item("activity", next);
     push_activity(c);
 }
 
