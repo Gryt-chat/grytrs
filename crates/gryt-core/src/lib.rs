@@ -38,6 +38,7 @@ pub mod mls_store;
 pub mod discord_import;
 pub mod discord_package;
 pub mod dm;
+pub mod dm_archive;
 pub mod dm_binding;
 pub mod dm_info;
 pub mod dm_privacy;
