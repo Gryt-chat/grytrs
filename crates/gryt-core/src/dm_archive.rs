@@ -285,7 +285,50 @@ pub struct Archive {
     pub conversations: BTreeMap<String, Vec<Archived>>,
 }
 
+/// `MAX_HISTORY_BATCH_BYTES` and `MAX_HISTORY_ENTRIES` from `content.ts`.
+pub const MAX_HISTORY_BATCH_BYTES: usize = 48 * 1024;
+
+/// `historyBatches`: history as messages small enough to send, oldest first. One entry too big
+/// to go on its own is left out. Sized with the longest id, so any id fits.
+pub fn history_batches(mut entries: Vec<HistoryEntry>, mut new_id: impl FnMut() -> String) -> Vec<Content> {
+    let size = |batch: &[HistoryEntry]| encode(&Content::History { id: "x".repeat(MAX_ID), entries: batch.to_vec() }).len();
+    entries.sort_by_key(|e| e.sent_at);
+    let mut out: Vec<Vec<HistoryEntry>> = Vec::new();
+    let mut batch: Vec<HistoryEntry> = Vec::new();
+    for e in entries {
+        if size(std::slice::from_ref(&e)) > MAX_HISTORY_BATCH_BYTES {
+            continue;
+        }
+        batch.push(e);
+        if batch.len() > MAX_HISTORY_ENTRIES || size(&batch) > MAX_HISTORY_BATCH_BYTES {
+            let last = batch.pop().expect("just pushed");
+            out.push(std::mem::take(&mut batch));
+            batch.push(last);
+        }
+    }
+    if !batch.is_empty() {
+        out.push(batch);
+    }
+    out.into_iter().map(|entries| Content::History { id: new_id(), entries }).collect()
+}
+
 impl Archive {
+    /// `wholeConversation` as history entries: everything this device has in one DM.
+    pub fn history(&self, conversation_id: &str) -> Vec<HistoryEntry> {
+        self.messages(conversation_id)
+            .iter()
+            .map(|m| HistoryEntry {
+                id: m.message_id.clone(),
+                sender_id: m.sender_id.clone(),
+                sent_at: m.sent_at,
+                text: m.text.clone(),
+                reply_to: m.reply_to.clone(),
+                attachments: m.attachments.clone().filter(|a| !a.is_empty()),
+                reactions: m.reactions.iter().map(|r| (r.src.clone(), r.users.clone())).collect(),
+            })
+            .collect()
+    }
+
     pub fn messages(&self, conversation_id: &str) -> &[Archived] {
         self.conversations.get(conversation_id).map_or(&[], Vec::as_slice)
     }
@@ -363,6 +406,30 @@ impl Archive {
     pub fn open(seed: &[u8], scope: &str, sealed: &[u8]) -> Result<Self, String> {
         let plain = mls_store::open_as(ARCHIVE_LABEL, seed, scope, sealed)?;
         serde_json::from_slice(&plain).map_err(|_| "That archive is damaged.".to_string())
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn entry(i: i64, text: &str) -> HistoryEntry {
+        HistoryEntry { id: format!("m{i}"), sender_id: "u".into(), sent_at: i, text: text.into(), reply_to: None, attachments: None, reactions: Vec::new() }
+    }
+
+    #[test]
+    fn batches_stay_under_gryts_limits_and_drop_what_cant_fit() {
+        let big = "x".repeat(20_000);
+        let entries: Vec<HistoryEntry> = (0..5).rev().map(|i| entry(i, &big)).chain([entry(9, &"y".repeat(60_000))]).collect();
+        let mut n = 0;
+        let batches = history_batches(entries, || { n += 1; format!("b{n}") });
+        let sizes: Vec<usize> = batches.iter().map(|b| if let Content::History { entries, .. } = b { entries.len() } else { 0 }).collect();
+        assert_eq!(sizes, [2, 2, 1]);
+        assert!(batches.iter().all(|b| encode(b).len() <= MAX_HISTORY_BATCH_BYTES));
+        let Content::History { entries, .. } = &batches[0] else { panic!() };
+        assert_eq!(entries[0].id, "m0");
+        let many: Vec<HistoryEntry> = (0..450).map(|i| entry(i, "hi")).collect();
+        assert_eq!(history_batches(many, String::new).len(), 3);
     }
 }
 
