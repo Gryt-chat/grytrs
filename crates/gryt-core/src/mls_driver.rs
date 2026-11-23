@@ -703,6 +703,16 @@ impl Flight {
     }
 }
 
+/// `MlsOwnDevice`: one of your devices on this server. The times are the server's text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnDevice {
+    pub device_id: String,
+    pub name: Option<String>,
+    pub added_at: Option<String>,
+    pub last_seen_at: Option<String>,
+    pub this_device: bool,
+}
+
 /// Decision 4, per DM.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SealingMode {
@@ -1133,6 +1143,44 @@ impl Driver {
         }
         self.mark_seen(peer);
         Ok(if self.registered { SealingMode::Mls } else { SealingMode::Refused("no_own_device") })
+    }
+
+    /// `ownDevices`: yours on this server, each named only by a certificate signed under your
+    /// person key, from a group you share or from its last-resort KeyPackage.
+    pub async fn own_devices(&mut self) -> Result<Vec<OwnDevice>, DriverError> {
+        let r = self.call("mls:devices", json!({}), vec![]).await?;
+        let mine = crate::device_certificate::read(&self.mls.device.certificate, &self.scope).map(|c| c.person_public_key).ok();
+        let mut names: HashMap<String, String> = HashMap::from([(self.device_id().to_string(), self.device_name.clone())]);
+        let ids: Vec<String> = self.records.groups.keys().cloned().collect();
+        for c in ids {
+            let Some(group) = self.load(&c) else { continue };
+            for (_, cert) in self.mls.members(&group).unwrap_or_default() {
+                if Some(cert.person_public_key) == mine {
+                    names.entry(cert.device_id).or_insert(cert.device_name);
+                }
+            }
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let mut out = Vec::new();
+        for d in r.body["devices"].as_array().into_iter().flatten().filter(|d| d["serverUserId"] == self.me.as_str()) {
+            let id = d["deviceId"].as_str().unwrap_or_default().to_string();
+            if !names.contains_key(&id) && let Some(kp) = bytes_of(&d["lastResortKeyPackage"], &r.binary) {
+                // Checked, not trusted: one that doesn't verify or isn't yours names nothing.
+                if let Ok(info) = self.mls.read_key_package(kp, now) && info.certificate.device_id == id && Some(info.certificate.person_public_key) == mine {
+                    names.insert(id.clone(), info.certificate.device_name);
+                }
+            }
+            let text = |k: &str| d[k].as_str().map(String::from);
+            out.push(OwnDevice { name: names.get(&id).cloned(), this_device: id == self.device_id(), added_at: text("createdAt"), last_seen_at: text("lastSeenAt"), device_id: id });
+        }
+        Ok(out)
+    }
+
+    /// `removeOwnDevice`: the server refuses that device from now on, and its groups drop it.
+    pub async fn remove_own_device(&mut self, device_id: &str) -> Result<(), DriverError> {
+        self.call("mls:device:remove", json!({ "deviceId": device_id }), vec![]).await?;
+        let me = self.me.clone();
+        self.handle_devices_changed(&me).await
     }
 
     /// `mls:devices:changed`. Adds wait for the next send; a device that's gone is removed now.
