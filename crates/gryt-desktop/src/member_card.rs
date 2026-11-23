@@ -211,10 +211,11 @@ fn row_fill(row: &crate::Row) -> String {
     fill
 }
 
-pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool) -> Vec<AnyElement> {
+/// `radius` is the box's own: GPUI clips to the rectangle, so a smaller one shows past its corners.
+pub fn row_layers(row: &crate::Row, group: gpui::SharedString, open: bool, radius: f32) -> Vec<AnyElement> {
     let fill = row_fill(row);
     let shade = |a: f32| Rgba { r: 14.0 / 255.0, g: 15.0 / 255.0, b: 20.0 / 255.0, a };
-    let radii = gpui::Corners::all(px(12.0));
+    let radii = gpui::Corners::all(px(radius));
     [
         fill_layer(&fill, radii),
         Some(paint_layer(Paint::Linear { angle: 90.0, from: shade(0.62), to: shade(0.12), stops: (0.0, 0.75) }, radii)),
