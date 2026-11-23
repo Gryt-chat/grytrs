@@ -341,6 +341,11 @@ here, ahead of everything else, against the TSX.
       hidden cursor style in the GPUI fork (GRYT-2265), and Windows and Linux,
       which keep the file card until they get their own decoders.
 - [x] `ImageLightbox` — the backdrop, the toolbar and the carets
+      Since GRYT-2266 it moves the way react-motion-lightbox does: out
+      of the thumbnail and back into it, on core's `lightbox_track` with the
+      neighbours beside it (drag, flick, carets, keys, thumbnail row, sideways
+      scroll), zoom by click, pinch, Ctrl+wheel and + −, pull down to close,
+      and videos in the middle on the macOS player (#257 to #260).
 - [x] `GlobalLightbox` — already the shape here: the lightbox's state sits
       beside the rest of the window's rather than under whatever opened it,
       and the element is the last child of the shell. What this row added was
