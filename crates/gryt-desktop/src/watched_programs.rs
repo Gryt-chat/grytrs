@@ -14,7 +14,8 @@ use crate::{global_store, icons, theme as t, ui, Client};
 
 static WATCHED: Mutex<Vec<Watched>> = Mutex::new(Vec::new());
 static PLAYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static CHANGED: AtomicBool = AtomicBool::new(false);
+// Starts set, so the saved activity goes out once at start.
+static CHANGED: AtomicBool = AtomicBool::new(true);
 static POKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 /// What the picker offers, fetched on demand and never kept past the page.
