@@ -1,12 +1,12 @@
 //! `ImageLightbox` on react-motion-lightbox's moves: it opens out of the thumbnail and closes
-//! back into it, and the pictures sit on a track that drags, flicks and glides. Zoom and pulling
-//! down to close are the next part of GRYT-2266.
+//! back into it, the pictures sit on a track that drags, flicks and glides, and the one in the
+//! middle zooms, pans and pulls down to close.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gpui::{div, img, prelude::*, px, AnyElement, Bounds, Context, MouseButton, Pixels, Window};
-use gryt_core::lightbox_track::{self as lt, Track};
+use gryt_core::lightbox_track::{self as lt, Track, WheelSwipe};
 
 use crate::theme::{self as t, rgba};
 use crate::{icons, images, now_ms, Client, Shared};
@@ -32,12 +32,67 @@ enum Phase {
 }
 
 struct Drag {
-    from: f32,
-    last: f32,
+    from: (f32, f32),
+    last: (f32, f32),
     at: f64,
-    velocity: f64,
+    velocity: (f64, f64),
     moved: bool,
     on_picture: bool,
+    /// Locked once it's moved 8px: sideways drags the track, down pulls the picture.
+    axis: Option<char>,
+    /// Where a zoomed picture was panned to at the press, and whether the drag ran past its edge.
+    pan0: (f64, f64),
+    over_edge: bool,
+}
+
+/// `zs`, `zx`, `zy`: the middle picture's zoom and pan, which pulling borrows too.
+#[derive(Clone, Copy)]
+struct Zoom {
+    s: f64,
+    x: f64,
+    y: f64,
+    from: (f64, f64, f64),
+    to: (f64, f64, f64),
+    start: Option<f64>,
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Zoom { s: 1.0, x: 0.0, y: 0.0, from: (1.0, 0.0, 0.0), to: (1.0, 0.0, 0.0), start: None }
+    }
+}
+
+impl Zoom {
+    fn zoomed(&self) -> bool {
+        self.s > 1.01
+    }
+
+    fn set(&mut self, (s, x, y): (f64, f64, f64)) {
+        *self = Zoom { s, x, y, from: (s, x, y), to: (s, x, y), start: None };
+    }
+
+    /// On motion's 380/36 spring.
+    fn spring_to(&mut self, to: (f64, f64, f64), now: f64) {
+        self.from = (self.s, self.x, self.y);
+        self.to = to;
+        self.start = Some(now);
+    }
+
+    fn tick(&mut self, now: f64) -> bool {
+        let Some(start) = self.start else { return false };
+        let t = (now - start) / 1000.0;
+        let one = |a: f64, b: f64, unit: f64| {
+            let (d, v, _) = lt::spring((a - b) * unit, 0.0, 380.0, 36.0, t);
+            (b + d / unit, d.abs() < 0.5 && v.abs() < 10.0)
+        };
+        let ((s, rs), (x, rx), (y, ry)) = (one(self.from.0, self.to.0, 1000.0), one(self.from.1, self.to.1, 1.0), one(self.from.2, self.to.2, 1.0));
+        if rs && rx && ry {
+            self.set(self.to);
+            return false;
+        }
+        (self.s, self.x, self.y) = (s, x, y);
+        true
+    }
 }
 
 struct Motion {
@@ -49,6 +104,15 @@ struct Motion {
     drag: Option<Drag>,
     sizes: HashMap<String, (f64, f64)>,
     focus: Option<gpui::FocusHandle>,
+    zoom: Zoom,
+    wheel: WheelSwipe,
+    /// Pulled down to close: the backdrop lightens with it.
+    pulling: bool,
+    /// The middle picture's size, the box, and the box's centre on the window, from the last frame.
+    here: (f64, f64),
+    room: (f64, f64),
+    centre: (f32, f32),
+    last_index: usize,
     /// Where the middle picture was drawn last, to tell a press on it from one on the backdrop.
     shown: Option<Bounds<Pixels>>,
     finished: bool,
@@ -78,7 +142,7 @@ fn natural(sizes: &mut HashMap<String, (f64, f64)>, url: &str) -> Option<(f64, f
 
 /// While it opens, closes or glides, the window draws every frame.
 pub fn animating() -> bool {
-    M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some()))
+    M.with_borrow(|m| m.as_ref().is_some_and(|m| m.phase != Phase::Open || m.track.moving() || m.drag.is_some() || m.zoom.start.is_some() || m.pulling))
 }
 
 /// The close animation ended: the shell drops the lightbox's state.
@@ -109,6 +173,8 @@ fn origin_of(file_id: &str) -> Option<(Bounds<Pixels>, [f64; 4])> {
 pub fn close() {
     M.with_borrow_mut(|m| {
         if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+            m.zoom.set((1.0, 0.0, 0.0));
+            m.pulling = false;
             m.origin = m.items.get(m.track.index).and_then(|f| origin_of(f));
             m.phase = Phase::Closing(now_ms() as f64);
         }
@@ -121,6 +187,18 @@ pub fn go(step: i8, offsets: &dyn Fn(usize) -> (f64, f64)) {
             m.track.go(step, now_ms() as f64, offsets);
         }
     });
+}
+
+/// The wheel and a pinch zoom straight to `s` around the pointer, with no spring.
+fn zoom_at(m: &mut Motion, s: f64, at: gpui::Point<Pixels>) {
+    if s <= 1.0 {
+        m.zoom.set((1.0, 0.0, 0.0));
+        return;
+    }
+    let point = (f64::from(f32::from(at.x) - m.centre.0), f64::from(f32::from(at.y) - m.centre.1));
+    let (x, y) = lt::zoom_around(m.zoom.s, (m.zoom.x, m.zoom.y), s, point);
+    let (x, y) = lt::clamp_pan(s, x, y, m.here, m.room);
+    m.zoom.set((s, x, y));
 }
 
 pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> Option<AnyElement> {
@@ -149,6 +227,13 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 focus: None,
                 shown: None,
                 finished: false,
+                zoom: Zoom::default(),
+                wheel: WheelSwipe::default(),
+                pulling: false,
+                here: (1.0, 1.0),
+                room: (1.0, 1.0),
+                centre: (0.0, 0.0),
+                last_index: at,
             });
         }
     });
@@ -166,9 +251,21 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let widths: Vec<f64> = fitted.iter().map(|f| f.0).collect();
     let offsets = move |i: usize| lt::offsets(&widths, i);
 
-    let (index, x, phase, origin, many, n, focus) = M.with_borrow_mut(|m| {
+    let (index, x, phase, origin, many, n, focus, zoom, pulling) = M.with_borrow_mut(|m| {
         let m = m.as_mut().expect("just made");
         m.track.tick(now, &offsets);
+        m.wheel.tick(now, &mut m.track, &offsets);
+        m.zoom.tick(now);
+        if m.pulling && m.zoom.start.is_none() && m.drag.is_none() {
+            m.pulling = false;
+        }
+        // A new picture in the middle starts unzoomed.
+        if m.track.index != m.last_index {
+            m.last_index = m.track.index;
+            m.zoom.set((1.0, 0.0, 0.0));
+        }
+        let (w, h) = fitted[m.track.index];
+        (m.here, m.room, m.centre) = ((w, h), (f64::from(bw), f64::from(bh)), (cx0, cy0));
         m.phase = match m.phase {
             Phase::Opening(s) if now - s >= if m.origin.is_some() { OPEN_MS } else { FADE_MS } => Phase::Open,
             Phase::Closing(s) if now - s >= if m.origin.is_some() { CLOSE_MS } else { FADE_MS } => {
@@ -178,7 +275,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             p => p,
         };
         let focus = m.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus)
+        (m.track.index, m.track.x as f32, m.phase, m.origin, m.track.many(), m.track.n, focus, m.zoom, m.pulling)
     });
     if !focus.is_focused(window) {
         window.focus(&focus, cx);
@@ -237,6 +334,18 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                             .child(picture),
                     )
                     .into_any_element()
+            }
+            (0, _) if phase == Phase::Open && (zoom.zoomed() || pulling || zoom.start.is_some()) => {
+                let (zw, zh) = (w * zoom.s as f32, h * zoom.s as f32);
+                let (zl, zt) = (cx0 + x - zw / 2.0 + zoom.x as f32, cy0 - zh / 2.0 + zoom.y as f32);
+                let pic = div().absolute().w(px(zw)).h(px(zh)).overflow_hidden().rounded(px(RADIUS)).child(picture);
+                if pulling {
+                    pic.left(px(zl)).top(px(zt)).into_any_element()
+                } else {
+                    // Zoomed in, it's cut off at the box.
+                    let (bl, btop) = (cx0 - bw / 2.0, TOP);
+                    div().absolute().left(px(bl)).top(px(btop)).w(px(bw)).h(px(bh)).overflow_hidden().child(pic.left(px(zl - bl)).top(px(zt - btop))).into_any_element()
+                }
             }
             _ => {
                 let grow = if k == 0 && origin.is_none() { lerp(0.96, 1.0, p) } else { 1.0 };
@@ -301,7 +410,7 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             }))
     });
 
-    let (o_move, o_up, o_key) = (offsets.clone(), offsets.clone(), offsets.clone());
+    let (o_move, o_up, o_key, o_wheel) = (offsets.clone(), offsets.clone(), offsets.clone(), offsets.clone());
     let caret = |id: &'static str, glyph: &'static str, step: i8, cx: &mut Context<Client>| {
         let o = offsets.clone();
         crate::chat::rml_button(id, glyph, cx).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
@@ -318,24 +427,51 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
             .inset_0()
             .track_focus(&focus)
             // --rml-backdrop, faded in with the opening.
-            .bg(rgba(0x06070a00 | (240.0 * p) as u32))
+            .bg(rgba(0x06070a00 | (240.0 * p * if pulling { 1.0 - (zoom.y.abs() as f32 / (bh * 0.6)).min(1.0) * 0.8 } else { 1.0 }) as u32))
             .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
-                match e.keystroke.key.as_str() {
-                    "escape" => close(),
-                    "left" => go(-1, &o_key),
-                    "right" => go(1, &o_key),
-                    _ => return,
+                let k = e.keystroke.key.as_str();
+                let pan = match k {
+                    "left" => Some((lt::KEY_PAN, 0.0)),
+                    "right" => Some((-lt::KEY_PAN, 0.0)),
+                    "up" => Some((0.0, lt::KEY_PAN)),
+                    "down" => Some((0.0, -lt::KEY_PAN)),
+                    _ => None,
+                };
+                let handled = M.with_borrow_mut(|m| {
+                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return k == "escape" };
+                    let now = now_ms() as f64;
+                    match (k, pan) {
+                        ("escape", _) => return true,
+                        ("+" | "=", _) if !m.zoom.zoomed() => {
+                            let (x, y) = lt::clamp_pan(lt::CLICK_ZOOM, 0.0, 0.0, m.here, m.room);
+                            m.zoom.spring_to((lt::CLICK_ZOOM, x, y), now);
+                        }
+                        ("-", _) => m.zoom.spring_to((1.0, 0.0, 0.0), now),
+                        (_, Some((dx, dy))) if m.zoom.zoomed() => {
+                            let (x, y) = lt::clamp_pan(m.zoom.s, m.zoom.x + dx, m.zoom.y + dy, m.here, m.room);
+                            m.zoom.spring_to((m.zoom.s, x, y), now);
+                        }
+                        ("left", _) => m.track.go(-1, now, &o_key),
+                        ("right", _) => m.track.go(1, now, &o_key),
+                        _ => return false,
+                    }
+                    true
+                });
+                if k == "escape" {
+                    close();
                 }
-                cx.stop_propagation();
-                cx.notify();
+                if handled {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
-                let at = f32::from(e.position.x);
+                let at = (f32::from(e.position.x), f32::from(e.position.y));
                 M.with_borrow_mut(|m| {
                     let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return };
-                    let on_picture = m.shown.is_some_and(|b| b.contains(&e.position));
-                    m.track.pan_start();
-                    m.drag = Some(Drag { from: at, last: at, at: now_ms() as f64, velocity: 0.0, moved: false, on_picture });
+                    let on_picture = m.shown.is_some_and(|b| b.contains(&e.position)) || m.zoom.zoomed();
+                    let pan0 = (m.zoom.x, m.zoom.y);
+                    m.drag = Some(Drag { from: at, last: at, at: now_ms() as f64, velocity: (0.0, 0.0), moved: false, on_picture, axis: None, pan0, over_edge: false });
                 });
                 cx.notify();
             }))
@@ -343,34 +479,86 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 if e.pressed_button != Some(MouseButton::Left) {
                     return;
                 }
-                let at = f32::from(e.position.x);
+                let at = (f32::from(e.position.x), f32::from(e.position.y));
                 M.with_borrow_mut(|m| {
                     let Some(m) = m.as_mut() else { return };
                     let Some(d) = m.drag.as_mut() else { return };
                     let t = now_ms() as f64;
                     if t > d.at {
-                        d.velocity = 0.6 * f64::from(at - d.last) / ((t - d.at) / 1000.0) + 0.4 * d.velocity;
+                        let secs = (t - d.at) / 1000.0;
+                        d.velocity = (
+                            0.6 * f64::from(at.0 - d.last.0) / secs + 0.4 * d.velocity.0,
+                            0.6 * f64::from(at.1 - d.last.1) / secs + 0.4 * d.velocity.1,
+                        );
                     }
                     d.last = at;
                     d.at = t;
-                    d.moved |= (at - d.from).abs() > 4.0;
-                    if d.moved {
-                        let dx = f64::from(at - d.from);
+                    let (dx, dy) = (f64::from(at.0 - d.from.0), f64::from(at.1 - d.from.1));
+                    d.moved |= dx.abs().max(dy.abs()) > 4.0;
+                    if m.zoom.zoomed() && !m.pulling {
+                        // Zoomed in, a drag pans; past the edge, the rest drags the track.
+                        let want = d.pan0.0 + dx;
+                        let (x, y) = lt::clamp_pan(m.zoom.s, want, d.pan0.1 + dy, m.here, m.room);
+                        m.zoom.set((m.zoom.s, x, y));
+                        let over = want - x;
+                        if over != 0.0 && !d.over_edge {
+                            d.over_edge = true;
+                            m.track.pan_start();
+                        }
+                        if d.over_edge {
+                            m.track.pan(over, &o_move);
+                        }
+                        return;
+                    }
+                    if d.axis.is_none() {
+                        if dx.abs().max(dy.abs()) < 8.0 {
+                            return;
+                        }
+                        d.axis = Some(if dy.abs() > dx.abs() { 'y' } else { 'x' });
+                        if d.axis == Some('x') {
+                            m.track.pan_start();
+                        }
+                    }
+                    if d.axis == Some('y') {
+                        // `pull`: it follows the pointer and shrinks to three quarters at the box's height.
+                        let p = (dy.abs() / m.room.1.max(1.0)).min(1.0);
+                        m.pulling = true;
+                        m.zoom.set((1.0 - p * 0.25, 0.0, dy));
+                    } else {
                         m.track.pan(dx, &o_move);
                     }
                 });
                 cx.notify();
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            .on_mouse_up(MouseButton::Left, cx.listener(move |_, e: &gpui::MouseUpEvent, _, cx| {
                 let mut shut = false;
                 M.with_borrow_mut(|m| {
                     let Some(m) = m.as_mut() else { return };
                     let Some(d) = m.drag.take() else { return };
-                    if d.moved {
-                        m.track.pan_end(d.velocity, now_ms() as f64, &o_up);
-                    } else {
-                        m.track.pan_end(0.0, now_ms() as f64, &o_up);
-                        shut = !d.on_picture;
+                    let now = now_ms() as f64;
+                    if d.over_edge {
+                        m.track.pan_end(d.velocity.0, now, &o_up);
+                    } else if d.axis == Some('y') {
+                        let dy = f64::from(d.last.1 - d.from.1);
+                        if dy.abs() > lt::DISMISS || d.velocity.1.abs() > lt::DISMISS_SPEED {
+                            shut = true;
+                        } else {
+                            m.zoom.spring_to((1.0, 0.0, 0.0), now);
+                        }
+                    } else if d.axis == Some('x') {
+                        m.track.pan_end(d.velocity.0, now, &o_up);
+                    } else if !d.moved && !m.zoom.zoomed() && !d.on_picture {
+                        shut = true;
+                    } else if !d.moved {
+                        // `toggleZoom`: in 2.5x around the click, or back out.
+                        if m.zoom.zoomed() {
+                            m.zoom.spring_to((1.0, 0.0, 0.0), now);
+                        } else {
+                            let point = (f64::from(f32::from(e.position.x) - m.centre.0), f64::from(f32::from(e.position.y) - m.centre.1));
+                            let (x, y) = lt::zoom_around(m.zoom.s, (m.zoom.x, m.zoom.y), lt::CLICK_ZOOM, point);
+                            let (x, y) = lt::clamp_pan(lt::CLICK_ZOOM, x, y, m.here, m.room);
+                            m.zoom.spring_to((lt::CLICK_ZOOM, x, y), now);
+                        }
                     }
                 });
                 if shut {
@@ -378,6 +566,32 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
                 }
                 cx.notify();
             }))
+            .on_scroll_wheel(cx.listener(move |_, e: &gpui::ScrollWheelEvent, _, cx| {
+                // Browser deltas: positive is right and down, which is GPUI's the other way round.
+                let d = e.delta.pixel_delta(px(16.0));
+                let (dx, dy) = (-f64::from(f32::from(d.x)), -f64::from(f32::from(d.y)));
+                M.with_borrow_mut(|m| {
+                    let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) else { return };
+                    let now = now_ms() as f64;
+                    if e.modifiers.control {
+                        zoom_at(m, lt::wheel_zoom(m.zoom.s, dy), e.position);
+                    } else if !m.wheel.wheel(dx, dy, e.modifiers.shift, now, &mut m.track, &o_wheel) && m.zoom.zoomed() {
+                        let (x, y) = lt::clamp_pan(m.zoom.s, m.zoom.x, m.zoom.y - dy, m.here, m.room);
+                        m.zoom.set((m.zoom.s, x, y));
+                    }
+                });
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_pinch(|e: &gpui::PinchEvent, window, _| {
+                M.with_borrow_mut(|m| {
+                    if let Some(m) = m.as_mut().filter(|m| m.phase == Phase::Open) {
+                        let s = (m.zoom.s * (1.0 + f64::from(e.delta))).clamp(1.0, lt::MAX_ZOOM);
+                        zoom_at(m, s, e.position);
+                    }
+                });
+                window.refresh();
+            })
             .children(if many { vec![slide(-1), slide(1)] } else { vec![] }.into_iter().flatten())
             .children(slide(0))
             .child(
