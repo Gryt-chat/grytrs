@@ -9,6 +9,45 @@ pub const SHOW_PEER_LATENCY_TEXT: &str = "Show each person's latency (ping) next
 pub const SHOW_MIC_OVERLAY: &str = "Show microphone debug overlay";
 pub const SHOW_MIC_OVERLAY_TEXT: &str = "A floating overlay with live microphone information.";
 pub const MIC_TITLE: &str = "Microphone Debug";
+
+/// `LatencyPanel`'s rating of the estimated one-way time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rating {
+    NoData,
+    Excellent,
+    Good,
+    Fair,
+    Poor,
+}
+
+pub fn rating(estimated_ms: Option<f64>) -> Rating {
+    match estimated_ms {
+        None => Rating::NoData,
+        Some(v) if v < 30.0 => Rating::Excellent,
+        Some(v) if v < 80.0 => Rating::Good,
+        Some(v) if v < 150.0 => Rating::Fair,
+        Some(_) => Rating::Poor,
+    }
+}
+
+pub fn rating_label(r: Rating) -> &'static str {
+    match r {
+        Rating::NoData => "No data",
+        Rating::Excellent => "Excellent",
+        Rating::Good => "Good",
+        Rating::Fair => "Fair",
+        Rating::Poor => "Poor",
+    }
+}
+
+/// `modeLabel`.
+pub fn latency_mode_label(esports: bool, push_to_talk: bool) -> &'static str {
+    match (esports, push_to_talk) {
+        (true, _) => "eSports",
+        (false, true) => "Push to Talk",
+        (false, false) => "Voice Activity",
+    }
+}
 pub const SHOW_VIDEO_OVERLAY: &str = "Show video debug overlay";
 pub const SHOW_VIDEO_OVERLAY_TEXT: &str = "A floating overlay with the live video codec, resolution and bitrate.";
 pub const VIDEO_TITLE: &str = "Video Debug";
@@ -92,6 +131,17 @@ pub fn status(active: bool, label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_latency_rating_steps_at_30_80_and_150() {
+        assert_eq!(rating(None), Rating::NoData);
+        assert_eq!(rating(Some(29.9)), Rating::Excellent);
+        assert_eq!(rating(Some(30.0)), Rating::Good);
+        assert_eq!(rating(Some(149.0)), Rating::Fair);
+        assert_eq!(rating(Some(150.0)), Rating::Poor);
+        assert_eq!(latency_mode_label(true, false), "eSports");
+        assert_eq!(latency_mode_label(false, true), "Push to Talk");
+    }
 
     #[test]
     fn the_overlay_reads_as_grytss_does() {
