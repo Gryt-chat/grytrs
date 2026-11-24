@@ -20,6 +20,7 @@ static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
 static DROPPED: AtomicU64 = AtomicU64::new(0);
+static AUDIO_OUT: AtomicU64 = AtomicU64::new(0);
 static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -58,6 +59,7 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
         counter.store(0, Ordering::Relaxed);
     }
     *STARTED.lock().unwrap() = Some(Instant::now());
+    sound(source);
     std::thread::Builder::new()
         .name("screen-encode".into())
         .spawn(move || {
@@ -133,6 +135,74 @@ pub fn stop() {
     if let Some(running) = RUNNING.lock().unwrap().take() {
         let _ = running.stop.try_send(());
     }
+    crate::voice::command("share off".into());
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGWindowListCopyWindowInfo(option: u32, window: u32) -> *const std::ffi::c_void;
+    static kCGWindowOwnerPID: *const std::ffi::c_void;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFArrayGetCount(array: *const std::ffi::c_void) -> isize;
+    fn CFArrayGetValueAtIndex(array: *const std::ffi::c_void, index: isize) -> *const std::ffi::c_void;
+    fn CFDictionaryGetValue(dict: *const std::ffi::c_void, key: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn CFNumberGetValue(number: *const std::ffi::c_void, kind: isize, out: *mut std::ffi::c_void) -> u8;
+    fn CFRelease(cf: *const std::ffi::c_void);
+}
+
+/// The process that owns a window, from the window server's own list.
+fn window_pid(window: u32) -> Option<u32> {
+    // SAFETY: CoreGraphics' documented window list for one window (kCGWindowListOptionIncludingWindow),
+    // read as the CFArray of CFDictionary it is and released here.
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(1 << 3, window);
+        if list.is_null() {
+            return None;
+        }
+        let mut pid: i32 = 0;
+        if CFArrayGetCount(list) > 0 {
+            let number = CFDictionaryGetValue(CFArrayGetValueAtIndex(list, 0), kCGWindowOwnerPID);
+            // kCFNumberSInt32Type
+            if !number.is_null() {
+                CFNumberGetValue(number, 3, (&mut pid as *mut i32).cast());
+            }
+        }
+        CFRelease(list);
+        u32::try_from(pid).ok().filter(|p| *p != 0)
+    }
+}
+
+/// `screenAudio`, as on Windows: everything but Gryt for a screen, the window's own app for a window,
+/// and nothing for one of ours. Our process tree takes in the voice helper, so nobody's voice goes out again.
+fn sound(source: &Source) {
+    let own = std::process::id();
+    let line = match source {
+        Source::Monitor { .. } => Some(format!("share exclude {own}")),
+        Source::Window { id, .. } => window_pid(*id).filter(|p| *p != own).map(|p| format!("share include {p}")),
+    };
+    crate::voice::command(line.unwrap_or_else(|| "share off".into()));
+}
+
+/// A frame of the share's sound from the voice helper, on the screen track's audio twin.
+pub fn share_audio(seq: u16, opus: &[u8]) {
+    if RUNNING.lock().unwrap().is_none() || opus.len() > gryt_core::video_wire::MAX_PIECE {
+        return;
+    }
+    let head = Header {
+        keyframe: true,
+        track: SCREEN_TRACK | gryt_core::video_wire::AUDIO_TRACK,
+        codec: Codec::Opus as u8,
+        frame: seq,
+        piece: 0,
+        pieces: 1,
+        layer: 0,
+        timestamp: crate::video_receive::server_now_us(),
+    };
+    AUDIO_OUT.fetch_add(1, Ordering::Relaxed);
+    crate::video_receive::send(head, opus.to_vec());
 }
 
 /// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
@@ -154,6 +224,8 @@ pub fn verb(line: &str) -> serde_json::Value {
             let sent = SENT.load(Ordering::Relaxed);
             serde_json::json!({
                 "sharing": RUNNING.lock().unwrap().is_some(),
+                "audioOut": AUDIO_OUT.load(Ordering::Relaxed),
+                "audioIn": crate::video_receive::SHARE_AUDIO_IN.load(Ordering::Relaxed),
                 "fps": sent as f64 / secs,
                 "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
                 "dropped": DROPPED.load(Ordering::Relaxed),
