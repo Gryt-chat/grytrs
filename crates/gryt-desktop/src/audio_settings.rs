@@ -208,7 +208,10 @@ pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
             "Removes background noise before your voice is sent. Runs in an AudioWorklet off the main thread, and adds about 20 ms.",
             c.rnnoise,
             c.rnnoise.then_some("RNNoise is active \u{2014} background noise will be filtered"),
-            |c, on| c.rnnoise = on,
+            |c, on| {
+                c.rnnoise = on;
+                c.apply_audio();
+            },
             cx,
         ))
         .child(toggle_with(
