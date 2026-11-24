@@ -26,9 +26,9 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-23). A text send waiting for the connection survives quitting
    (#241), and hidden DMs stay hidden (#245). Checked live on 2026-11-23:
    editing from the pencil, comparing codes after a key changed, "Send my
-   copy" on this side, and Rust to the phone and back. Still open:
-   - Waiting on identity: adding a just-linked device to every DM at once
-     (GRYT-2256), and setting up again after a device was removed (GRYT-2254).
+   copy" on this side, and Rust to the phone and back. A just-linked device is
+   added to every DM at once (GRYT-2256), and restoring from the 24 words
+   lets a device removed from MLS set up again (GRYT-2254).
 2. **Chat.** Done on macOS (GRYT-2263): the audio and video players play on
    AVFoundation. Windows and Linux get their own decoders later, as decided
    on 2026-11-23.
