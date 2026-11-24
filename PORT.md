@@ -2123,8 +2123,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       draws it, the same as Gryt's Electron build.
       Blocked in part. Gryt only watches the status page for a signed-in
       account or after a bad launch check, and the port has neither, so the
-      strip comes from the debug socket. There's no updater, so the toast
-      does too and its actions say they aren't ported. A dismissed strip
+      strip comes from the debug socket. GrytRS's updater doesn't raise this
+      toast: it updates without asking (see `updater.rs` below), so the
+      toast still comes from the debug socket. A dismissed strip
       comes back on the next run, where Gryt keeps it in `localStorage`.
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
@@ -2926,8 +2927,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       GitHub's rate-limit reset and the message for a failed lookup.
       `semver` 7.7.4 and Gryt's own file ran under node and gave 56
       versions, 1225 comparisons, 144 feed choices, 18 tag lists, 10 header
-      sets and 5 messages. The Rust matches all of them. The page and the
-      updater are blocked, since the port has no installer to update.
+      sets and 5 messages. The Rust matches all of them. On macOS GrytRS
+      updates itself (`updater.rs`, GRYT-2283): 10 s after launch and every
+      10 minutes it reads Gryt-chat/gryt's `releases.atom`, takes the newest
+      tag with a `latest-mac-rs.yml`, downloads its zip, checks the sha512
+      and that the unpacked app is signed by Gryt's team, and swaps it in
+      once nobody's in a call and the window is behind something. The app
+      restarts in under a second, and "Gryt updated to vX" with What's new
+      shows when the window is next looked at. `GRYT_RS_UPDATE_FEED` points
+      it at a stand-in; `scripts/update-manifest.sh` writes the manifest.
+      Not yet: coming back to the same channel and window, a translocated
+      app (it waits until moved), and the page.
       Running a plugin needs a JavaScript engine the port doesn't have.
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows
