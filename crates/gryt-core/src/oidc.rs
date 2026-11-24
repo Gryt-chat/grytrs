@@ -59,8 +59,8 @@ fn query(pairs: &[(&str, &str)]) -> String {
 }
 
 /// The authorize URL, or Keycloak's registration page with `register`. `another_account` asks
-/// for the login form even when the browser is still signed in.
-pub fn authorize_url(issuer: &str, redirect_uri: &str, pkce: &Pkce, register: bool, another_account: bool) -> String {
+/// for the login form even when the browser is still signed in; `action` is a `kc_action`.
+pub fn authorize_url(issuer: &str, redirect_uri: &str, pkce: &Pkce, register: bool, another_account: bool, action: Option<&str>) -> String {
     let endpoint = if register { "registrations" } else { "auth" };
     let mut pairs = vec![
         ("client_id", CLIENT_ID),
@@ -73,6 +73,9 @@ pub fn authorize_url(issuer: &str, redirect_uri: &str, pkce: &Pkce, register: bo
     ];
     if another_account {
         pairs.push(("prompt", "login"));
+    }
+    if let Some(action) = action {
+        pairs.push(("kc_action", action));
     }
     format!("{}/protocol/openid-connect/{endpoint}?{}", issuer.trim_end_matches('/'), query(&pairs))
 }
@@ -120,6 +123,18 @@ pub fn callback_code(query_string: &str, expected_state: &str) -> Result<String,
         return Err("The sign-in didn't match the one this app started. Try again.".into());
     }
     code.filter(|c| !c.is_empty()).ok_or_else(|| "The sign-in came back without a code. Try again.".into())
+}
+
+/// `kc_action_status` from the callback: `success`, `cancelled` or `error` once a required action ran.
+pub fn action_status(query_string: &str) -> Option<String> {
+    query_string.trim_start_matches('?').split('&').find_map(|pair| pair.strip_prefix("kc_action_status=").map(form_decode))
+}
+
+/// `formatDate`: Keycloak's `created_at`, as the account page shows it, in UTC.
+pub fn registered(created_at_secs: i64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (y, m, d) = crate::discord_import::ymd(created_at_secs * 1000);
+    format!("{} {d}, {y}", MONTHS[m - 1])
 }
 
 /// `ElectronTokens`, with when the access token runs out.
@@ -190,12 +205,16 @@ mod tests {
     #[test]
     fn the_authorize_url_carries_what_keycloak_checks() {
         let p = Pkce { verifier: "v".into(), challenge: "c".into(), state: "s".into() };
-        let url = authorize_url("https://auth.example/realms/gryt/", "http://127.0.0.1:5123/auth/callback", &p, false, true);
+        let url = authorize_url("https://auth.example/realms/gryt/", "http://127.0.0.1:5123/auth/callback", &p, false, true, None);
         assert_eq!(
             url,
             "https://auth.example/realms/gryt/protocol/openid-connect/auth?client_id=gryt-web&redirect_uri=http%3A%2F%2F127.0.0.1%3A5123%2Fauth%2Fcallback&response_type=code&scope=openid+profile+email+offline_access&state=s&code_challenge=c&code_challenge_method=S256&prompt=login"
         );
-        assert!(authorize_url("https://a/realms/gryt", "r", &p, true, false).contains("/openid-connect/registrations?"));
+        assert!(authorize_url("https://a/realms/gryt", "r", &p, true, false, None).contains("/openid-connect/registrations?"));
+        assert!(authorize_url("https://a/realms/gryt", "r", &p, false, false, Some("UPDATE_PASSWORD")).ends_with("&kc_action=UPDATE_PASSWORD"));
+        assert_eq!(action_status("code=x&kc_action_status=cancelled&state=s").as_deref(), Some("cancelled"));
+        assert_eq!(action_status("code=x&state=s"), None);
+        assert_eq!(registered(1_754_265_600), "Aug 4, 2025");
         assert_eq!(code_body("k", "r", "v"), "grant_type=authorization_code&client_id=gryt-web&code=k&redirect_uri=r&code_verifier=v");
     }
 

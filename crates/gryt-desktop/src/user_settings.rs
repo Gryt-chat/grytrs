@@ -1068,7 +1068,8 @@ fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui
 }
 
 /// `accountSettings`, signed in: who, the note about servers joined before, and Sign out.
-fn signed_in(sub: String, email: Option<String>, cx: &mut Context<Client>) -> AnyElement {
+fn signed_in(profile: crate::account::Profile, cx: &mut Context<Client>) -> AnyElement {
+    let crate::account::Profile { sub, email, created_at } = profile;
     let chip = div()
         .flex_none()
         .px_3()
@@ -1082,7 +1083,36 @@ fn signed_in(sub: String, email: Option<String>, cx: &mut Context<Client>) -> An
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(t::SUCCESS_11))
         .child("Gryt account");
-    let row = |label: &'static str, value: gpui::Stateful<gpui::Div>| div().flex().flex_col().gap(px(2.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(label)).child(value);
+    let row = |label: &'static str, value: AnyElement| div().flex().flex_col().gap(px(2.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(label)).child(value);
+    let action = |id: &'static str, label: &'static str, kc: &'static str, tone: ui::Tone, cx: &mut Context<Client>| {
+        ui::button(id, tone, ui::Size::Small).child(label).on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            crate::account::start(this.shared.clone(), crate::account::Flow::Action(kc), cx);
+            cx.notify();
+        }))
+    };
+    let manage = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Manage your account"))
+        .child(div().text_size(px(t::TEXT_XS)).child("These open auth.gryt.chat and bring you back when you are done."))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(action("account-password", "Change password", "UPDATE_PASSWORD", ui::Tone::Primary, cx))
+                .child(action("account-email", "Change email", "UPDATE_EMAIL", ui::Tone::Primary, cx))
+                .child(action("account-recovery-codes", "Recovery codes", "CONFIGURE_RECOVERY_AUTHN_CODES", ui::Tone::Primary, cx)),
+        );
+    // Last, and on its own: Keycloak asks for confirmation on its own page before anything happens.
+    let delete = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Delete your account"))
+        .child(div().text_size(px(t::TEXT_XS)).child("Permanent, and it cannot be undone. It removes your Gryt account. Messages you sent live on the servers that received them, and deleting this does not reach them."))
+        .child(action("account-delete", "Delete account", "delete_account", ui::Tone::Neutral, cx).self_start());
     let sign_out = ui::button("account-sign-out", ui::Tone::Primary, ui::Size::Small)
         .self_start()
         .gap(px(6.0))
@@ -1105,18 +1135,21 @@ fn signed_in(sub: String, email: Option<String>, cx: &mut Context<Client>) -> An
                         .flex()
                         .flex_col()
                         .gap_3()
-                        .children(email.map(|e| row("Email", revealable("account-email", e, cx))))
-                        .child(row("Gryt ID", revealable("account-id", sub, cx))),
+                        .children(email.map(|e| row("Email", revealable("account-email", e, cx).into_any_element())))
+                        .child(row("Gryt ID", revealable("account-id", sub, cx).into_any_element()))
+                        .children(created_at.map(|at| row("Registered", div().text_size(px(t::TEXT_SM)).child(gryt_core::oidc::registered(at)).into_any_element()))),
                 )
                 .child(div().text_size(px(t::TEXT_XS)).child("Servers you joined before signing in came with you \u{2014} your roles and anything you own moved to this account the next time you connected."))
-                .child(sign_out),
+                .child(manage)
+                .child(sign_out)
+                .child(delete),
         )
         .into_any_element()
 }
 
 fn account(cx: &mut Context<Client>) -> AnyElement {
-    if let Some((sub, email)) = crate::account::profile() {
-        return signed_in(sub, email, cx);
+    if let Some(profile) = crate::account::profile() {
+        return signed_in(profile, cx);
     }
     let chip = div()
         .flex_none()
@@ -1155,7 +1188,7 @@ fn account(cx: &mut Context<Client>) -> AnyElement {
     );
     let sign_in = ui::button("account-sign-in", ui::Tone::Primary, ui::Size::Small)
         .self_start()
-        .child(ui::lift(us::SIGN_IN))
+        .child(ui::lift(if crate::account::busy() { "Waiting for sign in\u{2026}" } else { us::SIGN_IN }))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             crate::account::sign_in(this.shared.clone(), false, cx);
             cx.notify();

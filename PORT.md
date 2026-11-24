@@ -2453,9 +2453,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       from iCloud Keychain, so it's the account's. Checked live: signed in
       to a real account and joined the test server on the account tier.
       Signed out, the page is as before: the No account chip, the info
-      Alert, Sign in with Gryt and Sign in with your phone. Not here yet:
-      Manage your account (password, email, recovery codes), Delete
-      account, Registered, and the Advanced auth server fields.
+      Alert, Sign in with Gryt (Waiting for sign in while the browser has it)
+      and Sign in with your phone. Signed in, it also has Registered (the
+      token's `created_at`, when the realm sends it), Manage your account
+      (Change password, Change email, Recovery codes) and Delete account,
+      each a `kc_action` round trip; a deletion signs this device out.
+      The actions weren't run live. Not here yet: the Advanced auth server
+      fields.
 - [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
