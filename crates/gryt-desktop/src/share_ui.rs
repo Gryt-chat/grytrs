@@ -15,11 +15,12 @@ enum Tab {
     Screens,
 }
 
-/// A picked card: the source and the quality and frame rate its select has.
+/// A picked card: the source, the quality and frame rate its select has, and its sound switch.
 #[derive(Clone)]
 struct Pick {
     source: Source,
     preset: (&'static str, f64),
+    sound: bool,
 }
 
 #[derive(Clone)]
@@ -34,13 +35,18 @@ struct Picker {
     adding: bool,
 }
 
-/// A window going out: the track it's on, what it is and its name.
+/// A window going out: the track it's on, what it is, its name and quality.
 #[derive(Clone)]
 struct Share {
     track: u8,
     source: Source,
     name: String,
+    preset: (&'static str, f64),
 }
+
+/// The window whose sound goes out. The voice helper captures one app at a time, so turning one
+/// window's sound on turns the others' off.
+static SOUND: Mutex<Option<u8>> = Mutex::new(None);
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
 /// The picker as last drawn open, so it can be drawn again while it fades out.
@@ -49,6 +55,7 @@ static MENU: Mutex<bool> = Mutex::new(false);
 /// What we're sharing, first window first.
 static SHARING: Mutex<Vec<Share>> = Mutex::new(Vec::new());
 /// Each picked card's quality select needs an id of its own.
+const MENU_QUALITY_IDS: [&str; 8] = ["share-row-quality-1", "share-row-quality-2", "share-row-quality-3", "share-row-quality-4", "share-row-quality-5", "share-row-quality-6", "share-row-quality-7", "share-row-quality-8"];
 const QUALITY_IDS: [&str; 8] = ["share-quality-1", "share-quality-2", "share-quality-3", "share-quality-4", "share-quality-5", "share-quality-6", "share-quality-7", "share-quality-8"];
 
 /// `watchedShares`: remote shares are opt-in, by member and track.
@@ -118,15 +125,32 @@ fn toggle(p: &mut Picker, source: &Source) {
     if !crate::video_send::MULTI {
         p.picks.clear();
     }
-    p.picks.push(Pick { source: source.clone(), preset: remembered(source) });
+    let taken = p.picks.iter().any(|x| x.sound) || (p.adding && SOUND.lock().unwrap().is_some());
+    let sound = !taken && !crate::video_send::is_own(source);
+    p.picks.push(Pick { source: source.clone(), preset: remembered(source), sound });
 }
 
-/// `sharepicker open|add|cancel|go [fps height kbps]|menu|remove <n>|tab windows|tab screens|pick <n>`, as the clicks do.
+/// `sharepicker open|add|cancel|go [fps height kbps]|menu|remove <n>|sound <n> on|off|quality <n> <q@fps>|tab windows|tab screens|pick <n>`, as the clicks do.
 pub fn debug(c: &mut Client, line: &str) {
     let mut words = line.split_whitespace();
     match words.next() {
         Some("open") => open_picker(false),
         Some("add") => open_picker(true),
+        // sound <row> on|off, quality <row> <quality@fps>: a live menu row's switch and select.
+        Some("sound") => {
+            let row = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track));
+            if let Some(track) = row {
+                set_sound(track, words.next() == Some("on"));
+            }
+        }
+        Some("quality") => {
+            let row = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track));
+            let wanted = words.next().unwrap_or_default();
+            let preset = presets().into_iter().find(|(q, fps)| gryt_core::stream_quality::preset_key(q, *fps) == wanted);
+            if let (Some(track), Some(preset)) = (row, preset) {
+                set_quality(track, preset);
+            }
+        }
         Some("remove") => {
             if let Some(track) = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| shares().get(n.wrapping_sub(1)).map(|s| s.track)) {
                 stop_one(c, track);
@@ -215,6 +239,7 @@ struct Start {
     source: Source,
     name: String,
     preset: (&'static str, f64),
+    sound: bool,
     fps: u32,
     height: u32,
     kbps: u32,
@@ -224,22 +249,64 @@ impl Start {
     fn of(pick: Pick, name: String) -> Start {
         let height = gryt_core::stream_quality::screen_share_target(pick.preset.0, pick.preset.1).0;
         let kbps = crate::screen_share_settings::kbps(pick.preset);
-        Start { source: pick.source, name, preset: pick.preset, fps: pick.preset.1 as u32, height, kbps }
+        Start { source: pick.source, name, preset: pick.preset, sound: pick.sound, fps: pick.preset.1 as u32, height, kbps }
     }
 }
 
-/// Sends each window on the lowest free track and tells the server the whole list. A fresh share's first
-/// window carries the sound, since the voice helper captures one at a time.
+/// Sends each window on the lowest free track and tells the server the whole list. The pick with its
+/// sound on takes the share's sound.
 fn go(c: &mut Client, starts: Vec<Start>) {
     let fresh = SHARING.lock().unwrap().is_empty();
-    for (n, s) in starts.into_iter().enumerate() {
+    let mut sound = None;
+    for s in starts {
         remember(&s.source, s.preset);
         let mut out = SHARING.lock().unwrap();
         let track = (1..64).find(|t| !out.iter().any(|x| x.track == *t)).unwrap_or(63);
-        crate::video_send::start_on(track, &s.source, s.fps, s.height, s.kbps, fresh && n == 0);
-        out.push(Share { track, source: s.source, name: s.name });
+        crate::video_send::start_on(track, &s.source, s.fps, s.height, s.kbps, false);
+        if s.sound && sound.is_none() {
+            sound = Some((track, s.source.clone()));
+        }
+        out.push(Share { track, source: s.source, name: s.name, preset: s.preset });
+    }
+    match sound {
+        Some((track, source)) => {
+            crate::video_send::sound_to(track, &source);
+            *SOUND.lock().unwrap() = Some(track);
+        }
+        None if fresh => crate::video_send::sound_off(),
+        None => {}
     }
     announce(c);
+}
+
+/// A window's quality from the menu: its capture starts again at the preset, keeping its sound.
+fn set_quality(track: u8, preset: (&'static str, f64)) {
+    let Some(share) = SHARING.lock().unwrap().iter_mut().find(|s| s.track == track).map(|s| {
+        s.preset = preset;
+        s.clone()
+    }) else {
+        return;
+    };
+    remember(&share.source, preset);
+    let start = Start::of(Pick { source: share.source.clone(), preset, sound: false }, share.name);
+    crate::video_send::start_on(track, &share.source, start.fps, start.height, start.kbps, false);
+    if *SOUND.lock().unwrap() == Some(track) {
+        crate::video_send::sound_to(track, &share.source);
+    }
+}
+
+/// A window's sound switch in the menu. On takes the sound from whichever window had it.
+fn set_sound(track: u8, on: bool) {
+    let mut sound = SOUND.lock().unwrap();
+    if on {
+        if let Some(share) = shares().into_iter().find(|s| s.track == track) {
+            crate::video_send::sound_to(track, &share.source);
+            *sound = Some(track);
+        }
+    } else if *sound == Some(track) {
+        crate::video_send::sound_off();
+        *sound = None;
+    }
 }
 
 /// `voice:screen:state`: every window out, by the stream id that names its track.
@@ -255,10 +322,16 @@ fn stop_one(c: &mut Client, track: u8) {
     }
     crate::video_send::stop_track(track);
     SHARING.lock().unwrap().retain(|s| s.track != track);
+    let mut sound = SOUND.lock().unwrap();
+    if *sound == Some(track) {
+        *sound = None;
+    }
+    drop(sound);
     announce(c);
 }
 
 pub fn stop(c: &mut Client) {
+    *SOUND.lock().unwrap() = None;
     if !std::mem::take(&mut *SHARING.lock().unwrap()).is_empty() {
         crate::video_send::stop();
         let _ = c.commands.send(gryt_core::session::Command::ScreenState { shares: Vec::new() });
@@ -306,8 +379,20 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
 }
 
 fn live_menu(cx: &mut Context<Client>) -> AnyElement {
-    let rows = shares().into_iter().enumerate().map(|(i, share)| {
+    let sound = *SOUND.lock().unwrap();
+    let rows: Vec<AnyElement> = shares().into_iter().enumerate().map(|(i, share)| {
         let track = share.track;
+        let on = sound == Some(track);
+        let own = crate::video_send::is_own(&share.source);
+        let qualities = presets()
+            .into_iter()
+            .map(|(q, fps)| {
+                let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| set_quality(track, (q, fps)));
+                (gryt_core::stream_quality::screen_preset_name(q, fps), (q, fps) == share.preset, pick)
+            })
+            .collect();
+        let short = gryt_core::stream_quality::screen_preset_name(share.preset.0, share.preset.1);
+        let short = short.split(" \u{b7} ").next().unwrap_or_default().to_string();
         div()
             .flex()
             .items_center()
@@ -317,7 +402,19 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             .rounded(px(10.0))
             .text_size(px(t::TEXT_SM))
             .child(badge(&(i + 1).to_string(), 22.0))
-            .child(div().flex_1().truncate().font_weight(gpui::FontWeight::BOLD).child(share.name.clone()))
+            .child(div().flex_1().min_w(px(0.0)).truncate().font_weight(gpui::FontWeight::BOLD).child(share.name.clone()))
+            .child(div().flex_none().w(px(110.0)).child(crate::select::select_small(MENU_QUALITY_IDS[i.min(MENU_QUALITY_IDS.len() - 1)], short, qualities, cx)))
+            .child(icons::icon(if on { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 14.0, if on { t::ACCENT_11 } else { t::MUTED }))
+            .child(
+                ui::switch(("share-sound", i), on)
+                    .when(own, |d| d.opacity(0.5))
+                    .when(!own, |d| {
+                        d.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                            set_sound(track, !on);
+                            cx.notify();
+                        }))
+                    }),
+            )
             .child(
                 ui::icon_button(("share-stop-one", i), ui::Tone::Ghost, ui::Size::XSmall)
                     .aria_label(format!("Stop sharing {}", share.name))
@@ -327,7 +424,8 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
                         cx.notify();
                     })),
             )
-    });
+            .into_any_element()
+    }).collect();
     let add = crate::video_send::MULTI.then(|| {
         div()
             .id("share-add")
@@ -383,6 +481,17 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
             }),
         ))
         .into_any_element()
+}
+
+/// `shareSoundHint`. Sound is captured per app here on both systems, so a window's comes from its own app.
+fn sound_hint(picks_screen: bool) -> String {
+    let lead = "Each picked window sets its own quality and sound";
+    let lead = if crate::video_send::MULTI { format!("Click more than one to share several windows. {lead}") } else { lead.to_string() };
+    if picks_screen {
+        format!("{lead}. Sound comes from everything playing on this computer except Gryt.")
+    } else {
+        format!("{lead}, and sound only ever comes from the windows you pick.")
+    }
 }
 
 /// The screen presets, and the stored default where it isn't one of them.
@@ -471,9 +580,9 @@ fn access_banner(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// A picked card's bar over its picture: the quality select. Gryt's sound switch isn't here yet: the
-/// first window of a share always carries sound.
-fn quality_bar(index: usize, current: (&'static str, f64), cx: &mut Context<Client>) -> AnyElement {
+/// A picked card's bar over its picture: the quality select and the sound switch, or "Would echo" on
+/// one of Gryt's own windows.
+fn quality_bar(index: usize, current: (&'static str, f64), sound: bool, own: bool, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::stream_quality::screen_preset_name;
     let options = presets()
         .into_iter()
@@ -501,6 +610,35 @@ fn quality_bar(index: usize, current: (&'static str, f64), cx: &mut Context<Clie
         // Its own clicks, so they don't also toggle the card under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small(QUALITY_IDS[index.min(QUALITY_IDS.len() - 1)], screen_preset_name(current.0, current.1), options, cx)))
+        .child(if own {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .pr_1()
+                .text_size(px(t::TEXT_XS))
+                .text_color(rgb(t::MUTED))
+                .child(icons::icon(icons::SPEAKER_SLASH_FILL, 16.0, t::MUTED))
+                .child("Would echo")
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .child(icons::icon(if sound { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }, 16.0, if sound { t::ACCENT_11 } else { t::MUTED }))
+                .child(ui::switch(("share-pick-sound", index), sound).cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                    if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                        for (i, pick) in p.picks.iter_mut().enumerate() {
+                            pick.sound = if i == index { !sound } else { false };
+                        }
+                    }
+                    cx.notify();
+                })))
+                .into_any_element()
+        })
         .child(crate::probe::probe("share-quality-bar"))
         .into_any_element()
 }
@@ -607,13 +745,14 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 )
                 .child(div().h(px(38.0)).px_3().flex().items_center().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).child(div().truncate().child(label)))
                 .children(at.map(|n| div().absolute().left_2().top_2().child(badge(&(n + 1).to_string(), 26.0))))
-                .children(at.map(|n| quality_bar(n, picks[n].preset, cx)))
+                .children(at.map(|n| quality_bar(n, picks[n].preset, picks[n].sound, crate::video_send::is_own(&picks[n].source), cx)))
                 .into_any_element()
         })
         .collect();
     let empty = cards.is_empty();
     let noun = if tab == Tab::Windows { "windows" } else { "screens" };
     let n = picks.len();
+    let picks_screen = picks.iter().any(|x| matches!(x.source, Source::Monitor { .. }));
     let go_noun = if picks.iter().all(|x| matches!(x.source, Source::Monitor { .. })) { "screen" } else { "window" };
     let verb = if adding { "Add" } else { "Share" };
     let go_label = if n > 0 { format!("{verb} {n} {go_noun}{}", if n > 1 { "s" } else { "" }) } else { verb.to_string() };
@@ -685,8 +824,11 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
             div()
                 .mt_4()
                 .flex()
-                .justify_end()
-                .gap_3()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .child(div().text_size(px(13.0)).text_color(rgb(t::MUTED)).child(sound_hint(picks_screen)))
+                .child(div().flex().flex_none().gap_2()
                 .child(ui::button("share-cancel", ui::Tone::Ghost, ui::Size::Small).child("Cancel").on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|_, _, _, cx| {
@@ -694,7 +836,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                         cx.notify();
                     }),
                 ))
-                .child(go_button),
+                .child(go_button)),
         );
     Some(
         div()
