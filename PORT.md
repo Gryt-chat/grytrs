@@ -2953,16 +2953,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
       Not done: the backdrop blur, since GPUI has none.
-- [x] `ErrorBoundary` and `CrashScreen`, in `crash.rs`. In GPUI a panic
-      ends the process, so a panic on the main thread opens the app again
-      with `--crashed <message>`, leaving out an invite or a link. That
-      launch shows Gryt's crash screen under the title bar: Something went
-      wrong, the message, Report a bug with `Gryt crashed: <message>`
-      filled in, and Reload, which shows the app. It doesn't reopen itself
-      a second time, so a crash at startup can't loop. A panic on another
-      thread leaves the app running and reopens nothing. Checked with the
-      debug socket's new `panic`: it reopened, the form opened filled in,
-      Reload showed the app, and a second panic closed it for good.
+- [x] A crash, in `crash.rs`, as the desktop app has it: Electron's
+      `render-process-gone` dialog rather than the web `CrashScreen`. In
+      GPUI a panic ends the process, so a panic on the main thread opens
+      the app again with `--crashed <message>`, leaving out an invite or a
+      link. That launch shows the native dialog: "The app encountered an
+      error and needs to restart." with Electron's hint, Restart and Quit.
+      Restart carries on, since the launch is already fresh, and arms the
+      hook again. A crash before the answer can't reopen it, so a crash at
+      startup can't loop. The panic's text goes to the log. The debug
+      socket's `panic` forces one.
 - [x] `NoticeDialog`, as `confirm_dialog::notice`: the same popup with one
       OK button and no Cancel. The sound settings' upload messages use it,
       as on the Voice and Notifications pages in Gryt, where the port used
