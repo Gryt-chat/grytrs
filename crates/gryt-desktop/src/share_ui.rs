@@ -106,17 +106,23 @@ pub fn debug(c: &mut Client, line: &str) {
                 p.tab = if words.next() == Some("screens") { Tab::Screens } else { Tab::Windows };
             }
         }
+        // pick <n>, or pick <part of a window's title>
         Some("pick") => {
-            let n: usize = words.next().and_then(|w| w.parse().ok()).unwrap_or(0);
+            let rest = words.collect::<Vec<_>>().join(" ");
             if let Some(p) = PICKER.lock().unwrap().as_mut() {
                 let tab = p.tab;
-                p.picked = p
+                let mut shown = p
                     .sources
                     .iter()
                     .map(|(s, _)| s)
-                    .filter(|s| matches!((tab, s), (Tab::Windows, Source::Window { .. }) | (Tab::Screens, Source::Monitor { .. })))
-                    .nth(n)
-                    .cloned();
+                    .filter(|s| matches!((tab, s), (Tab::Windows, Source::Window { .. }) | (Tab::Screens, Source::Monitor { .. })));
+                p.picked = match rest.parse::<usize>() {
+                    Ok(n) => shown.nth(n),
+                    Err(_) if rest.is_empty() => shown.next(),
+                    Err(_) => shown.find(|s| matches!(s, Source::Window { title, .. } if title.contains(rest.as_str()))),
+                }
+                .cloned();
+                println!("share    {} sources, {}", p.sources.len(), if p.picked.is_some() { "one picked" } else { "none matched" });
             }
         }
         Some("go") => {
