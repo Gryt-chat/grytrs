@@ -15,6 +15,7 @@ use crate::{icons, theme as t, ui, Client, Shared};
 pub enum Menu {
     Mic,
     Speaker,
+    Camera,
 }
 
 static CONTROLS: Mutex<Option<HashMap<&'static str, Bounds<Pixels>>>> = Mutex::new(None);
@@ -23,6 +24,7 @@ fn key(menu: Menu) -> &'static str {
     match menu {
         Menu::Mic => "mic",
         Menu::Speaker => "speaker",
+        Menu::Camera => "camera",
     }
 }
 
@@ -36,6 +38,7 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         .id(match menu {
             Menu::Mic => "mic-arrow",
             Menu::Speaker => "speaker-arrow",
+            Menu::Camera => "camera-arrow",
         })
         .flex()
         .items_center()
@@ -53,6 +56,11 @@ pub fn split(view: &Shared, menu: Menu, state: State, button: AnyElement, cx: &m
         ))
         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             this.toggle_device_menu(menu);
+            // Off, the camera's arrow opens the preview too.
+            #[cfg(target_os = "macos")]
+            if menu == Menu::Camera && this.shared.lock().expect("ui state").device_menu == Some(Menu::Camera) && !crate::camera::running() {
+                crate::camera_ui::open_preview();
+            }
             cx.notify();
         }));
     let probe = canvas(
@@ -109,7 +117,7 @@ fn settings_link(cx: &mut Context<Client>) -> AnyElement {
 }
 
 /// `Select size="small"`, with its list drawn under it while open.
-fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
+pub(crate) fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>, bool)>, open: bool, menu: Menu, cx: &mut Context<Client>) -> AnyElement {
     let trigger = div()
         .id(id)
         .flex()
@@ -168,6 +176,7 @@ fn select(id: &'static str, current: &str, options: Vec<(String, Option<String>,
                         match menu {
                             Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
                             Menu::Speaker => this.choose_speaker(value.clone()),
+                            Menu::Camera => this.choose_camera(value.clone().unwrap_or_default()),
                         }
                         this.shared.lock().expect("ui state").device_select_open = false;
                         cx.notify();
@@ -183,6 +192,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
     let menu = view.device_menu?;
     let at = CONTROLS.lock().expect("controls").as_ref()?.get(key(menu)).copied()?;
     let select_open = view.device_select_open;
+    let mut width = 320.0;
     let body: Vec<AnyElement> = match menu {
         Menu::Mic => {
             let current = cd::mic_value(Some(view.mic_name.as_str()), &view.mic_devices).unwrap_or("").to_string();
@@ -236,6 +246,14 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                 settings_link(cx),
             ]
         }
+        Menu::Camera => {
+            #[cfg(target_os = "macos")]
+            let (w, body) = crate::camera_ui::body(select_open, cx);
+            #[cfg(not(target_os = "macos"))]
+            let (w, body) = (320.0, Vec::new());
+            width = w;
+            body
+        }
     };
     let bottom = f32::from(at.origin.y) - crate::titlebar::HEIGHT - 12.0;
     Some(
@@ -261,9 +279,8 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
                             .absolute()
                             .bottom_0()
                             .left_0()
-                            .w(px(320.0))
-                            .p_2()
-                            .rounded(px(16.0))
+                            .w(px(width))
+                            .map(|d| if menu == Menu::Camera && width > 330.0 { d.p_3().rounded(px(18.0)) } else { d.p_2().rounded(px(16.0)) })
                             .bg(rgb(t::NEUTRAL_2))
                             .border_1()
                             .border_color(rgb(t::NEUTRAL_6))
