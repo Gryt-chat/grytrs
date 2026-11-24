@@ -3078,7 +3078,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       SFU's `audio_senders` now, as `useSFU` does. Before that the port
       matched the engine's sender numbers to the member list by position, so
       levels and volumes could land on the wrong person. The latency panel
-      isn't here, because it reads WebRTC stats the engine doesn't keep. The
+      is in, `latency_panel.rs`, first under the switch as in Gryt. Gryt
+      reads WebRTC's stats; here RTT is the engine's slowest round trip
+      and Jitter buffer its deepest wait, `worst()` as `useVoiceLatency`
+      takes them, and the estimate is half that round trip. The rows the
+      engine has nothing for (AudioContext, RNNoise, jitter, packets, the
+      measured bitrate) read "—". The rating chip is neutral, as Gryt's is,
+      since its Chip has no colour prop. The SFU address is hidden behind
+      Show addresses. Checked idle; the in-call numbers need a call. The
       Experimental voice connection switch isn't either, since the port has
       no WebRTC to go back to. Checked in a call with Echo on server A:
       Echo's tile read 20ms in green, and mine read nothing.
