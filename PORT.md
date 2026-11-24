@@ -32,7 +32,13 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 2. **Chat.** Done on macOS (GRYT-2263): the audio and video players play on
    AVFoundation. Windows and Linux get their own decoders later, as decided
    on 2026-11-23.
-3. **Settings.** Six rows open.
+3. **Settings.** Done on macOS for what can run without a call
+   (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
+   video avatars. Still open, each waiting on something else:
+   - A live call: `latencyPanel`, and hearing the join and leave sounds.
+   - Windows: `screenShareSettings`, since only Windows can share.
+   - The camera: `cameraSettings`. Sign-in: the account page.
+   - Blocked: Rich Presence and the embedded server.
 4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`.
 5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
    sound through the port yet.
