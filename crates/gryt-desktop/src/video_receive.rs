@@ -35,6 +35,9 @@ static OUTBOX: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Out>>> = Mutex::n
 /// Our own share, decoded here so its tile shows what's going out. Real senders start at 1.
 pub const OWN_SENDER: u32 = 0;
 
+/// Frames of someone's share sound handed to the engine, for `share stats`.
+pub static SHARE_AUDIO_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The decode thread's queue, for frames that didn't come off the network.
 static LOCAL: Mutex<Option<mpsc::Sender<Frame>>> = Mutex::new(None);
 
@@ -196,6 +199,7 @@ pub async fn run(offer: AudioUdp) {
                     muted.remove(&(sender, track));
                     if bytes[3] == Codec::Opus as u8 {
                         let seq = u16::from_be_bytes([bytes[4], bytes[5]]);
+                        SHARE_AUDIO_IN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let packet = gryt_core::video_wire::share_audio_for_engine(sender, seq, &bytes[gryt_core::video_wire::HEADER..]);
                         use base64::Engine as _;
                         crate::voice::command(format!("play {}", base64::engine::general_purpose::STANDARD.encode(packet)));

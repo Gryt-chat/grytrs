@@ -100,9 +100,9 @@ fn share_packet(line: &str) -> bool {
     if let (Some(Ok(seq)), Some(Ok(opus))) =
         (parts.next().map(str::parse::<u16>), parts.next().map(|b| base64::engine::general_purpose::STANDARD.decode(b)))
     {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         crate::video_send::share_audio(seq, &opus);
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = (seq, opus);
     }
     true

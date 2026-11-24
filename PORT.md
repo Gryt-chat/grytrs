@@ -899,8 +899,15 @@ here, ahead of everything else, against the TSX.
       no icon (Gryt's own macOS case), with Core's `share_app_key` matching
       Gryt's hash for icons. On macOS the Screen Recording banner shows
       while `CGPreflightScreenCaptureAccess` says no, with Open Settings.
-      Not yet: the sound switch (the Mac's shares have no sound, and
-      Windows' always carry it). Checked: Smooth · 60 went out with a 9747
+      Mac shares carry sound now, as Windows' do (GRYT-2277): a screen
+      takes everything but Gryt, a window its app's process tree, through
+      the voice helper's Core Audio process tap (voice#149, macOS 14.2 and
+      later). The window's app comes from the window server's owner pid.
+      `share stats` counts `audioOut` and `audioIn`. Checked between two
+      port windows: a shared window playing a tone sent 1480 frames and
+      the watcher got 1493. Needs `NSAudioCaptureUsageDescription` in the
+      bundle (GRYT-2278). Not yet: the sound switch, since Windows' shares
+      always carry sound too. Checked: Smooth · 60 went out with a 9747
       kbps target and came back as the window's pick after a relaunch, and
       the banner (forced with `sharepicker noaccess`) wraps with its bold
       settings path. It fades out on close like the
