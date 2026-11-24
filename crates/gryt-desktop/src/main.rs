@@ -100,6 +100,7 @@ mod message_style;
 mod notify_prefs;
 mod user_menu;
 mod confirm_dialog;
+mod crash;
 mod titlebar;
 mod call_capsule;
 mod bots;
@@ -1652,6 +1653,7 @@ impl Client {
                 }
                 R::RailOrder(from, to) => self.reorder_servers(&from, &to),
                 R::Retry => self.reconnect(),
+                R::Panic => panic!("the debug socket asked for a crash"),
                 R::Fullscreen(on) => self.set_voice_fullscreen(on, window, cx),
                 R::Jump(id) => self.jump_to_message(&id),
                 R::Avatar(arg) => {
@@ -11359,6 +11361,10 @@ impl Render for Client {
         // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
         let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
+        if let Some(message) = crash::message() {
+            let bug = bug_report::dialog(&view, &self.bug_message.clone(), cx);
+            return crash::screen(message, bug, window, cx);
+        }
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
@@ -11902,6 +11908,7 @@ fn parse() -> Result<Args, String> {
             "--secret" => out.secret = Some(it.next().ok_or("--secret wants a value")?),
             "--invite" => out.invite = Some(it.next().ok_or("--invite wants a value")?),
             "--register-protocol" => out.register_protocol = true,
+            "--crashed" => crash::crashed(it.next().ok_or("--crashed wants a message")?),
             link if gryt_core::deep_link::in_args([link]).is_some() => out.link = Some(link.to_string()),
             flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
             host => out.hosts.push(host.to_string()),
@@ -13340,6 +13347,7 @@ fn main() {
         }
     };
 
+    crash::install();
     if args.register_protocol {
         match links::register() {
             Ok(command) => println!("link     gryt:// opens {command}"),
