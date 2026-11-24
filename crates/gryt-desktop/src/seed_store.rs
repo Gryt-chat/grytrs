@@ -15,17 +15,15 @@ const DEV_SEED_FILE: &str = "GRYT_RS_SEED_FILE";
 pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     SEED.get_or_init(|| {
         let dev = std::env::var_os(DEV_SEED_FILE).map(std::path::PathBuf::from);
-        let stored = match &dev {
-            Some(p) => read_file(p)?,
-            None => read()?,
-        };
-        // The account's own seed, where this build may read it, before anything kept only here.
-        let stored = match dev.is_none().then(synced).flatten() {
-            Some(s) => {
+        // The account's own seed, where this build may read it, before anything kept only here. Read
+        // first, so a build signed differently isn't held up by a Keychain prompt for the local one.
+        let stored = match (&dev, dev.is_none().then(synced).flatten()) {
+            (_, Some(s)) => {
                 println!("seed     from iCloud Keychain");
                 Some(s)
             }
-            None => stored,
+            (Some(p), None) => read_file(p)?,
+            (None, None) => read()?,
         };
         let seed = match stored {
             Some(s) => s,
