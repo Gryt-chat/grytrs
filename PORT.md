@@ -2324,7 +2324,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       doesn't count here. Both sizes are stored between runs, in
       `local-storage.json` under Gryt's `theme.*` keys. No emoji-only message was on the
       dev server to look at.
-- [ ] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
+- [x] appearance: `appearanceSettings`, `themeEditorPanel`, `themeLibrary`,
       `themePreview`, `importThemeDialog`. These pages need `@gryt/theme`,
       which is coming to Core as `theme/`. `theme/oklch.rs` is its
       `oklch.ts`: OKLCH to and from hex, the dark and light hue and neutral
@@ -2458,8 +2458,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       after #262 let a TLS close without `close_notify` end a response). The
       eyedropper uses AppKit's `NSColorSampler` on macOS, with its loupe
       (#264). CSS's generics land on Helvetica Neue and Menlo on a Mac
-      (#265). Left: UI scale and Ctrl +/−/0 from the Display page, which in
-      Gryt is Electron's page zoom and needs a window zoom in the GPUI fork.
+      (#265). UI scale and Ctrl/Cmd +, − and 0 are the window's zoom, added
+      to the GPUI fork in zed-gpui#14 (#267). Not tried: a real mouse while
+      zoomed, since the debug pointer skips the platform path.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
