@@ -54,6 +54,25 @@ pub fn open_preview() {
     restart_preview();
 }
 
+pub fn preview_error() -> Option<&'static str> {
+    *PREVIEW_ERROR.lock().unwrap()
+}
+
+/// The Camera page's preview, at what's stored.
+pub fn start_page_preview() {
+    *DRAFT.lock().unwrap() = None;
+    restart_preview();
+}
+
+/// After the Camera page changed a stored choice: the live camera or the preview picks it up.
+pub fn restart() {
+    if crate::camera::running() {
+        let _ = crate::camera::start(&camera_id(), &camera_quality(), camera_fps(), 0, true);
+    } else {
+        start_page_preview();
+    }
+}
+
 fn restart_preview() {
     let (device, quality, fps) = shown();
     *PREVIEW_ERROR.lock().unwrap() = crate::camera::start(&device, &quality, fps as u32, 0, false).err();
@@ -90,10 +109,13 @@ fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: 
 
 /// Each frame: a preview whose popup has closed is stopped, as unmounting `CameraPreview` does, and
 /// your own view is mirrored as `cameraMirrored` and `cameraFlipped` say.
-pub fn sync(view: &Shared) {
-    if view.device_menu != Some(Menu::Camera) && crate::camera::previewing() {
-        crate::camera::stop();
+pub fn sync(menu_open: bool) {
+    if !menu_open && !crate::camera_settings::showing() {
+        if crate::camera::previewing() {
+            crate::camera::stop();
+        }
         *DRAFT.lock().unwrap() = None;
+        *PREVIEW_ERROR.lock().unwrap() = None;
     }
     let mirrored = stored_flag("cameraMirrored", true) != stored_flag("cameraFlipped", false);
     crate::video_presenter::set_mirrored(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, crate::camera::CAMERA_TRACK), mirrored);

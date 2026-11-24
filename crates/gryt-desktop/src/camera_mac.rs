@@ -243,6 +243,9 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
             let mut encoder: Option<Encoder> = None;
             // Cameras run at their own rate, often 60; frames sooner than `fps` allows are skipped.
             let every = Duration::from_secs_f64(0.9 / f64::from(fps.max(1)));
+            // Your own view takes the captured frames as they are, with no encode and decode between.
+            let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK);
+            let mut presenter = crate::video_presenter::Presenter::new(own).ok();
             let mut last: Option<Instant> = None;
             loop {
                 let Captured(image, stamp) = match frames.recv_timeout(Duration::from_millis(500)) {
@@ -257,6 +260,10 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 last = Some(began);
                 // SAFETY: a CVImageBuffer from AVCaptureVideoDataOutput is a CVPixelBuffer.
                 let picture = unsafe { &*CFRetained::as_ptr(&image).as_ptr().cast::<CVPixelBuffer>() };
+                if let Some(p) = presenter.as_mut() {
+                    // SAFETY: retaining the frame's own buffer for the display layer.
+                    let _ = p.present(&unsafe { CFRetained::retain(NonNull::from(picture)) });
+                }
                 if encoder.is_none() {
                     let (w, h) = (objc2_core_video::CVPixelBufferGetWidth(picture) as u32, objc2_core_video::CVPixelBufferGetHeight(picture) as u32);
                     *SIZE.lock().unwrap() = (w, h);
@@ -281,7 +288,6 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                         };
                         BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                         SENT.fetch_add(1, Ordering::Relaxed);
-                        crate::video_receive::show_own(CAMERA_TRACK, e.keyframe, head.frame, stamp, &e.data);
                         if SENDING.load(Ordering::Relaxed) {
                             crate::video_receive::send(head, e.data);
                         }
