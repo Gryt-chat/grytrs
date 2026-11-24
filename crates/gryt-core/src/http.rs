@@ -365,7 +365,13 @@ where
 {
     let mut buf = [0u8; 16 * 1024];
     loop {
-        let n = stream.read(&mut buf).await.map_err(err)?;
+        let n = match stream.read(&mut buf).await {
+            Ok(n) => n,
+            // Some servers (Google's font CDN) close TLS without close_notify. That's fine once
+            // the response is all there, and still an error when it was cut off.
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && complete(into) => 0,
+            Err(e) => return Err(err(e)),
+        };
         if n == 0 {
             return Ok(());
         }
@@ -376,9 +382,30 @@ where
     }
 }
 
+/// Whether a raw response has all its body: its `Content-Length` met, or a chunked one ended.
+fn complete(raw: &[u8]) -> bool {
+    let Some(at) = raw.windows(4).position(|w| w == b"\r\n\r\n") else { return false };
+    let head = String::from_utf8_lossy(&raw[..at]).to_ascii_lowercase();
+    let body = &raw[at + 4..];
+    let header = |name: &str| head.lines().find_map(|l| l.strip_prefix(name).map(|v| v.trim().to_string()));
+    if let Some(len) = header("content-length:").and_then(|v| v.parse::<usize>().ok()) {
+        return body.len() >= len;
+    }
+    header("transfer-encoding:").is_some_and(|v| v.contains("chunked")) && body.ends_with(b"0\r\n\r\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_response_is_complete_only_when_its_body_is() {
+        assert!(complete(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabc"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\n\r\nno length"));
+    }
 
     #[test]
     fn urls_split_into_their_parts() {
