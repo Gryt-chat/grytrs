@@ -161,6 +161,7 @@ mod group_face;
 mod forum_tags;
 mod identity_prompts;
 mod pairing;
+mod pairing_run;
 mod linking;
 mod first_run;
 mod audio_settings;
@@ -2343,6 +2344,17 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let (side, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+                    // The real approver: `link approve run <code>`, then `link approve yes|deny|mismatch`.
+                    if side == "approve" && matches!(verb, "run" | "yes" | "deny" | "mismatch") {
+                        drop(st);
+                        match verb {
+                            "run" => pairing_run::start(self, gryt_core::pairing_approver::Claim::Code(arg.into())),
+                            "yes" => pairing_run::approve(self),
+                            "deny" => pairing_run::stop("cancelled"),
+                            _ => pairing_run::stop("mismatch"),
+                        }
+                        continue;
+                    }
                     let history = |complete: bool| gryt_core::pairing::HistoryProgress {
                         messages: 340,
                         total: Some(1200),
