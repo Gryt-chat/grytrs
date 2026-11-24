@@ -2329,9 +2329,11 @@ dependencies = [
 name = "gryt-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
  "ed25519-dalek",
  "futures-util",
+ "hkdf 0.12.4",
  "hmac 0.12.1",
  "openmls",
  "openmls_rust_crypto",
@@ -2349,6 +2351,7 @@ dependencies = [
  "tokio-tungstenite",
  "webpki-roots 1.0.11",
  "x25519-dalek 2.0.1",
+ "zeroize",
 ]
 
 [[package]]

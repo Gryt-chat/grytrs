@@ -28,6 +28,11 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 webpki-roots = "1.0.11"
 # rustls's own crypto, already in the tree. Seals video datagrams as the SFU's chacha20poly1305 does.
 ring = "0.17"
+# Linking a device seals with AES-256-GCM after an HKDF key schedule, as @gryt/crypto's pairing.ts.
+# Both are already in the tree under OpenMLS's RustCrypto provider.
+aes-gcm = "0.10"
+hkdf = "0.12"
+zeroize = "1"
 # The DM key is a raw X25519 scalar from HKDF, which ring cannot import. OpenMLS brings it too.
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
 # The MLS person key and device certificates are Ed25519, as suite 1 is. OpenMLS uses the same crate.

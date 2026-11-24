@@ -1,0 +1,262 @@
+{
+ "sessions": [
+  {
+   "skN": "01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da",
+   "skA": "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a2",
+   "sid": "000b16212c37424d58636e79848f9aa5",
+   "pkN": "c8feca81be196cdf2cadeabf13c4903d7632dce4955aa68b6e5d9adef54e2616",
+   "pkA": "308213612adb627bbdc6a88ba0acd51ed77ecccd408c4b8c376cbd057c20b301",
+   "commit": "ea7ae9b9b7716d632e0dd051e9c7a715f7bfadeb720e1f641988f5851892f660",
+   "emoji": [
+    "Trophy",
+    "Lion",
+    "Corn",
+    "Tree"
+   ],
+   "emojiA": [
+    "Trophy",
+    "Lion",
+    "Corn",
+    "Tree"
+   ],
+   "kc": "2S3jCk76S6yNpKqSNndBkw",
+   "kcA": "2S3jCk76S6yNpKqSNndBkw",
+   "msgs": [
+    "68656c6c6f",
+    "",
+    "78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+   ],
+   "nSeals": [
+    "60eb0171c5b3210399db2075362b00f801ccb4d71c",
+    "318f0846882f35bff8c888a3629fa5d1",
+    "58365891fb5b6eb6803fdaedbd6b5e5916572eb592aabbfd6282267c1941840ffede448c55453b8264af627c8828acd35f87eee19f09379aa0fc207ab1bd31b413a9995ab1843ece0b4a40b3badedb4d0447a068b544"
+   ],
+   "aSeals": [
+    "651ee3c6882b7babfa0f85cbb615c0715552f98655",
+    "15ad29b2370231a31dd9b9a1b090def3",
+    "a435c9b56d82044ecf18053a8503932b7e53990817d9ad42efcaa6839a2f579b4fc606ff775bd3d37f82d64fb291066cbe46c57bc8dbcef74476bcb7dc4304d9bafac128a9e5959172673c202e9b4244aad86f7d6bcb"
+   ],
+   "sidText": "005HC89C6X14TP33DSWR93WTMM",
+   "qr": "*GRYT*1*005HC89C6X14TP33DSWR93WTMM*S3ZCN0DY35PDYB5DXAZH7H4G7NV35Q74JNDAD2VEBPDDXXAE4RB0",
+   "qrRelay": "*GRYT*1*005HC89C6X14TP33DSWR93WTMM*S3ZCN0DY35PDYB5DXAZH7H4G7NV35Q74JNDAD2VEBPDDXXAE4RB0*HTTPS://ID.EXAMPLE.COM:8443"
+  },
+  {
+   "skN": "0e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7",
+   "skA": "faf7f4f1eeebe8e5e2dfdcd9d6d3d0cdcac7c4c1bebbb8b5b2afaca9a6a3a09d",
+   "sid": "010c17222d38434e59646f7a85909ba6",
+   "pkN": "7d0c85cb9d79059839640ae51624055acf5f1b1c9480bba37c1d66d809009217",
+   "pkA": "f784ebe431570e8436241311065b2ec28e172b9642d50b38192ff30cd62c4330",
+   "commit": "fa7d024c364253fa6d782c3fd638d7532e7d9111c9436d361fadefdbac60c3ba",
+   "emoji": [
+    "Book",
+    "Fish",
+    "Spanner",
+    "Fish"
+   ],
+   "emojiA": [
+    "Book",
+    "Fish",
+    "Spanner",
+    "Fish"
+   ],
+   "kc": "Uofm3OY3SC1O3uedNgmrhg",
+   "kcA": "Uofm3OY3SC1O3uedNgmrhg",
+   "msgs": [
+    "68656c6c6f",
+    "",
+    "7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+   ],
+   "nSeals": [
+    "3052d78557b78fac04f7f08ec959d8e98475df5daf",
+    "36a2110c7684e776181c5883e66bd14f",
+    "f861c4d2fbad21a83f455cd4f2a7c56bfdb9224a0b0eca4e3210117646d32e5542d370007f4f9272971a5bf025dade750581d38843dfcdc8bf5013865bf4bcc843e3fb7ea18491f6b2ee29ecaa523982a686f483352a83"
+   ],
+   "aSeals": [
+    "8567df1899e567e9099535ffc9067c1a83ef4c90cb",
+    "f837dafe96a92a2f9a623e678cd98a22",
+    "f2ca88442880c3867f2adb370d48f8dc471ea0a7564cf1f3dc549406fa5b4544c955aba60df4cda67c23590e5d6750b7d7a81af2c5479f164cece55c752d8f1ce0de8e5866192cfba12b6b28fdbf63ff55164c859827ce"
+   ],
+   "sidText": "0461E8HD711MWPB4DXX8B44VMR",
+   "qr": "*GRYT*1*0461E8HD711MWPB4DXX8B44VMR*FM68BJWXF42SGEB41BJHC905BB7NY6RWJJ0BQ8VW3NKDG280J8BG",
+   "qrRelay": "*GRYT*1*0461E8HD711MWPB4DXX8B44VMR*FM68BJWXF42SGEB41BJHC905BB7NY6RWJJ0BQ8VW3NKDG280J8BG*HTTPS://ID.EXAMPLE.COM:8443"
+  },
+  {
+   "skN": "1b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4",
+   "skA": "f5f2efece9e6e3e0dddad7d4d1cecbc8c5c2bfbcb9b6b3b0adaaa7a4a19e9b98",
+   "sid": "020d18232e39444f5a65707b86919ca7",
+   "pkN": "0b753192af2cd9b0b2e1d0456a08d3152d2f30d74100b23810a55165445bfa2f",
+   "pkA": "42cab5591d78edc4ee23aabcee857e2e61b56576703514bc776f67afaff02d39",
+   "commit": "525d68036212e02fd466b5d70ffef93af114424134b2ee70db967cb34896ddf4",
+   "emoji": [
+    "Train",
+    "Santa",
+    "Fish",
+    "Dog"
+   ],
+   "emojiA": [
+    "Train",
+    "Santa",
+    "Fish",
+    "Dog"
+   ],
+   "kc": "p37bXpLXV5DsxKH9iP0VOA",
+   "kcA": "p37bXpLXV5DsxKH9iP0VOA",
+   "msgs": [
+    "68656c6c6f",
+    "",
+    "787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+   ],
+   "nSeals": [
+    "d14ac93653f685c06ebdd5201e26b745ea30dd0b6d",
+    "57935a2967a7af8e844e2a40daaeaad0",
+    "fa5708a895f240a2a878493de9afef00eb39a1d827bddf481d52cc398ffd76ad96ab40138f17618fa09184e4b0a59e25ebdc9c4758d8a573de230be0f4cff878581cdada1ab986245f9e3005056f6a09c26cbabbf842e067"
+   ],
+   "aSeals": [
+    "92042165c2d69e3e220ac544681d64a0c57ad7db1d",
+    "4a363d5fd37e59bf28133704f74d1b1b",
+    "97fb22a35de58bdeb17b78769105bca931edbb9ddf10a8374fd57f162ea8407a5887b579fb387c9d2654e56aa55b848d58b5a9b9340c005be557e0948e553f380d0349dd57509e73612a022b71db6ac57dcc9461ca502d04"
+   ],
+   "sidText": "086HG8SE7524YPK5E1XRD4CWMW",
+   "qr": "*GRYT*1*086HG8SE7524YPK5E1XRD4CWMW*1DTK34NF5KCV1CQ1T12PM26K2MPJYC6Q840B4E0GMN8PAH2VZ8QG",
+   "qrRelay": "*GRYT*1*086HG8SE7524YPK5E1XRD4CWMW*1DTK34NF5KCV1CQ1T12PM26K2MPJYC6Q840B4E0GMN8PAH2VZ8QG*HTTPS://ID.EXAMPLE.COM:8443"
+  },
+  {
+   "skN": "282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01",
+   "skA": "f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693",
+   "sid": "030e19242f3a45505b66717c87929da8",
+   "pkN": "0d753faef7dba7f931eeeaea23bd863718f23ce619fd0034affed0cc9708962f",
+   "pkA": "6943a61d3579cd5d837c734ce8b30694bc89394b7226686a1bffed5803c0a872",
+   "commit": "eb0043c541361580cfd9bafb34c52c2d4fd3e77a18e13b6a3cd3d5c55f1c18ab",
+   "emoji": [
+    "Lock",
+    "Heart",
+    "Lion",
+    "Key"
+   ],
+   "emojiA": [
+    "Lock",
+    "Heart",
+    "Lion",
+    "Key"
+   ],
+   "kc": "bINPAprK-9cwPhzOCDT9qw",
+   "kcA": "bINPAprK-9cwPhzOCDT9qw",
+   "msgs": [
+    "68656c6c6f",
+    "",
+    "78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+   ],
+   "nSeals": [
+    "b9a975dab68090796b674cdb7181649e79c9640142",
+    "5b15a0daacb84589c4d411cff55981bf",
+    "ee5477a2b05a3ed7f3ff8509769ccec67b3311d84594caaf10bda65808f7ac8ef8d06b197d9ab170d6b43e7af5435647e7dd2daa3244a0cb50d8e993cffc430a6889ae24d1365e28b589df44514db8fefefebcdba15d46afab"
+   ],
+   "aSeals": [
+    "f3e4b2d8580dfa52f7c89421764002d2a299a217d3",
+    "20489730fd51dacb999b567d89d5baf6",
+    "1e6bfeb9e679b03876424fe28fad8e18dc873fbf909155953e72b0a98bcd775a19958140ca957b15b5c7a4cc5771000dd45acd7c4e0a85d7657042528055e3c302d7767f883158432b9fd5753ce2925aec298cf47d75159992"
+   ],
+   "sidText": "0C71J91F792N0PV6E5Y8F4MXN0",
+   "qr": "*GRYT*1*0C71J91F792N0PV6E5Y8F4MXN0*1NTKZBQQVEKZJCFEXBN27FC66WCF4F7637YG0D5FZV8CS5R8JRQG",
+   "qrRelay": "*GRYT*1*0C71J91F792N0PV6E5Y8F4MXN0*1NTKZBQQVEKZJCFEXBN27FC66WCF4F7637YG0D5FZV8CS5R8JRQG*HTTPS://ID.EXAMPLE.COM:8443"
+  }
+ ],
+ "qrs": [
+  {
+   "text": "*GRYT*1*AAAA*BBBB",
+   "ok": false,
+   "reason": "malformed",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  },
+  {
+   "text": "GRYT*1",
+   "ok": false,
+   "reason": "not-pairing",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  },
+  {
+   "text": "*GRYT*2*X*Y",
+   "ok": false,
+   "reason": "newer-version",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  },
+  {
+   "text": "*GRYT*x*A*B",
+   "ok": false,
+   "reason": "malformed",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  },
+  {
+   "text": "*NOPE*1*A*B",
+   "ok": false,
+   "reason": "not-pairing",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  },
+  {
+   "text": "*GRYT*1*005HC89C6X14TP33DSWR93WTMM*S3ZCN0DY35PDYB5DXAZH7H4G7NV35Q74JNDAD2VEBPDDXXAE4RB0",
+   "ok": true,
+   "reason": null,
+   "sid": "000b16212c37424d58636e79848f9aa5",
+   "pk": "c8feca81be196cdf2cadeabf13c4903d7632dce4955aa68b6e5d9adef54e2616",
+   "relay": null
+  },
+  {
+   "text": "*GRYT*1*005HC89C6X14TP33DSWR93WTMM*S3ZCN0DY35PDYB5DXAZH7H4G7NV35Q74JNDAD2VEBPDDXXAE4RB0*HTTP://LOCALHOST:5000",
+   "ok": true,
+   "reason": null,
+   "sid": "000b16212c37424d58636e79848f9aa5",
+   "pk": "c8feca81be196cdf2cadeabf13c4903d7632dce4955aa68b6e5d9adef54e2616",
+   "relay": "http://localhost:5000"
+  },
+  {
+   "text": "*GRYT*1*005HC89C6X14TP33DSWR93WTMM*S3ZCN0DY35PDYB5DXAZH7H4G7NV35Q74JNDAD2VEBPDDXXAE4RB0*HTTP://EVIL.COM",
+   "ok": false,
+   "reason": "malformed",
+   "sid": null,
+   "pk": null,
+   "relay": null
+  }
+ ],
+ "codes": [
+  {
+   "text": "7kqm-x4td",
+   "code": "7KQMX4TD",
+   "shown": "7KQM-X4TD"
+  },
+  {
+   "text": "7KQMX4TD",
+   "code": "7KQMX4TD",
+   "shown": "7KQM-X4TD"
+  },
+  {
+   "text": "o1il-0000",
+   "code": "01110000",
+   "shown": "0111-0000"
+  },
+  {
+   "text": "7KQM-X4T",
+   "code": null,
+   "shown": null
+  },
+  {
+   "text": "UUUU-UUUU",
+   "code": null,
+   "shown": null
+  },
+  {
+   "text": " 7kqm x4td ",
+   "code": "7KQMX4TD",
+   "shown": "7KQM-X4TD"
+  }
+ ]
+}
