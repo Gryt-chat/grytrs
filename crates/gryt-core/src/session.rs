@@ -241,6 +241,8 @@ pub enum Event {
     Roster(crate::held_presence::Roster),
     /// `voice:call:members`: who is in this conversation's call.
     CallMembers { conversation_id: String, server_user_ids: Vec<String> },
+    /// `voice:framing`: where a connection's face sits in its camera, as `object-position` fractions.
+    Framing { client_id: String, x: f64, y: f64 },
     /// Our own entry in `server:clients`, found by socket id. How a member
     /// muted before this session learns it.
     OwnClient(crate::protocol::PublicClient),
@@ -597,6 +599,8 @@ pub enum Command {
     ScreenState { shares: Vec<(String, String)> },
     /// `voice:camera:state`: the camera on or off, its stream named for the track it goes out on.
     CameraState(bool),
+    /// `voice:framing:set`: where our own face sits, for everyone else's crop.
+    Framing { x: f64, y: f64 },
     /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
     /// `server:sidebar:reorder`: bare ids, or `{itemId, parentItemId}` entries where a move had
@@ -1022,6 +1026,7 @@ impl Session {
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
             Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
+            Command::Framing { x, y } => self.emit("voice:framing:set", json!({ "x": x, "y": y })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
             }
@@ -2222,6 +2227,13 @@ impl Session {
                     _ => vec![],
                 }
             }
+            events::VOICE_FRAMING => {
+                let n = |k: &str| first.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+                match (first.get("clientId").and_then(Value::as_str), n("x"), n("y")) {
+                    (Some(id), Some(x), Some(y)) => vec![Action::Event(Event::Framing { client_id: id.to_string(), x, y })],
+                    _ => vec![],
+                }
+            }
             events::FRIEND_LIST => match crate::friend_list::parse_list(&first) {
                 Some(list) => vec![Action::Event(Event::Friends(list))],
                 // Malformed reads as nothing rather than throwing inside a
@@ -2903,6 +2915,8 @@ mod tests {
         assert_eq!(events(&out), vec![Event::CallMembers { conversation_id: "dm_a".into(), server_user_ids: vec![] }]);
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"","server_user_ids":["u1"]}]"#)).is_empty());
         assert!(events(&s.on_frame(r#"42["voice:call:members",{"conversation_id":"dm_a"}]"#)).is_empty());
+        assert_eq!(events(&s.on_frame(r#"42["voice:framing",{"clientId":"c1","x":0.25,"y":0.4}]"#)), vec![Event::Framing { client_id: "c1".into(), x: 0.25, y: 0.4 }]);
+        assert!(events(&s.on_frame(r#"42["voice:framing",{"clientId":"c1","x":0.25}]"#)).is_empty());
     }
 
     #[test]

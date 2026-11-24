@@ -964,8 +964,12 @@ here, ahead of everything else, against the TSX.
       Flip camera (`cameraFlipped`) mirrors the capture connection
       itself, so the stream everyone else sees carries it and your own
       view only adds Mirror preview; `camera stats` reads `flipped` back
-      from the connection, and it was true on the Elgato camera. Not yet:
-      Keep my face centered and Center it now.
+      from the connection, and it was true on the Elgato camera. Everyone
+      else's `voice:framing` moves the crop of their camera tile, as
+      `toObjectPosition`: a camera tile is a clipping box with the picture
+      inside, covered and moved (`video_presenter::cover`, unit-tested).
+      Not yet: finding your own face, so Keep my face centered and Center
+      it now.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
