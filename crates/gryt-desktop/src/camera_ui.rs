@@ -268,14 +268,35 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
                 this.set_camera(false);
                 cx.notify();
             }));
-        return (
-            330.0,
-            vec![
-                div().flex().flex_col().gap_1().px_2().py(px(6.0)).children(fields(cx)).into_any_element(),
-                div().mx_1().my(px(6.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element(),
-                off.into_any_element(),
-            ],
-        );
+        let mut rows = fields(cx);
+        let mirror = rows.len() - 1;
+        rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
+        // With following on the crop is already on your face, so a one-off look would move nothing.
+        let centre = (!crate::face::enabled()).then(|| {
+            div()
+                .id("camera-centre")
+                .px(px(10.0))
+                .py_2()
+                .rounded(px(10.0))
+                .cursor_pointer()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::ACCENT_10))
+                .hover(|d| d.bg(rgb(t::NEUTRAL_4)))
+                .when(crate::face::detecting(), |d| d.opacity(0.5))
+                .child("Center it now")
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    crate::face::recentre_once(this.call_server().1);
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
+        let mut body = vec![
+            div().flex().flex_col().gap_1().px_2().py(px(6.0)).children(rows).into_any_element(),
+            div().mx_1().my(px(6.0)).h(px(1.0)).bg(rgb(t::NEUTRAL_6)).into_any_element(),
+        ];
+        body.extend(centre);
+        body.push(off.into_any_element());
+        return (330.0, body);
     }
     let has_picture = crate::camera::previewing() && crate::camera::frames() > 0;
     let error = *PREVIEW_ERROR.lock().unwrap();

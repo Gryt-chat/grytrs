@@ -58,6 +58,13 @@ unsafe extern "C" {
 static KEYFRAME: AtomicBool = AtomicBool::new(false);
 /// Off while the preview runs: frames show in our own view and go nowhere else.
 static SENDING: AtomicBool = AtomicBool::new(false);
+/// The newest captured frame, for finding your face in.
+static LATEST: Mutex<Option<Captured>> = Mutex::new(None);
+
+pub fn latest() -> Option<CFRetained<CVImageBuffer>> {
+    LATEST.lock().unwrap().as_ref().map(|c| c.0.clone())
+}
+
 /// Whether the capture connection took `cameraFlipped`, for `camera stats`.
 static FLIPPED: AtomicBool = AtomicBool::new(false);
 static FRAME_NO: AtomicU64 = AtomicU64::new(0);
@@ -270,6 +277,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                     continue;
                 }
                 last = Some(began);
+                *LATEST.lock().unwrap() = Some(Captured(image.clone(), stamp));
                 // SAFETY: a CVImageBuffer from AVCaptureVideoDataOutput is a CVPixelBuffer.
                 let picture = unsafe { &*CFRetained::as_ptr(&image).as_ptr().cast::<CVPixelBuffer>() };
                 if let Some(p) = presenter.as_mut() {
@@ -317,6 +325,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
 
 pub fn stop() {
     *FRAMES.lock().unwrap() = None;
+    *LATEST.lock().unwrap() = None;
     if let Some(running) = RUNNING.lock().unwrap().take() {
         // SAFETY: AVCaptureSession's documented stop.
         let _: () = unsafe { msg_send![&*running.session, stopRunning] };

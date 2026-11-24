@@ -36,8 +36,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
    video avatars. Still open, each waiting on something else:
    - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - The camera page is in, but Keep my face centered isn't. Sign-in:
-     the account page.
+   - Sign-in: the account page.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
@@ -968,8 +967,17 @@ here, ahead of everything else, against the TSX.
       else's `voice:framing` moves the crop of their camera tile, as
       `toObjectPosition`: a camera tile is a clipping box with the picture
       inside, covered and moved (`video_presenter::cover`, unit-tested).
-      Not yet: finding your own face, so Keep my face centered and Center
-      it now.
+      Keep my face centered (`faceFramingEnabled`, in the camera menu and
+      on the Camera page) finds your face with Vision in the captured
+      frames, as `detectFraming` does with MediaPipe: ten looks over two
+      seconds, the median of at least three, the largest face. It sends
+      `voice:framing:set` when the camera comes on, every five seconds if
+      you moved past the deadzone, every fifteen unchanged, and the middle
+      when the camera goes off (`face_mac.rs`, numbers in
+      `gryt_core::face_framing`). Center it now does one look while
+      following is off. Checked between two port windows: the second got
+      the first's framing. Vision finding a real face wasn't seen, since
+      no camera here had a picture.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
