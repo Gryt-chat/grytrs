@@ -11754,6 +11754,7 @@ impl Render for Client {
             .children(user_settings::own_device_confirm(self, cx))
             .children(user_settings::unused_devices_confirm(self, cx))
             .children(user_settings::linked_device_confirm(self, cx))
+            .children(confirm_dialog::notice_layer(cx))
             .children(compare_codes::dialog(&view, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
             .children(pop("call_devices_menu", &view, |view| call_devices::menu(&view, self, cx)))

@@ -834,6 +834,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             crate::wake();
             json!({"ok": true, "mic": on}).to_string()
         }
+        // notice-dialog <title>|<message>: `NoticeDialog`
+        "notice-dialog" => {
+            let (title, message) = rest.trim().split_once('|').unwrap_or((rest.trim(), ""));
+            crate::confirm_dialog::notice(title.to_string(), message.to_string());
+            json!({"ok": true}).to_string()
+        }
         "fullscreen" => send(Request::Fullscreen(on_off(Some(rest), true))),
         "avatar" => send(Request::Avatar(rest.trim().into())),
         // jump <message id>: what a pin or a search hit does

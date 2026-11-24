@@ -2950,11 +2950,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
       Not done: the backdrop blur, since GPUI has none.
-- [ ] `ErrorBoundary`, `NoticeDialog`. Blocked. `ErrorBoundary` catches a
-      render error and offers Reload. In GPUI a panic ends the process, and
-      nothing can catch it. Both of `NoticeDialog`'s callers are the
-      notification and voice settings pages, which aren't ported yet, so it
-      waits for them.
+- [ ] `ErrorBoundary`. Blocked. It catches a render error and offers
+      Reload. In GPUI a panic ends the process, and nothing can catch it.
+- [x] `NoticeDialog`, as `confirm_dialog::notice`: the same popup with one
+      OK button and no Cancel. The sound settings' upload messages use it,
+      as on the Voice and Notifications pages in Gryt, where the port used
+      to show toasts. `node scripts/gq.mjs notice-dialog <title>|<text>`
+      shows one. Checked: it draws, and OK closes it. Not done: Escape,
+      which no dialog here handles yet.
 - [x] `ServerConfirmDialogs`' member half: Disconnect, Kick and Ban, on
       `ConfirmDialog`. The member menu has Gryt's moderation items after the
       volume now. Disconnect from voice sits on its own, then Server mute and
