@@ -103,6 +103,7 @@ mod confirm_dialog;
 mod crash;
 mod titlebar;
 mod call_capsule;
+mod call_popout;
 mod bots;
 mod bug_report;
 mod chat;
@@ -10057,6 +10058,9 @@ fn pop(
 /// `shot <path>`: draws a fresh frame and saves it as a PNG without presenting it, so a hidden window still answers.
 #[cfg(feature = "shot")]
 fn shot(path: String, window: &mut Window, cx: &mut Context<Client>) {
+    if let Some(path) = path.strip_prefix("popout:") {
+        return call_popout::shot(path.to_string(), cx);
+    }
     window.defer(cx, move |window, cx| {
         window.draw(cx).clear(cx);
         match window.render_to_image().map_err(|e| e.to_string()).and_then(|img| img.save(&path).map_err(|e| e.to_string())) {
