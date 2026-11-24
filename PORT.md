@@ -907,9 +907,22 @@ here, ahead of everything else, against the TSX.
       other dialogs.
       Share audio is in, so `ScreenAudioSourcesModal` is next. It needs a
       list of the apps playing sound, which the helper can't give yet.
-- [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.
-      `getUserMedia` and a `<video>` of your own camera. `cameraFields` is
-      the settings half and goes with them.
+- [ ] `CameraControl`, `CameraPreview`, `cameraFields`. Under way on
+      macOS. `camera_mac.rs` runs an AVCaptureSession whose data output
+      hands frames to a small Objective-C delegate, encodes them with the
+      share's VideoToolbox encoder and sends them on track 0 of the call's
+      video session, the track the share left for it. It runs at the
+      camera's own size, as `cameraQuality` starts at native, capped to
+      `cameraFps`, with the share's size-based bitrate floor. Turning it on
+      or off sends `voice:camera:state` with stream id `camera`, and
+      leaving the call turns it off. `node scripts/gq.mjs camera
+      on|off|stats` drives it for now. Checked between two port windows
+      through a local SFU: 1920x1080 at 30 fps out, 32 fps in at a 1.5 ms
+      decode, 13 ms behind. macOS only asks for the camera from an app
+      bundle with `NSCameraUsageDescription`, signed with a stable identity
+      so the answer holds across rebuilds; the hand-made GrytRS bundle has
+      only the microphone text. Next: the camera in a tile, the call bar
+      button with its preview and menu, and `cameraFields`.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

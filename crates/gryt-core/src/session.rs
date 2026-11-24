@@ -595,6 +595,8 @@ pub enum Command {
     DisconnectFromVoice { target_server_user_id: String },
     /// `voice:screen:state`: what we share, as (stream id, name) per window, first window first. Empty stops it.
     ScreenState { shares: Vec<(String, String)> },
+    /// `voice:camera:state`: the camera on or off, its stream named for the track it goes out on.
+    CameraState(bool),
     /// `handleKickUser`: a blank reason is left out.
     Kick { target_server_user_id: String, reason: Option<String> },
     /// `server:sidebar:reorder`: bare ids, or `{itemId, parentItemId}` entries where a move had
@@ -1019,6 +1021,7 @@ impl Session {
                 self.emit("server:mute", json!({ "targetServerUserId": target_server_user_id, "muted": muted }))
             }
             Command::ScreenState { shares } => self.emit("voice:screen:state", screen_state(&shares)),
+            Command::CameraState(on) => self.emit("voice:camera:state", json!({ "enabled": on, "streamId": if on { "camera" } else { "" } })),
             Command::DisconnectFromVoice { target_server_user_id } => {
                 self.emit("voice:disconnect:user", json!({ "targetServerUserId": target_server_user_id }))
             }
