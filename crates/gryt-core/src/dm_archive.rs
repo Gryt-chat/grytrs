@@ -463,6 +463,11 @@ impl Archive {
         list.insert(at, m);
     }
 
+    /// A message a link's history handed over, in its place by time. One already here is replaced.
+    pub fn adopt(&mut self, conversation_id: &str, m: Archived) {
+        self.put(conversation_id, m);
+    }
+
     /// `applyMlsContent`. Only the sender edits or deletes a message, a peer can't overwrite
     /// one of yours by reusing its id, and anyone in it can react.
     pub fn apply(&mut self, conversation_id: &str, sender_id: &str, sender_device_id: Option<&str>, content: Content, at: i64) {

@@ -52,6 +52,10 @@ pub enum Job {
     /// Pairing: a device this one just linked, added to every group, and known so it gets no notice.
     /// A link this device approved is over: look for new devices again.
     CheckOwnDevices,
+    /// A link's history: every DM message here, as records under this server's scope.
+    HistoryRecords { done: tokio::sync::oneshot::Sender<Vec<gryt_core::history_chunks::Record>> },
+    /// A link's history arriving: the records filed into this server's archive.
+    HistoryPut { records: Vec<gryt_core::history_chunks::Record>, done: std::sync::mpsc::Sender<Result<(), String>> },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
 }
 
@@ -882,6 +886,40 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     };
                     let _ = std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap_or_default());
                     eprintln!("mls      diagnose {conversation_id} -> {path}");
+                }
+                Job::HistoryRecords { done } => {
+                    let records = match (&store, &people) {
+                        (Some(s), Some(p)) => {
+                            let s = s.lock().expect("archive");
+                            s.archive.conversations.iter().flat_map(|(c, ms)| ms.iter().map(|m| gryt_core::pairing_history::to_record(&p.scope, c, m))).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    let _ = done.send(records);
+                }
+                Job::HistoryPut { records, done } => {
+                    let r = match &store {
+                        Some(s) => {
+                            let mut s = s.lock().expect("archive");
+                            if s.failed {
+                                Err("This device's message archive isn't open.".to_string())
+                            } else {
+                                for r in &records {
+                                    if let Some(m) = gryt_core::pairing_history::from_record(r) {
+                                        s.archive.adopt(&r.conversation_id, m);
+                                    }
+                                }
+                                s.save();
+                                let touched: std::collections::BTreeSet<&str> = records.iter().map(|r| r.conversation_id.as_str()).collect();
+                                for c in touched {
+                                    s.show(c);
+                                }
+                                Ok(())
+                            }
+                        }
+                        None => Err("not_ready".to_string()),
+                    };
+                    let _ = done.send(r);
                 }
                 Job::CheckOwnDevices => {
                     if let (Some(d), Some(p)) = (driver.as_mut(), &people) {

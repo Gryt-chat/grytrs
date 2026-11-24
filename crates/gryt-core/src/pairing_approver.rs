@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch};
 
 use crate::pairing_crypto::{self as pc, PairingKey, Session};
+use crate::pairing::HistoryProgress;
 use crate::pairing_envelope::{self as pe, Envelope};
+use crate::pairing_history::{Sender, ServerStore};
 use crate::pairing_new_device::{DeviceInfo, ServerDevice};
 use crate::pairing_relay::{b64, ended, now_ms, open_json, reason_for, unb64, ClaimBy, Mailbox, Relay, Stop};
 
@@ -27,6 +29,8 @@ pub enum State {
     WaitingReady { device: DeviceInfo },
     /// The new device is on each server; the app adds it to every DM there.
     Adding { device: DeviceInfo, devices: Vec<ServerDevice> },
+    /// N is in every DM; the older messages are still going.
+    Sending { device: DeviceInfo },
     Done { device: DeviceInfo },
     Ended { reason: String },
 }
@@ -42,6 +46,15 @@ pub struct Approval {
     pub access_token: Option<Box<dyn FnOnce() -> BoxFuture<Option<String>> + Send>>,
 }
 
+/// This device's archive, for the history a new device gets.
+pub struct HistorySource {
+    /// Every DM message on the servers here, as records under each server's scope.
+    pub records: Box<dyn FnOnce() -> BoxFuture<Vec<crate::history_chunks::Record>> + Send>,
+    /// `chooseHistoryServer`: a server both devices are on that holds it, and its store.
+    pub choose: Box<dyn FnOnce(Vec<crate::pairing_envelope::Server>) -> BoxFuture<Option<(String, ServerStore)>> + Send>,
+    pub on_progress: Box<dyn Fn(&HistoryProgress) + Send + Sync>,
+}
+
 pub struct Options {
     pub relay: Relay,
     /// A's own relay origin. A QR naming any other is refused.
@@ -54,6 +67,8 @@ pub struct Options {
     pub approve: oneshot::Receiver<Approval>,
     /// Adds N's device on each server to every DM there. Done once it resolves.
     pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<()> + Send>,
+    /// Without it, no history goes across.
+    pub history: Option<HistorySource>,
 }
 
 /// auth#46's codes that get a named reason; anything else is `approve:<code>`.
@@ -97,6 +112,8 @@ async fn approve_extension(issuer: &str, user_code: &str, binding: &str, token: 
 struct Live {
     mailbox: Mailbox,
     session: Option<Session>,
+    /// History went across: N closes the session once it has every chunk.
+    sent_history: bool,
 }
 
 pub async fn run(mut o: Options) -> State {
@@ -110,7 +127,9 @@ pub async fn run(mut o: Options) -> State {
         if let Some(s) = l.session.as_mut() {
             s.close();
         }
-        let _ = o.relay.close(&l.mailbox.id, &l.mailbox.token).await;
+        if !(l.sent_history && matches!(last, State::Done { .. })) {
+            let _ = o.relay.close(&l.mailbox.id, &l.mailbox.token).await;
+        }
     }
     (o.on_state)(&last);
     last
@@ -134,7 +153,7 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
     let pk_a = b64(&key.public);
     let relay = &o.relay;
     let claimed = or_stop(&mut o.stop, async { Ok(relay.claim(if by_id { ClaimBy::Id(&by) } else { ClaimBy::Code(&by) }, &pk_a).await?) }).await?;
-    let l = live.insert(Live { mailbox: Mailbox::new(&claimed.id, &claimed.token), session: None });
+    let l = live.insert(Live { mailbox: Mailbox::new(&claimed.id, &claimed.token), session: None, sent_history: false });
     let session_id = pc::crockford_decode(&claimed.id, pc::SESSION_ID_BYTES);
     (o.on_state)(&State::Waiting);
 
@@ -174,11 +193,26 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
         return Err(ended("timed_out"));
     }
 
-    let Approval { envelope, access_token } = approval;
+    let Approval { mut envelope, access_token } = approval;
     if envelope.account.is_some() && access_token.is_none() {
         return Err(ended("cancelled"));
     }
     (o.on_state)(&if envelope.account.is_some() { State::SigningIn { device: device.clone() } } else { State::WaitingReady { device: device.clone() } });
+    // History up to the envelope's budget goes in it; the rest is listed after N is ready.
+    let mut history: Option<(Sender, Box<dyn Fn(&HistoryProgress) + Send + Sync>)> = None;
+    if let Some(h) = o.history.take() {
+        if let Some((host, store)) = (h.choose)(envelope.servers.clone()).await {
+            let records = (h.records)().await;
+            if let Ok(mut sender) = Sender::new(store, &records) {
+                let budget = std::time::Instant::now() + std::time::Duration::from_millis(5_000.min((deadline_ms - now_ms() - 10_000).max(0)) as u64);
+                if let Ok(manifest) = sender.for_envelope(budget).await {
+                    (h.on_progress)(&sender.progress);
+                    envelope.history = Some(pe::History { key: sender.key.to_vec(), manifest, host: Some(host), transfer: Some(sender.store.transfer.clone()) });
+                    history = Some((sender, h.on_progress));
+                }
+            }
+        }
+    }
     let sealed = session.seal(&pe::encode(&envelope).map_err(|_| ended("tampered"))?).map_err(|_| ended("tampered"))?;
     relay.post(&l.mailbox.id, &l.mailbox.token, json!({ "type": "sealed", "body": b64(&sealed) })).await?;
 
@@ -205,6 +239,17 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
     (o.on_state)(&State::Adding { device: device.clone(), devices: devices.clone() });
     let add = std::mem::replace(&mut o.add, Box::new(|_| Box::pin(async {})));
     add(devices).await;
+    if let Some((mut sender, on_progress)) = history {
+        (o.on_state)(&State::Sending { device: device.clone() });
+        // shortcut: no tail; messages archived while the transfer runs stay on this device. GRYT-2284.
+        let mut finished = false;
+        while let Some(message) = sender.next_message(&mut finished).await.map_err(|e| Stop::Ended(format!("approve:history_{e:?}")))? {
+            let body = crate::pairing_relay::seal_json(session, &message)?;
+            relay.post(&l.mailbox.id, &l.mailbox.token, json!({ "type": "sealed", "body": body })).await?;
+            on_progress(&sender.progress);
+        }
+        l.sent_history = true;
+    }
     Ok(device)
 }
 
@@ -253,6 +298,7 @@ mod tests {
             stop,
             approve,
             add: Box::new(|devices| Box::pin(async move { println!("A add {devices:?}") })),
+            history: None,
         };
         assert!(matches!(run(o).await, State::Done { .. }));
     }
