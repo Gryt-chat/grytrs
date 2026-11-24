@@ -108,7 +108,7 @@ fn change(c: &mut Client, device: Option<String>, quality: Option<String>, fps: 
 }
 
 /// Each frame: a preview whose popup has closed is stopped, as unmounting `CameraPreview` does, and
-/// your own view is mirrored as `cameraMirrored` and `cameraFlipped` say.
+/// your own view is mirrored as `cameraMirrored` says.
 pub fn sync(menu_open: bool) {
     if !menu_open && !crate::camera_settings::showing() {
         if crate::camera::previewing() {
@@ -117,7 +117,8 @@ pub fn sync(menu_open: bool) {
         *DRAFT.lock().unwrap() = None;
         *PREVIEW_ERROR.lock().unwrap() = None;
     }
-    let mirrored = stored_flag("cameraMirrored", true) != stored_flag("cameraFlipped", false);
+    // The captured frames already carry `cameraFlipped`, so only the mirror is left to do here.
+    let mirrored = stored_flag("cameraMirrored", true);
     crate::video_presenter::set_mirrored(crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, crate::camera::CAMERA_TRACK), mirrored);
 }
 

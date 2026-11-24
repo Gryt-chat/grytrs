@@ -1,5 +1,5 @@
-//! `CameraSettings`: the preview, the camera, its quality and rate, and Mirror preview. Flip camera
-//! and Keep my face centered need the stream flipped and faces found first; see PORT.md.
+//! `CameraSettings`: the preview, the camera, its quality and rate, Flip camera and Mirror preview.
+//! Keep my face centered needs faces found first; see PORT.md.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -111,6 +111,17 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
         .child(block("Camera Device", crate::select::select("camera-device", device_label, device_options, cx)))
         .child(block("Video Quality", crate::select::select("camera-quality-setting", quality_label(&quality), quality_options, cx)))
         .child(block("Frame Rate", crate::select::select("camera-fps-setting", format!("{fps} FPS"), rate_options, cx)))
+        .child(crate::user_settings::toggle(
+            "camera-flip",
+            "Flip camera",
+            "Flips the video everyone else sees. This changes the stream itself, not just your preview.",
+            crate::user_store_file::read().get("cameraFlipped", json!(false)).as_bool().unwrap_or(false),
+            |_, on| {
+                crate::user_store_file::set("cameraFlipped", json!(on));
+                crate::camera_ui::restart();
+            },
+            cx,
+        ))
         .child(crate::user_settings::toggle(
             "camera-mirror-preview",
             "Mirror preview",

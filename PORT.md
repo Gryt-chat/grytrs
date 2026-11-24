@@ -36,8 +36,8 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
    video avatars. Still open, each waiting on something else:
    - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - The camera page is in, but Flip camera and Keep my face centered
-     aren't. Sign-in: the account page.
+   - The camera page is in, but Keep my face centered isn't. Sign-in:
+     the account page.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
@@ -961,7 +961,11 @@ here, ahead of everything else, against the TSX.
       1920x1080 outside a call, the device select listed all three
       cameras, and leaving the page stopped it. The picture itself wasn't
       seen: the Cam Link had no signal and the built-in camera was shut.
-      Not yet: Flip camera, Keep my face centered and Center it now.
+      Flip camera (`cameraFlipped`) mirrors the capture connection
+      itself, so the stream everyone else sees carries it and your own
+      view only adds Mirror preview; `camera stats` reads `flipped` back
+      from the connection, and it was true on the Elgato camera. Not yet:
+      Keep my face centered and Center it now.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
