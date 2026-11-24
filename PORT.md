@@ -895,10 +895,16 @@ here, ahead of everything else, against the TSX.
       bar over its picture: a small select of the three screen presets,
       starting at Sharp text · 30 as Gryt's settings do. Share sends that
       preset's height and `estimateBitrate`, and native keeps the source's
-      height and the sender's floor. Not yet: the sound switch (the Mac's
-      shares have no sound, and Windows' always carry it), remembering the
-      quality per app, and the Screen Recording banner. Checked: Smooth ·
-      60 went out with a 9747 kbps target. It fades out on close like the
+      height and the sender's floor. The quality is remembered per app in
+      `gryt:shareQualityByApp`, by the window's name since sources here have
+      no icon (Gryt's own macOS case), with Core's `share_app_key` matching
+      Gryt's hash for icons. On macOS the Screen Recording banner shows
+      while `CGPreflightScreenCaptureAccess` says no, with Open Settings.
+      Not yet: the sound switch (the Mac's shares have no sound, and
+      Windows' always carry it). Checked: Smooth · 60 went out with a 9747
+      kbps target and came back as the window's pick after a relaunch, and
+      the banner (forced with `sharepicker noaccess`) wraps with its bold
+      settings path. It fades out on close like the
       other dialogs.
       Share audio is in, so `ScreenAudioSourcesModal` is next. It needs a
       list of the apps playing sound, which the helper can't give yet.
