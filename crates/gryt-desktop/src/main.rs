@@ -105,6 +105,8 @@ mod titlebar;
 mod call_capsule;
 mod call_popout;
 #[cfg(target_os = "macos")]
+mod camera_ui;
+#[cfg(target_os = "macos")]
 #[path = "camera_mac.rs"]
 mod camera;
 mod bots;
@@ -2076,19 +2078,7 @@ impl Client {
                 }
                 R::SharePicker(line) => share_ui::debug(self, &line),
                 #[cfg(target_os = "macos")]
-                R::Camera(on) => {
-                    let commands = self.call_server().1;
-                    if on {
-                        let fps = user_store_file::read().get("cameraFps", serde_json::json!(30)).as_u64().unwrap_or(30) as u32;
-                        match camera::start(fps, 0) {
-                            Ok(()) => drop(commands.send(Command::CameraState(true))),
-                            Err(e) => eprintln!("camera   {e}"),
-                        }
-                    } else {
-                        camera::stop();
-                        let _ = commands.send(Command::CameraState(false));
-                    }
-                }
+                R::Camera(on) => self.set_camera(on),
                 #[cfg(not(target_os = "macos"))]
                 R::Camera(_) => {}
                 R::Animate(ms) => {
@@ -4206,6 +4196,38 @@ impl Client {
     /// `openUserSettings(tab)`.
     /// Opens or closes a call bar device menu. Opening asks the engine for its devices again, so
     /// a headset plugged in mid-call is there.
+    /// `setCameraEnabled`: from the preview, the same capture starts going out; otherwise it starts.
+    #[cfg(target_os = "macos")]
+    pub fn set_camera(&mut self, on: bool) {
+        let commands = self.call_server().1;
+        self.shared.lock().expect("ui state").device_menu = None;
+        if !on {
+            camera::stop();
+            let _ = commands.send(Command::CameraState(false));
+            return;
+        }
+        if camera::previewing() {
+            camera::go_live();
+        } else if let Err(e) = camera::start(&camera_ui::camera_id(), camera_ui::camera_fps(), 0, true) {
+            let mut st = self.shared.lock().expect("ui state");
+            toasts::push(&mut st, toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
+            return;
+        }
+        let _ = commands.send(Command::CameraState(true));
+    }
+
+    /// `setCameraID`. A camera that's running moves onto it.
+    pub fn choose_camera(&mut self, id: String) {
+        user_store_file::set("cameraID", serde_json::json!(id));
+        #[cfg(target_os = "macos")]
+        {
+            let live = camera::running();
+            if live || camera::previewing() {
+                let _ = camera::start(&id, camera_ui::camera_fps(), 0, live);
+            }
+        }
+    }
+
     pub fn toggle_device_menu(&mut self, menu: call_devices::Menu) {
         let mut st = self.shared.lock().expect("ui state");
         st.device_select_open = false;
@@ -9316,9 +9338,11 @@ impl Client {
     fn leave_voice(&mut self) {
         share_ui::stop(self);
         #[cfg(target_os = "macos")]
-        if camera::running() {
+        {
+            if camera::running() {
+                let _ = self.call_server().1.send(Command::CameraState(false));
+            }
             camera::stop();
-            let _ = self.call_server().1.send(Command::CameraState(false));
         }
         let (call, commands) = self.call_server();
         {

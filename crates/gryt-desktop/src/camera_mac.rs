@@ -39,6 +39,8 @@ unsafe extern "C" {
 }
 
 static KEYFRAME: AtomicBool = AtomicBool::new(false);
+/// Off while the preview runs: frames show in our own view and go nowhere else.
+static SENDING: AtomicBool = AtomicBool::new(false);
 static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
@@ -92,23 +94,45 @@ fn authorization() -> isize {
     unsafe { msg_send![device, authorizationStatusForMediaType: AVMediaTypeVideo] }
 }
 
-/// Starts the camera at `fps`, replacing one already running. Asks for access first if macOS
-/// hasn't been asked, and starts once it's given. The errors are `useCamera`'s.
-pub fn start(fps: u32, kbps: u32) -> Result<(), &'static str> {
+/// Every camera, as its unique id and its name.
+pub fn devices() -> Vec<(String, String)> {
+    let Some(device_class) = class(c"AVCaptureDevice") else { return Vec::new() };
+    // SAFETY: AVCaptureDevice's documented class method, and NSArray and AVCaptureDevice getters.
+    unsafe {
+        let all: Option<Retained<AnyObject>> = msg_send![device_class, devicesWithMediaType: AVMediaTypeVideo];
+        let Some(all) = all else { return Vec::new() };
+        let count: usize = msg_send![&*all, count];
+        (0..count)
+            .filter_map(|i| {
+                let d: Retained<AnyObject> = msg_send![&*all, objectAtIndex: i];
+                let id: Option<Retained<objc2_foundation::NSString>> = msg_send![&*d, uniqueID];
+                let name: Option<Retained<objc2_foundation::NSString>> = msg_send![&*d, localizedName];
+                Some((id?.to_string(), name?.to_string()))
+            })
+            .collect()
+    }
+}
+
+/// Starts camera `device` (the default where it's gone or empty) at `fps`, replacing one already
+/// running. `send` false is the preview. Asks for access first if macOS hasn't been asked, and
+/// starts once it's given. The errors are `useCamera`'s.
+pub fn start(device: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'static str> {
     stop();
+    SENDING.store(send, Ordering::Relaxed);
     match authorization() {
         3 => {}
         0 => {
-            let Some(device) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
+            let Some(device_class) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
+            let chosen = device.to_string();
             let block = RcBlock::new(move |granted: Bool| {
                 if granted.as_bool() {
-                    if let Err(e) = start(fps, kbps) {
+                    if let Err(e) = start(&chosen, fps, kbps, send) {
                         eprintln!("camera   {e}");
                     }
                 }
             });
             // SAFETY: AVCaptureDevice's documented access request; the block is copied by the callee.
-            let _: () = unsafe { msg_send![device, requestAccessForMediaType: AVMediaTypeVideo, completionHandler: &*block] };
+            let _: () = unsafe { msg_send![device_class, requestAccessForMediaType: AVMediaTypeVideo, completionHandler: &*block] };
             return Ok(());
         }
         _ => return Err("Failed to start camera. Please try again."),
@@ -118,8 +142,12 @@ pub fn start(fps: u32, kbps: u32) -> Result<(), &'static str> {
     // the argument and return types it declares.
     let session = unsafe {
         let device_class = class(c"AVCaptureDevice").ok_or("No camera detected. Make sure one is connected.")?;
-        let device: Option<Retained<AnyObject>> = msg_send![device_class, defaultDeviceWithMediaType: AVMediaTypeVideo];
-        let device = device.ok_or("No camera detected. Make sure one is connected.")?;
+        let chosen: Option<Retained<AnyObject>> = if device.is_empty() { None } else { msg_send![device_class, deviceWithUniqueID: &*objc2_foundation::NSString::from_str(device)] };
+        let device = match chosen {
+            Some(d) => Some(d),
+            None => msg_send![device_class, defaultDeviceWithMediaType: AVMediaTypeVideo],
+        };
+        let device: Retained<AnyObject> = device.ok_or("No camera detected. Make sure one is connected.")?;
         let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
         let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
         let input = input.ok_or("Failed to start camera — is it in use by another application?")?;
@@ -191,7 +219,9 @@ pub fn start(fps: u32, kbps: u32) -> Result<(), &'static str> {
                         BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                         SENT.fetch_add(1, Ordering::Relaxed);
                         crate::video_receive::show_own(CAMERA_TRACK, e.keyframe, head.frame, stamp, &e.data);
-                        crate::video_receive::send(head, e.data);
+                        if SENDING.load(Ordering::Relaxed) {
+                            crate::video_receive::send(head, e.data);
+                        }
                     }
                     Ok(None) if key => KEYFRAME.store(true, Ordering::Relaxed),
                     Ok(None) => {}
@@ -212,8 +242,19 @@ pub fn stop() {
     }
 }
 
+/// Running and going out to the call, not only the preview.
 pub fn running() -> bool {
-    RUNNING.lock().unwrap().is_some()
+    RUNNING.lock().unwrap().is_some() && SENDING.load(Ordering::Relaxed)
+}
+
+pub fn previewing() -> bool {
+    RUNNING.lock().unwrap().is_some() && !SENDING.load(Ordering::Relaxed)
+}
+
+/// The preview's "Turn camera on": the same capture, now sent, from a keyframe.
+pub fn go_live() {
+    KEYFRAME.store(true, Ordering::Relaxed);
+    SENDING.store(true, Ordering::Relaxed);
 }
 
 /// A viewer asked the SFU for a keyframe of our camera; the next frame will be one.
@@ -221,11 +262,17 @@ pub fn keyframe_wanted() {
     KEYFRAME.store(true, Ordering::Relaxed);
 }
 
+/// Frames encoded since it started, so the preview knows when there's a picture.
+pub fn frames() -> u64 {
+    SENT.load(Ordering::Relaxed)
+}
+
 pub fn stats() -> serde_json::Value {
     let secs = STARTED.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f64()).max(0.001);
     let sent = SENT.load(Ordering::Relaxed);
     serde_json::json!({
         "camera": running(),
+        "preview": previewing(),
         "authorization": authorization(),
         "size": *SIZE.lock().unwrap(),
         "fps": sent as f64 / secs,
