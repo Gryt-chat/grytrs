@@ -29,6 +29,12 @@ struct Media {
     awake_until: i64,
     pinned: bool,
     scrubbing: bool,
+    /// A card's video avatar or banner: muted, looping, and dropped once it isn't drawn.
+    looping: bool,
+    /// The frame it was last drawn in.
+    seen: u64,
+    /// Its latest frame as an image, which can be rounded where a surface can't.
+    still: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
 thread_local!(static MEDIA: RefCell<HashMap<String, Media>> = Default::default());
@@ -63,6 +69,62 @@ fn set_level(v: f64) {
 /// While anything plays, the window draws every frame.
 pub fn any_playing() -> bool {
     MEDIA.with_borrow(|m| m.values().any(|x| x.player.as_ref().is_some_and(Player::playing)))
+}
+
+static FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// Frames replaced last frame, released from GPUI's atlas once they're off screen.
+thread_local!(static RETIRED: RefCell<Vec<std::sync::Arc<gpui::RenderImage>>> = Default::default());
+
+/// Each frame, before drawing: replaced frames are released, and a looping video not drawn last
+/// frame has gone with its card.
+pub fn sweep(window: &mut gpui::Window) {
+    for image in RETIRED.with_borrow_mut(std::mem::take) {
+        let _ = window.drop_image(image);
+    }
+    let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+    MEDIA.with_borrow_mut(|m| {
+        m.retain(|_, x| {
+            let keep = !x.looping || x.seen + 1 >= frame;
+            if !keep {
+                RETIRED.with_borrow_mut(|r| r.extend(x.still.take()));
+            }
+            keep
+        })
+    });
+}
+
+/// `CardVideo`: plays `url` muted and looped, filling its box, with `poster` until it starts.
+/// `shape` rounds it, since each frame is drawn as an image.
+pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    let key = format!("loop:{url}");
+    let frame = MEDIA.with_borrow_mut(|all| {
+        let m = all.entry(key).or_default();
+        m.looping = true;
+        m.seen = FRAME.load(Ordering::Relaxed);
+        if m.player.is_none() && !m.failed {
+            m.player = Player::open_bgra(url);
+            m.failed = m.player.is_none();
+            if let Some(p) = &m.player {
+                p.set_volume(0.0, true);
+                p.play();
+            }
+        }
+        let p = m.player.as_ref()?;
+        if !p.playing() && p.duration() > 0.0 && p.time() >= p.duration() - 0.05 {
+            p.seek(0.0);
+            p.play();
+        }
+        let image = p.frame_bgra().and_then(|(w, h, bgra)| image::RgbaImage::from_raw(w, h, bgra)).map(|b| std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)])));
+        if let Some(image) = image {
+            RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
+        }
+        m.still.clone()
+    });
+    match (frame, poster) {
+        (Some(f), _) => shape(gpui::img(gpui::ImageSource::Render(f))).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
+        (None, Some(image)) => shape(gpui::img(image)).object_fit(gpui::ObjectFit::Cover).size_full().into_any_element(),
+        (None, None) => div().size_full().into_any_element(),
+    }
 }
 
 struct Seen {
