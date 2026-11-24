@@ -98,6 +98,7 @@ pub mod hotkeys;
 pub mod identity_prompts;
 pub mod add_server;
 pub mod addons;
+pub mod face_framing;
 pub mod invite_dialog;
 pub mod thread_summaries;
 pub mod tile_tint;
