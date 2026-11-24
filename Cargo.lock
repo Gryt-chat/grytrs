@@ -2335,6 +2335,7 @@ dependencies = [
  "futures-util",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "miniz_oxide 0.8.9",
  "openmls",
  "openmls_rust_crypto",
  "openmls_traits",

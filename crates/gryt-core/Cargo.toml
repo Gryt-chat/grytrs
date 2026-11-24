@@ -33,6 +33,8 @@ ring = "0.17"
 aes-gcm = "0.10"
 hkdf = "0.12"
 zeroize = "1"
+# Raw DEFLATE for history chunks, as fflate writes them. Already in the tree under png.
+miniz_oxide = "0.8"
 # The DM key is a raw X25519 scalar from HKDF, which ring cannot import. OpenMLS brings it too.
 x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
 # The MLS person key and device certificates are Ed25519, as suite 1 is. OpenMLS uses the same crate.
