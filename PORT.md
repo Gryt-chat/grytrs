@@ -2458,8 +2458,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       token's `created_at`, when the realm sends it), Manage your account
       (Change password, Change email, Recovery codes) and Delete account,
       each a `kc_action` round trip; a deletion signs this device out.
-      The actions weren't run live. Not here yet: the Advanced auth server
-      fields.
+      The actions weren't run live. With advanced settings on, Auth server
+      takes your own Keycloak realm and identity service
+      (`gryt_custom_auth`, `gryt_custom_identity`), refuses an issuer
+      without its identity service, and Back to Gryt clears both; signing
+      in then says Sign in with your own auth.
 - [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
