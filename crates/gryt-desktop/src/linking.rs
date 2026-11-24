@@ -1,5 +1,5 @@
 //! `LinkDeviceDialog`, `ApproveDeviceDialog` and `pairingParts`. Approving runs on Core's
-//! approver through `pairing_run`; linking this device still comes from the debug socket.
+//! approver, and linking this device on Core's new device, both through `pairing_run`.
 
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
@@ -181,6 +181,7 @@ fn frame(id: &'static str, width: f32, heading: String, close: impl Fn(&mut Clie
 }
 
 fn close_link(c: &mut Client) {
+    crate::pairing_run::stop_link("cancelled");
     edit(c, |s| s.link = None);
 }
 
@@ -198,7 +199,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         NewDevice::Comparing { .. } => p::LINK_COMPARING_TITLE,
         _ => p::LINK_TITLE,
     };
-    let start = |c: &mut Client| c.say_not_ported("The linking relay");
+    let start = |c: &mut Client| crate::pairing_run::start_link(c);
     let body: AnyElement = match state {
         NewDevice::Warn => col(12.0)
             .child(alert(Severity::Warning, p::LINK_WARN))
@@ -220,7 +221,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(muted_xs(p::seconds_left_text(p::seconds_left(Some(deadline), crate::now_ms()))))
             .child(
                 row()
-                    .child(small("link-mismatch", ui::Tone::Danger, p::LINK_MISMATCH, |c| c.say_not_ported("The linking relay"), cx))
+                    .child(small("link-mismatch", ui::Tone::Danger, p::LINK_MISMATCH, |_| crate::pairing_run::stop_link("mismatch"), cx))
                     .child(small("link-cancel", ui::Tone::Neutral, p::CANCEL, close_link, cx)),
             )
             .into_any_element(),
@@ -235,7 +236,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .children((!h.complete).then(|| progress(share)))
             });
             let action = if replaces > 0 {
-                let restart = small("link-restart", ui::Tone::Primary, p::RESTART, |c| c.say_not_ported("Restarting Gryt"), cx);
+                let restart = small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx);
                 if done { restart } else { restart.opacity(0.5) }
             } else {
                 small("link-done", ui::Tone::Primary, p::DONE, close_link, cx)
@@ -247,7 +248,7 @@ pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .child(
                 row()
                     .children(if reason == "history_failed" {
-                        (replaces > 0).then(|| small("link-restart", ui::Tone::Primary, p::RESTART, |c| c.say_not_ported("Restarting Gryt"), cx))
+                        (replaces > 0).then(|| small("link-restart", ui::Tone::Primary, p::RESTART, |_| crate::crash::relaunch(), cx))
                     } else {
                         Some(small("link-again", ui::Tone::Primary, p::TRY_AGAIN_BUTTON, start, cx))
                     })

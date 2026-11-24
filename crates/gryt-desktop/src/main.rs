@@ -2345,6 +2345,11 @@ impl Client {
                     let (side, rest) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     // The real approver: `link approve run <code>`, then `link approve yes|deny|mismatch`.
+                    if side == "new" && matches!(verb, "run" | "mismatch") {
+                        drop(st);
+                        if verb == "run" { pairing_run::start_link(self) } else { pairing_run::stop_link("mismatch") }
+                        continue;
+                    }
                     if side == "approve" && matches!(verb, "run" | "yes" | "deny" | "mismatch") {
                         drop(st);
                         match verb {

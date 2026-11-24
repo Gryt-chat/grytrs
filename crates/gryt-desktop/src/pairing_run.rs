@@ -160,3 +160,102 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
     }
     Ok(Envelope { seed, keys: Vec::new(), account, servers, pins, history: None, from: this_device().name })
 }
+
+/* ── This device, being linked ──────────────────────────────────────── */
+
+use gryt_core::pairing_new_device::{self as pn, ServerDevice};
+
+static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
+
+fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
+    use crate::linking::NewDevice as N;
+    match state {
+        pn::State::Opening => N::Opening,
+        pn::State::Showing { qr, code, renewed, .. } => N::Showing { qr: qr.clone(), code: code.clone(), renewed: renewed.is_some() },
+        pn::State::Comparing { emoji: e, deadline_ms } => N::Comparing { emoji: emoji(e), deadline: *deadline_ms },
+        pn::State::SigningIn { username, .. } => N::SigningIn(username.clone()),
+        pn::State::Joining { servers, .. } => N::Joining(servers.len()),
+        pn::State::Linked { from } => N::Linked { from: from.clone(), done: false },
+        pn::State::Done { from } => N::Linked { from: from.clone(), done: true },
+        pn::State::Ended { reason } => N::Ended(reason.clone()),
+    }
+}
+
+/// `commit`: the seed, the account, the servers and the pins, all before anything is said back.
+fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
+    crate::seed_store::replace(&envelope.seed)?;
+    use gryt_core::server_scheme as ss;
+    for s in &envelope.servers {
+        crate::user_store_file::save_server(&s.host, &s.name);
+        if let Some(scheme) = &s.scheme {
+            let stored = crate::local_store::get_item(ss::KEY);
+            crate::local_store::set_item(ss::KEY, ss::remember(stored.as_deref(), &s.host, scheme == "https"));
+        }
+    }
+    let mut pins = gryt_core::peer_pins::Pins::new();
+    for (scope, members) in &envelope.pins {
+        for (member, pin) in members {
+            if let Ok(pin) = serde_json::from_value(pin.clone()) {
+                pins.insert(format!("{scope} {member}"), pin);
+            }
+        }
+    }
+    crate::mls_desktop::merge_peer_pins(pins);
+    if let (Some(account), Some(tokens)) = (&envelope.account, tokens) {
+        // An account on its own auth server signs in there from now on, as Advanced sets it.
+        if account.issuer != gryt_core::oidc::DEFAULT_ISSUER {
+            crate::local_store::set_item(crate::account::CUSTOM_AUTH_KEY, account.issuer.clone());
+            crate::local_store::set_item(crate::account::CUSTOM_IDENTITY_KEY, account.identity_url.clone());
+        }
+        crate::account::adopt(tokens)?;
+    }
+    Ok(())
+}
+
+/// Link this device: shows the code, and on approval stores everything and says ready. The
+/// servers are joined on the restart, so no MLS device goes back yet.
+pub fn start_link(c: &Client) {
+    stop_link("cancelled");
+    let (stop_tx, stop_rx) = watch::channel(None);
+    *LINKING.lock().unwrap() = Some(stop_tx);
+    let shared = c.shared.clone();
+    shared.lock().expect("ui state").linking.replaces = 1;
+    let origin = relay_origin();
+    let custom = crate::local_store::get_item(crate::account::CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).map(|_| origin.clone());
+    std::thread::Builder::new()
+        .name("link-device".into())
+        .spawn(move || {
+            let (ready_tx, ready_rx) = oneshot::channel::<Vec<ServerDevice>>();
+            let ready_tx = Mutex::new(Some(ready_tx));
+            let set = move |s: &pn::State| {
+                println!("pairing  new device {s:?}");
+                if matches!(s, pn::State::Joining { .. }) {
+                    if let Some(tx) = ready_tx.lock().unwrap().take() {
+                        let _ = tx.send(Vec::new());
+                    }
+                }
+                shared.lock().expect("ui state").linking.link = Some(shown_link(s));
+                crate::wake();
+            };
+            let o = pn::Options {
+                relay: Relay::new(&origin),
+                device: this_device(),
+                relay_origin: custom,
+                approval_ms: pn::APPROVAL_MS,
+                commit: Box::new(keep),
+                on_state: Box::new(set),
+                stop: stop_rx,
+                ready: ready_rx,
+            };
+            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+            rt.block_on(pn::run(o));
+        })
+        .ok();
+}
+
+/// "They don't match", Cancel and closing the dialog.
+pub fn stop_link(reason: &'static str) {
+    if let Some(tx) = LINKING.lock().unwrap().take() {
+        let _ = tx.send(Some(reason));
+    }
+}

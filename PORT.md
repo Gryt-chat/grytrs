@@ -51,9 +51,11 @@ DPAPI on Windows yet (GRYT-2232), and linking is half wired (GRYT-2256).
 The protocol is in Core and checked against Gryt's own code both ways
 (`pairing_crypto`, `history_chunks`, `pairing_envelope`, `pairing_relay`,
 `pairing_new_device`, `pairing_approver`, and `scripts/pairing-harness`).
-Link a device on the Security page approves for real (`pairing_run.rs`).
-Still to come: Link this device, adding the new device to each DM from
-here, and history. The Security page's recovery key
+Both dialogs run it (`pairing_run.rs`). Link a device approves, and
+Link this device stores the seed, servers, schemes, pins and account,
+then restarts on them. Checked between two port windows: the new one
+came back joined as the same user. Still to come: adding the new device
+to each DM from the approving side (MLS `addOwnDevice`), and history. The Security page's recovery key
 (`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
 from them: the seed is replaced, and the app starts again as Gryt reloads.
 Older backup files can't be imported, and the field shows the words as
