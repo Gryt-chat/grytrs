@@ -2,7 +2,8 @@
 //! The envelope comes from this app's seed, account, servers and pins.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use gryt_core::pairing_approver::{self as pa, Approval, Claim, State};
 use gryt_core::pairing_envelope::{Account, Envelope, Server};
@@ -74,8 +75,12 @@ pub fn start(c: &Client, claim: Claim) {
     let (stop_tx, stop_rx) = watch::channel(None);
     let (approve_tx, approve_rx) = oneshot::channel();
     *APPROVING.lock().unwrap() = Some(Running { stop: stop_tx, approve: Some(approve_tx) });
-    let shared = c.shared.clone();
+    let shared = Window(c.target.clone());
     let origin = relay_origin();
+    let drivers: Vec<(String, Driver)> = c.servers.iter().filter_map(|s| Some((s.host.clone(), s.shared.lock().expect("ui state").mls.clone()?))).collect();
+    let failed = Arc::new(AtomicUsize::new(0));
+    let add = adder(drivers.clone(), shared.clone(), failed.clone());
+    let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
     std::thread::Builder::new()
         .name("approve-device".into())
         .spawn(move || {
@@ -83,10 +88,30 @@ pub fn start(c: &Client, claim: Claim) {
                 let shared = shared.clone();
                 move |s: &State| {
                     println!("pairing  approver {s:?}");
+                    let in_flight = matches!(s, State::SigningIn { .. } | State::Browser { .. } | State::WaitingReady { .. } | State::Adding { .. });
+                    let over = matches!(s, State::Done { .. } | State::Ended { .. });
+                    if in_flight && !held.swap(true, Ordering::Relaxed) {
+                        crate::linked_devices::HELD.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if over && held.swap(false, Ordering::Relaxed) && crate::linked_devices::HELD.fetch_sub(1, Ordering::Relaxed) == 1 {
+                        for (_, tx) in &drivers {
+                            let _ = tx.send(crate::mls_desktop::Job::CheckOwnDevices);
+                        }
+                    }
                     if let State::Browser { url, .. } = s {
                         open_in_browser(url);
                     }
-                    shared.lock().expect("ui state").linking.approve = Some(shown(s));
+                    let mut shown = shown(s);
+                    if let Approver::Done { failed: f, .. } = &mut shown {
+                        *f = failed.load(Ordering::Relaxed);
+                    }
+                    let on = shared.now();
+                    let mut st = on.lock().expect("ui state");
+                    // The adds report their own progress once they start.
+                    if !(matches!(s, State::Adding { .. }) && matches!(st.linking.approve, Some(Approver::Adding { total, .. }) if total > 0)) {
+                        st.linking.approve = Some(shown);
+                    }
+                    drop(st);
                     crate::wake();
                 }
             };
@@ -98,13 +123,64 @@ pub fn start(c: &Client, claim: Claim) {
                 on_state: Box::new(set),
                 stop: stop_rx,
                 approve: approve_rx,
-                // shortcut: the new device asks each DM to add it, as before; adding it from here is the MLS half (GRYT-2256).
-                add: Box::new(|_| Box::pin(async {})),
+                add,
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(pa::run(o));
         })
         .ok();
+}
+
+type Driver = tokio::sync::mpsc::UnboundedSender<crate::mls_desktop::Job>;
+
+/// Whichever server the window is on, which joining a link's servers changes under the dialog.
+#[derive(Clone)]
+struct Window(Arc<Mutex<crate::ActiveTarget>>);
+
+impl Window {
+    fn now(&self) -> Arc<Mutex<crate::Shared>> {
+        self.0.lock().expect("active target").shared.clone()
+    }
+}
+
+/// `addEverywhere`: the new device into every DM on each server it's on, with progress. The server
+/// lists it once its KeyPackages are in, which can trail its "ready", so that's asked again.
+fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<()> + Send> {
+    Box::new(move |devices| {
+        Box::pin(async move {
+            let (mut done, mut total) = (0u32, 0u32);
+            for dev in devices {
+                let Some((_, tx)) = drivers.iter().find(|(h, _)| *h == dev.host) else { continue };
+                for tries in 0.. {
+                    let (reply, answer) = oneshot::channel();
+                    if tx.send(crate::mls_desktop::Job::AddOwnDevice { device_id: dev.device_id.clone(), done: reply }).is_err() {
+                        break;
+                    }
+                    match answer.await {
+                        Ok(Ok(adds)) => {
+                            total += adds.len() as u32;
+                            done += adds.iter().filter(|a| a.error.is_none()).count() as u32;
+                            failed.fetch_add(adds.iter().filter(|a| a.error.is_some()).count(), Ordering::Relaxed);
+                            println!("pairing  added {} to {} of {} DMs on {}", dev.device_id, done, total, dev.host);
+                            let on = shared.now();
+                            let mut st = on.lock().expect("ui state");
+                            if let Some(Approver::Adding { done: d, total: t, .. }) = &mut st.linking.approve {
+                                (*d, *t) = (done, total);
+                            }
+                            drop(st);
+                            crate::wake();
+                            break;
+                        }
+                        Ok(Err("not_own_device")) if tries < 5 => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+                        other => {
+                            eprintln!("pairing  couldn't add {} on {}: {other:?}", dev.device_id, dev.host);
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+    })
 }
 
 /// Deny, "They don't match" and Cancel.
@@ -166,6 +242,33 @@ fn envelope(c: &Client) -> Result<Envelope, String> {
 use gryt_core::pairing_new_device::{self as pn, ServerDevice};
 
 static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
+/// Servers a link hands a device that had none, for the window to join.
+static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// This device's MLS device id on each server, once its driver is up.
+static DEVICES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Each server's MLS device id as its driver starts, for a link's "ready".
+pub fn note_device(host: &str, device_id: &str) {
+    DEVICES.lock().unwrap().insert(host.into(), device_id.into());
+}
+
+/// Each frame: joins what a link handed over, so the new device can say where it is.
+pub fn join_pending(c: &mut Client) {
+    let hosts = std::mem::take(&mut *TO_JOIN.lock().unwrap());
+    if hosts.is_empty() {
+        return;
+    }
+    let was_empty = c.servers.is_empty();
+    for host in hosts {
+        c.add_server_quietly(&host, None);
+    }
+    // Off the stand-in for no servers, with the link's dialog carried over.
+    if was_empty && !c.servers.is_empty() {
+        let linking = std::mem::take(&mut c.shared.lock().expect("ui state").linking);
+        c.switch_to(0);
+        c.shared.lock().expect("ui state").linking = linking;
+    }
+}
 
 fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
     use crate::linking::NewDevice as N;
@@ -218,8 +321,10 @@ pub fn start_link(c: &Client) {
     stop_link("cancelled");
     let (stop_tx, stop_rx) = watch::channel(None);
     *LINKING.lock().unwrap() = Some(stop_tx);
-    let shared = c.shared.clone();
-    shared.lock().expect("ui state").linking.replaces = 1;
+    let window = Window(c.target.clone());
+    // A device with servers restarts on the new identity; one with none joins them now, as Gryt does.
+    let fresh = c.servers.is_empty();
+    c.shared.lock().expect("ui state").linking.replaces = usize::from(!fresh);
     let origin = relay_origin();
     let custom = crate::local_store::get_item(crate::account::CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).map(|_| origin.clone());
     std::thread::Builder::new()
@@ -229,12 +334,15 @@ pub fn start_link(c: &Client) {
             let ready_tx = Mutex::new(Some(ready_tx));
             let set = move |s: &pn::State| {
                 println!("pairing  new device {s:?}");
-                if matches!(s, pn::State::Joining { .. }) {
+                if let pn::State::Joining { servers, .. } = s {
                     if let Some(tx) = ready_tx.lock().unwrap().take() {
-                        let _ = tx.send(Vec::new());
+                        let hosts: Vec<String> = servers.iter().map(|s| s.host.clone()).collect();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(if fresh { joined(hosts) } else { Vec::new() });
+                        });
                     }
                 }
-                shared.lock().expect("ui state").linking.link = Some(shown_link(s));
+                window.now().lock().expect("ui state").linking.link = Some(shown_link(s));
                 crate::wake();
             };
             let o = pn::Options {
@@ -251,6 +359,23 @@ pub fn start_link(c: &Client) {
             rt.block_on(pn::run(o));
         })
         .ok();
+}
+
+/// Joins each server and waits up to 30 s for its MLS device, so the approver can add it to every DM.
+fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
+    TO_JOIN.lock().unwrap().extend(hosts.iter().cloned());
+    crate::wake();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let found: Vec<ServerDevice> = {
+            let devices = DEVICES.lock().unwrap();
+            hosts.iter().filter_map(|h| Some(ServerDevice { host: h.clone(), device_id: devices.get(h)?.clone() })).collect()
+        };
+        if found.len() == hosts.len() || std::time::Instant::now() > until {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 /// "They don't match", Cancel and closing the dialog.
