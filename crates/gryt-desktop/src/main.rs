@@ -11361,10 +11361,7 @@ impl Render for Client {
         // Cloned so the lock is not held while the element tree is built.
         add_server::sync(self, cx);
         let view = Arc::new(shown(self.shared.lock().expect("ui state").clone()));
-        if let Some(message) = crash::message() {
-            let bug = bug_report::dialog(&view, &self.bug_message.clone(), cx);
-            return crash::screen(message, bug, window, cx);
-        }
+        crash::ask(window, cx);
         if *SHOWN_HOST.lock().expect("shown host") != view.host {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }

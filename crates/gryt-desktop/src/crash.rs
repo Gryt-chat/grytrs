@@ -1,15 +1,11 @@
-//! `ErrorBoundary` and `CrashScreen`. A panic ends a GPUI app, so the hook opens it again once,
-//! with `--crashed <message>`, and that launch shows the crash screen before the app.
+//! Electron's `render-process-gone`. A panic ends a GPUI app, so the hook opens it again once,
+//! with `--crashed <message>`, and that launch asks Restart or Quit, as Electron's dialog does.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use std::sync::Mutex;
-
-use crate::theme::rgb;
-use crate::{theme as t, ui, Client};
 
 static MESSAGE: Mutex<Option<String>> = Mutex::new(None);
 
-/// `error.message || "An unexpected error occurred."`
+/// The panic's own words, for the log of the launch it opens.
 fn message_of(info: &std::panic::PanicHookInfo) -> String {
     let text = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
     let text: String = text.chars().take(300).collect();
@@ -53,41 +49,24 @@ pub fn install() {
     }));
 }
 
-pub fn message() -> Option<String> {
-    MESSAGE.lock().expect("crash").clone()
-}
-
-pub fn screen(message: String, bug: Option<AnyElement>, window: &gpui::Window, cx: &mut Context<Client>) -> AnyElement {
-    let draft = format!("Gryt crashed: {message}\n\nWhat I was doing: ");
-    let report = ui::button("crash-report", ui::Tone::Primary, ui::Size::Small)
-        .child("Report a bug")
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-            this.open_bug_report(gryt_core::bug_report::Kind::Bug, &draft, window, cx);
-            cx.notify();
-        }));
-    // A page reload starts the app again, and this launch is already a fresh start.
-    let reload = ui::button("crash-reload", ui::Tone::Secondary, ui::Size::Small).child("Reload").on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
-        *MESSAGE.lock().expect("crash") = None;
-        cx.notify();
-    }));
-    let body = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .max_w(px(420.0))
-        .p(px(32.0))
-        .child(div().mb_3().text_size(px(t::TEXT_XL)).font_weight(gpui::FontWeight::BOLD).child("Something went wrong"))
-        .child(div().mt_2().mb_4().text_center().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(message))
-        .child(div().mt_4().w_full().flex().flex_col().gap_2().child(report).child(reload));
-    div()
-        .relative()
-        .size_full()
-        .flex()
-        .flex_col()
-        .bg(rgb(t::NEUTRAL_1))
-        .text_color(rgb(t::TEXT))
-        .child(crate::titlebar::bar(window))
-        .child(div().flex_1().flex().items_center().justify_center().child(body))
-        .children(bug)
-        .into_any_element()
+/// Electron's `render-process-gone` dialog, once, over the window the crash reopened.
+/// Restart carries on, since this launch is already the fresh start. Quit quits.
+pub fn ask(window: &mut gpui::Window, cx: &mut gpui::Context<crate::Client>) {
+    let Some(message) = MESSAGE.lock().expect("crash").take() else { return };
+    eprintln!("crash    reopened after: {message}");
+    let answer = window.prompt(
+        gpui::PromptLevel::Critical,
+        "The app encountered an error and needs to restart.",
+        Some("If this keeps happening, try disabling hardware acceleration in Settings."),
+        &["Restart", "Quit"],
+        cx,
+    );
+    cx.spawn(async move |_, cx| {
+        match answer.await {
+            Ok(1) => cx.update(|cx| cx.quit()),
+            // Pressed, so a later crash asks again. Only one at startup could loop.
+            _ => install(),
+        }
+    })
+    .detach();
 }
