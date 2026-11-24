@@ -23,6 +23,8 @@ struct Picker {
     picked: Option<Source>,
     /// The picked window's quality and frame rate, as its card's select has them.
     preset: (&'static str, f64),
+    /// `getScreenCaptureAccess() === "granted"`, asked when the picker opens.
+    access: bool,
 }
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
@@ -64,7 +66,7 @@ pub fn sharing() -> Option<String> {
 
 /// Opens the picker and fills it in the background: the list first, then a picture per source.
 pub fn open_picker() {
-    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None, preset: gryt_core::stream_quality::DEFAULT_SCREEN });
+    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None, preset: gryt_core::stream_quality::DEFAULT_SCREEN, access: screen_access() });
     std::thread::Builder::new()
         .name("share-sources".into())
         .spawn(|| {
@@ -124,6 +126,7 @@ pub fn debug(c: &mut Client, line: &str) {
                     Err(_) => shown.find(|s| matches!(s, Source::Window { title, .. } if title.contains(rest.as_str()))),
                 }
                 .cloned();
+                p.preset = p.picked.as_ref().map_or(gryt_core::stream_quality::DEFAULT_SCREEN, remembered);
                 println!("share    {} sources, {}", p.sources.len(), if p.picked.is_some() { "one picked" } else { "none matched" });
             }
         }
@@ -141,10 +144,17 @@ pub fn debug(c: &mut Client, line: &str) {
                     Source::Window { title, .. } => title.clone(),
                 };
                 close_picker();
+                remember(&source, preset);
                 start_at(c, source, name, fps, height, kbps);
             }
         }
         Some("stop") => stop(c),
+        // noaccess: draws the Screen Recording warning as if macOS hadn't granted it
+        Some("noaccess") => {
+            if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                p.access = false;
+            }
+        }
         Some(w @ ("watch" | "unwatch")) => {
             if let Some(user) = words.next() {
                 let track = words.next().and_then(|t| t.parse().ok()).unwrap_or(1);
@@ -257,15 +267,97 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// The screen presets, and the settings' default where it isn't one of them.
+fn presets() -> Vec<(&'static str, f64)> {
+    use gryt_core::stream_quality::{DEFAULT_SCREEN, SCREEN_PRESETS};
+    let mut all: Vec<(&'static str, f64)> = SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
+    if !all.contains(&DEFAULT_SCREEN) {
+        all.push(DEFAULT_SCREEN);
+    }
+    all
+}
+
+/// `shareQualityByApp` is keyed by the app's icon where the OS gives one. Sources here carry no
+/// icon, so it's the window's name, as Gryt does on macOS.
+fn app_key(source: &Source) -> String {
+    let name = match source {
+        Source::Window { title, .. } => title.as_str(),
+        Source::Monitor { .. } => "Screen",
+    };
+    gryt_core::stream_quality::share_app_key("", name)
+}
+
+/// `rememberedPreset`, if it's still one of the presets; the settings' default otherwise.
+fn remembered(source: &Source) -> (&'static str, f64) {
+    use gryt_core::stream_quality as sq;
+    sq::remembered_preset(crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP).as_deref(), &app_key(source))
+        .and_then(|key| presets().into_iter().find(|(q, fps)| sq::preset_key(q, *fps) == key))
+        .unwrap_or(sq::DEFAULT_SCREEN)
+}
+
+fn remember(source: &Source, preset: (&str, f64)) {
+    use gryt_core::stream_quality as sq;
+    let stored = crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP);
+    crate::local_store::set_item(sq::SHARE_QUALITY_BY_APP, sq::remember_preset(stored.as_deref(), &app_key(source), &sq::preset_key(preset.0, preset.1)));
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+}
+
+/// Screen Recording, without asking for it. Only macOS has the question.
+fn screen_access() -> bool {
+    #[cfg(target_os = "macos")]
+    // SAFETY: a plain CoreGraphics query with no arguments.
+    return unsafe { CGPreflightScreenCaptureAccess() };
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// The picker's warning while macOS hasn't let Gryt record the screen.
+fn access_banner(cx: &mut Context<Client>) -> AnyElement {
+    const LEAD: &str = "macOS needs Screen Recording permission. Turn on Gryt in ";
+    const PLACE: &str = "System Settings \u{2192} Privacy & Security \u{2192} Screen Recording";
+    const TAIL: &str = ", then restart the app.";
+    // The body face's weights are families of their own, so the bold part is a run in the bold one.
+    let run = |text: &str, family: &'static str| gpui::TextRun { len: text.len(), font: gpui::font(family), color: rgb(t::WARNING).into(), ..Default::default() };
+    let runs = vec![run(LEAD, t::font_body()), run(PLACE, t::font_body_bold()), run(TAIL, t::font_body())];
+    let open = ui::button("share-access-settings", ui::Tone::Neutral, ui::Size::XSmall)
+        .child("Open Settings")
+        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+        }));
+    div()
+        .mt_3()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .rounded(px(12.0))
+        .bg(rgb(t::WARNING_3))
+        .border_1()
+        .border_color(rgb(t::WARNING_6))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(t::WARNING))
+                .child(gpui::StyledText::new(format!("{LEAD}{PLACE}{TAIL}")).with_runs(runs)),
+        )
+        .child(open)
+        .child(crate::probe::probe("share-access-banner"))
+        .into_any_element()
+}
+
 /// The picked card's bar over its picture: the quality select. Gryt's sound switch has nothing to
 /// turn here yet: the Mac's shares have no sound, and Windows' always carry it.
 fn quality_bar(current: (&'static str, f64), cx: &mut Context<Client>) -> AnyElement {
-    use gryt_core::stream_quality::{screen_preset_name, SCREEN_PRESETS};
-    let mut presets: Vec<(&'static str, f64)> = SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
-    if !presets.contains(&gryt_core::stream_quality::DEFAULT_SCREEN) {
-        presets.push(gryt_core::stream_quality::DEFAULT_SCREEN);
-    }
-    let options = presets
+    use gryt_core::stream_quality::screen_preset_name;
+    let options = presets()
         .into_iter()
         .map(|(q, fps)| {
             let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
@@ -328,6 +420,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
     let screens_before = |i: usize| p.sources[..i].iter().filter(|(s, _)| matches!(s, Source::Monitor { .. })).count();
     let picked = p.picked.clone();
     let preset = p.preset;
+    let access = p.access;
     let any = !p.sources.is_empty();
     let tabs = div()
         .flex()
@@ -376,7 +469,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     if let Some(p) = PICKER.lock().unwrap().as_mut() {
                         p.picked = if p.picked.as_ref() == Some(&toggle) { None } else { Some(toggle.clone()) };
-                        p.preset = gryt_core::stream_quality::DEFAULT_SCREEN;
+                        p.preset = remembered(&toggle);
                     }
                     cx.notify();
                 }))
@@ -416,6 +509,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         let (height, kbps) = gryt_core::stream_quality::screen_share_target(preset.0, preset.1);
         go = go.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             close_picker();
+            remember(&source, preset);
             start_at(this, source.clone(), name.clone(), preset.1 as u32, height, kbps);
             cx.notify();
         }));
@@ -442,6 +536,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::EXTRA_BOLD).child("Share your screen"))
                 .child(tabs),
         )
+        .children((!access).then(|| access_banner(cx)))
         .child(
             div()
                 .id("share-grid")
