@@ -39,9 +39,10 @@ pub fn share_count(client: &PublicClient) -> usize {
     client.screen_shares.len().max(1)
 }
 
-/// The own transport's track for window `i`: the first window is track 1, as the sender numbers them.
-pub fn track_of(i: usize) -> u8 {
-    (i + 1).min(255) as u8
+/// The own transport's track for window `i`. The sender names each stream `gryt-video:<track>`, so a
+/// window keeps its track when one before it stops; any other id falls back to its place in the list.
+pub fn track_of(share: &ScreenShare, i: usize) -> u8 {
+    share.video_stream_id.strip_prefix("gryt-video:").and_then(|t| t.parse().ok()).filter(|t| *t > 0).unwrap_or((i + 1).min(255) as u8)
 }
 
 #[cfg(test)]
@@ -59,6 +60,14 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_window_keeps_the_track_its_stream_names() {
+        let share = |id: &str| ScreenShare { video_stream_id: id.into(), ..Default::default() };
+        assert_eq!(track_of(&share("gryt-video:3"), 1), 3);
+        assert_eq!(track_of(&share("abc-webrtc-id"), 1), 2);
+        assert_eq!(track_of(&share("gryt-video:0"), 0), 1);
     }
 
     #[test]
