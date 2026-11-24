@@ -65,3 +65,28 @@ pub fn save_audio(a: &gryt_core::voice_effects::Audio) {
     us::save_audio_effects(&mut store, a);
     write(&store);
 }
+
+/// `servers`: every server joined, in the shape Gryt keeps, `{host: {host, name}}`.
+pub fn servers() -> Vec<String> {
+    read().get("servers", serde_json::json!({})).as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+}
+
+/// Adds or names one, keeping whatever else Gryt stores beside it.
+pub fn save_server(host: &str, name: &str) {
+    let mut all = read().get("servers", serde_json::json!({}));
+    let Some(map) = all.as_object_mut() else { return };
+    let entry = map.entry(host.to_string()).or_insert_with(|| serde_json::json!({ "host": host, "name": "" }));
+    if !name.is_empty() {
+        entry["name"] = serde_json::json!(name);
+    }
+    set("servers", all);
+}
+
+pub fn forget_server(host: &str) {
+    let mut all = read().get("servers", serde_json::json!({}));
+    if let Some(map) = all.as_object_mut() {
+        if map.remove(host).is_some() {
+            set("servers", all);
+        }
+    }
+}

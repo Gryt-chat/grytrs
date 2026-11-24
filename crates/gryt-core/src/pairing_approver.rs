@@ -11,7 +11,7 @@ use tokio::sync::{oneshot, watch};
 
 use crate::pairing_crypto::{self as pc, PairingKey, Session};
 use crate::pairing_envelope::{self as pe, Envelope};
-use crate::pairing_new_device::{DeviceInfo, ServerDevice, APPROVAL_MS};
+use crate::pairing_new_device::{DeviceInfo, ServerDevice};
 use crate::pairing_relay::{b64, ended, now_ms, open_json, reason_for, unb64, ClaimBy, Mailbox, Relay, Stop};
 
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -211,6 +211,7 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pairing_new_device::APPROVAL_MS;
 
     #[test]
     fn approve_errors_read_as_grytss_do() {
