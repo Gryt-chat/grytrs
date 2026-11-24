@@ -9327,8 +9327,9 @@ impl Client {
             st.status = "asking for a voice seat".into();
             st.in_voice = Some(channel_id.to_string());
         }
+        // `voice:channel:joined` waits for the grant, since it's what puts the socket in the
+        // call's room, and the server only knows the room once the request has finished.
         let _ = self.commands.send(Command::JoinVoice(channel_id.to_string()));
-        let _ = self.commands.send(Command::VoiceJoined(true));
     }
 
     /// `handleDisconnect`: leaving because you asked to, which is what plays the disconnect sound.
@@ -12272,7 +12273,6 @@ fn spawn_session(
                                 // As `join_voice` does, so the window knows it's in the call.
                                 st.in_voice = Some(ch.clone());
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
-                                let _ = auto_tx.send(Command::VoiceJoined(true));
                             }
                             // `useDirectMessages` asks as soon as the
                             // socket is up. A server from before direct
@@ -13285,6 +13285,7 @@ fn spawn_session(
                             st.voice_state =
                                 gryt_core::voice_lifecycle::Connection::Connecting;
                             st.status = format!("voice seat in {}", g.room_id);
+                            let _ = auto_tx.send(Command::VoiceJoined(true));
                             if let Some(tx) = voice_grants.as_ref() {
                                 let _ = tx.send(g);
                             }
