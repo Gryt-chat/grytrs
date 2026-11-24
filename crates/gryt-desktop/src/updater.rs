@@ -12,6 +12,33 @@ use gryt_core::update_check as uc;
 static STAGED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 /// Set before the swap, read by the launch after it: the version this app was updated to.
 const UPDATED_TO: &str = "gryt_rs_updated_to";
+/// Where the window was and which server was open, for the launch after the swap to come back to.
+const RESUME: &str = "gryt_rs_resume";
+
+/// What the next launch comes back to after an update.
+pub struct Resume {
+    pub bounds: gpui::WindowBounds,
+    pub host: String,
+}
+
+fn bounds_json(b: gpui::Bounds<gpui::Pixels>) -> serde_json::Value {
+    serde_json::json!([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)])
+}
+
+/// The window and server the swap left, once: read and forgotten.
+pub fn resume() -> Option<Resume> {
+    let raw = crate::local_store::get_item(RESUME)?;
+    crate::local_store::remove_item(RESUME);
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let n = |i: usize| v["bounds"][i].as_f64().map(|f| gpui::px(f as f32));
+    let b = gpui::Bounds { origin: gpui::point(n(0)?, n(1)?), size: gpui::size(n(2)?, n(3)?) };
+    let bounds = match v["kind"].as_str() {
+        Some("maximized") => gpui::WindowBounds::Maximized(b),
+        Some("fullscreen") => gpui::WindowBounds::Fullscreen(b),
+        _ => gpui::WindowBounds::Windowed(b),
+    };
+    Some(Resume { bounds, host: v["host"].as_str()?.to_string() })
+}
 const TEAM: &str = "8883W2XTQ8";
 
 pub fn current() -> &'static str {
@@ -104,7 +131,7 @@ pub fn start() {
 
 /// Each frame: a staged release goes in once nobody would notice, out of a call with the window
 /// behind something else. The new app is renamed into place and started with the same arguments.
-pub fn tick(in_call: bool, window_active: bool) {
+pub fn tick(in_call: bool, window_active: bool, window: gpui::WindowBounds, host: &str) {
     if in_call || window_active {
         return;
     }
@@ -124,6 +151,12 @@ pub fn tick(in_call: bool, window_active: bool) {
         return eprintln!("update   couldn't put {version} in place: {e}");
     }
     let _ = std::fs::remove_dir_all(&old);
+    let (kind, b) = match window {
+        gpui::WindowBounds::Windowed(b) => ("windowed", b),
+        gpui::WindowBounds::Maximized(b) => ("maximized", b),
+        gpui::WindowBounds::Fullscreen(b) => ("fullscreen", b),
+    };
+    crate::local_store::set_item(RESUME, serde_json::json!({ "kind": kind, "bounds": bounds_json(b), "host": host }).to_string());
     crate::local_store::set_item(UPDATED_TO, version);
     crate::crash::relaunch();
 }
