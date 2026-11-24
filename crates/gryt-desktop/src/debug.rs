@@ -417,6 +417,7 @@ fn snapshot(st: &Shared) -> Value {
     out["serverClockUs"] = json!(st.server_clock_us);
     out["voicePeers"] = json!(st.in_voice.as_deref().map(|ch| gryt_core::voice_call::peers_in_channel(&st.roster, ch, &st.me)));
     out["framing"] = json!(st.framing);
+    out["dmArchiveFailed"] = json!(st.dm_archive_failed);
     out["shareGains"] = json!(crate::voice_view::share_gains());
     out["voiceHere"] = json!(st.channels.iter().filter(|c| c.kind == "voice").map(|c| (c.id.clone(), crate::voice_view::in_channel(&st.roster, &c.id, st.in_voice.as_deref(), &st.me))).collect::<std::collections::BTreeMap<_, _>>());
     out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
@@ -503,6 +504,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "" => String::new(),
         "help" => HELP.replace('\n', "\\n"),
         "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
+        // localhistory retry|clear: LocalHistoryProblem's two buttons
+        "localhistory" => {
+            let tx = shared.lock().expect("ui state").mls.clone();
+            let sent = tx.is_some_and(|tx| tx.send(if rest.trim() == "clear" { crate::mls_desktop::Job::ClearArchive } else { crate::mls_desktop::Job::RetryArchive }).is_ok());
+            json!({ "ok": sent }).to_string()
+        }
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         // camera on|off|stats
