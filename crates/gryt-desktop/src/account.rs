@@ -124,10 +124,20 @@ pub fn for_session() -> Option<(Identity, String, String)> {
 }
 
 /// `getAccountProfile`'s first half: who's signed in, from the id token.
-pub fn profile() -> Option<(String, Option<String>)> {
+pub struct Profile {
+    pub sub: String,
+    pub email: Option<String>,
+    /// `created_at`, in seconds, which Gryt's realm puts in the token.
+    pub created_at: Option<i64>,
+}
+
+pub fn profile() -> Option<Profile> {
     let s = stored()?;
-    let email = oidc::claims(&s.tokens.id_token).and_then(|c| c["email"].as_str().map(str::to_string));
-    Some((s.certificate.sub, email))
+    let id = oidc::claims(&s.tokens.id_token);
+    let access = oidc::claims(&s.tokens.access_token);
+    let email = id.as_ref().and_then(|c| c["email"].as_str().map(str::to_string));
+    let created_at = [id, access].into_iter().flatten().find_map(|c| c["created_at"].as_i64());
+    Some(Profile { sub: s.certificate.sub, email, created_at })
 }
 
 fn toast(shared: &Arc<Mutex<Shared>>, text: String) {
@@ -202,28 +212,79 @@ fn wait_for_callback(listener: TcpListener) -> Result<String, String> {
 }
 
 /// `startLogin`: the browser opens on Gryt's sign-in, and once it's done the app starts again signed in.
+/// What the browser goes to Keycloak for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Flow {
+    SignIn { another_account: bool },
+    /// `startRequiredAction`: one `kc_action` on the account, and back.
+    Action(&'static str),
+}
+
+/// A browser sign-in or action is waiting to come back.
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn busy() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn sign_in(shared: Arc<Mutex<Shared>>, another_account: bool, cx: &mut gpui::App) {
+    start(shared, Flow::SignIn { another_account }, cx);
+}
+
+/// The new tokens from the code the browser brought back.
+fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refresh: Option<&str>) -> Result<Tokens, String> {
+    let code = oidc::callback_code(query, state)?;
+    let (status, body) = post_form(&oidc::token_url(oidc::DEFAULT_ISSUER), &oidc::code_body(&code, redirect, verifier))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Signing in failed ({status})."));
+    }
+    oidc::tokens_from(&body, crate::now_ms(), old_refresh)
+}
+
+pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
+    if BUSY.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return toast(&shared, "Finish in your browser first, or close that tab and wait a moment.".into());
+    }
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(l) => l,
-        Err(e) => return toast(&shared, format!("Couldn't start signing in: {e}")),
+        Err(e) => {
+            BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
+            return toast(&shared, format!("Couldn't start signing in: {e}"));
+        }
     };
     let port = listener.local_addr().map(|a| a.port()).unwrap_or_default();
     let redirect = format!("http://127.0.0.1:{port}{}", oidc::CALLBACK_PATH);
     let pkce = oidc::Pkce::new();
-    cx.open_url(&oidc::authorize_url(oidc::DEFAULT_ISSUER, &redirect, &pkce, false, another_account));
+    let (another_account, action) = match flow {
+        Flow::SignIn { another_account } => (another_account, None),
+        Flow::Action(a) => (false, Some(a)),
+    };
+    cx.open_url(&oidc::authorize_url(oidc::DEFAULT_ISSUER, &redirect, &pkce, false, another_account, action));
     std::thread::spawn(move || {
-        let done = (|| -> Result<(), String> {
-            let code = oidc::callback_code(&wait_for_callback(listener)?, &pkce.state)?;
-            let (status, body) = post_form(&oidc::token_url(oidc::DEFAULT_ISSUER), &oidc::code_body(&code, &redirect, &pkce.verifier))?;
-            if !(200..300).contains(&status) {
-                return Err(format!("Signing in failed ({status})."));
+        // Ok(true): start the app again, since who's signed in changed.
+        let done = (|| -> Result<bool, String> {
+            let query = wait_for_callback(listener)?;
+            match (action, oidc::action_status(&query).as_deref()) {
+                (Some(_), Some("cancelled")) => Ok(false),
+                // The account is gone, and with it the session: this device signs out too.
+                (Some("delete_account"), Some("success")) => save(None).map(|()| true),
+                (Some("delete_account"), _) => Err("The account wasn't deleted.".into()),
+                (Some(_), _) => {
+                    let old = stored().ok_or("You're not signed in any more.")?;
+                    let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, Some(&old.tokens.refresh_token))?;
+                    save(Some(Stored { tokens, ..old })).map(|()| false)
+                }
+                (None, _) => {
+                    let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?;
+                    let (key, certificate) = certify(&tokens)?;
+                    save(Some(Stored { tokens, key, certificate })).map(|()| true)
+                }
             }
-            let tokens = oidc::tokens_from(&body, crate::now_ms(), None)?;
-            let (key, certificate) = certify(&tokens)?;
-            save(Some(Stored { tokens, key, certificate }))
         })();
+        BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
         match done {
-            Ok(()) => crate::crash::relaunch(),
+            Ok(true) => crate::crash::relaunch(),
+            Ok(false) => crate::wake(),
             Err(e) => toast(&shared, e),
         }
     });

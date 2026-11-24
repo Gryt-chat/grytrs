@@ -29,8 +29,8 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     ];
     let mut items = items;
     match crate::account::profile() {
-        Some((_, email)) => {
-            if let Some(email) = email {
+        Some(profile) => {
+            if let Some(email) = profile.email {
                 items.push(div().px_3().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Signed in as {email}")).into_any_element());
             }
             items.push(item_in("account-menu-another", None, "Use another account".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), true, cx), cx));
