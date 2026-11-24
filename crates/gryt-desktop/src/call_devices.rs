@@ -248,7 +248,7 @@ pub fn menu(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyEl
         }
         Menu::Camera => {
             #[cfg(target_os = "macos")]
-            let (w, body) = crate::camera_ui::body(select_open, cx);
+            let (w, body) = crate::camera_ui::body(cx);
             #[cfg(not(target_os = "macos"))]
             let (w, body) = (320.0, Vec::new());
             width = w;
