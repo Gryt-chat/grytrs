@@ -526,7 +526,14 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .as_ref()
         .filter(|(_, video)| *video)
         .and_then(|(id, _)| view.file_url(id, false))
-        .map(|url| div().absolute().inset_0().size_full().child(card_video(&url, None, |i| i.rounded_t(px(t::radius_surface() - 1.0)))));
+        .map(|url| {
+            let shape = |i: gpui::Img| i.rounded_t(px(t::radius_surface() - 1.0));
+            let video = match fade {
+                Some(fade) => card_video_faded(&url, 318.0 / banner_h, fade, shape),
+                None => card_video(&url, None, shape),
+            };
+            div().absolute().inset_0().size_full().child(video)
+        });
     let banner = div()
         .relative()
         .h(px(banner_h))
@@ -763,6 +770,17 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
 /// Where a member's video avatar plays from, when it's a video and no designed owl wins over it.
 pub(crate) fn playing_avatar(view: &Shared, row: &crate::Row) -> Option<String> {
     (row.avatar_video && row.worn.is_none()).then(|| view.file_url(row.avatar.as_deref()?, false)).flatten()
+}
+
+/// `card_video` for a banner on a card coloured whole, faded the way its picture banner is.
+pub(crate) fn card_video_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    #[cfg(target_os = "macos")]
+    return crate::media_player::looping_faded(url, aspect, fade, shape);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (url, aspect, fade, shape);
+        div().size_full().into_any_element()
+    }
 }
 
 /// The macOS player, muted and looping and shaped by `shape`; elsewhere the still.

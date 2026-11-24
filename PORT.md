@@ -2185,8 +2185,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       everywhere sends a video to those servers and its still to the rest,
       as `copyVideoAvatar` does. Checked: refused by a server with no
       worker, taken by one whose worker says `video-v1`. The copy is built
-      and not seen, with one server. Still not done: the fade a video
-      banner gets on a card coloured whole. The owl designer is in. The camera badge asks first, as
+      and not seen, with one server. On a card coloured whole, a video
+      banner's frames are cut to the banner's shape and faded the way its
+      picture is, as the web card's `mask-image` does (GRYT-2271). The owl designer is in. The camera badge asks first, as
       `AvatarChoiceDialog` does: design an owl, or upload a picture. The
       designer is `owl_designer.rs` in both crates, with `encode_worn` in
       `owl.rs`. It has the rail with its counts and new badges, the grid of
