@@ -12066,7 +12066,7 @@ struct Args {
 fn parse() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let mut out =
-        Args { hosts: Vec::new(), secure: false, nickname: "Rust client".into(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None, link: None, register_protocol: false };
+        Args { hosts: Vec::new(), secure: false, nickname: String::new(), secret: None, invite: None, activate: false, voice_exe: None, join_voice: None, debug_port: None, link: None, register_protocol: false };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--secure" => out.secure = true,
@@ -13569,6 +13569,14 @@ fn main() {
     // opens on "Nothing here yet".
     if args.hosts.is_empty() {
         args.hosts = user_store_file::servers();
+    }
+    // `useSettings`: the stored name, or one from the pool written back, so nobody joins as a default.
+    if args.nickname.is_empty() {
+        args.nickname = user_store_file::read().get("nickname", serde_json::json!("")).as_str().filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| {
+            let name = gryt_core::random_name::pick().to_string();
+            user_store_file::set("nickname", serde_json::json!(name));
+            name
+        });
     }
     links::listen();
     tray::start();

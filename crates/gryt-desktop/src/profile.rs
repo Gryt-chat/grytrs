@@ -64,6 +64,7 @@ pub fn save_name(c: &mut Client, cx: &mut Context<Client>) {
     let Some(name) = ps::nickname_to_save(&draft, &nickname_here(c, &tab)) else { return };
     if tab == "all" {
         c.session.nickname = name.clone();
+        crate::user_store_file::set("nickname", serde_json::json!(name));
     }
     for s in c.servers.iter().filter(|s| tab == "all" || s.host == tab) {
         let _ = s.commands.send(Command::Nickname(name.clone()));
