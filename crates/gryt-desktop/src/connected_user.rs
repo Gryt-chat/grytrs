@@ -1,6 +1,6 @@
 //! `ConnectedUser`: the people under a voice channel in the sidebar.
 
-use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context};
+use gpui::{div, img, prelude::*, px, rgb, AnyElement, AnimationExt, Context, MouseButton};
 use serde_json::Value;
 
 use crate::{icons, images, skeletons, theme as t, Client, Shared};
@@ -82,7 +82,7 @@ pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Clie
         .into_any_element()
 }
 
-pub fn row(view: &Shared, seat: &Seat, channel: &str, _cx: &mut Context<Client>) -> AnyElement {
+pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) -> AnyElement {
     let me = seat.user == view.me;
     let member = view.members.iter().find(|m| m.id == seat.user);
     let worn = member.and_then(|m| m.worn.clone());
@@ -146,9 +146,19 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, _cx: &mut Context<Client>)
             )
         });
     let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+    let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     div()
+        .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
         .w_full()
         .overflow_hidden()
+        // `UserContextMenu`, as on a member row: disconnect, mute and deafen on the server, kick, ban, roles.
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+            let mut st = this.shared.lock().expect("ui state");
+            st.row_menu = None;
+            st.user_menu = Some(crate::user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone() });
+            drop(st);
+            cx.notify();
+        }))
         .child(
             div()
                 .flex()
