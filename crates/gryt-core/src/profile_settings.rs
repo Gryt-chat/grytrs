@@ -54,6 +54,38 @@ pub fn avatar_max_bytes(limits: &[Option<f64>]) -> u64 {
         .fold(DEFAULT_AVATAR_MAX as f64, |min, v| min.min(*v)) as u64
 }
 
+/// `processAndUpload` turns away anything bigger, picture or video.
+pub const MAX_AVATAR_FILE: u64 = 25 * 1024 * 1024;
+pub const AVATAR_TOO_LARGE: &str = "Avatar file too large (max 25MB).";
+pub const NOT_AN_AVATAR: &str = "That isn't a picture or video Gryt can use.";
+pub const VIDEO_NEEDS_A_SERVER: &str = "A video avatar lives on a server, so connect to one first.";
+pub const VIDEO_UPLOADED: &str = "Your video is uploaded. It shows on your card once the server has converted it.";
+pub const NOWHERE_TO_COPY: &str = "That server is the only one you're on, so there's nowhere to copy it to.";
+
+pub fn no_video_taken(hosts: usize) -> &'static str {
+    if hosts == 1 {
+        "This server doesn't take video avatars. Pick a picture instead."
+    } else {
+        "None of these servers take video avatars. Pick a picture instead."
+    }
+}
+
+pub fn video_goes_to(takes: usize, of: usize) -> String {
+    format!("Your video goes to the {takes} of {of} servers that take one. The others keep your current avatar.")
+}
+
+/// `VIDEO_AVATAR_TYPES`, told apart by their first bytes: WebM's EBML header, or an ISO `ftyp` box.
+pub fn video_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        return Some("video/webm");
+    }
+    match bytes.get(4..12)? {
+        [b'f', b't', b'y', b'p', b'q', b't', b' ', b' '] => Some("video/quicktime"),
+        [b'f', b't', b'y', b'p', ..] => Some("video/mp4"),
+        _ => None,
+    }
+}
+
 /// `mayUploadPicture`. The catalogue tells an old server from a withheld permission.
 pub fn may_upload_picture(catalogue: &[String], permissions: Option<&[String]>) -> bool {
     if !catalogue.is_empty() && !catalogue.iter().any(|p| p == "upload_avatar_image") {
@@ -126,6 +158,15 @@ pub fn activity_to_save(draft: &str, current: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_video_is_known_by_its_first_bytes() {
+        assert_eq!(video_mime(b"\0\0\0\x20ftypisom\0\0"), Some("video/mp4"));
+        assert_eq!(video_mime(b"\0\0\0\x14ftypqt  \0\0"), Some("video/quicktime"));
+        assert_eq!(video_mime(&[0x1a, 0x45, 0xdf, 0xa3, 1]), Some("video/webm"));
+        assert_eq!(video_mime(b"\x89PNG\r\n\x1a\n\0\0\0\0"), None);
+        assert_eq!(video_mime(b"ftyp"), None);
+    }
 
     #[test]
     fn the_avatar_limit_is_the_smallest_a_server_states() {

@@ -733,6 +733,8 @@ pub struct Shared {
     pub catalogue: Vec<String>,
     /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
     pub avatar_max_bytes: Option<f64>,
+    /// `server_info.video_profiles`: takes a video avatar.
+    pub takes_video: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -12144,6 +12146,7 @@ fn spawn_session(
                                     info.permissions.clone().unwrap_or_default();
                                 st.catalogue = info.permission_catalogue.clone();
                                 st.avatar_max_bytes = info.avatar_max_bytes;
+                                st.takes_video = info.video_profiles;
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);
