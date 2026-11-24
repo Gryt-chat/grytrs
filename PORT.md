@@ -895,8 +895,10 @@ here, ahead of everything else, against the TSX.
       windows: two windows arrived on tracks 1 and 2, stopping window 1 left
       track 2 running, and an added window took track 1. Moving the sound to
       window 2 started its frames (2124 out, 2112 in), a quality change kept
-      them going, and switching it off stopped them. Not yet: the share
-      volume slider.
+      them going, and switching it off stopped them. A watched share's
+      hover bar has its own volume slider, 0 to 200 through `sliderToGain`,
+      which goes to the engine's `gains` under the share sound's id.
+      Checked: a click at a quarter set 0.029 on the sharer's share id.
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
