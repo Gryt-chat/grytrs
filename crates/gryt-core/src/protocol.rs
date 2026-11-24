@@ -1,3 +1,12 @@
+
+
+    #[test]
+    fn an_mls_stand_in_line_is_marked() {
+        let m: Message = serde_json::from_value(serde_json::json!({ "conversation_id": "dm_1", "message_id": "x", "text": "Sent an encrypted message", "mls_placeholder": { "seq": 4, "sender_server_id": "u1" } })).unwrap();
+        assert!(m.mls_placeholder.is_some());
+        let plain: Message = serde_json::from_value(serde_json::json!({ "conversationId": "c", "messageId": "y", "text": "hi" })).unwrap();
+        assert!(plain.mls_placeholder.is_none());
+    }
 //! The payloads Gryt's server sends, named no wider than `@gryt/bot`'s
 //! `types.ts`. A field not named here is one the server never promised to keep.
 
@@ -696,6 +705,10 @@ pub struct ProfanityRange {
 pub struct Message {
     #[serde(rename = "conversationId", alias = "conversation_id", default)]
     pub conversation_id: String,
+    /// The line standing in for an MLS message, for older apps. It says nothing until decrypted,
+    /// so it never notifies; the decrypted message does.
+    #[serde(default)]
+    pub mls_placeholder: Option<serde_json::Value>,
     #[serde(rename = "messageId", alias = "message_id", default)]
     pub message_id: String,
     #[serde(rename = "senderNickname", alias = "sender_nickname", default)]
