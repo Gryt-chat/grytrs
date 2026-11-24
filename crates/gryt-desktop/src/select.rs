@@ -20,6 +20,15 @@ pub fn close() {
 /// `current` is the picked option's label. Each option is its label, whether it's the picked
 /// one, and what picking it does.
 pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
+    sized(id, current, options, false, cx)
+}
+
+/// `size="small"`: 36px tall with 12px sides.
+pub fn select_small(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, cx: &mut Context<Client>) -> AnyElement {
+    sized(id, current, options, true, cx)
+}
+
+fn sized(id: &'static str, current: impl Into<String>, options: Vec<(String, bool, Pick)>, small: bool, cx: &mut Context<Client>) -> AnyElement {
     let open = *OPEN.lock().expect("select") == Some(id);
     let trigger = div()
         .id(id)
@@ -27,8 +36,8 @@ pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String
         .items_center()
         .justify_between()
         .gap_2()
-        .h(px(44.0))
-        .px_4()
+        .h(px(if small { 36.0 } else { 44.0 }))
+        .map(|d| if small { d.px_3() } else { d.px_4() })
         .rounded(px(t::radius_field()))
         .bg(rgb(t::SURFACE_RAISED))
         .border_1()
@@ -47,7 +56,7 @@ pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String
     let list = open.then(|| {
         div()
             .absolute()
-            .top(px(48.0))
+            .top(px(if small { 40.0 } else { 48.0 }))
             .left_0()
             .right_0()
             .flex()
@@ -58,6 +67,8 @@ pub fn select(id: &'static str, current: impl Into<String>, options: Vec<(String
             .border_1()
             .border_color(rgb(t::BORDER))
             .shadow_lg()
+            // A pick mustn't also reach what the list is drawn over.
+            .occlude()
             .children(options.into_iter().enumerate().map(|(ix, (label, on, pick))| {
                 div()
                     .id((id, ix))
