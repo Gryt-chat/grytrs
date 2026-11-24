@@ -3928,7 +3928,7 @@ impl Client {
             self.senders_applied = shared.senders_seen;
             // `applyUserGains` again, since the ids it keys by have moved.
             self.gains = shared.user_volumes.iter().filter_map(|(m, v)| Some((shared.sender_of(m)?, (*v).min(200) as f32 / 100.0))).collect();
-            let line = self.gains.iter().map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ");
+            let line = self.gains_line();
             self.engine.send(&format!("gains {line}"));
         }
         for (row, id) in shared.members.iter_mut().zip(senders) {
@@ -4434,7 +4434,19 @@ impl Client {
         };
         let Some(id) = slot else { return };
         self.gains.insert(id, percent.min(200) as f32 / 100.0);
-        let line = self.gains.iter().map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ");
+        let line = self.gains_line();
+        self.engine.send(&format!("gains {line}"));
+    }
+
+    /// `gains`: every voice's own volume, and the sound of each share whose slider was moved.
+    fn gains_line(&self) -> String {
+        self.gains.iter().map(|(id, g)| (*id, *g)).chain(voice_view::share_gains()).map(|(id, g)| format!("{id}={g}")).collect::<Vec<_>>().join(" ")
+    }
+
+    /// `ShareTileBar`'s slider: the volume of a share's sound, by its id on the engine.
+    pub fn set_share_volume(&mut self, audio: u32, percent: u32) {
+        voice_view::set_share_volume(audio, percent);
+        let line = self.gains_line();
         self.engine.send(&format!("gains {line}"));
     }
 
@@ -4447,12 +4459,7 @@ impl Client {
             g => (g + 0.5).min(2.0),
         };
         self.gains.insert(id, next);
-        let line = self
-            .gains
-            .iter()
-            .map(|(id, g)| format!("{id}={g}"))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let line = self.gains_line();
         self.engine.send(&format!("gains {line}"));
         self.shared.lock().expect("ui state").status =
             format!("{member_id} at {:.0}%", next * 100.0);

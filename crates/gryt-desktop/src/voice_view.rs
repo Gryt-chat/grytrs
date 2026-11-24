@@ -527,7 +527,7 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
             *FOCUSED.lock().unwrap() = Some(full_id.clone());
             this.set_voice_fullscreen(true, window, cx);
             cx.notify();
-        }, &bar_id, cx)))
+        }, &bar_id, crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id), cx)))
         .when(!own, |d| d.child(
             div()
                 .id(gpui::ElementId::Name(format!("stop-watching-{}", s.id).into()))
@@ -675,14 +675,46 @@ fn video_card_name(title: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `ShareTileBar`'s hover half: Stop watching and fullscreen along the bottom, shown while the tile is pointed at.
+/// Each share's slider position, by the id its sound has on the engine. A share left alone isn't here.
+static SHARE_VOLUMES: std::sync::Mutex<Option<std::collections::HashMap<u32, u32>>> = std::sync::Mutex::new(None);
+
+pub fn set_share_volume(audio: u32, percent: u32) {
+    SHARE_VOLUMES.lock().unwrap().get_or_insert_with(Default::default).insert(audio, percent.min(200));
+}
+
+/// The engine gains the share sliders ask for, through `sliderToGain`.
+pub fn share_gains() -> Vec<(u32, f32)> {
+    let volumes = SHARE_VOLUMES.lock().unwrap();
+    volumes.iter().flatten().map(|(id, v)| (*id, gryt_core::sound::slider_to_gain(f64::from(*v), 200.0) as f32)).collect()
+}
+
+/// The slider's id, one per share's sound, kept for as long as the app runs.
+fn share_slider_id(audio: u32) -> &'static str {
+    static IDS: std::sync::Mutex<Option<std::collections::HashMap<u32, &'static str>>> = std::sync::Mutex::new(None);
+    let mut ids = IDS.lock().unwrap();
+    ids.get_or_insert_with(Default::default).entry(audio).or_insert_with(|| Box::leak(format!("share-volume-{audio}").into_boxed_str()))
+}
+
+/// `ShareTileBar`'s hover half: the share's own volume, Stop watching and fullscreen along the bottom,
+/// shown while the tile is pointed at.
 fn share_tile_bar(
     group: &gpui::SharedString,
     stop: impl Fn(&mut Context<Client>) + 'static,
     fullscreen: impl Fn(&mut Client, &mut Window, &mut Context<Client>) + 'static,
     id: &str,
+    audio: Option<u32>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    let volume = audio.map(|a| {
+        let at = SHARE_VOLUMES.lock().unwrap().as_ref().and_then(|v| v.get(&a).copied()).unwrap_or(100);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.0))
+            .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, 0xffffff))
+            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+    });
     div()
         .absolute()
         .left(px(10.0))
@@ -699,6 +731,7 @@ fn share_tile_bar(
         .text_color(rgb(0xffffff))
         .invisible()
         .group_hover(group.clone(), |s| s.visible())
+        .children(volume)
         .child(div().flex_1())
         .child(
             div()
