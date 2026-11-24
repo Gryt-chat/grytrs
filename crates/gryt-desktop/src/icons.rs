@@ -92,6 +92,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/corners-out-fill.svg", include_bytes!("../assets/icons/corners-out-fill.svg")),
     ("icons/device-mobile-fill.svg", include_bytes!("../assets/icons/device-mobile-fill.svg")),
     ("icons/devices-fill.svg", include_bytes!("../assets/icons/devices-fill.svg")),
+    ("icons/discord-logo.svg", include_bytes!("../assets/icons/discord-logo.svg")),
     ("icons/door-open-bold.svg", include_bytes!("../assets/icons/door-open-bold.svg")),
     ("icons/dots-six-vertical-fill.svg", include_bytes!("../assets/icons/dots-six-vertical-fill.svg")),
     ("icons/dots-three-bold.svg", include_bytes!("../assets/icons/dots-three-bold.svg")),
@@ -276,6 +277,8 @@ pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";
 pub const CORNERS_OUT_FILL: &str = "icons/corners-out-fill.svg";
 pub const DEVICE_MOBILE_FILL: &str = "icons/device-mobile-fill.svg";
 pub const DEVICES_FILL: &str = "icons/devices-fill.svg";
+/// `DiscordLogo`, Discord's own mark from Simple Icons (CC0), as @gryt/ui draws it.
+pub const DISCORD_LOGO: &str = "icons/discord-logo.svg";
 pub const DOOR_OPEN_BOLD: &str = "icons/door-open-bold.svg";
 pub const DOTS_SIX_VERTICAL_FILL: &str = "icons/dots-six-vertical-fill.svg";
 pub const DOTS_THREE_BOLD: &str = "icons/dots-three-bold.svg";
