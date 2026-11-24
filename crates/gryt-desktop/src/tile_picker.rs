@@ -205,8 +205,8 @@ pub fn page(view: &Shared, c: &Client, group: impl Fn(&'static str, &'static str
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(crate::sound_settings::row("connect-sound", &crate::sounds::CONNECT_SOUND, "Connect sound", "Play sound when connecting to voice", cx))
-                .child(crate::sound_settings::row("disconnect-sound", &crate::sounds::DISCONNECT_SOUND, "Disconnect sound", "Play sound when disconnecting from voice", cx)),
+                .child(crate::sound_settings::row("connect-sound", &crate::sounds::CONNECT_SOUND, "Connect sound", "When you or someone else joins your voice channel", cx))
+                .child(crate::sound_settings::row("disconnect-sound", &crate::sounds::DISCONNECT_SOUND, "Disconnect sound", "When you or someone else leaves your voice channel", cx)),
         )
         .child(group(
             "Tile layout",
