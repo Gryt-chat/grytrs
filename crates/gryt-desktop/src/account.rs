@@ -315,6 +315,15 @@ pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     });
 }
 
+/// A link's sign-in: the device grant's tokens, certified under the seed the link just stored.
+pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), String> {
+    let refresh_token = tokens.refresh_token.clone().ok_or("The sign-in gave no refresh token.")?;
+    let expires_at_ms = crate::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
+    let tokens = Tokens { access_token: tokens.access_token.clone(), refresh_token, id_token: tokens.id_token.clone(), expires_at_ms };
+    let (key, certificate) = certify(&tokens)?;
+    save(Some(Stored { tokens, key, certificate }))
+}
+
 /// An access token minted just now, kept with the account: the pairing extension refuses one
 /// over 60 seconds old.
 pub async fn fresh_access_token() -> Option<String> {
