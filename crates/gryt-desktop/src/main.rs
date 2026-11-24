@@ -107,6 +107,8 @@ mod call_popout;
 #[cfg(target_os = "macos")]
 mod camera_ui;
 #[cfg(target_os = "macos")]
+mod camera_settings;
+#[cfg(target_os = "macos")]
 #[path = "camera_mac.rs"]
 mod camera;
 mod bots;
@@ -11384,6 +11386,8 @@ impl Render for Client {
         self.sync_hotkeys(cx);
         watched_programs::sync(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
         #[cfg(target_os = "macos")]
@@ -11396,6 +11400,8 @@ impl Render for Client {
         if let Some(i) = lightbox::index() {
             self.shared.lock().expect("ui state").lightbox_at = i;
         }
+        #[cfg(target_os = "macos")]
+        let playing = playing || camera::previewing();
         if self.animating() || playing || lightbox::animating() {
             window.request_animation_frame();
         }
