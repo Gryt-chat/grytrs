@@ -444,9 +444,17 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
                         cx.notify();
                     }
                 })))
-                .child(match crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture) {
-                    Some(image) => gpui::img(image).size_full().rounded(px(t::radius_full())).border_2().border_color(surface).into_any_element(),
-                    None => div()
+                .child(match (crate::owls::designed_for(&row.name, row.worn.as_deref()).or(picture), playing_avatar(view, &row)) {
+                    // `CardVideo`: the avatar plays, its still showing until it starts.
+                    (still, Some(url)) => div()
+                        .size_full()
+                        .rounded(px(t::radius_full()))
+                        .border_2()
+                        .border_color(surface)
+                        .child(crate::member_card::card_video(&url, still, |i| i.rounded(px(t::radius_full()))))
+                        .into_any_element(),
+                    (Some(image), None) => gpui::img(image).size_full().rounded(px(t::radius_full())).border_2().border_color(surface).into_any_element(),
+                    (None, None) => div()
                         .flex()
                         .size_full()
                         .items_center()
@@ -504,14 +512,21 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
     // Inside the card's 1px border. A card coloured whole fades it out, unless it covers the whole card.
     let cover_card = vars.attrs.get("data-cover").map(String::as_str) == Some("card");
     let fade = whole.then(|| vars.attrs.get("data-fade").map(String::as_str).unwrap_or("bottom"));
-    // A picture covers the pattern, unless the pattern sits in front of it.
+    // A picture or video covers the pattern, unless the pattern sits in front of it.
     let front = vars.attrs.get("data-player").map(String::as_str) == Some("front");
-    let pattern = if cover_card || banner_picture.is_some() && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
+    let pattern = if cover_card || (banner_picture.is_some() || row.banner.as_ref().is_some_and(|(_, v)| *v)) && !front { None } else { var("--pat-img").and_then(|url| pattern_layer(url, 318.0, banner_h, scale, fade, false)) };
     let picture_layer = banner_picture.map(|(id, p)| {
         let drawn = crate::banner::drawn(&id, &p, (318.0 * scale).round() as u32, (banner_h * scale).round() as u32, fade);
         gpui::img(gpui::ImageSource::Render(drawn)).absolute().inset_0().size_full().rounded_t(px(t::radius_surface() - 1.0))
     });
     let cover = if whole && cover_card { var("--pat-img").map(|url| cover_layer(url, scale)) } else { None };
+    // A video banner plays across the top, as `bannerType="video"` does.
+    let video_banner = row
+        .banner
+        .as_ref()
+        .filter(|(_, video)| *video)
+        .and_then(|(id, _)| view.file_url(id, false))
+        .map(|url| div().absolute().inset_0().size_full().child(card_video(&url, None, |i| i.rounded_t(px(t::radius_surface() - 1.0)))));
     let banner = div()
         .relative()
         .h(px(banner_h))
@@ -519,6 +534,7 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .overflow_hidden()
         .children(banner_fill)
         .children(picture_layer)
+        .children(video_banner)
         .children(pattern)
         .child(over);
 
@@ -742,4 +758,20 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
             .child(body)
             .into_any_element(),
     )
+}
+
+/// Where a member's video avatar plays from, when it's a video and no designed owl wins over it.
+pub(crate) fn playing_avatar(view: &Shared, row: &crate::Row) -> Option<String> {
+    (row.avatar_video && row.worn.is_none()).then(|| view.file_url(row.avatar.as_deref()?, false)).flatten()
+}
+
+/// The macOS player, muted and looping and shaped by `shape`; elsewhere the still.
+pub(crate) fn card_video(url: &str, still: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    #[cfg(target_os = "macos")]
+    return crate::media_player::looping(url, still, shape);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = url;
+        still.map_or_else(|| div().size_full().into_any_element(), |i| shape(gpui::img(i)).size_full().into_any_element())
+    }
 }

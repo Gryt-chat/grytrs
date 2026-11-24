@@ -329,7 +329,12 @@ fn face_with_dot(view: &Shared, m: &crate::Row) -> AnyElement {
 /// TypeScript package this crate does not carry, so a letter on the member's
 /// own colour stands in — the same stand-in the list's rows use.
 fn disc(view: &Shared, id: &str, name: &str, worn: Option<&str>, size: f32) -> AnyElement {
-    match crate::owls::designed_for(name, worn).or_else(|| view.avatar_url(id).and_then(|url| images::cache().get(&url))) {
+    let still = crate::owls::designed_for(name, worn).or_else(|| view.avatar_url(id).and_then(|url| images::cache().get(&url)));
+    // `MiniCard`'s `avatarType="video"`: a video avatar plays here too.
+    if let Some(url) = view.members.iter().find(|m| m.id == id).and_then(|row| crate::member_card::playing_avatar(view, row)) {
+        return div().flex_none().size(px(size)).child(crate::member_card::card_video(&url, still, |i| i.rounded(px(size / 2.0)))).into_any_element();
+    }
+    match still {
         Some(image) => img(image)
             .flex_none()
             .size(px(size))
