@@ -203,6 +203,7 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
             st.row_menu = None;
             st.user_menu = Some(crate::user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone() });
             drop(st);
+            cx.stop_propagation();
             cx.notify();
         }))
         .child(

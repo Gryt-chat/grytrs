@@ -11906,7 +11906,6 @@ impl Render for Client {
                         .flex_1()
                         .min_w(px(0.0))
                         // `handleViewDrop`: files dropped anywhere on the chat are staged in the composer.
-                        .group("chat-drop")
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
@@ -11926,7 +11925,8 @@ impl Render for Client {
                                 .border_color(rgb(t::ACCENT_9))
                                 .bg(gpui::Rgba { a: 0.85, ..rgb(t::ACCENT_3) })
                                 .opacity(0.0)
-                                .group_drag_over::<gpui::ExternalPaths>("chat-drop", |s| s.opacity(1.0))
+                                // Its own hitbox: GPUI only applies drag-over styles to an element that has one.
+                                .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.opacity(1.0))
                                 .child(
                                     div()
                                         .flex()
