@@ -1,10 +1,12 @@
 #!/bin/sh
 # Builds GrytRS.app: the release binary, the voice helper next to it, and the Info.plist macOS
-# reads permission prompts from. Usage: scripts/bundle-mac.sh <gryt-voice> [signing identity] [out dir]
+# reads permission prompts from. Usage: scripts/bundle-mac.sh <gryt-voice> [identity] [out dir] [profile]
+# With a provisioning profile for chat.gryt.rs.mac the app may read Gryt's seed from iCloud Keychain.
 set -eu
 voice=${1:?path to a built gryt-voice}
 identity=${2:-}
 out=${3:-target/bundle}
+profile=${4:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
 app="$out/GrytRS.app"
 
@@ -66,8 +68,27 @@ if otool -L "$app/Contents/MacOS/gryt-desktop" | grep -q /opt/homebrew/; then
   exit 1
 fi
 
+# The keychain group is only allowed with a profile that grants it; without one macOS won't launch the app.
+entitlements="$root/scripts/entitlements.mac.plist"
+if [ -n "$profile" ]; then
+  cp "$profile" "$app/Contents/embedded.provisionprofile"
+  entitlements=$(mktemp -d)/entitlements.plist
+  cat > "$entitlements" <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.device.camera</key><true/>
+    <key>com.apple.application-identifier</key><string>8883W2XTQ8.chat.gryt.rs.mac</string>
+    <key>com.apple.developer.team-identifier</key><string>8883W2XTQ8</string>
+    <key>keychain-access-groups</key><array><string>8883W2XTQ8.chat.gryt.app</string></array>
+</dict>
+</plist>
+ENT
+fi
 if [ -n "$identity" ]; then
   codesign --force --options runtime --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
-  codesign --force --options runtime --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app"
+  codesign --force --options runtime --entitlements "$entitlements" -s "$identity" "$app"
 fi
 echo "$app"

@@ -37,7 +37,7 @@ windows-core = "0.62.2"
 # CVPixelBuffer for h264_mac.rs and gpui::surface, at the versions GPUI already pins.
 [target.'cfg(target_os = "macos")'.dependencies]
 # The identity seed lives in the Keychain, as Gryt keeps it. Its core-foundation is already in the tree.
-security-framework = { version = "3", default-features = false }
+security-framework = { version = "3", default-features = false, features = ["OSX_10_15"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false }
 objc2-core-video = { version = "=0.3.2", default-features = false, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2 = "0.6"
