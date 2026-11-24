@@ -1966,7 +1966,25 @@ impl Composer {
         let tiles = self.staged.iter().enumerate().map(|(ix, f)| {
             let top = if f.mime.starts_with("image/") {
                 // GPUI doesn't clip to the tile's corners, so the picture rounds its own.
-                gpui::img(f.path.clone()).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover).into_any_element()
+                // `chat-editor-file-preview-open`: the staged pictures in the lightbox, at this one.
+                div()
+                    .id(("staged-open", ix))
+                    .w_full()
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
+                        let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
+                        let paths = pictures.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();
+                        let shared = this.target.lock().expect("active target").shared.clone();
+                        let mut st = shared.lock().expect("ui state");
+                        st.lightbox = paths;
+                        st.lightbox_at = at;
+                        drop(st);
+                        cx.stop_propagation();
+                        crate::wake();
+                    }))
+                    .child(gpui::img(f.path.clone()).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover))
+                    .into_any_element()
             } else {
                 div()
                     .flex()
