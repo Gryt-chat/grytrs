@@ -140,6 +140,18 @@ pub fn profile() -> Option<Profile> {
     Some(Profile { sub: s.certificate.sub, email, created_at })
 }
 
+/// `getCustomAuthIssuer` and `getCustomIdentityUrl`: Advanced's own auth server, or Gryt's.
+pub const CUSTOM_AUTH_KEY: &str = "gryt_custom_auth";
+pub const CUSTOM_IDENTITY_KEY: &str = "gryt_custom_identity";
+
+pub fn issuer() -> String {
+    crate::local_store::get_item(CUSTOM_AUTH_KEY).filter(|s| !s.is_empty()).unwrap_or_else(|| oidc::DEFAULT_ISSUER.to_string())
+}
+
+pub fn identity_service() -> String {
+    crate::local_store::get_item(CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).unwrap_or_else(|| oidc::IDENTITY_SERVICE.to_string())
+}
+
 fn toast(shared: &Arc<Mutex<Shared>>, text: String) {
     let mut st = shared.lock().expect("ui state");
     crate::toasts::push(&mut st, crate::toasts::line("account", text, crate::toasts::Tone::Bad, crate::now_ms()));
@@ -165,7 +177,7 @@ fn certify(tokens: &Tokens) -> Result<(String, Certificate), String> {
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_secs());
     let body = account_cert::request_body(key.public_jwk(), &proof, "Mac").to_string();
-    let url = account_cert::certificate_url(oidc::IDENTITY_SERVICE);
+    let url = account_cert::certificate_url(&identity_service());
     let r = block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&gryt_core::http::Body::json(body.as_bytes())))).map_err(|e| e.0)?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
@@ -234,7 +246,7 @@ pub fn sign_in(shared: Arc<Mutex<Shared>>, another_account: bool, cx: &mut gpui:
 /// The new tokens from the code the browser brought back.
 fn exchange(query: &str, state: &str, redirect: &str, verifier: &str, old_refresh: Option<&str>) -> Result<Tokens, String> {
     let code = oidc::callback_code(query, state)?;
-    let (status, body) = post_form(&oidc::token_url(oidc::DEFAULT_ISSUER), &oidc::code_body(&code, redirect, verifier))?;
+    let (status, body) = post_form(&oidc::token_url(&issuer()), &oidc::code_body(&code, redirect, verifier))?;
     if !(200..300).contains(&status) {
         return Err(format!("Signing in failed ({status})."));
     }
@@ -259,7 +271,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
         Flow::SignIn { another_account } => (another_account, None),
         Flow::Action(a) => (false, Some(a)),
     };
-    cx.open_url(&oidc::authorize_url(oidc::DEFAULT_ISSUER, &redirect, &pkce, false, another_account, action));
+    cx.open_url(&oidc::authorize_url(&issuer(), &redirect, &pkce, false, another_account, action));
     std::thread::spawn(move || {
         // Ok(true): start the app again, since who's signed in changed.
         let done = (|| -> Result<bool, String> {
@@ -294,7 +306,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
 pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
         if let Some(s) = stored() {
-            let _ = post_form(&oidc::logout_url(oidc::DEFAULT_ISSUER), &oidc::logout_body(&s.tokens.refresh_token));
+            let _ = post_form(&oidc::logout_url(&issuer()), &oidc::logout_body(&s.tokens.refresh_token));
         }
         match save(None) {
             Ok(()) => crate::crash::relaunch(),
@@ -312,7 +324,7 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
         return;
     }
     std::thread::spawn(move || {
-        let refreshed = post_form(&oidc::token_url(oidc::DEFAULT_ISSUER), &oidc::refresh_body(&s.tokens.refresh_token));
+        let refreshed = post_form(&oidc::token_url(&issuer()), &oidc::refresh_body(&s.tokens.refresh_token));
         let tokens = match refreshed {
             Ok((status, body)) if (200..300).contains(&status) => oidc::tokens_from(&body, crate::now_ms(), Some(&s.tokens.refresh_token)),
             Ok((status, body)) if oidc::refresh_failure(status, &body) == oidc::RefreshFailure::Rejected => {
