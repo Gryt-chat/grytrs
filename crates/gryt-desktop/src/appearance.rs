@@ -12,13 +12,24 @@ use crate::theme::{self as t, rgb};
 use crate::Client;
 
 static SYSTEM_DARK: AtomicBool = AtomicBool::new(true);
-/// The families this machine has, read once from GPUI's text system.
-static INSTALLED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+/// The families GPUI's text system has, read at start and again once faces arrive from Google.
+static INSTALLED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub fn know_fonts(names: Vec<String>) {
-    if INSTALLED.set(names).is_ok() {
-        refresh();
-    }
+    *INSTALLED.lock().expect("fonts") = names;
+    refresh();
+}
+
+/// On this machine already, not counting faces fetched from Google this run.
+pub fn on_machine(family: &str) -> bool {
+    let fetched = crate::google_fonts::FETCHED.lock().expect("fonts").contains(&family.to_lowercase());
+    !fetched && INSTALLED.lock().expect("fonts").iter().any(|n| n.eq_ignore_ascii_case(family))
+}
+
+/// The theme's three stacks, body, headings and code.
+pub fn theme_stacks() -> Vec<String> {
+    let theme = shown_theme();
+    ["body", "display", "mono"].iter().map(|r| gryt_core::theme::fonts::font_for(theme.fonts.as_ref(), r)).collect()
 }
 /// The theme editor's draft: what the window shows while the editor is open.
 static DRAFT: std::sync::Mutex<Option<gryt_core::theme::document::GrytTheme>> = std::sync::Mutex::new(None);
@@ -74,7 +85,9 @@ pub fn refresh() {
     let settings = crate::local_store::theme_with(SYSTEM_DARK.load(Ordering::Relaxed));
     let dark = settings.resolved_appearance() == "dark";
     let theme = shown_theme();
-    let installed = |f: &str| INSTALLED.get().is_some_and(|all| all.iter().any(|n| n.eq_ignore_ascii_case(f)));
+    // A face fetched from Google counts only while that's allowed, as the web drops its link.
+    let google = GOOGLE_FONTS.load(Ordering::Relaxed);
+    let installed = |f: &str| on_machine(f) || (google && crate::google_fonts::FETCHED.lock().expect("fonts").contains(&f.to_lowercase()));
     use gryt_core::theme::fonts::face_for;
     t::set_faces(face_for(theme.fonts.as_ref(), "body", &installed), face_for(theme.fonts.as_ref(), "mono", &installed));
     t::apply(&create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light })));
@@ -164,7 +177,8 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 .child("Enable Google Fonts")
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     crate::prefs::set(&GOOGLE_FONTS, !google);
-                    cx.notify();
+                    refresh();
+                    cx.refresh_windows();
                 })),
         ))
         .into_any_element()
