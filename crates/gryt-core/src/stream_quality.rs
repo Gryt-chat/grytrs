@@ -48,15 +48,44 @@ pub const CAMERA_PRESETS: [Preset; 3] = [
     Preset { quality: "360p", fps: 15.0, hint: "Saves data", name: None },
 ];
 
-/// `screenShareQuality` and `screenShareFps` as Gryt's settings start them.
-pub const DEFAULT_SCREEN: (&str, f64) = ("native", 30.0);
-
 /// What a picked preset asks of the native encoder: the height it caps at, and `estimateBitrate`
 /// in kbps. Native has neither, so it keeps the source's height and the sender's own floor.
 pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
     let height = quality_box(quality).map_or(u32::MAX, |(_, h)| h);
     let kbps = estimate_bitrate(quality, fps).filter(|b| b.is_finite()).map_or(0, |b| (b / 1000.0) as u32);
     (height, kbps)
+}
+
+/// `STANDARD_FPS_OPTIONS` and `EXPERIMENTAL_FPS_OPTIONS`. Past 60 needs native capture, which the desktop has.
+pub const SCREEN_FPS: [u32; 4] = [30, 60, 90, 120];
+pub const EXPERIMENTAL_SCREEN_FPS: [u32; 3] = [144, 165, 240];
+
+/// `BITRATE_OPTIONS`, in Mbps; 0 is Auto.
+pub const SCREEN_BITRATES_MBPS: [u32; 11] = [0, 1, 2, 4, 6, 8, 10, 15, 20, 30, 50];
+
+/// `QUALITY_OPTIONS`' labels: the quality and the box it caps at.
+pub fn quality_label(quality: &str) -> String {
+    match (quality, quality_box(quality)) {
+        ("native", _) => "Native (the window's own size)".into(),
+        ("4k", Some((w, h))) => format!("4K ({w}\u{d7}{h})"),
+        (q, Some((w, h))) => format!("{q} ({w}\u{d7}{h})"),
+        (q, None) => q.into(),
+    }
+}
+
+/// The quality as the table spells it, for keeping in a preset.
+pub fn known_quality(quality: &str) -> Option<&'static str> {
+    QUALITIES.iter().find(|(q, _, _)| *q == quality).map(|(q, _, _)| *q)
+}
+
+/// What the native encoder is asked for, in kbps: Bitrate when it's set, otherwise `screenSendSettings`'
+/// estimate with gaming mode's half again. Native has no estimate, so 0 leaves it to the sender's floor.
+pub fn share_kbps(quality: &str, fps: f64, gaming_mode: bool, max_bitrate_bps: f64) -> u32 {
+    if max_bitrate_bps <= 0.0 && quality_box(quality).is_none() {
+        return 0;
+    }
+    let s = screen_send_settings(&ScreenOptions { quality, fps, gaming_mode, codec: Some("h264"), max_bitrate: max_bitrate_bps, scalability_mode: "L1T1", native_h264: true });
+    (s.max_bitrate / 1000.0) as u32
 }
 
 /// `shareQualityByApp`'s local storage key.
@@ -238,6 +267,19 @@ pub fn bitrate_label(kbps: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_share_settings_read_as_gryts() {
+        assert_eq!(quality_label("native"), "Native (the window's own size)");
+        assert_eq!(quality_label("4k"), "4K (3840\u{d7}2160)");
+        assert_eq!(quality_label("720p"), "720p (1280\u{d7}720)");
+        assert_eq!(known_quality("1080p"), Some("1080p"));
+        assert_eq!(known_quality("nope"), None);
+        assert_eq!(share_kbps("native", 30.0, true, 0.0), 0);
+        assert_eq!(share_kbps("720p", 30.0, false, 0.0), 3000);
+        assert_eq!(share_kbps("720p", 30.0, true, 0.0), 4500);
+        assert_eq!(share_kbps("native", 60.0, true, 8_000_000.0), 8000);
+    }
 
     #[test]
     fn a_preset_asks_for_its_height_and_estimate() {

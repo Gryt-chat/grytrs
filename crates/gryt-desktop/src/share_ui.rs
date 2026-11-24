@@ -66,7 +66,7 @@ pub fn sharing() -> Option<String> {
 
 /// Opens the picker and fills it in the background: the list first, then a picture per source.
 pub fn open_picker() {
-    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None, preset: gryt_core::stream_quality::DEFAULT_SCREEN, access: screen_access() });
+    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None, preset: crate::screen_share_settings::default_preset(), access: screen_access() });
     std::thread::Builder::new()
         .name("share-sources".into())
         .spawn(|| {
@@ -126,14 +126,15 @@ pub fn debug(c: &mut Client, line: &str) {
                     Err(_) => shown.find(|s| matches!(s, Source::Window { title, .. } if title.contains(rest.as_str()))),
                 }
                 .cloned();
-                p.preset = p.picked.as_ref().map_or(gryt_core::stream_quality::DEFAULT_SCREEN, remembered);
+                p.preset = p.picked.as_ref().map_or(crate::screen_share_settings::default_preset(), remembered);
                 println!("share    {} sources, {}", p.sources.len(), if p.picked.is_some() { "one picked" } else { "none matched" });
             }
         }
         // go [fps] [height] [kbps]: what's left out comes from the picked card's quality, as the button does.
         Some("go") => {
-            let preset = PICKER.lock().unwrap().as_ref().map_or(gryt_core::stream_quality::DEFAULT_SCREEN, |p| p.preset);
-            let (to_height, to_kbps) = gryt_core::stream_quality::screen_share_target(preset.0, preset.1);
+            let preset = PICKER.lock().unwrap().as_ref().map_or(crate::screen_share_settings::default_preset(), |p| p.preset);
+            let to_height = gryt_core::stream_quality::screen_share_target(preset.0, preset.1).0;
+            let to_kbps = crate::screen_share_settings::kbps(preset);
             let fps = words.next().and_then(|w| w.parse().ok()).unwrap_or(preset.1 as u32);
             let height = words.next().and_then(|w| w.parse().ok()).unwrap_or(to_height);
             let kbps = words.next().and_then(|w| w.parse().ok()).unwrap_or(to_kbps);
@@ -267,12 +268,12 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-/// The screen presets, and the settings' default where it isn't one of them.
+/// The screen presets, and the stored default where it isn't one of them.
 fn presets() -> Vec<(&'static str, f64)> {
-    use gryt_core::stream_quality::{DEFAULT_SCREEN, SCREEN_PRESETS};
-    let mut all: Vec<(&'static str, f64)> = SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
-    if !all.contains(&DEFAULT_SCREEN) {
-        all.push(DEFAULT_SCREEN);
+    let saved = crate::screen_share_settings::default_preset();
+    let mut all: Vec<(&'static str, f64)> = gryt_core::stream_quality::SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
+    if !all.contains(&saved) {
+        all.push(saved);
     }
     all
 }
@@ -292,7 +293,7 @@ fn remembered(source: &Source) -> (&'static str, f64) {
     use gryt_core::stream_quality as sq;
     sq::remembered_preset(crate::local_store::get_item(sq::SHARE_QUALITY_BY_APP).as_deref(), &app_key(source))
         .and_then(|key| presets().into_iter().find(|(q, fps)| sq::preset_key(q, *fps) == key))
-        .unwrap_or(sq::DEFAULT_SCREEN)
+        .unwrap_or_else(crate::screen_share_settings::default_preset)
 }
 
 fn remember(source: &Source, preset: (&str, f64)) {
@@ -506,7 +507,8 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 Source::Window { .. } => source.label(i),
             })
             .unwrap_or_default();
-        let (height, kbps) = gryt_core::stream_quality::screen_share_target(preset.0, preset.1);
+        let height = gryt_core::stream_quality::screen_share_target(preset.0, preset.1).0;
+        let kbps = crate::screen_share_settings::kbps(preset);
         go = go.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             close_picker();
             remember(&source, preset);
