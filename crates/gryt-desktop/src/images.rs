@@ -102,6 +102,10 @@ impl Images {
             while let Ok(url) = rx.recv() {
                 let got = match url.strip_prefix(crate::sealed_files::PREFIX) {
                     Some(file_id) => rt.block_on(crate::sealed_files::fetch(file_id)),
+                    // A file staged in the composer, not sent yet.
+                    None if url.starts_with('/') => std::fs::read(&url)
+                        .map(|body| gryt_core::http::Response { status: 200, content_type: String::new(), retry_after: None, location: None, body })
+                        .map_err(|e| gryt_core::http::Error(e.to_string())),
                     None => rt.block_on(gryt_core::http::get(&url, CAP)),
                 };
                 let image = match got {

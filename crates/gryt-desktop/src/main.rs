@@ -1751,6 +1751,9 @@ impl Client {
                 R::Lightbox(id) => {
                     if id.is_empty() {
                         self.close_lightbox();
+                    } else if id.starts_with('/') {
+                        // A staged file's path, as a click on its tile opens it.
+                        self.open_lightbox(vec![id], 0);
                     } else {
                         // As a click on it would: the gallery of the message that holds it.
                         let gallery = {
