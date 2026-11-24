@@ -136,6 +136,7 @@ pub mod history_chunks;
 pub mod pairing_envelope;
 pub mod pairing_new_device;
 pub mod pairing_relay;
+pub mod server_scheme;
 pub mod narrow_layout;
 pub mod new_message;
 pub mod name_tags;
