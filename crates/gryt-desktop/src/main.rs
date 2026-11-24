@@ -241,7 +241,7 @@ pub static WAKE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 static SHOWN_HOST: Mutex<String> = Mutex::new(String::new());
 
 /// The server on screen, which a message there doesn't sound for while the window has focus.
-fn shown_host() -> String {
+pub(crate) fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
@@ -12726,7 +12726,8 @@ fn spawn_session(
                                     mentions_me,
                                 })
                             };
-                            if notify {
+                            // An MLS message notifies once it's decrypted, from `mls_desktop`.
+                            if notify && m.mls_placeholder.is_none() {
                                 sounds::message_arrived();
                                 let channel = |id: &str, _: Option<&str>| st.channels.iter().find(|c| c.id == id).map(|c| c.name.clone());
                                 let plain = gryt_core::mentions::plain_text(m.body(), &channel);

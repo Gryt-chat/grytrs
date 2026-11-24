@@ -266,6 +266,31 @@ impl Store {
     }
 }
 
+/// `onMlsDelivered`'s notification: a decrypted DM message, under the same rules as a channel's.
+fn notify_dm(shared: &Arc<Mutex<Shared>>, conversation_id: &str, sender: &str, text: &str, files: usize) {
+    let st = shared.lock().expect("ui state");
+    let level = crate::notify_prefs::prefs().conversation_level(&st.host, conversation_id, Some(&crate::notify_prefs::placement(&st, conversation_id)));
+    let notify = gryt_core::notification_prefs::should_notify(level, &gryt_core::notification_prefs::Arrival {
+        sender: Some(sender),
+        me: (!st.me.is_empty()).then_some(st.me.as_str()),
+        in_thread: false,
+        viewing_this_server: crate::shown_host() == st.host,
+        window_focused: crate::away::focused(),
+        mentions_me: false,
+    });
+    if !notify {
+        return;
+    }
+    crate::sounds::message_arrived();
+    let name = st.members.iter().find(|m| m.id == sender).map(|m| m.name.clone()).filter(|n| !n.is_empty());
+    crate::os_notify::arrived(crate::os_notify::Note {
+        title: name.clone().unwrap_or_else(|| "New message".into()),
+        body: gryt_core::notification_prefs::notification_body(&gryt_core::mentions::plain_text(text, &|_, _| None), files),
+        to: None,
+        face: gryt_core::owl_avatar::face(st.avatar_url(sender), name.as_deref().unwrap_or_default(), st.worn_of(sender)),
+    });
+}
+
 struct Events(Arc<Mutex<Store>>);
 
 impl MlsEvents for Events {
@@ -282,9 +307,18 @@ impl MlsEvents for Events {
             crate::history_asks::forget(&host, &m.conversation_id);
         }
         let at = gryt_core::protocol::iso_to_ms(&m.created_at).unwrap_or_else(now_ms);
+        let arrived = match &content {
+            Content::Message { text, attachments, .. } => Some((text.clone(), attachments.as_ref().map_or(0, |a| a.len()))),
+            _ => None,
+        };
         let mut s = self.0.lock().expect("archive");
         s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
         s.show(&m.conversation_id);
+        let shared = s.shared.clone();
+        drop(s);
+        if let Some((text, files)) = arrived {
+            notify_dm(&shared, &m.conversation_id, &m.sender_server_user_id, &text, files);
+        }
     }
 
     fn on_device_removed(&mut self) {
