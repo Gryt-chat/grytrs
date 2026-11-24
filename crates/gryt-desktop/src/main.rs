@@ -11271,6 +11271,10 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         google_fonts::sync(window, cx);
+        // UI scale is the window's zoom, as Electron's page zoom is Gryt's.
+        if (window.zoom() - display::ui_scale()).abs() > 0.001 {
+            window.set_zoom(display::ui_scale(), cx);
+        }
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
         self.sync_tray(window, cx);
@@ -11797,9 +11801,13 @@ impl Render for Client {
                 this.away_flip(away::input());
                 this.voice_activity();
             }))
-            .capture_key_down(cx.listener(|this, _: &gpui::KeyDownEvent, _, _| {
+            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 this.away_flip(away::input());
                 this.voice_activity();
+                if display::zoom_key(e) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }))
             // Escape is the composer's `Cancel` binding everywhere, so it never arrives as a key here.
             .capture_action(cx.listener(|_, _: &composer::Cancel, _, cx| {
