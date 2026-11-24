@@ -2454,7 +2454,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       client never uses `--font-display`, and only the ui docs site sets
       headings in it.
       The two sizes, the message style and its side are stored between
-      runs now. The rest wait for their pages.
+      runs now. Typefaces from Google fetch the faces a theme names (#263,
+      after #262 let a TLS close without `close_notify` end a response). The
+      eyedropper uses AppKit's `NSColorSampler` on macOS, with its loupe
+      (#264). CSS's generics land on Helvetica Neue and Menlo on a Mac
+      (#265). Left: UI scale and Ctrl +/−/0 from the Display page, which in
+      Gryt is Electron's page zoom and needs a window zoom in the GPUI fork.
 - [x] `messageStyleSettings`, in `message_style.rs`. The page is in under
       Appearance > Messages, with both groups of cards and Gryt's drawn
       previews. Compact is in the chat. The time sits in a 60.58px column,
