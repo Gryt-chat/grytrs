@@ -1239,6 +1239,8 @@ pub struct PublicClient {
     pub is_deafened: bool,
     #[serde(rename = "screenShareEnabled", default)]
     pub screen_share_enabled: bool,
+    #[serde(rename = "cameraEnabled", default)]
+    pub camera_enabled: bool,
     #[serde(rename = "screenShareVideoStreamID", default)]
     pub screen_share_video_stream_id: String,
     #[serde(rename = "screenShareAudioStreamID", default)]
