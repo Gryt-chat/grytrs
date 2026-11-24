@@ -1,12 +1,3 @@
-
-
-    #[test]
-    fn an_mls_stand_in_line_is_marked() {
-        let m: Message = serde_json::from_value(serde_json::json!({ "conversation_id": "dm_1", "message_id": "x", "text": "Sent an encrypted message", "mls_placeholder": { "seq": 4, "sender_server_id": "u1" } })).unwrap();
-        assert!(m.mls_placeholder.is_some());
-        let plain: Message = serde_json::from_value(serde_json::json!({ "conversationId": "c", "messageId": "y", "text": "hi" })).unwrap();
-        assert!(plain.mls_placeholder.is_none());
-    }
 //! The payloads Gryt's server sends, named no wider than `@gryt/bot`'s
 //! `types.ts`. A field not named here is one the server never promised to keep.
 
@@ -1073,6 +1064,16 @@ impl Refusal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+
+    #[test]
+    fn an_mls_stand_in_line_is_marked() {
+        let m: Message = serde_json::from_value(serde_json::json!({ "conversation_id": "dm_1", "message_id": "x", "text": "Sent an encrypted message", "mls_placeholder": { "seq": 4, "sender_server_id": "u1" } })).unwrap();
+        assert!(m.mls_placeholder.is_some());
+        let plain: Message = serde_json::from_value(serde_json::json!({ "conversationId": "c", "messageId": "y", "text": "hi" })).unwrap();
+        assert!(plain.mls_placeholder.is_none());
+    }
     use serde_json::json;
 
     #[test]
