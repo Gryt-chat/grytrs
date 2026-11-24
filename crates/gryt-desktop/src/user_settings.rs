@@ -1068,7 +1068,73 @@ fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui
 }
 
 /// `accountSettings`, signed in: who, the note about servers joined before, and Sign out.
-fn signed_in(profile: crate::account::Profile, cx: &mut Context<Client>) -> AnyElement {
+/// `handleSaveIssuer`: the two go together, since an issuer alone sends one Keycloak's token to another's CA.
+fn save_auth(c: &mut Client, cx: &mut Context<Client>) {
+    let issuer = c.auth_issuer_input.read(cx).text().trim().trim_end_matches('/').to_string();
+    let identity = c.auth_identity_input.read(cx).text().trim().trim_end_matches('/').to_string();
+    let say = |c: &mut Client, text: &str, tone| {
+        let mut st = c.shared.lock().expect("ui state");
+        crate::toasts::push(&mut st, crate::toasts::line("auth-server", text, tone, crate::now_ms()));
+    };
+    if !issuer.is_empty() && identity.is_empty() {
+        return say(c, "Set the identity service too. Your auth server needs the one that signs for it, or signing in is rejected.", crate::toasts::Tone::Bad);
+    }
+    for (key, value) in [(crate::account::CUSTOM_AUTH_KEY, &issuer), (crate::account::CUSTOM_IDENTITY_KEY, &identity)] {
+        if value.is_empty() {
+            crate::local_store::remove_item(key);
+        } else {
+            crate::local_store::set_item(key, value.clone());
+        }
+    }
+    let text = if issuer.is_empty() { "Back to the Gryt auth server." } else { "Using your own auth server. Sign in to check it works." };
+    say(c, text, crate::toasts::Tone::Good);
+}
+
+/// Advanced: your own Keycloak and the identity service that signs for it, only with advanced settings on.
+fn auth_server(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !crate::debug_overlay::SHOW_ADVANCED.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let typed = c.auth_issuer_input.read(cx).text().trim().trim_end_matches('/').to_string();
+    let custom = crate::local_store::get_item(crate::account::CUSTOM_AUTH_KEY).is_some() || crate::local_store::get_item(crate::account::CUSTOM_IDENTITY_KEY).is_some();
+    let field = |f: &gpui::Entity<crate::composer::Composer>| div().w_full().overflow_hidden().rounded(px(t::radius_field())).child(f.clone());
+    let back = custom.then(|| {
+        ui::button("auth-back", ui::Tone::Primary, ui::Size::Small).child("Back to Gryt").on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            for f in [this.auth_issuer_input.clone(), this.auth_identity_input.clone()] {
+                f.update(cx, |f, cx| f.set_text(String::new(), window, cx));
+            }
+            save_auth(this, cx);
+            cx.notify();
+        }))
+    });
+    Some(
+        div()
+            .id("auth-server")
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Auth server"))
+            .child(div().text_size(px(t::TEXT_XS)).child("Where accounts come from. Leave this alone unless you run your own Keycloak \u{2014} the address of its realm, not the server root."))
+            .child(field(&c.auth_issuer_input))
+            .child(div().text_size(px(t::TEXT_XS)).child("And the identity service that signs certificates for it. It is a separate service, so it cannot be worked out from the address above."))
+            .child(field(&c.auth_identity_input))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(ui::button("auth-use", ui::Tone::Primary, ui::Size::Small).child("Use these").on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        save_auth(this, cx);
+                        cx.notify();
+                    })))
+                    .children(back),
+            )
+            .children((!typed.is_empty() && typed != gryt_core::oidc::DEFAULT_ISSUER).then(|| div().text_size(px(t::TEXT_XS)).child("A server also has to trust certificates from your identity service, or it will refuse the join.")))
+            .into_any_element(),
+    )
+}
+
+fn signed_in(profile: crate::account::Profile, advanced: Option<AnyElement>, cx: &mut Context<Client>) -> AnyElement {
     let crate::account::Profile { sub, email, created_at } = profile;
     let chip = div()
         .flex_none()
@@ -1144,13 +1210,16 @@ fn signed_in(profile: crate::account::Profile, cx: &mut Context<Client>) -> AnyE
                 .child(sign_out)
                 .child(delete),
         )
+        .children(advanced)
         .into_any_element()
 }
 
-fn account(cx: &mut Context<Client>) -> AnyElement {
+fn account(c: &Client, cx: &mut Context<Client>) -> AnyElement {
+    let advanced = auth_server(c, cx);
     if let Some(profile) = crate::account::profile() {
-        return signed_in(profile, cx);
+        return signed_in(profile, advanced, cx);
     }
+    let custom = crate::account::issuer() != gryt_core::oidc::DEFAULT_ISSUER;
     let chip = div()
         .flex_none()
         .px_3()
@@ -1188,7 +1257,7 @@ fn account(cx: &mut Context<Client>) -> AnyElement {
     );
     let sign_in = ui::button("account-sign-in", ui::Tone::Primary, ui::Size::Small)
         .self_start()
-        .child(ui::lift(if crate::account::busy() { "Waiting for sign in\u{2026}" } else { us::SIGN_IN }))
+        .child(ui::lift(if crate::account::busy() { "Waiting for sign in\u{2026}" } else if custom { "Sign in with your own auth" } else { us::SIGN_IN }))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
             crate::account::sign_in(this.shared.clone(), false, cx);
             cx.notify();
@@ -1203,6 +1272,7 @@ fn account(cx: &mut Context<Client>) -> AnyElement {
     container()
         .child(heading(us::ACCOUNT_TITLE))
         .child(div().flex().flex_col().gap_3().child(status).child(note).child(sign_in).child(phone))
+        .children(advanced)
         .into_any_element()
 }
 
@@ -1256,7 +1326,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
         ("account", Some("security")) => return security(view, c, cx),
-        ("account", Some("account")) => return account(cx),
+        ("account", Some("account")) => return account(c, cx),
         ("extensions", _) => return crate::addons_page::page(cx),
         ("support", _) => return support(cx),
         ("about", Some("about")) => return about(cx),
