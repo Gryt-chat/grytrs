@@ -3901,6 +3901,18 @@ The server and the SFU are next after the client (decided 2026-11-18, see
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
 and every one of them is silent rather than an error.
 
+- [x] The port starts the way Gryt does now, with no arguments. Servers
+      used to come only from the command line, one `--secure` flag covered
+      them all, and with none the app quit, so a double-clicked GrytRS.app
+      did nothing. Each server's scheme is found once and remembered under
+      `serverSchemeOverrides` (`server_scheme.rs`, #325). The joined servers
+      are kept under `servers` in the user store, named as they come up and
+      dropped when removed. A launch with none on the command line opens
+      them, and with none at all it shows `mainApp`'s Nothing here yet with
+      Add a server. Checked: a fresh profile opened on Nothing here yet, an
+      added server was saved with its name, and the next bare launch joined
+      it again.
+
 ## Comparing with Gryt
 
 Gryt's own Electron client runs beside the port on the same dev server, as
