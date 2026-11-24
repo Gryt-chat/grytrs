@@ -58,6 +58,8 @@ unsafe extern "C" {
 static KEYFRAME: AtomicBool = AtomicBool::new(false);
 /// Off while the preview runs: frames show in our own view and go nowhere else.
 static SENDING: AtomicBool = AtomicBool::new(false);
+/// Whether the capture connection took `cameraFlipped`, for `camera stats`.
+static FLIPPED: AtomicBool = AtomicBool::new(false);
 static FRAME_NO: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
@@ -180,6 +182,7 @@ pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
 pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'static str> {
     stop();
     SENDING.store(send, Ordering::Relaxed);
+    FLIPPED.store(false, Ordering::Relaxed);
     match authorization() {
         3 => {}
         0 => {
@@ -226,6 +229,15 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
         let queue = dispatch_queue_create(c"chat.gryt.camera".as_ptr(), std::ptr::null());
         let _: () = msg_send![&*output, setSampleBufferDelegate: &*delegate, queue: queue];
         let _: () = msg_send![&*session, addOutput: &*output];
+        // `cameraFlipped` flips what's captured, so the stream everyone else sees carries it.
+        let flipped = crate::user_store_file::read().get("cameraFlipped", serde_json::json!(false)).as_bool().unwrap_or(false);
+        let connection: Option<Retained<AnyObject>> = msg_send![&*output, connectionWithMediaType: AVMediaTypeVideo];
+        if let Some(c) = connection.filter(|c| msg_send![&**c, isVideoMirroringSupported]) {
+            let _: () = msg_send![&*c, setAutomaticallyAdjustsVideoMirroring: Bool::NO];
+            let _: () = msg_send![&*c, setVideoMirrored: Bool::new(flipped)];
+            let on: bool = msg_send![&*c, isVideoMirrored];
+            FLIPPED.store(on, Ordering::Relaxed);
+        }
         *FRAMES.lock().unwrap() = Some(frames_in);
         let _: () = msg_send![&*session, startRunning];
         Running { session, _delegate: delegate }
@@ -346,6 +358,7 @@ pub fn stats() -> serde_json::Value {
         "size": *SIZE.lock().unwrap(),
         "ceiling": capabilities("").ceiling.map(|m| (m.width, m.height, m.fps)),
         "fps": sent as f64 / secs,
+        "flipped": FLIPPED.load(Ordering::Relaxed),
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
         "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
     })
