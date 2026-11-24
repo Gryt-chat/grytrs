@@ -678,6 +678,8 @@ pub struct Session {
     pins: Option<std::sync::Arc<std::sync::Mutex<crate::server_pins::Pins>>>,
     /// Set for a guest: the key is worked out per server at the challenge, once the server is pinned.
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
+    /// Signed in: the account key and the certificate Gryt's identity service gave it.
+    account: Option<(Identity, String)>,
     identify_nonce: Option<String>,
 }
 
@@ -693,6 +695,7 @@ impl Session {
             activity: None,
             pins: None,
             seed: None,
+            account: None,
             identify_nonce: None,
             invite_code: None,
             join_note: None,
@@ -716,6 +719,12 @@ impl Session {
 
     pub fn with_seed(mut self, seed: [u8; crate::seed::SEED_BYTES]) -> Self {
         self.seed = Some(seed);
+        self
+    }
+
+    /// `answerChallenge`'s account half: the key's assertion speaks for the certificate's `sub`.
+    pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
+        self.account = Some((key.with_subject(sub), certificate));
         self
     }
 
@@ -2347,22 +2356,29 @@ impl Session {
         if self.signed_out {
             return vec![Action::Event(Event::SignedOutHere)];
         }
-        if let Some(seed) = self.seed {
-            match crate::seed::local_identity(&seed, &self.identity_scope()) {
-                Ok(id) => self.identity = id,
-                Err(e) => return self.fail(format!("identity: {e}")),
+        // A server that names no tiers is an older one, which only knew accounts.
+        let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
+        let (certificate, assertion) = match self.account.as_ref().filter(|_| takes_account) {
+            Some((key, certificate)) => match key.assertion(&claimed, &challenge.nonce) {
+                Ok(a) => (certificate.clone(), a),
+                Err(e) => return self.fail(format!("assertion: {e}")),
+            },
+            None => {
+                if let Some(seed) = self.seed {
+                    match crate::seed::local_identity(&seed, &self.identity_scope()) {
+                        Ok(id) => self.identity = id,
+                        Err(e) => return self.fail(format!("identity: {e}")),
+                    }
+                }
+                let certificate = match self.identity.certificate() {
+                    Ok(c) => c,
+                    Err(e) => return self.fail(format!("certificate: {e}")),
+                };
+                match self.identity.assertion(&claimed, &challenge.nonce) {
+                    Ok(a) => (certificate, a),
+                    Err(e) => return self.fail(format!("assertion: {e}")),
+                }
             }
-        }
-        let certificate = match self.identity.certificate() {
-            Ok(c) => c,
-            Err(e) => return self.fail(format!("certificate: {e}")),
-        };
-        let assertion = match self
-            .identity
-            .assertion(&claimed, &challenge.nonce)
-        {
-            Ok(a) => a,
-            Err(e) => return self.fail(format!("assertion: {e}")),
         };
         self.state = State::Verifying;
         vec![Action::Send(socketio::encode_event(
@@ -2590,6 +2606,28 @@ mod tests {
         let (_, claims, _) = jws_parts(v[1]["certificate"].as_str().unwrap()).unwrap();
         let expected = crate::seed::local_identity(&seed, "chat.example.com").unwrap();
         assert!(claims.contains(&format!(r#""sub":"{}""#, expected.subject())), "{claims}");
+    }
+
+    #[test]
+    fn signed_in_answers_with_the_account_certificate_where_the_server_takes_accounts() {
+        let seed: [u8; 32] = core::array::from_fn(|i| i as u8 + 1);
+        let key = Identity::generate();
+        let mut s = session().with_seed(seed).with_account(key, "ca.cert.here".into(), "user-1".into());
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local","account"]}]"#);
+        let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+        assert_eq!(v[1]["certificate"], "ca.cert.here");
+        let (_, claims, _) = jws_parts(v[1]["assertion"].as_str().unwrap()).unwrap();
+        assert!(claims.contains(r#""sub":"user-1""#) && claims.contains(r#""aud":"chat.example.com""#), "{claims}");
+
+        // A server that only takes guests gets the guest key, signed in or not.
+        let mut s = session().with_seed(seed).with_account(Identity::generate(), "ca.cert.here".into(), "user-1".into());
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local"]}]"#);
+        let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+        assert_ne!(v[1]["certificate"], "ca.cert.here");
     }
 
     #[test]
