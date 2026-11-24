@@ -38,23 +38,23 @@ type CFRef = *const c_void;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CGPoint {
-    x: f64,
-    y: f64,
+pub(crate) struct CGPoint {
+    pub x: f64,
+    pub y: f64,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CGSize {
-    width: f64,
-    height: f64,
+pub(crate) struct CGSize {
+    pub width: f64,
+    pub height: f64,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct CGRect {
-    origin: CGPoint,
-    size: CGSize,
+pub(crate) struct CGRect {
+    pub origin: CGPoint,
+    pub size: CGSize,
 }
 
 // SAFETY: these match Core Graphics' structs field for field, by the names objc2 checks against.

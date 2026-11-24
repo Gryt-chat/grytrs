@@ -416,6 +416,7 @@ fn snapshot(st: &Shared) -> Value {
     out["bugLogs"] = json!(st.bug_report.as_ref().and_then(|b| b.logs.clone()));
     out["serverClockUs"] = json!(st.server_clock_us);
     out["voicePeers"] = json!(st.in_voice.as_deref().map(|ch| gryt_core::voice_call::peers_in_channel(&st.roster, ch, &st.me)));
+    out["framing"] = json!(st.framing);
     out["voiceHere"] = json!(st.channels.iter().filter(|c| c.kind == "voice").map(|c| (c.id.clone(), crate::voice_view::in_channel(&st.roster, &c.id, st.in_voice.as_deref(), &st.me))).collect::<std::collections::BTreeMap<_, _>>());
     out["termsQueued"] = json!(st.terms_queued.as_ref().map(|c| format!("{c:?}")));
     out["voiceFullscreen"] = json!(st.voice_fullscreen);

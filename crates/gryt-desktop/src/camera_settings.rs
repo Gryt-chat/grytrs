@@ -1,5 +1,5 @@
-//! `CameraSettings`: the preview, the camera, its quality and rate, Flip camera and Mirror preview.
-//! Keep my face centered needs faces found first; see PORT.md.
+//! `CameraSettings`: the preview, the camera, its quality and rate, Flip camera, Keep my face
+//! centered and Mirror preview.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -120,6 +120,14 @@ pub fn page(cx: &mut Context<Client>) -> AnyElement {
                 crate::user_store_file::set("cameraFlipped", json!(on));
                 crate::camera_ui::restart();
             },
+            cx,
+        ))
+        .child(crate::user_settings::toggle(
+            "camera-face",
+            "Keep my face centered",
+            "Cameras get cropped to fit a tile, so a face off to one side gets cut off. This checks where yours is every few seconds and moves everyone else's crop when you've moved. Detection runs on this machine; only two numbers are sent, never video.",
+            crate::face::enabled(),
+            |_, on| crate::user_store_file::set("faceFramingEnabled", json!(on)),
             cx,
         ))
         .child(crate::user_settings::toggle(

@@ -109,6 +109,9 @@ mod camera_ui;
 #[cfg(target_os = "macos")]
 mod camera_settings;
 #[cfg(target_os = "macos")]
+#[path = "face_mac.rs"]
+mod face;
+#[cfg(target_os = "macos")]
 #[path = "camera_mac.rs"]
 mod camera;
 mod bots;
@@ -4208,6 +4211,7 @@ impl Client {
         if !on {
             camera::stop();
             let _ = commands.send(Command::CameraState(false));
+            face::stop(&commands);
             return;
         }
         if camera::previewing() {
@@ -4218,6 +4222,7 @@ impl Client {
             return;
         }
         let _ = commands.send(Command::CameraState(true));
+        face::follow(commands);
     }
 
     /// `setCameraID`. A camera that's running moves onto it.
@@ -4228,6 +4233,9 @@ impl Client {
             let live = camera::running();
             if live || camera::previewing() {
                 let _ = camera::start(&id, &camera_ui::camera_quality(), camera_ui::camera_fps(), 0, live);
+                if live {
+                    face::follow(self.call_server().1);
+                }
             }
         }
     }
