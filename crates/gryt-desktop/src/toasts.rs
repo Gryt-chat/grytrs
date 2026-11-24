@@ -60,6 +60,8 @@ pub enum Action {
     YourDevices,
     /// `setSettingsTab("sound-video")`.
     SoundSettings,
+    /// `whatsNew` at the version this app was just updated to.
+    WhatsNew { version: String },
     /// `setMicSilentWarningDismissed(true)`, which the Audio page turns back on.
     SilenceMicWarning,
     /// `sendOurCopy`: this DM's history to the person who asked for it.

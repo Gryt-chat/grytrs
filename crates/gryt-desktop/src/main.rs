@@ -109,6 +109,8 @@ mod camera_ui;
 #[cfg(target_os = "macos")]
 mod camera_settings;
 mod recovery_key;
+#[cfg(target_os = "macos")]
+mod updater;
 mod account;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
@@ -7545,6 +7547,14 @@ impl Client {
             toasts::Action::YourDevices => {
                 st.user_settings = Some("devices".into());
             }
+            toasts::Action::WhatsNew { version } => {
+                #[cfg(target_os = "macos")]
+                if let Err(e) = whats_new::open(&mut st, Some(version), None) {
+                    eprintln!("whatsnew {e}");
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = version;
+            }
             toasts::Action::SoundSettings => {
                 st.user_settings = Some("sound-video".into());
             }
@@ -11417,6 +11427,14 @@ impl Render for Client {
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
         #[cfg(target_os = "macos")]
+        {
+            let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
+            updater::tick(in_call, window.is_window_active());
+            if window.is_window_active() {
+                updater::announce(&mut self.shared.lock().expect("ui state"));
+            }
+        }
+        #[cfg(target_os = "macos")]
         camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
         // The next frame comes from the display, so motion runs at the
         // monitor's refresh rate rather than the background timer's 60.
@@ -13457,6 +13475,8 @@ fn main() {
     };
 
     crash::install();
+    #[cfg(target_os = "macos")]
+    updater::start();
     if args.register_protocol {
         match links::register() {
             Ok(command) => println!("link     gryt:// opens {command}"),
