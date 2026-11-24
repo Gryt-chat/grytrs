@@ -83,6 +83,15 @@ pub fn peer_pins() -> Pins {
     PEER_PINS.lock().expect("peer pins").clone()
 }
 
+/// A link's pins, over what's here: a pin this device already holds is kept.
+pub fn merge_peer_pins(from_link: Pins) {
+    let mut pins = PEER_PINS.lock().expect("peer pins");
+    for (key, pin) in from_link {
+        pins.entry(key).or_insert(pin);
+    }
+    save_pins(&pins);
+}
+
 fn save_pins(pins: &Pins) {
     if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
         write(&d.join("peer-pins.json"), text.as_bytes());
