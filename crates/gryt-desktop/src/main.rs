@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
+mod google_fonts;
 mod lightbox;
 mod linked_devices;
 mod history_asks;
@@ -11269,6 +11270,7 @@ impl Render for Client {
         if !FONTS_KNOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
             appearance::know_fonts(window.text_system().all_font_names());
         }
+        google_fonts::sync(window, cx);
         self.drain_debug(window, cx);
         links::drain(self, window, cx);
         self.sync_tray(window, cx);
