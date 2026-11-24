@@ -11827,6 +11827,7 @@ impl Render for Client {
             // `--gryt-z-toast` is 80, over dialogs at 30 and menus at 35, so
             // a toast from inside the settings dialog shows above it.
             .children(debug_overlay::mic(&view, self))
+            .children(debug_overlay::video(&view))
             .children(toasts::stack(&view, cx))
             // One rung over the toasts, which share this corner: one covered
             // Decline in testing (GRYT-1759).
