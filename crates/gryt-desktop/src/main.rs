@@ -12229,6 +12229,19 @@ fn spawn_session(
             .enable_all()
             .build()
             .expect("runtime");
+        // `--secure` forces https; otherwise what answered before, or `ensureSchemeKnown`'s probe.
+        let secure = secure || {
+            use gryt_core::server_scheme as ss;
+            let stored = local_store::get_item(ss::KEY);
+            ss::remembered(stored.as_deref(), &host).unwrap_or_else(|| match rt.block_on(ss::probe(&host)) {
+                Some(found) => {
+                    local_store::set_item(ss::KEY, ss::remember(local_store::get_item(ss::KEY).as_deref(), &host, found));
+                    found
+                }
+                None => false,
+            })
+        };
+        shared.lock().expect("ui state").secure = secure;
         rt.block_on(async move {
             // MLS rides on this connection's runtime; its requests wait here across reconnects.
             let (mls_requests, mut mls_requests_rx) = tokio::sync::mpsc::unbounded_channel();
