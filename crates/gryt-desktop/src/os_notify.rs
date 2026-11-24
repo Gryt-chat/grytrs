@@ -24,6 +24,14 @@ pub fn on(key: &str) -> bool {
 }
 
 /// From a session's thread. Shown on the next main-thread tick.
+/// Asks for permission at launch where the OS wants that, while notifications are on.
+pub fn prepare() {
+    #[cfg(target_os = "macos")]
+    if on(DESKTOP_KEY) {
+        platform::prepare();
+    }
+}
+
 pub fn arrived(note: Note) {
     if on(BADGE_KEY) && !crate::away::focused() {
         UNREAD.fetch_add(1, Relaxed);
@@ -114,12 +122,24 @@ mod platform {
                 let center = UNUserNotificationCenter::currentNotificationCenter();
                 let delegate: Retained<Delegate> = unsafe { msg_send![Delegate::class(), new] };
                 center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-                center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Badge, &RcBlock::new(|_: Bool, _: *mut NSError| {}));
+                center.requestAuthorizationWithOptions_completionHandler(
+                    UNAuthorizationOptions::Alert | UNAuthorizationOptions::Badge,
+                    &RcBlock::new(|granted: Bool, error: *mut NSError| {
+                        // SAFETY: the error the framework hands the block, valid for the call, or null.
+                        let why = unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string());
+                        println!("notify   allowed: {}{}", granted.as_bool(), why.map(|w| format!(" ({w})")).unwrap_or_default());
+                    }),
+                );
                 Some((center, delegate))
             })
             .as_ref()
             .map(|(c, _)| c.clone())
         })
+    }
+
+    /// At launch, on the main thread: macOS only shows its prompt for a request made there.
+    pub fn prepare() {
+        center();
     }
 
     pub fn badge(count: u32) {
