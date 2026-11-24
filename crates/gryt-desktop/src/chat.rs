@@ -571,7 +571,7 @@ pub(crate) fn file_card(
         .into_any_element()
 }
 
-/// `galleryOf`: what the lightbox pages through. Videos stay out until the port can play one.
+/// `galleryOf`: what the lightbox pages through, pictures and videos.
 pub fn message_gallery(files: &[gryt_core::protocol::Attachment], has_host: bool) -> Vec<String> {
     let ids: Vec<String> = files.iter().map(|f| f.file_id.clone()).collect();
     gryt_core::gallery::gallery_of(&ids, files, has_host).into_iter().map(|g| g.file_id).collect()
@@ -4553,7 +4553,7 @@ mod gallery_tests {
     use super::{gallery_at, message_gallery};
 
     #[test]
-    fn the_lightbox_pages_through_the_message_pictures_only() {
+    fn the_lightbox_pages_through_the_message_pictures_and_videos() {
         let files: Vec<gryt_core::protocol::Attachment> = serde_json::from_value(serde_json::json!([
             {"fileId": "a", "mime": "image/png"},
             {"fileId": "notes", "mime": "text/plain"},
@@ -4564,8 +4564,8 @@ mod gallery_tests {
         ]))
         .unwrap();
         let gallery = message_gallery(&files, true);
-        assert_eq!(gallery, ["a", "b", "c"]);
-        assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "b".into(), "c".into()], 1));
+        assert_eq!(gallery, ["a", "clip", "b", "c"]);
+        assert_eq!(gallery_at(&gallery, "b"), (vec!["a".to_string(), "clip".into(), "b".into(), "c".into()], 2));
         // Left out of the gallery, so it opens on its own.
         assert_eq!(gallery_at(&gallery, "busy"), (vec!["busy".to_string()], 0));
         assert!(message_gallery(&files, false).is_empty());
