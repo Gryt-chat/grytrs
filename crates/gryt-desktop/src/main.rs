@@ -108,6 +108,7 @@ mod call_popout;
 mod camera_ui;
 #[cfg(target_os = "macos")]
 mod camera_settings;
+mod recovery_key;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
 mod face;
@@ -1438,6 +1439,8 @@ struct Client {
     card_ink: gpui::Entity<composer::Composer>,
     card_icon_search: gpui::Entity<composer::Composer>,
     theme_import_input: gpui::Entity<composer::Composer>,
+    /// The Security page's recovery key field.
+    recovery_input: gpui::Entity<composer::Composer>,
     theme_import_name: gpui::Entity<composer::Composer>,
     /// The theme editor's name and colour boxes, in `theme_editor::FIELDS` order.
     theme_fields: Vec<gpui::Entity<composer::Composer>>,
@@ -3567,7 +3570,10 @@ impl Client {
                         let st = self.shared.lock().expect("ui state");
                         (st.picking_for.is_some(), st.user_settings.is_some())
                     };
-                    let field = if picking {
+                    let focused = [self.recovery_input.clone(), self.theme_import_input.clone()].into_iter().find(|f| f.read(cx).focus_handle.is_focused(window));
+                    let field = if let Some(f) = focused {
+                        f
+                    } else if picking {
                         self.emoji_search.clone()
                     } else if settings {
                         self.settings_search.clone()
@@ -13606,6 +13612,7 @@ fn main() {
                 let card_icon_search = card_field(cx, gryt_core::card_icons::PLACEHOLDER, 64);
                 let theme_import_input = card_field(cx, theme_import::PLACEHOLDER, 64 * 1024);
                 theme_import_input.update(cx, |f, _| f.min_rows = 2);
+                let recovery_input = card_field(cx, "word word word \u{2026}", 1024);
                 let theme_import_name = card_field(cx, theme_import::NAME_PLACEHOLDER, gryt_core::theme::document::THEME_NAME_MAX);
                 let theme_fields: Vec<_> = theme_editor::FIELDS
                     .iter()
@@ -13869,6 +13876,7 @@ fn main() {
                     card_ink,
                     card_icon_search,
                     theme_import_input,
+                    recovery_input,
                     theme_import_name,
                     theme_fields,
                     card_ink_shown: std::sync::Mutex::new(None),

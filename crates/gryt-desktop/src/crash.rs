@@ -31,22 +31,36 @@ pub fn install() {
             return;
         }
         let Ok(exe) = std::env::current_exe() else { return };
-        let mut args = Vec::new();
-        let mut it = std::env::args().skip(1);
-        while let Some(a) = it.next() {
-            // An invite or a link was used by the launch that crashed.
-            if a == "--invite" {
-                it.next();
-            } else if gryt_core::deep_link::in_args([a.as_str()]).is_none() {
-                args.push(a);
-            }
-        }
+        let mut args = launch_args();
         args.push("--crashed".into());
         args.push(message_of(info));
         if std::process::Command::new(exe).args(args).spawn().is_ok() {
             std::process::exit(101);
         }
     }));
+}
+
+/// This launch's arguments, less an invite or a link it has already used.
+fn launch_args() -> Vec<String> {
+    let mut args = Vec::new();
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a == "--invite" {
+            it.next();
+        } else if gryt_core::deep_link::in_args([a.as_str()]).is_none() {
+            args.push(a);
+        }
+    }
+    args
+}
+
+/// Gryt's reload: the app starts again as it was launched, and this one quits.
+pub fn relaunch() {
+    if let Ok(exe) = std::env::current_exe() {
+        if std::process::Command::new(exe).args(launch_args()).spawn().is_ok() {
+            std::process::exit(0);
+        }
+    }
 }
 
 /// Electron's `render-process-gone` dialog, once, over the window the crash reopened.
