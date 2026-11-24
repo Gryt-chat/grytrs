@@ -16,6 +16,7 @@ pub mod events {
     pub const PRESENCE_ACTIVITY: &str = "presence:activity";
     pub const PROFILE_UPDATE: &str = "profile:update";
     pub const PROFILE_MEDIA_REFUSED: &str = "profile:media-refused";
+    pub const PROFILE_ERROR: &str = "profile:error";
     pub const AVATAR_UPDATED: &str = "avatar:updated";
     pub const VOICE_ROOM_REQUEST: &str = "voice:room:request";
     pub const VOICE_CHANNEL_JOINED: &str = "voice:channel:joined";
