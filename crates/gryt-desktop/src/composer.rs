@@ -94,6 +94,21 @@ pub enum Role {
     Field,
 }
 
+/// `MESSAGE_MAX_LENGTH`, in UTF-16 units as JS counts it.
+const MESSAGE_MAX_LENGTH: usize = 4000;
+/// A paste that can't fit in one message becomes an ordinary text attachment.
+const LARGE_PASTE_FILE_NAME: &str = "pasted-text.txt";
+
+/// A pasted file under its own name, in a folder of its own so two pastes don't collide.
+fn temp_file(name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!("gryt-paste-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(name);
+    std::fs::write(&path, bytes)?;
+    Ok(path)
+}
+
 /// The round attach button left of the box, and the gap after it.
 pub const PLUS_SIZE: f32 = 44.0;
 pub const PLUS_GAP: f32 = 10.0;
@@ -677,11 +692,27 @@ impl Composer {
         self.replace_text_in_range(None, text, window, cx);
     }
 
-    /// `addFiles`, for paths from the platform picker.
+    fn toast(&self, text: String) {
+        let shared = self.target.lock().expect("active target").shared.clone();
+        let mut st = shared.lock().expect("ui state");
+        crate::toasts::push(&mut st, crate::toasts::line("attach", text, crate::toasts::Tone::Bad, crate::now_ms()));
+        drop(st);
+        crate::wake();
+    }
+
+    /// `addFiles`, for the picker, a paste and a drop alike, so the size check is the same for all.
     pub fn stage(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let limit = self.target.lock().expect("active target").shared.lock().expect("ui state").upload_max_bytes.filter(|l| *l > 0.0);
         for path in paths {
             let Ok(meta) = std::fs::metadata(&path) else { continue };
+            if !meta.is_file() {
+                continue;
+            }
             let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            if let Some(limit) = limit.filter(|l| meta.len() as f64 > *l) {
+                self.toast(format!("File \"{name}\" is too large. Max file size is {:.0} MB.", limit / (1024.0 * 1024.0)));
+                continue;
+            }
             let mime = gryt_core::attach_files::mime_for(&name);
             self.staged.push(Staged { path, name, size: meta.len(), mime });
         }
@@ -1098,11 +1129,52 @@ impl Composer {
         if self.disabled {
             return;
         }
-        if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
+        let item = cx.read_from_clipboard();
+        if self.role == Role::Composer && let Some(item) = &item {
+            if self.paste_files(item, cx) {
+                return;
+            }
+        }
+        if let Some(text) = item.and_then(|i| i.text()) {
+            // `handlePaste`: text too long for one message goes in as a file of exactly what was copied.
+            if self.role == Role::Composer && text.encode_utf16().count() > MESSAGE_MAX_LENGTH {
+                let editing = self.target.lock().expect("active target").shared.lock().expect("ui state").editing.is_some();
+                if editing {
+                    return self.toast("Edited messages are limited to 4,000 characters.".into());
+                }
+                match temp_file(LARGE_PASTE_FILE_NAME, text.as_bytes()) {
+                    Ok(path) => self.stage(vec![path], cx),
+                    Err(e) => self.toast(format!("Couldn\u{2019}t attach the paste: {e}")),
+                }
+                return;
+            }
             // A one-line field flattens a pasted newline; the composer keeps it, as a textarea does.
             let text = if self.multiline() { text } else { text.replace('\n', " ") };
             self.replace_text_in_range(None, &text, window, cx);
         }
+    }
+
+    /// Copied files and pictures are staged, as `handlePaste` takes the clipboard's files first.
+    fn paste_files(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
+        let mut paths = Vec::new();
+        for entry in item.entries() {
+            match entry {
+                gpui::ClipboardEntry::ExternalPaths(p) => paths.extend(p.paths().iter().cloned()),
+                gpui::ClipboardEntry::Image(image) => {
+                    let ext = format!("{:?}", image.format).to_lowercase().replace("jpeg", "jpg");
+                    match temp_file(&format!("image.{ext}"), &image.bytes) {
+                        Ok(path) => paths.push(path),
+                        Err(e) => self.toast(format!("Couldn\u{2019}t attach the picture: {e}")),
+                    }
+                }
+                gpui::ClipboardEntry::String(_) => {}
+            }
+        }
+        if paths.is_empty() {
+            return false;
+        }
+        self.stage(paths, cx);
+        true
     }
 
     fn cursor(&self) -> usize {

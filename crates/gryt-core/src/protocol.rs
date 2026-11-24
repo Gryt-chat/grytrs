@@ -270,6 +270,9 @@ pub struct ServerInfo {
     /// The biggest avatar file this server takes, in bytes.
     #[serde(default)]
     pub avatar_max_bytes: Option<f64>,
+    /// The biggest file a message can carry, in bytes. Absent from a server that doesn't say.
+    #[serde(default)]
+    pub upload_max_bytes: Option<f64>,
     /// Takes a video avatar or banner: its worker converts video, and the owner allows it.
     #[serde(default)]
     pub video_profiles: bool,
