@@ -104,6 +104,9 @@ mod crash;
 mod titlebar;
 mod call_capsule;
 mod call_popout;
+#[cfg(target_os = "macos")]
+#[path = "camera_mac.rs"]
+mod camera;
 mod bots;
 mod bug_report;
 mod chat;
@@ -2072,6 +2075,22 @@ impl Client {
                     }
                 }
                 R::SharePicker(line) => share_ui::debug(self, &line),
+                #[cfg(target_os = "macos")]
+                R::Camera(on) => {
+                    let commands = self.call_server().1;
+                    if on {
+                        let fps = user_store_file::read().get("cameraFps", serde_json::json!(30)).as_u64().unwrap_or(30) as u32;
+                        match camera::start(fps, 0) {
+                            Ok(()) => drop(commands.send(Command::CameraState(true))),
+                            Err(e) => eprintln!("camera   {e}"),
+                        }
+                    } else {
+                        camera::stop();
+                        let _ = commands.send(Command::CameraState(false));
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
+                R::Camera(_) => {}
                 R::Animate(ms) => {
                     let ms: i64 = ms.trim().parse().unwrap_or(1000);
                     ANIMATE_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);
@@ -9296,6 +9315,11 @@ impl Client {
 
     fn leave_voice(&mut self) {
         share_ui::stop(self);
+        #[cfg(target_os = "macos")]
+        if camera::running() {
+            camera::stop();
+            let _ = self.call_server().1.send(Command::CameraState(false));
+        }
         let (call, commands) = self.call_server();
         {
             let mut st = call.lock().expect("ui state");

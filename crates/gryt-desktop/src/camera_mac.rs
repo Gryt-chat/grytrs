@@ -1,0 +1,234 @@
+//! The camera on macOS: AVCaptureSession hands frames to a delegate, VideoToolbox encodes them on a
+//! thread of its own, and each goes out on track 0 of the call's video session, as a share does on 1.
+
+use std::ffi::{c_char, c_void};
+use std::ptr::NonNull;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use block2::RcBlock;
+use gryt_core::video_wire::{Codec, Header};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
+use objc2::{define_class, msg_send, ClassType};
+use objc2_core_foundation::CFRetained;
+use objc2_core_video::{CVImageBuffer, CVPixelBuffer};
+
+use crate::h264::Encoder;
+
+pub const CAMERA_TRACK: u8 = 0;
+
+#[link(name = "AVFoundation", kind = "framework")]
+unsafe extern "C" {
+    static AVMediaTypeVideo: &'static AnyObject;
+}
+
+#[link(name = "CoreMedia", kind = "framework")]
+unsafe extern "C" {
+    fn CMSampleBufferGetImageBuffer(buffer: *mut c_void) -> *mut CVImageBuffer;
+}
+
+#[link(name = "CoreVideo", kind = "framework")]
+unsafe extern "C" {
+    static kCVPixelBufferPixelFormatTypeKey: &'static AnyObject;
+}
+
+unsafe extern "C" {
+    fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> *mut AnyObject;
+}
+
+static KEYFRAME: AtomicBool = AtomicBool::new(false);
+static FRAME_NO: AtomicU64 = AtomicU64::new(0);
+static SENT: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+static ENCODE_US: AtomicU64 = AtomicU64::new(0);
+static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
+static SIZE: Mutex<(u32, u32)> = Mutex::new((0, 0));
+
+/// A camera frame on its way to the encoder.
+struct Captured(CFRetained<CVImageBuffer>, u32);
+// SAFETY: a CVImageBuffer is a CoreFoundation object, safe to retain, release and read from any thread.
+unsafe impl Send for Captured {}
+
+static FRAMES: Mutex<Option<std::sync::mpsc::SyncSender<Captured>>> = Mutex::new(None);
+
+struct Running {
+    session: Retained<AnyObject>,
+    _delegate: Retained<Delegate>,
+}
+// SAFETY: the session is only told to stop and dropped, which AVFoundation allows from any thread.
+unsafe impl Send for Running {}
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "GrytCameraDelegate"]
+    struct Delegate;
+
+    impl Delegate {
+        #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
+        fn did_output(&self, _output: *mut AnyObject, sample: *mut c_void, _connection: *mut AnyObject) {
+            // SAFETY: AVFoundation hands a valid CMSampleBuffer for the length of this call; the image is retained.
+            let Some(image) = NonNull::new(unsafe { CMSampleBufferGetImageBuffer(sample) }) else { return };
+            let image = unsafe { CFRetained::retain(image) };
+            // A frame the encoder hasn't room for is dropped, so the camera never runs behind.
+            if let Some(tx) = FRAMES.lock().unwrap().as_ref() {
+                let _ = tx.try_send(Captured(image, crate::video_receive::server_now_us()));
+            }
+        }
+    }
+);
+
+fn class(name: &std::ffi::CStr) -> Option<&'static AnyClass> {
+    AnyClass::get(name)
+}
+
+/// `AVAuthorizationStatus`: not determined, restricted, denied, authorized.
+fn authorization() -> isize {
+    let Some(device) = class(c"AVCaptureDevice") else { return 1 };
+    // SAFETY: a class method taking the media type constant.
+    unsafe { msg_send![device, authorizationStatusForMediaType: AVMediaTypeVideo] }
+}
+
+/// Starts the camera at `fps`, replacing one already running. Asks for access first if macOS
+/// hasn't been asked, and starts once it's given. The errors are `useCamera`'s.
+pub fn start(fps: u32, kbps: u32) -> Result<(), &'static str> {
+    stop();
+    match authorization() {
+        3 => {}
+        0 => {
+            let Some(device) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
+            let block = RcBlock::new(move |granted: Bool| {
+                if granted.as_bool() {
+                    if let Err(e) = start(fps, kbps) {
+                        eprintln!("camera   {e}");
+                    }
+                }
+            });
+            // SAFETY: AVCaptureDevice's documented access request; the block is copied by the callee.
+            let _: () = unsafe { msg_send![device, requestAccessForMediaType: AVMediaTypeVideo, completionHandler: &*block] };
+            return Ok(());
+        }
+        _ => return Err("Failed to start camera. Please try again."),
+    }
+    let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
+    // SAFETY: each message below is sent to the class or object AVFoundation documents it on, with
+    // the argument and return types it declares.
+    let session = unsafe {
+        let device_class = class(c"AVCaptureDevice").ok_or("No camera detected. Make sure one is connected.")?;
+        let device: Option<Retained<AnyObject>> = msg_send![device_class, defaultDeviceWithMediaType: AVMediaTypeVideo];
+        let device = device.ok_or("No camera detected. Make sure one is connected.")?;
+        let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
+        let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
+        let input = input.ok_or("Failed to start camera — is it in use by another application?")?;
+        let session: Retained<AnyObject> = msg_send![class(c"AVCaptureSession").ok_or("Failed to start camera. Please try again.")?, new];
+        // No preset: `cameraQuality` starts at native, the camera's own size.
+        let _: () = msg_send![&*session, addInput: &*input];
+        let output: Retained<AnyObject> = msg_send![class(c"AVCaptureVideoDataOutput").ok_or("Failed to start camera. Please try again.")?, new];
+        let format: Retained<AnyObject> = msg_send![class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?, numberWithUnsignedInt: u32::from_be_bytes(*b"420v")];
+        let settings: Retained<AnyObject> = msg_send![class(c"NSDictionary").ok_or("Failed to start camera. Please try again.")?, dictionaryWithObject: &*format, forKey: kCVPixelBufferPixelFormatTypeKey];
+        let _: () = msg_send![&*output, setVideoSettings: &*settings];
+        let _: () = msg_send![&*output, setAlwaysDiscardsLateVideoFrames: Bool::YES];
+        let delegate: Retained<Delegate> = msg_send![Delegate::class(), new];
+        let queue = dispatch_queue_create(c"chat.gryt.camera".as_ptr(), std::ptr::null());
+        let _: () = msg_send![&*output, setSampleBufferDelegate: &*delegate, queue: queue];
+        let _: () = msg_send![&*session, addOutput: &*output];
+        *FRAMES.lock().unwrap() = Some(frames_in);
+        let _: () = msg_send![&*session, startRunning];
+        Running { session, _delegate: delegate }
+    };
+    *RUNNING.lock().unwrap() = Some(session);
+    KEYFRAME.store(true, Ordering::Relaxed);
+    for counter in [&SENT, &BYTES, &ENCODE_US] {
+        counter.store(0, Ordering::Relaxed);
+    }
+    *STARTED.lock().unwrap() = Some(Instant::now());
+    std::thread::Builder::new()
+        .name("camera-encode".into())
+        .spawn(move || {
+            // Made at the first frame's size, since a camera may not offer the preset.
+            let mut encoder: Option<Encoder> = None;
+            // Cameras run at their own rate, often 60; frames sooner than `fps` allows are skipped.
+            let every = Duration::from_secs_f64(0.9 / f64::from(fps.max(1)));
+            let mut last: Option<Instant> = None;
+            loop {
+                let Captured(image, stamp) = match frames.recv_timeout(Duration::from_millis(500)) {
+                    Ok(f) => f,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                };
+                let began = Instant::now();
+                if last.is_some_and(|l| began - l < every) {
+                    continue;
+                }
+                last = Some(began);
+                // SAFETY: a CVImageBuffer from AVCaptureVideoDataOutput is a CVPixelBuffer.
+                let picture = unsafe { &*CFRetained::as_ptr(&image).as_ptr().cast::<CVPixelBuffer>() };
+                if encoder.is_none() {
+                    let (w, h) = (objc2_core_video::CVPixelBufferGetWidth(picture) as u32, objc2_core_video::CVPixelBufferGetHeight(picture) as u32);
+                    *SIZE.lock().unwrap() = (w, h);
+                    match Encoder::new(w, h, fps, kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps))) {
+                        Ok(e) => encoder = Some(e),
+                        Err(e) => return eprintln!("camera   {e}"),
+                    }
+                }
+                let Some(enc) = encoder.as_mut() else { return };
+                let key = KEYFRAME.swap(false, Ordering::Relaxed);
+                match enc.encode(picture, key) {
+                    Ok(Some(e)) => {
+                        let head = Header {
+                            keyframe: e.keyframe,
+                            track: CAMERA_TRACK,
+                            codec: Codec::H264 as u8,
+                            frame: FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16,
+                            piece: 0,
+                            pieces: 1,
+                            layer: 0,
+                            timestamp: stamp,
+                        };
+                        BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
+                        SENT.fetch_add(1, Ordering::Relaxed);
+                        crate::video_receive::send(head, e.data);
+                    }
+                    Ok(None) if key => KEYFRAME.store(true, Ordering::Relaxed),
+                    Ok(None) => {}
+                    Err(e) => eprintln!("camera   {e}"),
+                }
+                ENCODE_US.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
+            }
+        })
+        .ok();
+    Ok(())
+}
+
+pub fn stop() {
+    *FRAMES.lock().unwrap() = None;
+    if let Some(running) = RUNNING.lock().unwrap().take() {
+        // SAFETY: AVCaptureSession's documented stop.
+        let _: () = unsafe { msg_send![&*running.session, stopRunning] };
+    }
+}
+
+pub fn running() -> bool {
+    RUNNING.lock().unwrap().is_some()
+}
+
+/// A viewer asked the SFU for a keyframe of our camera; the next frame will be one.
+pub fn keyframe_wanted() {
+    KEYFRAME.store(true, Ordering::Relaxed);
+}
+
+pub fn stats() -> serde_json::Value {
+    let secs = STARTED.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f64()).max(0.001);
+    let sent = SENT.load(Ordering::Relaxed);
+    serde_json::json!({
+        "camera": running(),
+        "authorization": authorization(),
+        "size": *SIZE.lock().unwrap(),
+        "fps": sent as f64 / secs,
+        "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
+        "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
+    })
+}
