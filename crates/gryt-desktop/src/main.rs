@@ -109,6 +109,7 @@ mod camera_ui;
 #[cfg(target_os = "macos")]
 mod camera_settings;
 mod recovery_key;
+mod account;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
 mod face;
@@ -11410,6 +11411,8 @@ impl Render for Client {
         self.sync_hotkeys(cx);
         watched_programs::sync(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        static RENEWED: std::sync::Once = std::sync::Once::new();
+        RENEWED.call_once(|| account::renew(self.shared.clone()));
         #[cfg(target_os = "macos")]
         camera_ui::sync(self.shared.lock().expect("ui state").device_menu == Some(call_devices::Menu::Camera));
         // The next frame comes from the display, so motion runs at the
@@ -12195,6 +12198,9 @@ fn spawn_session(
             let mut session = Session::new(identity, &nickname, &host).with_pins(pins_store::shared());
             if let Some(seed) = seed {
                 session = session.with_seed(seed);
+            }
+            if let Some((key, certificate, sub)) = account::for_session() {
+                session = session.with_account(key, certificate, sub);
             }
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);

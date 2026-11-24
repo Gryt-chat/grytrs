@@ -36,7 +36,6 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
    video avatars. Still open, each waiting on something else:
    - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - Sign-in: the account page.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
@@ -2441,13 +2440,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
       24 with an 18px thumb. `ToggleSetting` is `user_settings::toggle`.
-      `accountSettings` is drawn signed out, since the port has no Keycloak
-      sign-in: the No account chip, the info Alert, Sign in with Gryt and
-      `ScanToSignIn`'s button for a used device. Sign in with Gryt toasts
-      that it isn't here yet. Sign in with your phone opens Link a device
-      on its warning. The page is 0.89% off Gryt's. Not here: the signed-in
-      view and the Advanced auth server fields, which mean nothing without
-      sign-in.
+      `accountSettings` signs in for real (`account.rs`): the browser opens
+      Gryt's Keycloak with PKCE, a listener on 127.0.0.1 takes the code
+      (Keycloak allows any loopback port), the identity service certifies a
+      fresh account key with the seed's proof, and the app starts again
+      answering challenges with that certificate where a server takes the
+      account tier. The tokens, key and certificate are one Keychain item;
+      a certificate near its end is renewed at launch. Signed in, the page
+      has the Gryt account chip, Email and Gryt ID hidden until clicked,
+      the note and Sign out, and the account menu has Signed in as, Use
+      another account and Sign out. With the GrytRS profile the seed comes
+      from iCloud Keychain, so it's the account's. Checked live: signed in
+      to a real account and joined the test server on the account tier.
+      Signed out, the page is as before: the No account chip, the info
+      Alert, Sign in with Gryt and Sign in with your phone. Not here yet:
+      Manage your account (password, email, recovery codes), Delete
+      account, Registered, and the Advanced auth server fields.
 - [x] `displaySettings` and `@gryt/ui`'s `Slider`, in `display.rs`. The
       slider is a 6px track on surface-raised with the accent filled to the
       value and a 16px thumb in the text colour, inside `py-2`. A press
