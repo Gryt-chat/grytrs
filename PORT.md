@@ -44,8 +44,7 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
-Channels and threads have one: `DiscordMemberSection`, the "On Discord" list
-in the member list, with the Discord badge on those members' avatars.
+Channels and threads have none.
 Identity still has gaps outside the list: the seed isn't protected with
 DPAPI on Windows yet (GRYT-2232), and the linking dialogs don't speak the
 pairing protocol yet (GRYT-2256). The Security page's recovery key
@@ -695,6 +694,21 @@ here, ahead of everything else, against the TSX.
       bottom right, dropped on a frame rather than on a timer. A background
       server's toasts move to the one on screen, since Gryt has one toaster
       for every server.
+
+- [x] `DiscordMemberSection` and `DiscordOnlyBadge`, in
+      `discord_members.rs`. Where `server_info.discord_bridge` says so, the
+      member list asks `/api/discord/people` after the join and again on
+      each `discord:people`, and lists them under the groups as On Discord,
+      sorted online, idle, do not disturb, offline, then by name. Each face
+      has the 14px Discord badge (11px beside a call), Idle and Do not
+      disturb get their line, and offline is drawn back as for members. A
+      click opens the plain card: Discord's band, the face, Only on Discord
+      with the status, and what writing to them does. `discordpeople
+      <json>` on the debug socket stands in for the route. Checked with
+      four stand-ins: all four rows were drawn, the idle and do not disturb
+      ones taller for their line, and Maja's card read Only on Discord ·
+      Idle. The rows weren't seen in a screenshot, since the test server's
+      59 members put them below the fold.
 
 ## Client — voice and video
 

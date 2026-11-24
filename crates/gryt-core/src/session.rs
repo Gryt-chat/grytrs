@@ -79,6 +79,8 @@ pub enum Event {
     /// for a sidebar, which is what the port did until now.
     Sidebar(Vec<crate::sidebar::Item>),
     Members(Vec<Member>),
+    /// `discord:people`: who's on Discord changed.
+    DiscordPeople,
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>),
@@ -1722,6 +1724,7 @@ impl Session {
                 ]
             }
             events::DETAILS => self.absorb_details(first),
+            events::DISCORD_PEOPLE => vec![Action::Event(Event::DiscordPeople)],
             events::MEMBERS_LIST => {
                 match serde_json::from_value::<Vec<Member>>(first) {
                     Ok(m) => vec![Action::Event(Event::Members(m))],
