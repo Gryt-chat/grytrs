@@ -510,6 +510,16 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
             let sent = tx.is_some_and(|tx| tx.send(if rest.trim() == "clear" { crate::mls_desktop::Job::ClearArchive } else { crate::mls_desktop::Job::RetryArchive }).is_ok());
             json!({ "ok": sent }).to_string()
         }
+        // discordpeople <json>: stands in for /api/discord/people on the server on screen
+        "discordpeople" => match serde_json::from_str(rest.trim()) {
+            Ok(body) => {
+                let mut st = shared.lock().expect("ui state");
+                st.discord_bridge = true;
+                crate::discord_members::set(&st.host, crate::discord_members::parse(&body));
+                json!({ "ok": true }).to_string()
+            }
+            Err(e) => json!({ "ok": false, "error": e.to_string() }).to_string(),
+        },
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
         // camera on|off|stats

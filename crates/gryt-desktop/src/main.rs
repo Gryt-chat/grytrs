@@ -142,6 +142,7 @@ mod debug;
 mod dm_feeds;
 mod discord_import;
 mod discord_job;
+mod discord_members;
 mod hidden_dms;
 mod dm_info;
 mod dm_list;
@@ -761,6 +762,8 @@ pub struct Shared {
     pub card_refusal: Option<String>,
     /// `server_info.video_profiles`: takes a video avatar.
     pub takes_video: bool,
+    /// `server_info.discord_bridge`: the member list asks who's still on Discord.
+    pub discord_bridge: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -10737,6 +10740,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
     // `UserSkeleton` while the list has not arrived. Four of them, which is
     // about what a small server fills the column with.
     let loading = view.members.is_empty() && !view.failed;
+    let any_group = groups.iter().any(|(_, rows)| !rows.is_empty());
 
     div()
         .flex()
@@ -10800,6 +10804,7 @@ fn members_pane(view: &Shared, scroll: &gpui::ScrollHandle, cx: &mut Context<Cli
                                 )
                         }),
                 ))
+                .children(discord_members::section(view, false, any_group, cx))
                 .children(server_plugins::panels(view)),
             ),
         )
@@ -10836,6 +10841,7 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
             }))
             .into_any_element()
     };
+    let any_group = groups.iter().any(|g| !g.members.is_empty());
     let sections: Vec<gpui::AnyElement> = groups
         .into_iter()
         .filter(|g| !g.members.is_empty())
@@ -10855,7 +10861,7 @@ fn face_strip(view: &Shared, cx: &mut Context<Client>) -> gpui::AnyElement {
         .px_1()
         .gap(px(6.0))
         .child(div().flex().justify_center().pt(px(2.0)).pb(px(6.0)).child(icons::icon(icons::USERS_BOLD, 18.0, t::MUTED)))
-        .child(div().id("member-faces").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().children(sections))
+        .child(div().id("member-faces").flex().flex_col().flex_1().min_h(px(0.0)).overflow_y_scroll().children(sections).children(discord_members::section(view, true, any_group, cx)))
         .into_any_element()
 }
 
@@ -11803,7 +11809,7 @@ impl Render for Client {
             // the panes, because a later child paints over an earlier one and
             // a card drawn before the chat is a card the chat covers.
             .children(chat::picker_overlay(&view, &self.emoji_search, &self.emoji_scroll, cx))
-            .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).map(|card| {
+            .children(member_card::card(&view, window.scale_factor(), &self.card_menu_focus, cx).or_else(|| discord_members::card(&view)).map(|card| {
                 // Base UI's popover: 8px left of the row, its top level with the row's, kept on screen.
                 match view.card.as_deref().and_then(|id| probe::bounds(&format!("member-row:{id}"))) {
                     Some(row) => gpui::anchored()
@@ -12314,6 +12320,7 @@ fn spawn_session(
                                 st.catalogue = info.permission_catalogue.clone();
                                 st.avatar_max_bytes = info.avatar_max_bytes;
                                 st.takes_video = info.video_profiles;
+                                st.discord_bridge = info.discord_bridge;
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);
@@ -12328,6 +12335,7 @@ fn spawn_session(
                             st.contact.host = st.host.clone();
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
+                            discord_members::load(&st);
                             if let Some(ch) = &auto_voice {
                                 // As `join_voice` does, so the window knows it's in the call.
                                 st.in_voice = Some(ch.clone());
@@ -12511,6 +12519,7 @@ fn spawn_session(
                                 }
                             }
                         }
+                        Event::DiscordPeople => discord_members::load(&st),
                         Event::Members(ms) => {
                             // One pass per member-list update, which is what
                             // `nameTagsFor`'s cache buys in the web client.

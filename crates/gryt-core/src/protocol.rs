@@ -221,6 +221,8 @@ pub mod events {
     pub const DETAILS: &str = "server:details";
     pub const TOKEN_REFRESHED: &str = "token:refreshed";
     pub const MEMBERS_LIST: &str = "members:list";
+    /// A nudge with no payload: ask `/api/discord/people` again.
+    pub const DISCORD_PEOPLE: &str = "discord:people";
     pub const CHAT_NEW: &str = "chat:new";
     pub const SERVER_ERROR: &str = "server:error";
     pub const CHAT_ERROR: &str = "chat:error";
@@ -271,6 +273,9 @@ pub struct ServerInfo {
     /// Takes a video avatar or banner: its worker converts video, and the owner allows it.
     #[serde(default)]
     pub video_profiles: bool,
+    /// Has `/api/discord`, so the member list asks who's still on Discord.
+    #[serde(default)]
+    pub discord_bridge: bool,
     #[serde(default)]
     pub role: String,
     /// Every role held. An older server sends only `role`.
