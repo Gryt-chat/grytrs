@@ -13764,6 +13764,7 @@ fn main() {
         #[cfg(target_os = "macos")]
         app_menu::install(cx);
         hotkeys::intercept(cx);
+        os_notify::prepare();
         // Gryt's `BrowserWindow`: 1600x900 with a 300x300 floor, and the
         // OS titlebar hidden for its own.
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
