@@ -190,6 +190,7 @@ pub fn start(fps: u32, kbps: u32) -> Result<(), &'static str> {
                         };
                         BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                         SENT.fetch_add(1, Ordering::Relaxed);
+                        crate::video_receive::show_own(CAMERA_TRACK, e.keyframe, head.frame, stamp, &e.data);
                         crate::video_receive::send(head, e.data);
                     }
                     Ok(None) if key => KEYFRAME.store(true, Ordering::Relaxed),

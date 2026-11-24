@@ -921,8 +921,16 @@ here, ahead of everything else, against the TSX.
       decode, 13 ms behind. macOS only asks for the camera from an app
       bundle with `NSCameraUsageDescription`, signed with a stable identity
       so the answer holds across rebuilds; the hand-made GrytRS bundle has
-      only the microphone text. Next: the camera in a tile, the call bar
-      button with its preview and menu, and `cameraFields`.
+      only the microphone text. A camera shows in its owner's voice tile,
+      over the avatar and under the name: `cameraEnabled` from the client
+      list turns watching track 0 on and off, through the same watch list
+      a share uses, so a rejoin asks again. Your own camera is decoded from
+      what the encoder sends, as your own share is. Camera and share tiles
+      rank first, as `prioritisedPeople` does. Checked: the other window
+      watched it without being asked, 1920x1080 at 31 fps, and its tile
+      moved to the top. Not yet: mirroring your own (`cameraMirrored`).
+      Next: the call bar button with its preview and menu, and
+      `cameraFields`.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px
