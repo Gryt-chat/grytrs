@@ -150,6 +150,8 @@ pub enum Request {
     RailOrder(String, String),
     /// The Retry on the server's failure card.
     Retry,
+    /// Panics on the main thread, to see the crash screen.
+    Panic,
     /// The voice panel's fullscreen, `on` or `off`.
     Fullscreen(bool),
     /// The profile page's avatar, for its tab: a file's path, or `remove`.
@@ -818,6 +820,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "mlsdiag" => send(Request::MlsDiagnose(rest.trim().into())),
         "lightbox" => send(Request::Lightbox(rest.into())),
         "retry" => send(Request::Retry),
+        "panic" => send(Request::Panic),
         // effect <slot> <value>: one of the engine's settings, as the Audio page's sliders set it
         "effect" => send(Request::Effect(rest.trim().into())),
         // switch <key> on|off: one of prefs' stored switches, by Gryt's key
