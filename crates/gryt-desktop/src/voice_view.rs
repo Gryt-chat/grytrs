@@ -103,6 +103,21 @@ struct Tile {
     rtt: Option<f32>,
 }
 
+thread_local!(static IN_POPOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// `inPopout`: set only while the popout window draws, so the layout helpers below see it.
+fn in_popout() -> bool {
+    IN_POPOUT.get()
+}
+
+/// The call as the popout window draws it: no header, padding or bar, and everyone laid out.
+pub fn popout_panel(view: &Shared, width: f32, height: f32, cx: &mut Context<Client>) -> Option<AnyElement> {
+    IN_POPOUT.set(true);
+    let panel = panel(view, view.in_voice.as_deref(), width, height, false, cx);
+    IN_POPOUT.set(false);
+    panel
+}
+
 /// `channel_id` is the channel the panel is for. Beside the chat that is
 /// whatever is open; in the sheet it is the call this device is in, which is
 /// the whole point of the sheet — you press it from somewhere else.
@@ -155,6 +170,7 @@ pub fn panel(
     let shares = shares_here(view, open, &order);
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
+    let popout = in_popout();
 
     // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
     // nobody to draw but are about to.
@@ -183,11 +199,13 @@ pub fn panel(
                     .flex_col()
                     .h_full()
                     .w_full()
-                    .p_3()
-                    .when(!fullscreen, |d| d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)))
+                    .when(!popout, |d| d.p_3())
+                    .when(!fullscreen && !popout, |d| d.rounded(px(t::radius_lg())).bg(rgb(t::NEUTRAL_3)))
                     .when(fullscreen, |d| d.bg(rgb(t::NEUTRAL_1)))
                     .map(|d| {
-                        if fullscreen {
+                        if popout {
+                            d
+                        } else if fullscreen {
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
                             d.child(fullscreen_label(&channel.name, &server, here.len(), hidden))
                         } else {
@@ -203,7 +221,7 @@ pub fn panel(
                             .flex_1()
                             .min_h(px(0.0))
                             .child(body)
-                            .children(connected.then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, hidden, cx))),
+                            .children((connected && !popout).then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, hidden, cx))),
                     ),
             )
             .into_any_element(),
@@ -841,15 +859,16 @@ fn grid(
     height: f32,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let box_h = (height - CHROME_ABOVE).max(0.0);
+    let popout = in_popout();
+    let box_h = if popout { height } else { (height - CHROME_ABOVE).max(0.0) };
     let (usable_w, area_h, padding, controls) =
-        voice_layout::grid_area(width - 24.0, box_h, false);
+        voice_layout::grid_area(if popout { width } else { width - 24.0 }, box_h, popout);
     // `gridCapacity` is asked even under bento, which is the one place the
     // two rules meet: how many tiles fit is decided by the grid search and
     // then handed to the packer.
     let large = view.tile_layout == TileLayout::Large;
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
-    let slots = voice_layout::plan_slots(here.len(), capacity, false);
+    let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
 
     if let Some(f) = focused_share(shares) {
         return focused(view, here, shares, f, padding, controls, cx);
@@ -946,7 +965,7 @@ fn share_grid(
         ShareOrientation::StripAbove => voice_layout::SHARE_STRIP_MAX_SLOTS,
         ShareOrientation::ShareAbove => voice_layout::grid_capacity(pw, ph, here.len(), large),
     };
-    let slots = voice_layout::plan_slots(here.len(), capacity, false);
+    let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
     let mut faces = here.iter().take(slots.visible);
     let rows: Vec<AnyElement> = match layout.orientation {
         ShareOrientation::StripAbove => {
@@ -1549,7 +1568,17 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                 )),
         )
         .children(fullscreen.then(|| fullscreen_button(true, cx)))
-        .children((corner && !fullscreen).then(|| div().absolute().right(px(24.0)).bottom(px(20.0)).child(fullscreen_button(false, cx))))
+        .children((corner && !fullscreen).then(|| {
+            let pop = ui::icon_button("voice-popout", ui::Tone::Neutral, ui::Size::XSmall)
+                .aria_label("Pop the call out into its own window")
+                .tooltip(ui::tip("Pop out".to_string()))
+                .child(icons::icon(icons::ARROW_SQUARE_OUT_FILL, 18.0, t::TEXT))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    crate::call_popout::open(this, cx);
+                    cx.notify();
+                }));
+            div().absolute().right(px(24.0)).bottom(px(20.0)).flex().gap_2().child(pop).child(fullscreen_button(false, cx))
+        }))
         .into_any_element()
 }
 

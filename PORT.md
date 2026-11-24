@@ -816,12 +816,20 @@ here, ahead of everything else, against the TSX.
       The one that matters is in `findings/call-bubbles.md`: the capsule is
       amber until a route answers, which is the same thing this port's three
       voice states already say, and the clock on the card starts then too.
-- [ ] `CallPopout` — blocked. It is `createPortal` into a second browser
-      window opened by `popoutCall.ts`, with Electron's `appRegion: drag` for
-      the frameless title bar and `toggleAlwaysOnTop`. GPUI can open a second
-      window, but there is no container to portal into and no app-region
-      drag, so this is a rewrite rather than a port. `MiniControls
-      direction="popout"` goes with it.
+- [x] `CallPopout`, in `call_popout.rs`. Pop out sits beside the corner
+      fullscreen button, as on web. It opens a second GPUI window the way
+      Electron opens `window.open`'s: 480×300, frameless, resizable down to
+      320×180. Its 34px bar drags it and has the green dot, `<channel> ·
+      <server>`, the pin and the close. Under it is the voice panel in
+      `inPopout` mode: no header, no padding, no bar, everyone laid out. On
+      hover, `MiniControls direction="popout"` is the capsule as a row. The
+      main window hides its panel and gets the rail controls, and gets the
+      panel width back when the popout closes, or when the call ends. The pin
+      finds the window by its title and sets the floating level, as
+      `toggle-always-on-top` does. `shot popout:<path>` draws it. Checked: it
+      opened and drew, the main panel hid, and the call ending closed it and
+      gave the width back. Not driven, since the debug pointer only reaches
+      the main window: the pin, the close button and the resize.
 - [ ] Video on Gryt's own transport, which replaces WebRTC video everywhere in
       Gryt (sfu#68, #69, #70). The share and camera rows below wait on it. So
       far there's Core's `video_wire.rs` (the piece header, cutting a frame into

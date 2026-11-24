@@ -50,6 +50,22 @@ pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
+/// `direction="popout"`: the same pill as a row, as the popout's hover bar has it.
+pub fn capsule_row(live: bool, children: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .rounded_full()
+        .px(px(3.0))
+        .py(px(5.0))
+        .bg(rgb(if live { t::SUCCESS_3 } else { t::WARNING_3 }))
+        .border_1()
+        .border_color(rgb(if live { t::SUCCESS_6 } else { t::WARNING_6 }))
+        .children(children)
+        .into_any_element()
+}
+
 pub fn face(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let channel_id = view.in_voice.clone()?;
     let name = view
