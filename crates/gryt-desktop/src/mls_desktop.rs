@@ -137,6 +137,17 @@ fn removed_here(scope: &str) -> bool {
     file(scope, "removed").is_some_and(|p| p.exists())
 }
 
+/// `clearRemovedEverywhere`: after a restore from the recovery words, which a thief doesn't have,
+/// a device removed from MLS may set up again.
+pub fn clear_removed_everywhere() {
+    let Some(d) = dir().map(|d| d.join("mls")) else { return };
+    for entry in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        if entry.path().extension().is_some_and(|e| e == "removed") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -962,4 +973,24 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         }
     });
     (jobs, pushes)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_restore_clears_every_removed_marker_and_nothing_else() {
+        let base = std::env::temp_dir().join(format!("gryt-removed-{}", std::process::id()));
+        let mls = base.join("gryt-rs").join("mls");
+        std::fs::create_dir_all(&mls).unwrap();
+        for f in ["srv_a.removed", "srv_b.removed", "srv_a.state", "srv_a.archive"] {
+            std::fs::write(mls.join(f), b"x").unwrap();
+        }
+        // SAFETY: the only test that sets it; `config_base` reads APPDATA first on every platform.
+        unsafe { std::env::set_var("APPDATA", &base) };
+        super::clear_removed_everywhere();
+        let mut left: Vec<String> = std::fs::read_dir(&mls).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["srv_a.archive", "srv_a.state"]);
+        let _ = std::fs::remove_dir_all(base);
+    }
 }
