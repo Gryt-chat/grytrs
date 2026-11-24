@@ -178,6 +178,7 @@ mod last_view;
 mod rail_order;
 mod reactions;
 mod reports;
+mod screen_share_settings;
 mod select;
 mod server_confirm;
 mod sidebar_drag;
