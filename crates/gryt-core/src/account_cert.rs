@@ -1,0 +1,120 @@
+//! `identity-certificate.ts`: asking Gryt's identity service to certify this device's account key,
+//! and whether a certificate we hold still fits. The HTTP is the caller's.
+
+use serde_json::{json, Value};
+
+use crate::identity::{Identity, PublicJwk};
+
+/// The seed scope whose key proves this device holds the account's seed.
+pub const PROOF_SCOPE: &str = "gryt:account-cert";
+/// Renewed this long before it runs out.
+const RENEW_BEFORE_SECS: i64 = 24 * 3600;
+
+pub fn certificate_url(identity_service: &str) -> String {
+    format!("{}/api/v1/certificate", identity_service.trim_end_matches('/'))
+}
+
+fn jwk_json(jwk: &PublicJwk) -> Value {
+    json!({ "kty": jwk.kty, "crv": jwk.crv, "x": jwk.x, "y": jwk.y })
+}
+
+/// The proof of possession: the seed's key signs the account's `sub` and the thumbprint of the
+/// key being certified, with its own public key in the header for the service to check against.
+pub fn proof(seed_key: &Identity, sub: &str, account_jwk: &PublicJwk, iat: i64) -> String {
+    let header = json!({ "jwk": jwk_json(seed_key.public_jwk()), "alg": "ES256", "typ": "JWT" });
+    let claims = json!({ "sub": sub, "cnf": account_jwk.thumbprint(), "iat": iat });
+    seed_key.sign_jws_with_header(&header.to_string(), &claims.to_string())
+}
+
+/// The request body. Never a private member: the service refuses a JWK with `d`.
+pub fn request_body(account_jwk: &PublicJwk, proof: &str, device_type: &str) -> Value {
+    json!({ "jwk": jwk_json(account_jwk), "proof": proof, "deviceType": device_type })
+}
+
+/// A certificate from the service, and what we need from its claims.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Certificate {
+    pub token: String,
+    pub sub: String,
+    pub exp: i64,
+    pub x: String,
+    pub y: String,
+}
+
+impl Certificate {
+    pub fn from_response(body: &Value) -> Result<Certificate, String> {
+        let token = body.get("certificate").and_then(Value::as_str).ok_or("The identity service gave no certificate.")?;
+        let claims = crate::oidc::claims(token).ok_or("The identity service's certificate couldn't be read.")?;
+        let s = |v: &Value| v.as_str().map(str::to_string);
+        Ok(Certificate {
+            token: token.to_string(),
+            sub: s(&claims["sub"]).ok_or("The certificate names no account.")?,
+            exp: claims["exp"].as_i64().ok_or("The certificate has no expiry.")?,
+            x: s(&claims["jwk"]["x"]).ok_or("The certificate carries no key.")?,
+            y: s(&claims["jwk"]["y"]).ok_or("The certificate carries no key.")?,
+        })
+    }
+
+    /// `certificateVerdict`: ours to use while it names the signed-in account, describes the key
+    /// we sign with, and has more than a day left.
+    pub fn usable(&self, signed_in_sub: &str, held: &PublicJwk, now_secs: i64) -> bool {
+        self.sub == signed_in_sub && self.x == held.x && self.y == held.y && self.exp - now_secs > RENEW_BEFORE_SECS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::{b64url, jws_parts};
+    use p256::ecdsa::signature::Verifier;
+
+    #[test]
+    fn the_proof_binds_the_account_key_to_the_seed_key() {
+        let seed = crate::seed::generate_seed();
+        let seed_key = crate::seed::local_identity(&seed, PROOF_SCOPE).unwrap();
+        let account = Identity::generate();
+        let token = proof(&seed_key, "user-1", account.public_jwk(), 1_700_000_000);
+        let (header, payload, sig) = jws_parts(&token).unwrap();
+        let header: Value = serde_json::from_str(&header).unwrap();
+        let payload: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(header["alg"], "ES256");
+        assert_eq!(header["jwk"]["x"], seed_key.public_jwk().x);
+        assert!(header["jwk"].get("d").is_none());
+        assert_eq!(payload, json!({ "sub": "user-1", "cnf": account.public_jwk().thumbprint(), "iat": 1_700_000_000 }));
+        let signing_input = token.rsplit_once('.').unwrap().0;
+        let sec1 = [vec![4u8], b64url_bytes(&seed_key.public_jwk().x), b64url_bytes(&seed_key.public_jwk().y)].concat();
+        let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(&sec1).unwrap();
+        let sig = p256::ecdsa::Signature::from_slice(&sig).unwrap();
+        assert!(key.verify(signing_input.as_bytes(), &sig).is_ok());
+        let body = request_body(account.public_jwk(), &token, "Mac");
+        assert!(body["jwk"].get("d").is_none() && body["deviceType"] == "Mac");
+    }
+
+    fn b64url_bytes(s: &str) -> Vec<u8> {
+        use base64::Engine as _;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s).unwrap()
+    }
+
+    #[test]
+    fn a_certificate_fits_its_account_its_key_and_its_time() {
+        let account = Identity::generate();
+        let jwk = account.public_jwk().clone();
+        let claims = json!({ "iss": "https://id.gryt.chat", "sub": "user-1", "exp": 2_000_000, "jwk": { "kty": "EC", "crv": "P-256", "x": jwk.x, "y": jwk.y } });
+        let token = format!("h.{}.s", b64url(claims.to_string().as_bytes()));
+        let cert = Certificate::from_response(&json!({ "certificate": token })).unwrap();
+        assert_eq!(cert.sub, "user-1");
+        assert!(cert.usable("user-1", &jwk, 1_000_000));
+        assert!(!cert.usable("user-2", &jwk, 1_000_000));
+        assert!(!cert.usable("user-1", Identity::generate().public_jwk(), 1_000_000));
+        assert!(!cert.usable("user-1", &jwk, 2_000_000 - 3600));
+        assert!(Certificate::from_response(&json!({})).is_err());
+    }
+
+    #[test]
+    fn an_account_assertion_speaks_for_the_certificates_sub() {
+        let account = Identity::generate().with_subject("user-1".into());
+        let (_, payload, _) = jws_parts(&account.assertion("chat.example", "n1").unwrap()).unwrap();
+        let payload: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!((payload["iss"].as_str(), payload["sub"].as_str()), (Some("user-1"), Some("user-1")));
+    }
+}
