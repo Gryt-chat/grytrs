@@ -1042,7 +1042,82 @@ pub fn identity_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyEl
 /// blocked, on the seed identity and on MLS, so the page is the warning switch.
 /// `AccountSettings`, signed out. `ScanToSignIn` on a device that has been used is its button,
 /// which opens Link a device with the warning first.
+/// `Revealable`: hidden until clicked, since Settings gets opened while sharing a screen.
+static REVEALED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+fn revealable(id: &'static str, value: String, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
+    let shown = REVEALED.lock().unwrap().contains(&id);
+    let text = if shown { value } else { "\u{2022}".repeat(value.chars().count().clamp(8, 24)) };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .cursor_pointer()
+        .child(div().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text))
+        .children((!shown).then(|| div().opacity(0.5).child(icons::icon(icons::EYE_FILL, 13.0, t::MUTED))))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+            let mut r = REVEALED.lock().unwrap();
+            if let Some(at) = r.iter().position(|x| *x == id) {
+                r.remove(at);
+            } else {
+                r.push(id);
+            }
+            cx.notify();
+        }))
+}
+
+/// `accountSettings`, signed in: who, the note about servers joined before, and Sign out.
+fn signed_in(sub: String, email: Option<String>, cx: &mut Context<Client>) -> AnyElement {
+    let chip = div()
+        .flex_none()
+        .px_3()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(t::SUCCESS_6))
+        .bg(rgb(t::SUCCESS_3))
+        .text_size(px(t::TEXT_XS))
+        .font_family(t::font_body_medium())
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(t::SUCCESS_11))
+        .child("Gryt account");
+    let row = |label: &'static str, value: gpui::Stateful<gpui::Div>| div().flex().flex_col().gap(px(2.0)).child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(label)).child(value);
+    let sign_out = ui::button("account-sign-out", ui::Tone::Primary, ui::Size::Small)
+        .self_start()
+        .gap(px(6.0))
+        .child(icons::icon(icons::SIGN_OUT_FILL, 16.0, t::ON_ACCENT))
+        .child("Sign out")
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+            crate::account::sign_out(this.shared.clone());
+            cx.notify();
+        }));
+    container()
+        .child(heading(us::ACCOUNT_TITLE))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(div().flex().items_center().gap_2().child(div().text_size(px(t::TEXT_SM)).font_family(t::font_body_medium()).font_weight(gpui::FontWeight::MEDIUM).child("Signed in")).child(chip))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .children(email.map(|e| row("Email", revealable("account-email", e, cx))))
+                        .child(row("Gryt ID", revealable("account-id", sub, cx))),
+                )
+                .child(div().text_size(px(t::TEXT_XS)).child("Servers you joined before signing in came with you \u{2014} your roles and anything you own moved to this account the next time you connected."))
+                .child(sign_out),
+        )
+        .into_any_element()
+}
+
 fn account(cx: &mut Context<Client>) -> AnyElement {
+    if let Some((sub, email)) = crate::account::profile() {
+        return signed_in(sub, email, cx);
+    }
     let chip = div()
         .flex_none()
         .px_3()
@@ -1082,9 +1157,7 @@ fn account(cx: &mut Context<Client>) -> AnyElement {
         .self_start()
         .child(ui::lift(us::SIGN_IN))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            let mut st = this.shared.lock().expect("ui state");
-            crate::toasts::push(&mut st, crate::toasts::line("account-sign-in", us::SIGN_IN_MISSING, crate::toasts::Tone::Plain, crate::now_ms()));
-            drop(st);
+            crate::account::sign_in(this.shared.clone(), false, cx);
             cx.notify();
         }));
     let phone = ui::button("account-sign-in-phone", ui::Tone::Neutral, ui::Size::Small)

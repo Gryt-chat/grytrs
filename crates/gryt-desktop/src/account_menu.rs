@@ -26,11 +26,18 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         item_in("account-menu-feedback", Some((icons::CHAT_TEARDROP_DOTS_FILL, 14.0, 4.0)), "Give feedback".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Feedback), cx),
         item_in("account-menu-bug", Some((icons::BUG_FILL, 14.0, 4.0)), "Report a bug".into(), t::TEXT, true, close, bug(gryt_core::bug_report::Kind::Bug), cx),
         rule(),
-        item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, _| {
-            let mut st = this.shared.lock().expect("ui state");
-            crate::toasts::push(&mut st, crate::toasts::line("account-sign-in", gryt_core::user_settings::SIGN_IN_MISSING, crate::toasts::Tone::Plain, crate::now_ms()));
-        }, cx),
     ];
+    let mut items = items;
+    match crate::account::profile() {
+        Some((_, email)) => {
+            if let Some(email) = email {
+                items.push(div().px_3().py_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("Signed in as {email}")).into_any_element());
+            }
+            items.push(item_in("account-menu-another", None, "Use another account".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), true, cx), cx));
+            items.push(item_in("account-menu-sign-out", None, "Sign out".into(), t::DANGER, true, close, |this, _, _| crate::account::sign_out(this.shared.clone()), cx));
+        }
+        None => items.push(item_in("account-menu-sign-in", Some((icons::SIGN_IN_FILL, 14.0, 4.0)), "Sign in".into(), t::TEXT, true, close, |this, _, cx| crate::account::sign_in(this.shared.clone(), false, cx), cx)),
+    }
 
     let dismiss = |this: &mut Client, _: &gpui::MouseDownEvent, _: &mut gpui::Window, cx: &mut Context<Client>| {
         this.close_account_menu();
