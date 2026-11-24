@@ -525,7 +525,8 @@ pub fn draw(view: &Shared, row: &crate::Row, scale: f32, focus: Option<&gpui::Fo
         .banner
         .as_ref()
         .filter(|(_, video)| *video)
-        .and_then(|(id, _)| view.file_url(id, false))
+        // A picked banner not sent yet plays from its file.
+        .and_then(|(id, _)| if id.starts_with('/') { Some(id.clone()) } else { view.file_url(id, false) })
         .map(|url| {
             let shape = |i: gpui::Img| i.rounded_t(px(t::radius_surface() - 1.0));
             let video = match fade {

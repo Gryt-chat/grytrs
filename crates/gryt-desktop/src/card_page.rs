@@ -74,6 +74,8 @@ struct BannerHost {
     base: String,
     token: String,
     commands: tokio::sync::mpsc::UnboundedSender<gryt_core::session::Command>,
+    /// `server_info.video_profiles`: takes a video banner.
+    video: bool,
 }
 
 fn banner_hosts(c: &Client) -> (Vec<BannerHost>, usize) {
@@ -83,7 +85,7 @@ fn banner_hosts(c: &Client) -> (Vec<BannerHost>, usize) {
         .filter_map(|s| {
             let st = s.shared.lock().expect("ui state");
             ce::may_upload_banner(&st.catalogue, st.permissions_known.then_some(st.permissions.as_slice()))
-                .then(|| BannerHost { base: st.http_base(), token: st.token.clone(), commands: s.commands.clone() })
+                .then(|| BannerHost { base: st.http_base(), token: st.token.clone(), commands: s.commands.clone(), video: st.takes_video })
         })
         .collect();
     (hosts, c.servers.len())
@@ -108,8 +110,15 @@ fn toast(c: &Client, text: impl Into<String>, tone: toasts::Tone) {
     toasts::push(&mut st, toasts::line("card", text.into(), tone, crate::now_ms()));
 }
 
-/// A still PNG, JPEG or WebP goes to the crop dialog; a GIF goes up as it is.
+/// A still PNG, JPEG or WebP goes to the crop dialog; a GIF goes up as it is, and so does an mp4
+/// or WebM where a server takes video.
 pub fn pick_banner(c: &mut Client, path: std::path::PathBuf) {
+    if let Some((bytes, mime)) = std::fs::read(&path).ok().and_then(|b| banner_video(&b).map(|m| (b, m))) {
+        if !banner_hosts(c).0.iter().any(|h| h.video) {
+            return toast(c, ce::banner_hint(0, 1), toasts::Tone::Bad);
+        }
+        return hold_video(c, bytes, mime);
+    }
     let read = std::fs::read(&path).ok().and_then(|b| crate::avatar_change::mime_of(&b).map(|mime| (b, mime)));
     let Some((bytes, mime, picture)) = read.and_then(|(b, mime)| image::load_from_memory(&b).ok().map(|p| (b, mime, p.into_rgba8()))) else {
         eprintln!("banner   {} isn't a picture", path.display());
@@ -128,6 +137,22 @@ fn hold(c: &mut Client, bytes: Vec<u8>, mime: &'static str, picture: image::Rgba
     let key = format!("pending:{}", PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     crate::banner::put(&key, picture);
     c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key }));
+}
+
+/// The two video types Gryt's banner picker accepts.
+fn banner_video(bytes: &[u8]) -> Option<&'static str> {
+    gryt_core::profile_settings::video_mime(bytes).filter(|m| matches!(*m, "video/mp4" | "video/webm"))
+}
+
+/// A video plays in the preview from a file of its own until Save.
+fn hold_video(c: &mut Client, bytes: Vec<u8>, mime: &'static str) {
+    static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let file = std::env::temp_dir().join(format!("gryt-banner-{}-{n}.{}", std::process::id(), mime.trim_start_matches("video/")));
+    if let Err(e) = std::fs::write(&file, &bytes) {
+        return toast(c, format!("{}: {e}", ce::CANT_OPEN), toasts::Tone::Bad);
+    }
+    c.card_edit.banner = Some(Some(PendingBanner { bytes: std::sync::Arc::new(bytes), mime, key: file.to_string_lossy().into_owned() }));
 }
 
 fn open_crop(c: &mut Client, picture: image::RgbaImage) {
@@ -338,7 +363,9 @@ pub fn crop_dialog(c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
 /// `save` with a banner: it goes up first, and the card is only saved if a server took it.
 /// Refused everywhere, it stays pending and the card stays unsaved, as in Gryt.
 fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBanner>, cx: &mut Context<Client>) {
-    let (hosts, _) = banner_hosts(c);
+    // A video only goes where it is taken; the other servers keep the banner they have.
+    let video = banner.as_ref().is_some_and(|b| b.mime.starts_with("video/"));
+    let hosts: Vec<BannerHost> = banner_hosts(c).0.into_iter().filter(|h| h.video || !video).collect();
     let targets: Vec<(String, String)> = hosts.iter().map(|h| (h.base.clone(), h.token.clone())).collect();
     let sent = banner.clone();
     c.card_edit.busy = true;
@@ -351,7 +378,7 @@ fn save_with_banner(c: &mut Client, card: CardProfile, banner: Option<PendingBan
             let sent = match &sent {
                 Some(b) => {
                     let boundary = gryt_core::http::boundary();
-                    let form = gryt_core::http::multipart(&[], "file", &format!("banner.{}", b.mime.trim_start_matches("image/")), b.mime, &b.bytes, &boundary);
+                    let form = gryt_core::http::multipart(&[], "file", &format!("banner.{}", b.mime.rsplit('/').next().unwrap_or("bin")), b.mime, &b.bytes, &boundary);
                     let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
                     rt.block_on(gryt_core::http::send("POST", &url, 64 * 1024, token, Some(&body)))
                 }
@@ -650,6 +677,9 @@ pub fn pick_preset(c: &mut Client, id: &str, window: &mut Window, cx: &mut Conte
     fill_fields(c, &now, window, cx);
     match preset.banner {
         Some(Some(b)) => {
+            if let Some((bytes, mime)) = crate::card_presets::bytes(&b).and_then(|bytes| banner_video(&bytes).map(|m| (bytes, m))) {
+                return hold_video(c, bytes, mime);
+            }
             let picture = crate::card_presets::bytes(&b).and_then(|bytes| image::load_from_memory(&bytes).ok().map(|p| (bytes, p.into_rgba8())));
             if let Some((bytes, picture)) = picture {
                 let mime = crate::avatar_change::mime_of(&bytes).unwrap_or("image/png");
@@ -908,7 +938,7 @@ fn preview(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
         row.profile = draft_now(c, cx);
     }
     if let Some(pending) = &c.card_edit.banner {
-        row.banner = pending.as_ref().map(|p| (p.key.clone(), false));
+        row.banner = pending.as_ref().map(|p| (p.key.clone(), p.mime.starts_with("video/")));
     }
     row.tag = None;
     row.fingerprint = None;
@@ -1389,7 +1419,9 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
                     }),
                 ))
             });
-        out.push(crate::user_settings::group(ce::BANNER, ce::banner_text(hosts.len(), connected)).child(buttons).into_any_element());
+        let video = hosts.iter().filter(|h| h.video).count();
+        let hint = div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ce::banner_hint(video, hosts.len()));
+        out.push(crate::user_settings::group(ce::BANNER, ce::banner_text(hosts.len(), connected)).child(hint).child(buttons).into_any_element());
     }
     out
 }
