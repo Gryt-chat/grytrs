@@ -13,7 +13,7 @@ done
 git -C "$GRYT/packages/core" show origin/main:src/mls/interfaces.ts > "$OUT/core/mls/interfaces.ts"
 echo '{"name":"@gryt/crypto","main":"index.ts","type":"module"}' > "$OUT/node_modules/@gryt/crypto/package.json"
 printf 'export * from "../../../src/%s";\n' pairing pairing-envelope pairing-emoji history-chunks base64 > "$OUT/node_modules/@gryt/crypto/index.ts"
-cp "$(dirname "$0")/approve.ts" "$OUT/"
+cp "$(dirname "$0")/approve.ts" "$(dirname "$0")/newdevice.ts" "$OUT/"
 cd "$OUT" && echo '{"name":"pairing-harness","private":true}' > package.json && bun add @noble/ciphers@2 @noble/curves@2 @noble/hashes@2 fflate@0.8.3 >/dev/null
-echo "Then: (cd $OUT && bun run approve.ts code.txt) and, alongside,"
+echo "Then: (cd $OUT && bun run approve.ts code.txt) with links_through_a_relay below, or newdevice.ts with approves_through_a_relay:"
 echo "RELAY=http://127.0.0.1:8799 CODE_FILE=$OUT/code.txt cargo test -p gryt-core --lib links_through_a_relay -- --ignored --nocapture"

@@ -130,6 +130,7 @@ pub mod owl_avatar;
 pub mod owl_data;
 pub mod owl_designer;
 pub mod pairing;
+pub mod pairing_approver;
 pub mod pairing_crypto;
 pub mod history_chunks;
 pub mod pairing_envelope;

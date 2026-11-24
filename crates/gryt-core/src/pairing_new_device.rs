@@ -15,7 +15,7 @@ const OIDC_SCOPE: &str = "openid profile email offline_access";
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
 /// What N says about itself on the approval screen. A treats it as a claim.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeviceInfo {
     pub name: String,
     pub app: String,
@@ -45,7 +45,7 @@ pub struct Tokens {
 }
 
 /// N's MLS device on one server, sent to A once its KeyPackages are up.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ServerDevice {
     pub host: String,
     pub device_id: String,
