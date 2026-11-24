@@ -1,6 +1,5 @@
-//! `LinkDeviceDialog`, `ApproveDeviceDialog` and `pairingParts`. Both run on
-//! `@gryt/core`'s pairing state machines and the linking relay, which the
-//! port has neither of, so the states come from the debug socket.
+//! `LinkDeviceDialog`, `ApproveDeviceDialog` and `pairingParts`. Approving runs on Core's
+//! approver through `pairing_run`; linking this device still comes from the debug socket.
 
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::pairing::{alert, Severity};
@@ -186,6 +185,7 @@ fn close_link(c: &mut Client) {
 }
 
 fn close_approve(c: &mut Client) {
+    crate::pairing_run::stop("cancelled");
     edit(c, |s| s.approve = None);
 }
 
@@ -290,7 +290,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                                         return;
                                     }
                                     if p::parse_pairing_code(&typed).is_some() {
-                                        this.say_not_ported("The linking relay");
+                                        crate::pairing_run::start(this, gryt_core::pairing_approver::Claim::Code(typed));
                                     } else {
                                         edit(this, |s| s.approve = Some(Approver::Code { wrong: true }));
                                     }
@@ -326,7 +326,7 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
                         if seconds > 0 {
-                            this.say_not_ported("The linking relay");
+                            crate::pairing_run::approve(this);
                         }
                         cx.notify();
                     }),
@@ -339,8 +339,8 @@ pub fn approve(view: &Shared, code: &Entity<crate::composer::Composer>, cx: &mut
                 .child(
                     row()
                         .child(approve)
-                        .child(small("approve-deny", ui::Tone::Neutral, p::DENY, |c| c.say_not_ported("The linking relay"), cx))
-                        .child(small("approve-mismatch", ui::Tone::Ghost, p::LINK_MISMATCH, |c| c.say_not_ported("The linking relay"), cx)),
+                        .child(small("approve-deny", ui::Tone::Neutral, p::DENY, |_| crate::pairing_run::stop("cancelled"), cx))
+                        .child(small("approve-mismatch", ui::Tone::Ghost, p::LINK_MISMATCH, |_| crate::pairing_run::stop("mismatch"), cx)),
                 )
                 .into_any_element()
         }

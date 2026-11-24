@@ -47,8 +47,13 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 Server administration, and identity and onboarding have no open rows.
 Channels and threads have none.
 Identity still has gaps outside the list: the seed isn't protected with
-DPAPI on Windows yet (GRYT-2232), and the linking dialogs don't speak the
-pairing protocol yet (GRYT-2256). The Security page's recovery key
+DPAPI on Windows yet (GRYT-2232), and linking is half wired (GRYT-2256).
+The protocol is in Core and checked against Gryt's own code both ways
+(`pairing_crypto`, `history_chunks`, `pairing_envelope`, `pairing_relay`,
+`pairing_new_device`, `pairing_approver`, and `scripts/pairing-harness`).
+Link a device on the Security page approves for real (`pairing_run.rs`).
+Still to come: Link this device, adding the new device to each DM from
+here, and history. The Security page's recovery key
 (`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
 from them: the seed is replaced, and the app starts again as Gryt reloads.
 Older backup files can't be imported, and the field shows the words as

@@ -315,6 +315,20 @@ pub fn sign_out(shared: Arc<Mutex<Shared>>) {
     });
 }
 
+/// An access token minted just now, kept with the account: the pairing extension refuses one
+/// over 60 seconds old.
+pub async fn fresh_access_token() -> Option<String> {
+    let s = stored()?;
+    let body = oidc::refresh_body(&s.tokens.refresh_token);
+    let sent = gryt_core::http::Body { content_type: "application/x-www-form-urlencoded", bytes: body.as_bytes() };
+    let r = gryt_core::http::send("POST", &oidc::token_url(&issuer()), 256 * 1024, None, Some(&sent)).await.ok()?;
+    let answer: Value = serde_json::from_slice(&r.body).ok()?;
+    let tokens = oidc::tokens_from(&answer, crate::now_ms(), Some(&s.tokens.refresh_token)).ok().filter(|_| (200..300).contains(&r.status))?;
+    let access = tokens.access_token.clone();
+    let _ = save(Some(Stored { tokens, ..s }));
+    Some(access)
+}
+
 /// At launch: a certificate within a day of running out is renewed with fresh tokens. A refresh the
 /// provider refuses ends the sign-in; one it can't answer keeps it until next time.
 pub fn renew(shared: Arc<Mutex<Shared>>) {
