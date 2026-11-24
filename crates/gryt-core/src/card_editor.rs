@@ -209,6 +209,17 @@ pub fn banner_text(hosts: usize, connected: usize) -> String {
     }
 }
 
+/// `bannerHint`: whether a video banner can go up, by how many of the banner's servers take one.
+pub fn banner_hint(video_hosts: usize, hosts: usize) -> String {
+    if video_hosts == 0 {
+        "Pictures only: none of your servers takes a video banner.".into()
+    } else if video_hosts < hosts {
+        format!("A video banner goes to the {video_hosts} of your servers that take one. The others keep the banner they have.")
+    } else {
+        "A picture or a short video. A video plays silently, up to ten seconds.".into()
+    }
+}
+
 /// `mayUpload`: `upload_banner_image`, or the avatar's where a server has no banner permission
 /// of its own. A server that hasn't said what you hold is left out.
 pub fn may_upload_banner(catalogue: &[String], permissions: Option<&[String]>) -> bool {
@@ -303,6 +314,9 @@ mod tests {
         assert_eq!(banner_error(404, b"x"), "this server can't take a banner yet");
         assert_eq!(banner_error(413, b""), "HTTP 413");
         assert_eq!(saved_but_refused(1), "Card saved, but 1 server refused the banner");
+        assert_eq!(banner_hint(0, 2), "Pictures only: none of your servers takes a video banner.");
+        assert_eq!(banner_hint(1, 3), "A video banner goes to the 1 of your servers that take one. The others keep the banner they have.");
+        assert!(banner_hint(2, 2).starts_with("A picture or a short video."));
         assert_eq!(banner_text(2, 3), "A picture across the top of your card, on the 2 of your servers that let you upload. The others show your pattern.");
     }
 

@@ -2313,8 +2313,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       over the last for 250ms, ease-out, as `OwlPreview` does. A
       `gryt://owl` link opens the designer on its look, as below. The
       copy button's tooltip is Copy User ID, then Copied!. What you're playing waits
-      on rich presence, which is blocked. The tab and the activity live in
-      memory. `profile:media-refused` is handled as
+      on rich presence, which is blocked. The tab lives in memory. The activity
+      is stored under `activity` and goes out on the first frame. `profile:media-refused` is handled as
       `registerServerSocketEvents` does. A refused avatar or banner shows
       "That avatar couldn't be processed, so you still have your old one.
       Try a different file." Then the port sends `avatar:updated`, and the
@@ -2412,9 +2412,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       dragged into its corner, and with a 10 MB GIF that both refused. A
       pinch zooms too, about the point between the fingers, through GPUI's
       `on_pinch`. Checked with a synthetic pinch of 0.5 from the debug
-      socket: zoom went from 1 to 1.5. Video banners aren't drawn and can't be picked,
-      since the port plays no video. The hint line about them is left out
-      for that reason. Presets are in. Every Save keeps the card under Used
+      socket: zoom went from 1 to 1.5. On macOS a video banner can be picked
+      too, an mp4 or WebM where a server takes video, as `cardSettings`
+      offers it. The preview plays it from its file, and Save sends it
+      only to the servers that take one. `bannerHint` is the line over the
+      buttons. Checked: with no server taking video, an mp4 gave Pictures
+      only and wasn't picked. The upload to a server that takes it isn't
+      checked, since the test server has no worker. Presets are in. Every Save keeps the card under Used
       before, below the preview, with the banner it had. The newest come
       first and 12 are kept. They're in `card-presets.json` in the port's
       data folder, with the banners as files in `card-presets/` next to it.
