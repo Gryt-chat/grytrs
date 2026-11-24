@@ -98,6 +98,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/dots-three-vertical-bold.svg", include_bytes!("../assets/icons/dots-three-vertical-bold.svg")),
     ("icons/download-simple-fill.svg", include_bytes!("../assets/icons/download-simple-fill.svg")),
     ("icons/envelope-fill.svg", include_bytes!("../assets/icons/envelope-fill.svg")),
+    ("icons/eye-fill.svg", include_bytes!("../assets/icons/eye-fill.svg")),
     ("icons/eye-slash-fill.svg", include_bytes!("../assets/icons/eye-slash-fill.svg")),
     ("icons/faders-horizontal-fill.svg", include_bytes!("../assets/icons/faders-horizontal-fill.svg")),
     ("icons/file-audio-fill.svg", include_bytes!("../assets/icons/file-audio-fill.svg")),
@@ -280,6 +281,7 @@ pub const DOTS_THREE_CIRCLE_FILL: &str = "icons/dots-three-circle-fill.svg";
 pub const DOTS_THREE_VERTICAL_BOLD: &str = "icons/dots-three-vertical-bold.svg";
 pub const DOWNLOAD_SIMPLE_FILL: &str = "icons/download-simple-fill.svg";
 pub const ENVELOPE_FILL: &str = "icons/envelope-fill.svg";
+pub const EYE_FILL: &str = "icons/eye-fill.svg";
 pub const EYE_SLASH_FILL: &str = "icons/eye-slash-fill.svg";
 pub const FADERS_HORIZONTAL_FILL: &str = "icons/faders-horizontal-fill.svg";
 pub const FILE_AUDIO_FILL: &str = "icons/file-audio-fill.svg";

@@ -179,6 +179,7 @@ mod rail_order;
 mod reactions;
 mod reports;
 mod screen_share_settings;
+mod latency_panel;
 mod select;
 mod server_confirm;
 mod sidebar_drag;
@@ -3897,6 +3898,7 @@ impl Client {
                 println!("routed   address {} answered, mic {:.1} dBFS", r.route, r.mic_db);
             }
             call_stats::note_rtt(&r.rtt);
+            call_stats::note_worst(&r.rtt, &r.buffered);
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
         }
