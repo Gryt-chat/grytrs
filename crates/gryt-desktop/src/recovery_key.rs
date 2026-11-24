@@ -38,7 +38,11 @@ fn show_words(c: &mut Client) {
 fn restore(c: &mut Client, cx: &mut Context<Client>) {
     let typed = c.recovery_input.read(cx).text().to_string();
     match gryt_core::seed::words_to_seed(&typed).and_then(|seed| crate::seed_store::replace(&seed)) {
-        Ok(()) => crate::crash::relaunch(),
+        Ok(()) => {
+            // Knowing the words is what lets a device removed from MLS set up again.
+            crate::mls_desktop::clear_removed_everywhere();
+            crate::crash::relaunch()
+        }
         Err(e) => complain(c, e),
     }
 }
