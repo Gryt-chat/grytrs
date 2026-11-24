@@ -59,6 +59,43 @@ pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
     (height, kbps)
 }
 
+/// `shareQualityByApp`'s local storage key.
+pub const SHARE_QUALITY_BY_APP: &str = "gryt:shareQualityByApp";
+
+/// `appKey`: an FNV-1a hash of the app's icon over its UTF-16 units, or the window's name where
+/// the OS gives no icon.
+pub fn share_app_key(app_icon: &str, name: &str) -> String {
+    if app_icon.is_empty() {
+        return format!("name:{name}");
+    }
+    let mut h: u32 = 0x811c_9dc5;
+    for unit in app_icon.encode_utf16() {
+        h = (h ^ u32::from(unit)).wrapping_mul(0x0100_0193);
+    }
+    let mut digits = Vec::new();
+    loop {
+        digits.push(std::char::from_digit(h % 36, 36).unwrap_or('0'));
+        h /= 36;
+        if h == 0 {
+            break;
+        }
+    }
+    format!("icon:{}", digits.iter().rev().collect::<String>())
+}
+
+/// `rememberedPreset`, read out of the stored object. Anything unreadable remembers nothing.
+pub fn remembered_preset(stored: Option<&str>, key: &str) -> Option<String> {
+    let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(stored?).ok()?;
+    map.get(key)?.as_str().map(str::to_string)
+}
+
+/// `rememberPreset`: the stored object with this app's preset set, as the JSON to store.
+pub fn remember_preset(stored: Option<&str>, key: &str, preset: &str) -> String {
+    let mut map: serde_json::Map<String, serde_json::Value> = stored.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+    map.insert(key.to_string(), serde_json::Value::String(preset.to_string()));
+    serde_json::Value::Object(map).to_string()
+}
+
 /// The value the Custom row carries, which is not a `quality@fps` pair.
 pub const CUSTOM_KEY: &str = "custom";
 
@@ -207,6 +244,22 @@ mod tests {
         assert_eq!(screen_share_target("native", 30.0), (u32::MAX, 0));
         assert_eq!(screen_share_target("720p", 30.0), (720, 3000));
         assert_eq!(screen_share_target("1080p", 60.0), (1080, 9747));
+    }
+
+    #[test]
+    fn an_app_key_matches_the_web_clients() {
+        assert_eq!(share_app_key("", "long"), "name:long");
+        assert_eq!(share_app_key("data:image/png;base64,AAAA", "x"), "icon:3ks6to");
+        assert_eq!(share_app_key("é漢", "y"), "icon:y7zclu");
+    }
+
+    #[test]
+    fn a_remembered_preset_survives_others_and_junk() {
+        let stored = remember_preset(None, "name:long", "1080p@60");
+        let stored = remember_preset(Some(&stored), "name:other", "720p@30");
+        assert_eq!(remembered_preset(Some(&stored), "name:long").as_deref(), Some("1080p@60"));
+        assert_eq!(remembered_preset(Some("not json"), "name:long"), None);
+        assert_eq!(remember_preset(Some("not json"), "a", "b"), r#"{"a":"b"}"#);
     }
 
     #[test]
