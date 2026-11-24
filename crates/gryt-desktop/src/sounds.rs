@@ -5,6 +5,8 @@ use gryt_core::sound::{resolve_sound, slider_to_gain, Sound, MESSAGE_SOUNDS, RIN
 
 const CONNECT: &[u8] = include_bytes!("../assets/sounds/connect.mp3");
 const DISCONNECT: &[u8] = include_bytes!("../assets/sounds/disconnect.mp3");
+const PEER_JOIN: &[u8] = include_bytes!("../assets/sounds/peer-join.mp3");
+const PEER_LEAVE: &[u8] = include_bytes!("../assets/sounds/peer-leave.mp3");
 
 fn preset(id: &str) -> &'static [u8] {
     match id {
@@ -96,13 +98,23 @@ fn sound_now(spec: &Spec) {
 pub enum Voice {
     Connect,
     Disconnect,
+    PeerJoin,
+    PeerLeave,
 }
 
 pub fn voice(which: Voice) {
-    sound_now(match which {
-        Voice::Connect => &CONNECT_SOUND,
-        Voice::Disconnect => &DISCONNECT_SOUND,
-    });
+    // Someone else coming and going rides on your own connect and disconnect settings.
+    let (spec, fixed) = match which {
+        Voice::Connect => (&CONNECT_SOUND, None),
+        Voice::Disconnect => (&DISCONNECT_SOUND, None),
+        Voice::PeerJoin => (&CONNECT_SOUND, Some(PEER_JOIN)),
+        Voice::PeerLeave => (&DISCONNECT_SOUND, Some(PEER_LEAVE)),
+    };
+    match (fixed, spec.gain()) {
+        (Some(bytes), Some(gain)) => play(bytes, gain),
+        (None, _) => sound_now(spec),
+        _ => {}
+    }
 }
 
 /// `playPreviewSound`: one at a time, so the next cuts the last off, at `volume` whether it's on or not.
