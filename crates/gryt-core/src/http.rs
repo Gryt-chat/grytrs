@@ -17,6 +17,8 @@ pub struct Response {
     pub content_type: String,
     /// `Retry-After`, as sent. The reports service puts it on a 429.
     pub retry_after: Option<String>,
+    /// Where a redirect points.
+    pub location: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -159,6 +161,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
 
     let mut content_type = String::new();
     let mut retry_after = None;
+    let mut location = None;
     let mut length = None;
     let mut chunked = false;
     for line in lines {
@@ -169,6 +172,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
         match name.to_ascii_lowercase().as_str() {
             "content-type" => content_type = value.to_string(),
             "retry-after" => retry_after = Some(value.to_string()),
+            "location" => location = Some(value.to_string()),
             "content-length" => length = value.parse::<usize>().ok(),
             "transfer-encoding" if value.eq_ignore_ascii_case("chunked") => chunked = true,
             _ => {}
@@ -183,7 +187,7 @@ fn parse(raw: Vec<u8>) -> Result<Response, Error> {
             _ => body.to_vec(),
         }
     };
-    Ok(Response { status, content_type, retry_after, body })
+    Ok(Response { status, content_type, retry_after, location, body })
 }
 
 fn tls_config() -> Arc<rustls::ClientConfig> {
@@ -201,6 +205,32 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
 /// a video, and `cap` is the ceiling that keeps it honest.
 pub async fn get(url: &str, cap: usize) -> Result<Response, Error> {
     get_with(url, cap, None).await
+}
+
+/// A GET that follows up to five redirects, for GitHub's release downloads, which send you to
+/// another host. Every hop is https, or http on the same host for a local stand-in.
+pub async fn get_following(url: &str, cap: usize) -> Result<Response, Error> {
+    let mut url = url.to_string();
+    for _ in 0..5 {
+        let r = get(&url, cap).await?;
+        match (r.status, &r.location) {
+            (301 | 302 | 303 | 307 | 308, Some(next)) => {
+                let next = if next.starts_with('/') { format!("{}{next}", origin(&url)) } else { next.clone() };
+                if !next.starts_with("https://") && origin(&next) != origin(&url) {
+                    return Err(err("a redirect left https"));
+                }
+                url = next;
+            }
+            _ => return Ok(r),
+        }
+    }
+    Err(err("too many redirects"))
+}
+
+/// `scheme://host:port` of a URL.
+fn origin(url: &str) -> &str {
+    let after = url.find("://").map_or(0, |i| i + 3);
+    url[after..].find('/').map_or(url, |i| &url[..after + i])
 }
 
 /// The same, with an access token. `GET /api/link-preview` wants one, and
@@ -396,6 +426,13 @@ fn complete(raw: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn origin_is_scheme_host_and_port() {
+        assert_eq!(super::origin("https://github.com/Gryt-chat/gryt/releases"), "https://github.com");
+        assert_eq!(super::origin("http://127.0.0.1:8765/a/b"), "http://127.0.0.1:8765");
+        assert_eq!(super::origin("https://example.com"), "https://example.com");
+    }
+
     use super::*;
 
     #[test]
