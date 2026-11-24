@@ -32,11 +32,12 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
 2. **Chat.** Done on macOS (GRYT-2263): the audio and video players play on
    AVFoundation. Windows and Linux get their own decoders later, as decided
    on 2026-11-23.
-3. **Settings.** Done on macOS for what can run without a call
-   (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
-   video avatars. Still open, each waiting on something else:
-   - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - Blocked: Rich Presence and the embedded server.
+3. **Settings.** Done on macOS (2026-11-24): the theme editor,
+   typefaces, eyedropper, UI scale, video avatars and banners, the
+   latency panel, and the voice settings kept across launches. Still
+   open, each waiting on something else:
+   - Blocked: Rich Presence (What you're playing on the profile page too)
+     and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
 5. **Voice and video.** Last, as decided. Five rows open. Sound was first
@@ -2454,7 +2455,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       sent to the SVG renderer as a PNG data URL. Checked on server A with
       an emoji uploaded for the test and deleted after. It strewed over the
       banner, and the emoji swatch showed it too.
-- [ ] account and profile: `ToggleSetting` and `SliderSetting` from
+- [x] account and profile: `ToggleSetting` and `SliderSetting` from
       `settingsComponents`, `accountSettings`,
       `localIdentitySection`, `messageKeySection`, `recoveryWords`,
       `ownDevicesSection`. The shared switch is `ui::switch`, at Gryt's 40 by
@@ -2693,7 +2694,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       script ran Gryt's `preprocessSmileys` on 14 cases, and the Rust
       matches all of them. A reply's preview line converts them too, the
       way `ReplyPreviewText` does. Both settings live in memory.
-- [ ] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
+- [x] voice and video: `voiceSettings`, `audioSettings`, `cameraSettings`,
       `screenShareSettings`, `SoundSettings`, `pushToTalkModal`, `latencyPanel`
       Started: `audioSettings`'s first two sections are in
       `audio_settings.rs`. The voice preset select shows Core's `preset_of`.
