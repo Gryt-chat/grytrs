@@ -11,6 +11,7 @@ use gpui::{IntoElement, div, prelude::*};
 use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2::runtime::Bool;
 use objc2::{class, msg_send};
 
 use crate::h264::{Picture, Result};
@@ -34,6 +35,38 @@ struct CMSampleTimingInfo {
 }
 
 type CFRef = *const c_void;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGPoint {
+    x: f64,
+    y: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGSize {
+    width: f64,
+    height: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGRect {
+    origin: CGPoint,
+    size: CGSize,
+}
+
+// SAFETY: these match Core Graphics' structs field for field, by the names objc2 checks against.
+unsafe impl objc2::encode::Encode for CGPoint {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+}
+unsafe impl objc2::encode::Encode for CGSize {
+    const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+}
+unsafe impl objc2::encode::Encode for CGRect {
+    const ENCODING: Encoding = Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
+}
 
 /// Core Media and Core Graphics types, by the names their methods expect, so objc2's checks pass.
 macro_rules! opaque {
@@ -81,7 +114,13 @@ unsafe extern "C" {
 static PERIOD_NS: AtomicU64 = AtomicU64::new(1_000_000_000 / 60);
 
 struct Stream {
+    /// What the window places: the picture itself, or for a camera a clipping box around it.
     layer: Retained<AnyObject>,
+    /// The AVSampleBufferDisplayLayer frames go to.
+    video: Retained<AnyObject>,
+    /// The picture's size, once a frame has come, and where its crop sits, as `object-position`.
+    size: (f64, f64),
+    framing: (f64, f64),
     /// When the last frame was set to show, in host-clock nanoseconds.
     last: i64,
 }
@@ -96,15 +135,15 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let mut streams = STREAMS.lock().unwrap();
     let streams = streams.get_or_insert_with(Default::default);
     if !streams.contains_key(&id) {
-        if let Some(layer) = new_layer() {
+        if let Some(video) = new_layer() {
             // Track 0 is a camera, which fills its tile as `object-cover` does; a share fits.
-            if id & 0xff == 0 {
-                // SAFETY: AVSampleBufferDisplayLayer's documented gravity setter, on a layer made here.
-                let _: () = unsafe { msg_send![&*layer, setVideoGravity: AVLayerVideoGravityResizeAspectFill] };
-            }
+            let layer = if id & 0xff == 0 { camera_box(&video) } else { video.clone() };
             gpui_macos::register_underlay(id, layer.clone());
-            streams.insert(id, Stream { layer, last: 0 });
+            streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing: (0.5, 0.5), last: 0 });
         }
+    }
+    if let Some(stream) = streams.get(&id) {
+        fit(stream);
     }
     div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
 }
@@ -118,6 +157,64 @@ pub fn set_mirrored(id: u64, on: bool) {
         let scale: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if on { -1.0f64 } else { 1.0f64 }];
         let path = objc2_foundation::NSString::from_str("transform.scale.x");
         let _: () = msg_send![&*stream.layer, setValue: &*scale, forKeyPath: &*path];
+    }
+}
+
+/// Where a camera's face sits in its tile, as `toObjectPosition` puts it; 0.5, 0.5 is the middle.
+pub fn set_framing(id: u64, x: f64, y: f64) {
+    let mut streams = STREAMS.lock().unwrap();
+    let Some(stream) = streams.as_mut().and_then(|s| s.get_mut(&id)) else { return };
+    if stream.framing != (x, y) {
+        stream.framing = (x, y);
+        fit(stream);
+    }
+}
+
+/// A clipping box with the camera's picture inside, so the picture can sit off-centre.
+fn camera_box(video: &AnyObject) -> Retained<AnyObject> {
+    // SAFETY: CALayer and AVSampleBufferDisplayLayer setters, on layers made here, on the main thread.
+    unsafe {
+        let _: () = msg_send![video, setVideoGravity: AVLayerVideoGravityResizeAspectFill];
+        // kCALayerWidthSizable | kCALayerHeightSizable, so it keeps up until the next `fit`.
+        let _: () = msg_send![video, setAutoresizingMask: 2u32 | 16u32];
+        let layer: Retained<AnyObject> = msg_send![class!(CALayer), new];
+        let _: () = msg_send![&*layer, setMasksToBounds: Bool::YES];
+        let black = CGColorCreateSRGB(0.0, 0.0, 0.0, 1.0);
+        let _: () = msg_send![&*layer, setBackgroundColor: black as *const CGColor];
+        CFRelease(black);
+        let _: () = msg_send![&*layer, addSublayer: video];
+        layer
+    }
+}
+
+/// The picture's frame inside a `w`×`h` box, in layer coordinates (y up), or None before a frame.
+fn cover((w, h): (f64, f64), (vw, vh): (f64, f64), (fx, fy): (f64, f64)) -> Option<(f64, f64, f64, f64)> {
+    if vw <= 0.0 || vh <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let scale = (w / vw).max(h / vh);
+    let (fw, fh) = (vw * scale, vh * scale);
+    // A face at the top (y 0) wants the picture's top edge at the box's top, which is y up here.
+    Some(((w - fw) * fx, (h - fh) * (1.0 - fy), fw, fh))
+}
+
+/// `object-fit: cover` with `object-position`: the picture scaled to cover its box, then moved.
+fn fit(stream: &Stream) {
+    if std::ptr::eq(&*stream.layer, &*stream.video) {
+        return;
+    }
+    // SAFETY: CALayer geometry on layers this module made, on the main thread, with animation off.
+    unsafe {
+        let bounds: CGRect = msg_send![&*stream.layer, bounds];
+        let (w, h) = (bounds.size.width, bounds.size.height);
+        let frame = match cover((w, h), stream.size, stream.framing) {
+            Some((x, y, fw, fh)) => CGRect { origin: CGPoint { x, y }, size: CGSize { width: fw, height: fh } },
+            None => bounds,
+        };
+        let _: () = msg_send![class!(CATransaction), begin];
+        let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+        let _: () = msg_send![&*stream.video, setFrame: frame];
+        let _: () = msg_send![class!(CATransaction), commit];
     }
 }
 
@@ -194,11 +291,12 @@ impl Presenter {
             if made != 0 {
                 return Err(format!("sample buffer: OSStatus {made}"));
             }
-            let status: isize = msg_send![&*stream.layer, status];
+            stream.size = (objc2_core_video::CVPixelBufferGetWidth(picture) as f64, objc2_core_video::CVPixelBufferGetHeight(picture) as f64);
+            let status: isize = msg_send![&*stream.video, status];
             if status == 2 {
-                let _: () = msg_send![&*stream.layer, flush];
+                let _: () = msg_send![&*stream.video, flush];
             }
-            let _: () = msg_send![&*stream.layer, enqueueSampleBuffer: sample as *const CMSampleBuffer];
+            let _: () = msg_send![&*stream.video, enqueueSampleBuffer: sample as *const CMSampleBuffer];
             CFRelease(sample);
         }
         Ok(())
@@ -209,8 +307,31 @@ impl Drop for Presenter {
     fn drop(&mut self) {
         if let Some(stream) = STREAMS.lock().unwrap().as_mut().and_then(|m| m.remove(&self.id)) {
             // SAFETY: flushing a layer this stream owned before letting the window drop it.
-            let _: () = unsafe { msg_send![&*stream.layer, flushAndRemoveImage] };
+            let _: () = unsafe { msg_send![&*stream.video, flushAndRemoveImage] };
             gpui_macos::unregister_underlay(self.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover;
+
+    #[test]
+    fn a_wide_picture_in_a_square_box_slides_sideways() {
+        // 16:9 into 100×100 is 177.8 wide, so 77.8 hangs over and x picks how much of it is left.
+        let (x, y, w, h) = cover((100.0, 100.0), (1920.0, 1080.0), (0.5, 0.5)).unwrap();
+        assert!((w - 177.777).abs() < 0.01 && h == 100.0 && y == 0.0 && (x + 38.888).abs() < 0.01);
+        assert_eq!(cover((100.0, 100.0), (1920.0, 1080.0), (0.0, 0.5)).unwrap().0, 0.0);
+        assert!((cover((100.0, 100.0), (1920.0, 1080.0), (1.0, 0.5)).unwrap().0 + 77.777).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_face_at_the_top_keeps_the_top_edge() {
+        // A portrait picture in a wide box overhangs top and bottom, and y 0 shows its top.
+        let (_, y, _, h) = cover((300.0, 100.0), (1080.0, 1920.0), (0.5, 0.0)).unwrap();
+        assert!(y < -400.0 && (y + h - 100.0).abs() < 1e-9);
+        assert_eq!(cover((300.0, 100.0), (1080.0, 1920.0), (0.5, 1.0)).unwrap().1, 0.0);
+        assert!(cover((100.0, 100.0), (0.0, 0.0), (0.5, 0.5)).is_none());
     }
 }

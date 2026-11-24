@@ -39,6 +39,8 @@ pub mod events {
     pub const SERVER_CLIENTS: &str = "server:clients";
     /// Who is in a conversation call. It only goes to the call's room.
     pub const VOICE_CALL_MEMBERS: &str = "voice:call:members";
+    /// Where somebody's face sits in their camera, from 0 to 1 each way.
+    pub const VOICE_FRAMING: &str = "voice:framing";
     pub const SERVER_ROLES_LIST: &str = "server:roles:list";
     pub const SERVER_ROLES: &str = "server:roles";
     pub const SERVER_ROLES_ADD: &str = "server:roles:add";

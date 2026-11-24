@@ -723,6 +723,8 @@ pub struct Shared {
     pub clients: Vec<gryt_core::protocol::PublicClient>,
     /// `server:clients` with voice presence held over a socket change, as the voice view draws it.
     pub roster: gryt_core::held_presence::Roster,
+    /// `useVideoFraming`'s `framingByClient`, by server user id: where each camera's face sits.
+    pub framing: std::collections::HashMap<String, (f64, f64)>,
     pub held_voice: gryt_core::held_presence::HeldPresence,
     /// A friend step waiting on its confirm dialog. Only outgoing's cancel
     /// has one today.
@@ -12869,6 +12871,12 @@ fn spawn_session(
                         }
                         // For `call_members`, which only a DM call uses, and the port has none.
                         Event::CallMembers { .. } => {}
+                        Event::Framing { client_id, x, y } => {
+                            let user = st.roster.iter().find(|(id, _)| *id == client_id).and_then(|(_, c)| c.get("serverUserId")?.as_str().map(str::to_string));
+                            if let Some(user) = user {
+                                st.framing.insert(user, (x, y));
+                            }
+                        }
                         Event::OwnClient(me) => {
                             st.server_muted = me.is_server_muted;
                             let host = st.host.clone();

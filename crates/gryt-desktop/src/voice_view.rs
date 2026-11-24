@@ -123,12 +123,22 @@ fn camera_on(view: &Shared, id: &str) -> bool {
 fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
     let on = camera_on(view, id);
     if id == view.me {
-        return on.then(|| crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK));
+        let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK);
+        #[cfg(target_os = "macos")]
+        if let Some((x, y)) = view.framing.get(id) {
+            crate::video_presenter::set_framing(own, *x, *y);
+        }
+        return on.then_some(own);
     }
     if on != crate::share_ui::is_watched(id, CAMERA_TRACK) {
         crate::share_ui::set_watched(id, CAMERA_TRACK, on);
     }
-    on.then(|| crate::video_receive::sender_of(id).map(|s| crate::video_receive::underlay_of(s, CAMERA_TRACK))).flatten()
+    let underlay = on.then(|| crate::video_receive::sender_of(id).map(|s| crate::video_receive::underlay_of(s, CAMERA_TRACK))).flatten();
+    #[cfg(target_os = "macos")]
+    if let (Some(u), Some((x, y))) = (underlay, view.framing.get(id)) {
+        crate::video_presenter::set_framing(u, *x, *y);
+    }
+    underlay
 }
 
 thread_local!(static IN_POPOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
