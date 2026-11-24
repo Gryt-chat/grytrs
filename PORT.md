@@ -2141,8 +2141,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       every server. Checked: a picture put on server A only went to both,
       and Remove cleared both again. With five or more servers the tabs
       become a select, as `SERVERS_BEFORE_DROPDOWN` has it. That one's built
-      and not seen, with only two dev servers. Still not done: video
-      avatars. The owl designer is in. The camera badge asks first, as
+      and not seen, with only two dev servers. Video avatars and video
+      banners play on the member card and the DM panel on macOS, muted and
+      looped as `CardVideo` does. Each frame is drawn as an image, so the
+      avatar can be round. Still not done: uploading a video avatar, and
+      the fade a video banner gets on a card coloured whole. The owl designer is in. The camera badge asks first, as
       `AvatarChoiceDialog` does: design an owl, or upload a picture. The
       designer is `owl_designer.rs` in both crates, with `encode_worn` in
       `owl.rs`. It has the rail with its counts and new badges, the grid of

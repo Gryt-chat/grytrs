@@ -36,6 +36,8 @@ unsafe extern "C" {
 
 /// GPUI's Metal surface draws only this: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`.
 const FORMAT_420F: u32 = 0x3432_3066;
+/// `kCVPixelFormatType_32BGRA`, for frames read back as an image.
+const FORMAT_BGRA: u32 = 0x4247_5241;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -106,6 +108,15 @@ pub struct Player {
 impl Player {
     /// A file path or an http(s) address. `video` asks for frames as well as sound.
     pub fn open(source: &str, video: bool) -> Option<Player> {
+        Self::open_as(source, video.then_some(FORMAT_420F))
+    }
+
+    /// Frames in BGRA for `frame_bgra`, where they're drawn as images rather than a surface.
+    pub fn open_bgra(source: &str) -> Option<Player> {
+        Self::open_as(source, Some(FORMAT_BGRA))
+    }
+
+    fn open_as(source: &str, format: Option<u32>) -> Option<Player> {
         // SAFETY: every message below is sent to the class or object it's documented on, with
         // the argument and return types AVFoundation and Foundation declare for it.
         unsafe {
@@ -117,8 +128,8 @@ impl Player {
             };
             let item: Option<Retained<AnyObject>> = msg_send![class(c"AVPlayerItem"), playerItemWithURL: &*url?];
             let item = item?;
-            let output = if video {
-                let format: Retained<AnyObject> = msg_send![class(c"NSNumber"), numberWithUnsignedInt: FORMAT_420F];
+            let output = if let Some(format) = format {
+                let format: Retained<AnyObject> = msg_send![class(c"NSNumber"), numberWithUnsignedInt: format];
                 let yes: Retained<AnyObject> = msg_send![class(c"NSNumber"), numberWithBool: Bool::YES];
                 let surface: Retained<AnyObject> = msg_send![class(c"NSDictionary"), dictionary];
                 let keys = [kCVPixelBufferPixelFormatTypeKey as *const AnyObject, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferIOSurfacePropertiesKey];
@@ -221,7 +232,13 @@ impl Player {
 
     /// The frame to draw now, or the last one while no new one is due.
     pub fn frame(&self) -> Option<CFRetained<CVPixelBuffer>> {
-        let output = self.output.as_ref()?;
+        self.pull();
+        self.last.borrow().clone()
+    }
+
+    /// Takes the frame due now, if there's a new one, into `last`. True when there was.
+    fn pull(&self) -> bool {
+        let Some(output) = self.output.as_ref() else { return false };
         // SAFETY: AVPlayerItemVideoOutput's documented time and copy messages. The copy hands
         // over a +1 buffer, which `CFRetained::from_raw` takes ownership of.
         unsafe {
@@ -231,10 +248,39 @@ impl Player {
                 let raw: *mut CVPixelBuffer = msg_send![&**output, copyPixelBufferForItemTime: t, itemTimeForDisplay: std::ptr::null_mut::<CMTime>()];
                 if let Some(p) = NonNull::new(raw) {
                     *self.last.borrow_mut() = Some(CFRetained::from_raw(p));
+                    return true;
                 }
             }
         }
-        self.last.borrow().clone()
+        false
+    }
+}
+
+impl Player {
+    /// A new frame since last asked, as tightly packed BGRA, for an output opened with `open_bgra`.
+    pub fn frame_bgra(&self) -> Option<(u32, u32, Vec<u8>)> {
+        if !self.pull() {
+            return None;
+        }
+        let frame = self.last.borrow().clone()?;
+        use objc2_core_video::*;
+        let (w, h) = (CVPixelBufferGetWidth(&frame), CVPixelBufferGetHeight(&frame));
+        // SAFETY: the buffer is locked read-only while its rows are copied, and unlocked after.
+        unsafe {
+            if CVPixelBufferLockBaseAddress(&frame, CVPixelBufferLockFlags::ReadOnly) != 0 {
+                return None;
+            }
+            let base = CVPixelBufferGetBaseAddress(&frame) as *const u8;
+            let stride = CVPixelBufferGetBytesPerRow(&frame);
+            let mut out = Vec::with_capacity(w * h * 4);
+            if !base.is_null() {
+                for row in 0..h {
+                    out.extend_from_slice(std::slice::from_raw_parts(base.add(row * stride), w * 4));
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(&frame, CVPixelBufferLockFlags::ReadOnly);
+            (out.len() == w * h * 4).then_some((w as u32, h as u32, out))
+        }
     }
 }
 

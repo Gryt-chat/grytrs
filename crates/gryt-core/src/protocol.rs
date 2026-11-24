@@ -422,6 +422,9 @@ pub struct Member {
     /// The owl they designed, as a worn code. It wins over the picture.
     #[serde(rename = "avatarWorn", alias = "avatar_worn", default)]
     pub avatar_worn: Option<String>,
+    /// The avatar file is a video: lists draw its still, the card plays it.
+    #[serde(rename = "avatarVideo", default)]
+    pub avatar_video: bool,
     /// Their banner, where this server shows it to you.
     #[serde(rename = "bannerFileId", default)]
     pub banner_file_id: Option<String>,

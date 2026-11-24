@@ -1321,6 +1321,8 @@ pub struct Row {
     pub worn: Option<String>,
     /// `bannerFileId`, and whether it plays rather than shows.
     pub banner: Option<(String, bool)>,
+    /// `avatarVideo`: the card plays the avatar rather than showing its still.
+    pub avatar_video: bool,
     /// The line under their name, and the Rich Presence behind it.
     pub activity: Option<String>,
     pub game: Option<gryt_core::activity::RichActivity>,
@@ -4462,6 +4464,7 @@ impl Client {
             avatar: None,
             worn: None,
             banner: None,
+            avatar_video: false,
             activity: None,
             game: None,
             tier: String::new(),
@@ -7084,6 +7087,7 @@ impl Client {
                 avatar: None,
                 worn: None,
                 banner: None,
+                avatar_video: false,
                 activity: (name == "Carlo").then(|| "Factorio".to_string()),
                 game: None,
                 // The fakes say nothing, which draws no chip.
@@ -11271,6 +11275,8 @@ impl Render for Client {
             appearance::know_fonts(window.text_system().all_font_names());
         }
         google_fonts::sync(window, cx);
+        #[cfg(target_os = "macos")]
+        media_player::sweep(window);
         // UI scale is the window's zoom, as Electron's page zoom is Gryt's.
         if (window.zoom() - display::ui_scale()).abs() > 0.001 {
             window.set_zoom(display::ui_scale(), cx);
@@ -12365,6 +12371,7 @@ fn spawn_session(
                                     level: 0.0,
                                     target: 0.0,
                                     avatar: m.avatar_file_id,
+                                    avatar_video: m.avatar_video,
                                     worn: m.avatar_worn,
                                     banner: m.banner_file_id.map(|id| (id, m.banner_video)),
                                     activity: m.activity,
