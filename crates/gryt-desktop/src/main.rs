@@ -764,6 +764,8 @@ pub struct Shared {
     pub catalogue: Vec<String>,
     /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
     pub avatar_max_bytes: Option<f64>,
+    /// `server_info.upload_max_bytes`: `maxFileSize`, checked as a file is staged.
+    pub upload_max_bytes: Option<f64>,
     /// `profile:error`'s message, shown under the card preview until the next Save.
     pub card_refusal: Option<String>,
     /// `server_info.video_profiles`: takes a video avatar.
@@ -11900,6 +11902,11 @@ impl Render for Client {
                         .flex()
                         .flex_1()
                         .min_w(px(0.0))
+                        // `handleViewDrop`: files dropped anywhere on the chat are staged in the composer.
+                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                            let paths = paths.paths().to_vec();
+                            this.composer.update(cx, |c, cx| c.stage(paths, cx));
+                        }))
                         .child(chat)
                         .children({
                             chat::set_thread_placeholder(&view, &self.thread_composer, cx);
@@ -12445,6 +12452,7 @@ fn spawn_session(
                                     info.permissions.clone().unwrap_or_default();
                                 st.catalogue = info.permission_catalogue.clone();
                                 st.avatar_max_bytes = info.avatar_max_bytes;
+                                st.upload_max_bytes = info.upload_max_bytes;
                                 st.takes_video = info.video_profiles;
                                 st.discord_bridge = info.discord_bridge;
                                 st.version = info.version.clone();
