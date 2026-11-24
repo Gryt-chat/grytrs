@@ -1955,6 +1955,22 @@ impl Render for Composer {
     }
 }
 
+/// A staged file being dragged, and where it came from.
+#[derive(Clone)]
+pub struct StagedDrag {
+    from: usize,
+    name: String,
+}
+
+/// What follows the pointer while a staged file is dragged: its name.
+struct StagedGhost(String);
+
+impl Render for StagedGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px_3().py(px(6.0)).rounded(px(t::radius_md())).bg(rgb(t::SURFACE_RAISED)).shadow_md().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(self.0.clone())
+    }
+}
+
 impl Composer {
     /// `.chat-editor-file-preview-bar`: a 100px tile per staged file, the picture or an icon
     /// over its name and size, folded to 36px while the field is elsewhere.
@@ -1971,7 +1987,8 @@ impl Composer {
                     .id(("staged-open", ix))
                     .w_full()
                     .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    // A click, not a press, so the press that starts a drag doesn't open it.
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                         let pictures: Vec<&Staged> = this.staged.iter().filter(|s| s.mime.starts_with("image/")).collect();
                         let at = pictures.iter().position(|s| std::ptr::eq(*s, &this.staged[ix])).unwrap_or(0);
                         let paths = pictures.iter().map(|s| s.path.to_string_lossy().into_owned()).collect();
@@ -1980,7 +1997,6 @@ impl Composer {
                         st.lightbox = paths;
                         st.lightbox_at = at;
                         drop(st);
-                        cx.stop_propagation();
                         crate::wake();
                     }))
                     .child(gpui::img(f.path.clone()).w_full().h(px(tall)).rounded_t(px(t::radius_md() - 1.0)).object_fit(gpui::ObjectFit::Cover))
@@ -1998,6 +2014,16 @@ impl Composer {
             let group = gpui::SharedString::from(format!("staged-{ix}"));
             div()
                 .id(("staged", ix))
+                // `moveFile`: staged files are dragged into the order they'll be sent in.
+                .on_drag(StagedDrag { from: ix, name: f.name.clone() }, |d, _, _, cx| cx.new(|_| StagedGhost(d.name.clone())))
+                .drag_over::<StagedDrag>(|style, _, _, _| style.border_color(rgb(t::ACCENT_9)))
+                .on_drop(cx.listener(move |this, d: &StagedDrag, _, cx| {
+                    if d.from < this.staged.len() && d.from != ix {
+                        let moved = this.staged.remove(d.from);
+                        this.staged.insert(ix.min(this.staged.len()), moved);
+                        cx.notify();
+                    }
+                }))
                 .group(group.clone())
                 .relative()
                 .flex()

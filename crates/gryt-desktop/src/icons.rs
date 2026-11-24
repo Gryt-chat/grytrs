@@ -85,6 +85,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/code-bold.svg", include_bytes!("../assets/icons/code-bold.svg")),
     ("icons/code-regular.svg", include_bytes!("../assets/icons/code-regular.svg")),
     ("icons/copy-bold.svg", include_bytes!("../assets/icons/copy-bold.svg")),
+    ("icons/cloud-arrow-up-fill.svg", include_bytes!("../assets/icons/cloud-arrow-up-fill.svg")),
     ("icons/copy-fill.svg", include_bytes!("../assets/icons/copy-fill.svg")),
     ("icons/copy-simple-bold.svg", include_bytes!("../assets/icons/copy-simple-bold.svg")),
     ("icons/copy-simple-regular.svg", include_bytes!("../assets/icons/copy-simple-regular.svg")),
@@ -275,6 +276,7 @@ pub const COPY_SIMPLE_BOLD: &str = "icons/copy-simple-bold.svg";
 pub const COPY_SIMPLE_REGULAR: &str = "icons/copy-simple-regular.svg";
 pub const CORNERS_IN_FILL: &str = "icons/corners-in-fill.svg";
 pub const CORNERS_OUT_FILL: &str = "icons/corners-out-fill.svg";
+pub const CLOUD_ARROW_UP_FILL: &str = "icons/cloud-arrow-up-fill.svg";
 pub const DEVICE_MOBILE_FILL: &str = "icons/device-mobile-fill.svg";
 pub const DEVICES_FILL: &str = "icons/devices-fill.svg";
 /// `DiscordLogo`, Discord's own mark from Simple Icons (CC0), as @gryt/ui draws it.

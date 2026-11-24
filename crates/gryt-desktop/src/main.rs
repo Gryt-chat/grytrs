@@ -11906,11 +11906,41 @@ impl Render for Client {
                         .flex_1()
                         .min_w(px(0.0))
                         // `handleViewDrop`: files dropped anywhere on the chat are staged in the composer.
+                        .group("chat-drop")
                         .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                             let paths = paths.paths().to_vec();
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }))
                         .child(chat)
+                        // `.chat-view-drop-overlay`, shown only while files are dragged over the chat.
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(t::radius_lg()))
+                                .border_2()
+                                .border_dashed()
+                                .border_color(rgb(t::ACCENT_9))
+                                .bg(gpui::Rgba { a: 0.85, ..rgb(t::ACCENT_3) })
+                                .opacity(0.0)
+                                .group_drag_over::<gpui::ExternalPaths>("chat-drop", |s| s.opacity(1.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_size(px(16.0))
+                                        .font_family(t::font_body_bold())
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(rgb(t::ACCENT_11))
+                                        .child(icons::icon(icons::CLOUD_ARROW_UP_FILL, 48.0, t::ACCENT_11))
+                                        .child("Drop files here"),
+                                ),
+                        )
                         .children({
                             chat::set_thread_placeholder(&view, &self.thread_composer, cx);
                             None::<gpui::AnyElement>
