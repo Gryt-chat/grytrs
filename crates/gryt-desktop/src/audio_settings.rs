@@ -294,6 +294,8 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
             cd::speaker_options(&view.speaker_devices),
             Some(if view.speaker_name.is_empty() { cd::DEFAULT.to_string() } else { view.speaker_name.clone() }),
         ),
+        // The Audio page has no camera block.
+        Menu::Camera => return div().into_any_element(),
     };
     drop(view);
     let open = c.audio_device_open == Some(menu);
@@ -354,6 +356,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
                         match menu {
                             Menu::Mic => this.choose_mic(value.clone().unwrap_or_default()),
                             Menu::Speaker => this.choose_speaker(value.clone()),
+                            Menu::Camera => {}
                         }
                         this.audio_device_open = None;
                         cx.notify();

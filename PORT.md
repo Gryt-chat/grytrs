@@ -928,9 +928,21 @@ here, ahead of everything else, against the TSX.
       what the encoder sends, as your own share is. Camera and share tiles
       rank first, as `prioritisedPeople` does. Checked: the other window
       watched it without being asked, 1920x1080 at 31 fps, and its tile
-      moved to the top. Not yet: mirroring your own (`cameraMirrored`).
-      Next: the call bar button with its preview and menu, and
-      `cameraFields`.
+      moved to the top. The call bar has `CameraControl` between the
+      speaker and the share button, as a split pill, shown where
+      `share_video` is allowed or the camera is on (`camera_ui.rs`). Off,
+      it opens `CameraPreview` (`cameraPreviewFirst`, on by default) or
+      turns straight on; on, it turns off, and its arrow opens
+      `CameraMenu`. The preview runs the capture without sending: your own
+      view, the Camera select (`cameraID`, every AVCaptureDevice), Show
+      this preview first, Cancel, and Turn camera on, which starts sending
+      the same capture from a keyframe. The menu has the Camera select and
+      Turn camera off. Closing the preview stops it. Checked between two
+      port windows: the preview drew and named the camera, Turn camera on
+      sent it (the other window watched 1920x1080 at 31 fps), and pressing
+      the button again turned it off. Not yet: Quality and frame rate,
+      Mirror my own view, Keep my face centered and Center it now, and
+      `cameraFields` on the settings page.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

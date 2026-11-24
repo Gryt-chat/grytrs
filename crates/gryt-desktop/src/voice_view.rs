@@ -1581,6 +1581,15 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                     );
                     crate::call_devices::split(view, crate::call_devices::Menu::Speaker, headset, button, cx)
                 })
+                .children({
+                    #[cfg(target_os = "macos")]
+                    {
+                        crate::camera_ui::sync(view);
+                        crate::camera_ui::button(view, view.may_here("share_video"), |id, glyph, state, click| bar_button(id, glyph, state, false, true, click), cx)
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    None::<AnyElement>
+                })
                 .children(crate::share_ui::button(view.may_here("share_screen"), cx))
                 .child(bar_button(
                     "call-leave",
