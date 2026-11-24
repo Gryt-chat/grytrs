@@ -113,3 +113,24 @@ pub fn confirm(c: Confirm) -> AnyElement {
     backdrop(id, body)
 }
 
+
+/// `NoticeDialog`: something happened and there's nothing to decide, so one button and no Cancel.
+static NOTICE: std::sync::Mutex<Option<(SharedString, SharedString)>> = std::sync::Mutex::new(None);
+
+pub fn notice(title: impl Into<SharedString>, message: impl Into<SharedString>) {
+    *NOTICE.lock().expect("notice") = Some((title.into(), message.into()));
+    crate::wake();
+}
+
+pub fn notice_layer(cx: &mut gpui::Context<crate::Client>) -> Option<AnyElement> {
+    let (title, message) = NOTICE.lock().expect("notice").clone()?;
+    let close = cx.listener(|_, _, _, cx| {
+        *NOTICE.lock().expect("notice") = None;
+        cx.notify();
+    });
+    let ok = ui::button(("notice", 0usize), ui::Tone::Neutral, ui::Size::Small).child("OK").on_mouse_down(MouseButton::Left, close);
+    let body = popup(512.0, title)
+        .when(!message.is_empty(), |d| d.child(description(div().child(message).into_any_element())))
+        .child(div().mt_4().flex().justify_end().gap_3().child(ok));
+    Some(backdrop("notice", body))
+}

@@ -6,7 +6,8 @@ use gryt_core::sound::{preset_id_of, preset_value};
 
 use crate::sounds::Spec;
 use crate::theme::rgb;
-use crate::{icons, theme as t, toasts, ui, Client};
+use crate::confirm_dialog::notice;
+use crate::{icons, theme as t, ui, Client};
 
 /// `maxSizeBytes`: an uploaded sound is kept in the user store as a data URL.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -141,25 +142,22 @@ pub fn row(id: &'static str, spec: &'static Spec, label: &'static str, descripti
     col.into_any_element()
 }
 
-fn toast(c: &Client, text: String, tone: toasts::Tone) {
-    let mut st = c.shared.lock().expect("ui state");
-    toasts::push(&mut st, toasts::line("sound-file", text, tone, crate::now_ms()));
-}
-
 /// `handleFileUpload`: the platform picker, a 1MB cap, then the file as a data URL, played once.
-// shortcut: Gryt says these in a dialog; the port says them in a toast.
 fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Context<Client>) {
     let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = picked.await else { return };
         let Some(path) = paths.into_iter().next() else { return };
-        let _ = this.update(cx, |this, cx| {
+        let _ = this.update(cx, |_, cx| {
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             if size > MAX_FILE_BYTES {
-                toast(this, format!("File Too Large: please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0), toasts::Tone::Bad);
+                notice("File Too Large", format!("Please choose a file smaller than 1MB. Your file: {:.2}MB", size as f64 / 1024.0 / 1024.0));
                 return;
             }
-            let Ok(bytes) = std::fs::read(&path) else { return };
+            let Ok(bytes) = std::fs::read(&path) else {
+                notice("Error Saving Sound File", "Error saving sound file. Please try a smaller file.");
+                return;
+            };
             use base64::Engine as _;
             let mime = match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
                 Some("wav") => "audio/wav",
@@ -171,7 +169,7 @@ fn choose(spec: &'static Spec, label: &'static str, volume: u32, cx: &mut Contex
             let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
             store(spec.file, serde_json::Value::String(url.clone()));
             crate::sounds::preview(spec, Some(&url), volume);
-            toast(this, format!("{label} sound file saved successfully"), toasts::Tone::Good);
+            notice("Sound File Saved", format!("{label} sound file saved successfully"));
             cx.notify();
         });
     })
