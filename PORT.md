@@ -3065,8 +3065,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       encode time, drops, encoder) and an Inbound per watched stream
       (size, fps, bitrate, decode time, how far behind the sender, freezes,
       decoder). The WebRTC rows (ICE, RTCP, QP, NACK) have nothing to read
-      and are left out. Checked idle and while sharing; Inbound is built,
-      not seen, since watching takes a call. The rest of the Advanced
+      and are left out. Checked idle, while sharing, and watching a share
+      in a two-window call: Inbound read 650x488, 47 fps, a 1.8 ms decode
+      and 10 ms behind the sender. The rest of the Advanced
       page is in. Voice quality is Gryt's slider, 96 to 510 kbps in steps of
       6. It's stored as `voiceBitrateKbps` and sent to the engine at launch
       and on every move. Gryt's default went from 192 to 510 on main, and the
@@ -3085,7 +3086,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       engine has nothing for (AudioContext, RNNoise, jitter, packets, the
       measured bitrate) read "—". The rating chip is neutral, as Gryt's is,
       since its Chip has no colour prop. The SFU address is hidden behind
-      Show addresses. Checked idle; the in-call numbers need a call. The
+      Show addresses. Checked idle and in a two-window call through a local
+      SFU: RTT 0.0 ms on loopback and a 43.5 ms jitter buffer. The
       Experimental voice connection switch isn't either, since the port has
       no WebRTC to go back to. Checked in a call with Echo on server A:
       Echo's tile read 20ms in green, and mine read nothing.
