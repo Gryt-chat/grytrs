@@ -243,6 +243,10 @@ fn shown_host() -> String {
     SHOWN_HOST.lock().expect("shown host").clone()
 }
 
+/// The server an update's restart comes back to, picked up on the first frame.
+#[cfg(target_os = "macos")]
+static RESUME_HOST: Mutex<Option<String>> = Mutex::new(None);
+
 pub fn wake() {
     WAKE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -11427,9 +11431,16 @@ impl Render for Client {
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));
         #[cfg(target_os = "macos")]
+        if let Some(host) = RESUME_HOST.lock().expect("resume").take() {
+            if let Some(ix) = self.servers.iter().position(|s| s.host == host) {
+                self.switch_to(ix);
+            }
+        }
+        #[cfg(target_os = "macos")]
         {
             let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
-            updater::tick(in_call, window.is_window_active());
+            let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
+            updater::tick(in_call, window.is_window_active(), window.window_bounds(), &host);
             if window.is_window_active() {
                 updater::announce(&mut self.shared.lock().expect("ui state"));
             }
@@ -13598,9 +13609,19 @@ fn main() {
         // Gryt's `BrowserWindow`: 1600x900 with a 300x300 floor, and the
         // OS titlebar hidden for its own.
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);
+        // Back where it was, after an update swapped the app.
+        #[cfg(target_os = "macos")]
+        let resumed = updater::resume();
+        #[cfg(not(target_os = "macos"))]
+        let resumed: Option<WindowBounds> = None;
+        #[cfg(target_os = "macos")]
+        let resumed = resumed.map(|r| {
+            *RESUME_HOST.lock().expect("resume") = Some(r.host);
+            r.bounds
+        });
         cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(resumed.unwrap_or(WindowBounds::Windowed(bounds))),
                 window_min_size: Some(size(px(300.0), px(300.0))),
                 titlebar: Some(TitlebarOptions { title: Some("Gryt".into()), appears_transparent: true, ..Default::default() }),
                 // Opens behind whatever has focus unless `--focus`, like the
