@@ -36,6 +36,21 @@ pub fn keyframe_wanted_on(track: u8) {
     }
 }
 
+pub fn sound_to(track: u8, source: &crate::capture_sources::Source) {
+    if track == SCREEN_TRACK {
+        sound(Some(source));
+    }
+}
+
+pub fn sound_off() {
+    crate::voice::command("share off".into());
+}
+
+/// The source list leaves our own windows out here.
+pub fn is_own(_: &crate::capture_sources::Source) -> bool {
+    false
+}
+
 static SHARING: AtomicBool = AtomicBool::new(false);
 static KEYFRAME: AtomicBool = AtomicBool::new(false);
 static SENT: AtomicU64 = AtomicU64::new(0);

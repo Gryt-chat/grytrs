@@ -213,6 +213,21 @@ fn window_pid(window: u32) -> Option<u32> {
     }
 }
 
+/// The share's sound from the window on `track` now, in place of wherever it came from.
+pub fn sound_to(track: u8, source: &Source) {
+    SOUND_TRACK.store(track, Ordering::Relaxed);
+    sound(source);
+}
+
+pub fn sound_off() {
+    crate::voice::command("share off".into());
+}
+
+/// One of Gryt's own windows, whose sound would play the call back to everyone.
+pub fn is_own(source: &Source) -> bool {
+    matches!(source, Source::Window { id, .. } if window_pid(*id) == Some(std::process::id()))
+}
+
 /// `screenAudio`, as on Windows: everything but Gryt for a screen, the window's own app for a window,
 /// and nothing for one of ours. Our process tree takes in the voice helper, so nobody's voice goes out again.
 fn sound(source: &Source) {
