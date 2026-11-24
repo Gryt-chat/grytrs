@@ -53,9 +53,12 @@ The protocol is in Core and checked against Gryt's own code both ways
 `pairing_new_device`, `pairing_approver`, and `scripts/pairing-harness`).
 Both dialogs run it (`pairing_run.rs`). Link a device approves, and
 Link this device stores the seed, servers, schemes, pins and account,
-then restarts on them. Checked between two port windows: the new one
-came back joined as the same user. Still to come: adding the new device
-to each DM from the approving side (MLS `addOwnDevice`), and history. The Security page's recovery key
+then restarts on them. A device with no servers joins them at once instead
+and sends back its MLS devices, and the approving side adds it to every
+DM (`add_own_device`), holding new-device notices meanwhile as Gryt does.
+Checked between two port windows: the new one was added to 2 of 2 DMs, the
+approver showed no notice for it, and it read a DM message sent after the
+link. Still to come: history from before the link. The Security page's recovery key
 (`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
 from them: the seed is replaced, and the app starts again as Gryt reloads.
 Older backup files can't be imported, and the field shows the words as

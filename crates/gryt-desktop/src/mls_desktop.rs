@@ -49,6 +49,10 @@ pub enum Job {
     /// Settings, Your devices: list them, or remove one and list again.
     OwnDevices,
     RemoveOwnDevices(Vec<String>),
+    /// Pairing: a device this one just linked, added to every group, and known so it gets no notice.
+    /// A link this device approved is over: look for new devices again.
+    CheckOwnDevices,
+    AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -358,6 +362,9 @@ fn open_archive(seed: &[u8; 32], scope: &str) -> (Archive, bool) {
 
 /// `checkOwnDevices`: a device of yours that's new here gets a toast and a notice in Settings.
 async fn check_own_devices(d: &mut Driver, shared: &Arc<Mutex<Shared>>, scope: &str) {
+    if crate::linked_devices::HELD.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+        return;
+    }
     let Ok(list) = d.own_devices().await else { return };
     let host = shared.lock().expect("ui state").host.clone();
     for n in crate::linked_devices::note(&host, scope, &list) {
@@ -588,6 +595,7 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             eprintln!("mls      start: {e}");
                         }
                         check_own_devices(d, &shared, &scope).await;
+                        crate::pairing_run::note_device(&shared.lock().expect("ui state").host, d.device_id());
                         if let (Some(p), Some(s)) = (&people, &store) {
                             for (f, content) in std::mem::take(&mut waiting) {
                                 waiting.extend(deliver(d, &p.me, s, &shared, f, content).await);
@@ -874,6 +882,21 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     };
                     let _ = std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap_or_default());
                     eprintln!("mls      diagnose {conversation_id} -> {path}");
+                }
+                Job::CheckOwnDevices => {
+                    if let (Some(d), Some(p)) = (driver.as_mut(), &people) {
+                        check_own_devices(d, &shared, &p.scope.clone()).await;
+                    }
+                }
+                Job::AddOwnDevice { device_id, done } => {
+                    let r = match (driver.as_mut(), &people) {
+                        (Some(d), Some(p)) => {
+                            crate::linked_devices::expect(&p.scope, &device_id);
+                            d.add_own_device(&device_id).await.map_err(|e| e.code)
+                        }
+                        _ => Err("not_ready"),
+                    };
+                    let _ = done.send(r);
                 }
                 Job::RequestAdd { conversation_id } => {
                     if let Some(d) = driver.as_mut() && let Err(e) = d.request_add(&conversation_id).await {

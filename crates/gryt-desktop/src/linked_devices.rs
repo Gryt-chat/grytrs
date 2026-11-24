@@ -36,6 +36,21 @@ pub fn dismiss(ids: &[String]) {
     crate::wake();
 }
 
+/// `holdLinkedDeviceNotices`: while this device approves a link, its new device shows up before
+/// it's known here, so the checks wait and run again once it's over.
+pub static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `expectOwnDevice`: a device this one linked itself is known already. With no baseline yet,
+/// the next look takes one, and that includes it.
+pub fn expect(scope: &str, device_id: &str) {
+    let mut known = KNOWN.lock().expect("known");
+    let Some(ids) = known.get_mut(scope) else { return };
+    if !ids.iter().any(|d| d == device_id) {
+        ids.push(device_id.into());
+        save("known-own-devices.json", serde_json::to_vec(&*known));
+    }
+}
+
 /// `noteOwnDevices`: compares a server's list with what was known and returns the new ones.
 pub fn note(host: &str, scope: &str, devices: &[OwnDevice]) -> Vec<LinkedDeviceNotice> {
     let fresh = {

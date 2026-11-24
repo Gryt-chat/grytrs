@@ -1399,7 +1399,7 @@ struct Client {
     session: SessionArgs,
     servers: Vec<Server>,
     active: usize,
-    target: Arc<Mutex<ActiveTarget>>,
+    pub(crate) target: Arc<Mutex<ActiveTarget>>,
     shared: Arc<Mutex<Shared>>,
     commands: UnboundedSender<Command>,
     engine: voice::Engine,
@@ -11395,6 +11395,8 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
             let now = WAKE.load(std::sync::atomic::Ordering::Relaxed);
             let alive = this.update(cx, |client, cx| {
+                // Here rather than in render, which a covered window doesn't run.
+                pairing_run::join_pending(client);
                 if now != last || client.in_call() {
                     cx.notify();
                 }
