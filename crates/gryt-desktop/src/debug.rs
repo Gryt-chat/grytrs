@@ -104,6 +104,8 @@ pub enum Request {
     Volume(String),
     Animate(String),
     SharePicker(String),
+    /// Turns the camera on or off, as the call bar's button will.
+    Camera(bool),
     AddServer(String),
     AddServerDialog(String),
     MessageStyle(String),
@@ -501,6 +503,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "state" => snapshot(&shared.lock().expect("ui state")).to_string(),
         "share" => crate::video_send::verb(rest).to_string(),
         "sharepicker" => send(Request::SharePicker(rest.trim().into())),
+        // camera on|off|stats
+        "camera" => match rest.trim() {
+            #[cfg(target_os = "macos")]
+            "stats" => crate::camera::stats().to_string(),
+            other => send(Request::Camera(other == "on")),
+        },
         "bounds" => crate::probe::dump(rest.trim()).to_string(),
         "messages" => {
             let n = rest.parse().unwrap_or(20);

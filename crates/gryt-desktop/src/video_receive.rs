@@ -211,6 +211,10 @@ pub async fn run(offer: AudioUdp) {
                     if track == crate::video_send::SCREEN_TRACK {
                         crate::video_send::keyframe_wanted();
                     }
+                    #[cfg(target_os = "macos")]
+                    if track == crate::camera::CAMERA_TRACK {
+                        crate::camera::keyframe_wanted();
+                    }
                 }
                 Err(e) => return eprintln!("video    {e}"),
             },
@@ -261,6 +265,10 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                 if asked.get(&id).is_none_or(|a| a.elapsed() >= gryt_core::video_assembly::KEYFRAME_EVERY) {
                     asked.insert(id, Instant::now());
                     if f.sender == OWN_SENDER {
+                        #[cfg(target_os = "macos")]
+                        if f.track == crate::camera::CAMERA_TRACK {
+                            crate::camera::keyframe_wanted();
+                        }
                         crate::video_send::keyframe_wanted();
                     } else if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
                         let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(f.sender, f.track)));
