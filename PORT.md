@@ -36,7 +36,6 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
    video avatars. Still open, each waiting on something else:
    - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - Windows: `screenShareSettings`, since only Windows can share.
    - The camera: `cameraSettings`. Sign-in: the account page.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
@@ -2644,6 +2643,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       moved. It gets the stored ones at start now. Clicking a preset
       or a tab hasn't been driven yet,
       because the debug socket can't press them.
+      `screenShareSettings` is in, in `screen_share_settings.rs`: Quality
+      with Gryt's 17 sizes, Frame rate (30 to 120, and 144 to 240 with
+      Experimental on, marked Native past 60), Gaming mode, Codec, Bitrate,
+      SVC layers and Experimental, stored under Gryt's keys with its
+      defaults. Only H.264 is encoded here, so Codec offers Auto (H.264) and
+      H.264, and SVC layers stays greyed out with Gryt's line, as on a
+      machine with nothing newer. The picker starts a window at the stored
+      quality, and a share asks for Bitrate when it's set, otherwise the
+      estimate with gaming mode's half again (Core's `share_kbps`).
+      Checked: Bitrate at 4 Mbps sent a share out with a 4000 kbps target.
       Someone else joining or leaving your call plays `peer-join.mp3` or
       `peer-leave.mp3`, on your connect and disconnect switches and volumes,
       as `usePeerVoiceSounds` does. The people already there when you join
