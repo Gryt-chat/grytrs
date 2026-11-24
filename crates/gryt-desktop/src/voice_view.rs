@@ -101,6 +101,34 @@ struct Tile {
     muted: bool,
     deafened: bool,
     rtt: Option<f32>,
+    /// The camera's picture, by its underlay id, while it's on.
+    camera: Option<u64>,
+}
+
+/// Track 0 of the own video transport, where a camera goes.
+const CAMERA_TRACK: u8 = 0;
+
+/// Whether `id` has a camera on: ours from the capture, anyone else's from `cameraEnabled`.
+fn camera_on(view: &Shared, id: &str) -> bool {
+    if id == view.me {
+        #[cfg(target_os = "macos")]
+        return crate::camera::running();
+        #[cfg(not(target_os = "macos"))]
+        return false;
+    }
+    view.clients.iter().any(|c| c.server_user_id == id && c.has_joined_channel && c.camera_enabled)
+}
+
+/// Where `id`'s camera shows from, watching it while it's on and letting it go when it's off.
+fn camera_underlay(view: &Shared, id: &str) -> Option<u64> {
+    let on = camera_on(view, id);
+    if id == view.me {
+        return on.then(|| crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK));
+    }
+    if on != crate::share_ui::is_watched(id, CAMERA_TRACK) {
+        crate::share_ui::set_watched(id, CAMERA_TRACK, on);
+    }
+    on.then(|| crate::video_receive::sender_of(id).map(|s| crate::video_receive::underlay_of(s, CAMERA_TRACK))).flatten()
 }
 
 thread_local!(static IN_POPOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
@@ -141,11 +169,9 @@ pub fn panel(
     // holds within a rank and not across one.
     let present = in_channel(&view.roster, open, view.in_voice.as_deref(), &view.me);
     let order = gryt_core::voice_order::ordered(&view.tile_order, &present);
-    // Nobody has a camera or a share in this client yet, so every tile ranks
-    // the same and the sort is a no-op. It is here rather than left out
-    // because the drag is what it exists to hold in place.
-    let order = gryt_core::voice_order::prioritise(&order, |_| {
-        gryt_core::voice_order::Rank::Plain
+    let order = gryt_core::voice_order::prioritise(&order, |id| {
+        let sharing = view.clients.iter().any(|c| c.server_user_id == id && c.screen_share_enabled);
+        if camera_on(view, id) || sharing { gryt_core::voice_order::Rank::Live } else { gryt_core::voice_order::Rank::Plain }
     });
     let here: Vec<Tile> = order
         .iter()
@@ -164,7 +190,7 @@ pub fn panel(
             let rtt = (m.id != view.me && crate::debug_overlay::SHOW_PEER_LATENCY.load(std::sync::atomic::Ordering::Relaxed))
                 .then(|| view.peer_rtt.get(&m.id).copied())
                 .flatten();
-            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt }
+            Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt, camera: camera_underlay(view, &m.id) }
         })
         .collect();
     let shares = shares_here(view, open, &order);
@@ -1340,6 +1366,8 @@ fn tile(
                     .into_any_element(),
             },
         ).child(ring))
+        // The camera covers the tile, over the avatar and under the name and badges.
+        .children(m.camera.map(|id| div().absolute().inset_0().bg(rgb(0x000000)).child(crate::video_presenter::video_tile(id, corner))))
         .children((m.muted || m.deafened).then(|| muted_badge(&tint, m.deafened, h)))
         .child(
             div()
