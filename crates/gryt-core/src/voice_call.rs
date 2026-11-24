@@ -54,9 +54,35 @@ pub fn overflow_lines(hidden: usize) -> (String, &'static str) {
     )
 }
 
+/// `peerChange`: which sound a change in the call's people calls for. An arrival wins when both happen.
+pub fn peer_change(before: &std::collections::BTreeSet<String>, after: &std::collections::BTreeSet<String>) -> Option<PeerChange> {
+    if after.iter().any(|p| !before.contains(p)) {
+        Some(PeerChange::Join)
+    } else if before.iter().any(|p| !after.contains(p)) {
+        Some(PeerChange::Leave)
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerChange {
+    Join,
+    Leave,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arrival_wins_over_a_departure() {
+        let set = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(peer_change(&set(&["a"]), &set(&["a", "b"])), Some(PeerChange::Join));
+        assert_eq!(peer_change(&set(&["a", "b"]), &set(&["a"])), Some(PeerChange::Leave));
+        assert_eq!(peer_change(&set(&["a"]), &set(&["b"])), Some(PeerChange::Join));
+        assert_eq!(peer_change(&set(&["a"]), &set(&["a"])), None);
+    }
 
     #[test]
     fn nothing_is_said_until_the_last_thirty_seconds() {

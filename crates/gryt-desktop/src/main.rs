@@ -3740,6 +3740,7 @@ impl Client {
             }
         }
         self.tick_alone();
+        self.tick_peer_sounds();
         self.tick_hang_ups();
         self.tick_removals();
         self.tick_voice_life();
@@ -7146,6 +7147,35 @@ impl Client {
     /// `useAloneInCall`'s effect and interval in one, run off the frame
     /// clock. Hanging up is done here rather than inside the count, so the
     /// frame that drew "0s" has already gone out.
+    /// `usePeerVoiceSounds`: a sound when someone joins or leaves the call you're connected to.
+    fn tick_peer_sounds(&self) {
+        use gryt_core::voice_call::{peer_change, PeerChange};
+        type Seen = (usize, String, std::collections::BTreeSet<String>);
+        static LAST: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+        let now: Option<Seen> = {
+            let st = self.shared.lock().expect("ui state");
+            (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected).then_some(()).and(st.in_voice.clone()).map(|ch| {
+                let peers = crate::voice_view::in_channel(&st.roster, &ch, Some(&ch), &st.me).into_iter().filter(|id| *id != st.me).collect();
+                (std::sync::Arc::as_ptr(&self.shared) as usize, ch, peers)
+            })
+        };
+        let before = std::mem::replace(&mut *LAST.lock().expect("peer sounds"), now.clone());
+        // The people already there when you join are the baseline, not arrivals.
+        let (Some((server, ch, peers)), Some((was_server, was_ch, was))) = (now, before) else { return };
+        if (server, ch) != (was_server, was_ch) {
+            return;
+        }
+        let change = peer_change(&was, &peers);
+        if change.is_some() {
+            println!("sound    {change:?}: {} in the call besides you", peers.len());
+        }
+        match change {
+            Some(PeerChange::Join) => sounds::voice(sounds::Voice::PeerJoin),
+            Some(PeerChange::Leave) => sounds::voice(sounds::Voice::PeerLeave),
+            None => {}
+        }
+    }
+
     fn tick_alone(&mut self) {
         use gryt_core::voice_call::{call_countdown, ALONE_SECONDS};
         let (ended, alone_now) = {

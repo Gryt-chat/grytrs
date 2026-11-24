@@ -2604,6 +2604,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       moved. It gets the stored ones at start now. Clicking a preset
       or a tab hasn't been driven yet,
       because the debug socket can't press them.
+      Someone else joining or leaving your call plays `peer-join.mp3` or
+      `peer-leave.mp3`, on your connect and disconnect switches and volumes,
+      as `usePeerVoiceSounds` does. The people already there when you join
+      don't count, and an arrival wins when both happen. Core's
+      `peer_change` has the rule, with a test. Not heard yet: the test
+      server has no SFU, so no call reaches connected.
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
       and `serverNotificationList`, on `notificationPrefs.ts` as Core's
       `notification_prefs.rs`. The store has the global ceiling and a level
