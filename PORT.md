@@ -39,7 +39,8 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    - Windows: `screenShareSettings`, since only Windows can share.
    - The camera: `cameraSettings`. Sign-in: the account page.
    - Blocked: Rich Presence and the embedded server.
-4. **The shell.** `ErrorBoundary`, `NoticeDialog`, `videoDebugOverlay`.
+4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
+   in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
 5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
    sound through the port yet.
 6. **Services.** The server and the SFU, after the client.
@@ -2950,8 +2951,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       nothing, as in Gryt. The reports confirmations used their own copy and
       now use this one. Checked with `reports confirm ban m-spam`.
       Not done: the backdrop blur, since GPUI has none.
-- [ ] `ErrorBoundary`. Blocked. It catches a render error and offers
-      Reload. In GPUI a panic ends the process, and nothing can catch it.
+- [x] `ErrorBoundary` and `CrashScreen`, in `crash.rs`. In GPUI a panic
+      ends the process, so a panic on the main thread opens the app again
+      with `--crashed <message>`, leaving out an invite or a link. That
+      launch shows Gryt's crash screen under the title bar: Something went
+      wrong, the message, Report a bug with `Gryt crashed: <message>`
+      filled in, and Reload, which shows the app. It doesn't reopen itself
+      a second time, so a crash at startup can't loop. A panic on another
+      thread leaves the app running and reopens nothing. Checked with the
+      debug socket's new `panic`: it reopened, the form opened filled in,
+      Reload showed the app, and a second panic closed it for good.
 - [x] `NoticeDialog`, as `confirm_dialog::notice`: the same popup with one
       OK button and no Cancel. The sound settings' upload messages use it,
       as on the Voice and Notifications pages in Gryt, where the port used
