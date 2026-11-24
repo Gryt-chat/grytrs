@@ -96,7 +96,32 @@ pub fn sweep(window: &mut gpui::Window) {
 /// `CardVideo`: plays `url` muted and looped, filling its box, with `poster` until it starts.
 /// `shape` rounds it, since each frame is drawn as an image.
 pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
-    let key = format!("loop:{url}");
+    looping_with(url, poster, None, shape)
+}
+
+/// A banner video on a card coloured whole: each frame cut to the banner's `aspect` and faded by
+/// `fade`, as `mask-image: var(--fade)` does on the web card.
+pub fn looping_faded(url: &str, aspect: f32, fade: &str, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    looping_with(url, None, Some((aspect, fade)), shape)
+}
+
+/// Centre-cuts a BGRA frame to `aspect` and scales each row's alpha by the fade at that height.
+fn masked(w: u32, h: u32, bgra: Vec<u8>, aspect: f32, fade: &str) -> (u32, u32, Vec<u8>) {
+    let (cw, ch) = if w as f32 / h.max(1) as f32 > aspect { (((h as f32 * aspect) as u32).max(1), h) } else { (w, ((w as f32 / aspect) as u32).max(1)) };
+    let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
+    let mut out = Vec::with_capacity((cw * ch * 4) as usize);
+    for y in 0..ch {
+        let a = gryt_core::card_pattern::fade_alpha(Some(fade), (y as f64 + 0.5) / ch as f64);
+        let start = (((y0 + y) * w + x0) * 4) as usize;
+        for p in bgra[start..start + (cw * 4) as usize].chunks_exact(4) {
+            out.extend_from_slice(&[p[0], p[1], p[2], (p[3] as f64 * a).round() as u8]);
+        }
+    }
+    (cw, ch, out)
+}
+
+fn looping_with(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, mask: Option<(f32, &str)>, shape: impl Fn(gpui::Img) -> gpui::Img) -> AnyElement {
+    let key = format!("loop:{url}:{mask:?}");
     let frame = MEDIA.with_borrow_mut(|all| {
         let m = all.entry(key).or_default();
         m.looping = true;
@@ -114,7 +139,13 @@ pub fn looping(url: &str, poster: Option<std::sync::Arc<gpui::Image>>, shape: im
             p.seek(0.0);
             p.play();
         }
-        let image = p.frame_bgra().and_then(|(w, h, bgra)| image::RgbaImage::from_raw(w, h, bgra)).map(|b| std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)])));
+        let image = p
+            .frame_bgra()
+            .map(|(w, h, bgra)| match mask {
+                Some((aspect, fade)) => masked(w, h, bgra, aspect, fade),
+                None => (w, h, bgra),
+            })
+            .and_then(|(w, h, bgra)| image::RgbaImage::from_raw(w, h, bgra)).map(|b| std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(b)])));
         if let Some(image) = image {
             RETIRED.with_borrow_mut(|r| r.extend(m.still.replace(image)));
         }
