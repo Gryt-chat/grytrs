@@ -53,6 +53,7 @@ opaque!(CMSampleBuffer, "opaqueCMSampleBuffer");
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {
     static AVLayerVideoGravityResizeAspect: *const AnyObject;
+    static AVLayerVideoGravityResizeAspectFill: *const AnyObject;
 }
 
 #[link(name = "CoreMedia", kind = "framework")]
@@ -96,11 +97,28 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let streams = streams.get_or_insert_with(Default::default);
     if !streams.contains_key(&id) {
         if let Some(layer) = new_layer() {
+            // Track 0 is a camera, which fills its tile as `object-cover` does; a share fits.
+            if id & 0xff == 0 {
+                // SAFETY: AVSampleBufferDisplayLayer's documented gravity setter, on a layer made here.
+                let _: () = unsafe { msg_send![&*layer, setVideoGravity: AVLayerVideoGravityResizeAspectFill] };
+            }
             gpui_macos::register_underlay(id, layer.clone());
             streams.insert(id, Stream { layer, last: 0 });
         }
     }
     div().size_full().child(gpui::surface(gpui::SurfaceSource::Underlay(id)).size_full().rounded(gpui::px(radius)))
+}
+
+/// `scaleX(-1)` on a stream's picture, for a camera seen as in a mirror.
+pub fn set_mirrored(id: u64, on: bool) {
+    let streams = STREAMS.lock().unwrap();
+    let Some(stream) = streams.as_ref().and_then(|s| s.get(&id)) else { return };
+    // SAFETY: NSNumber and CALayer's key-value setter, on the layer this module made.
+    unsafe {
+        let scale: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if on { -1.0f64 } else { 1.0f64 }];
+        let path = objc2_foundation::NSString::from_str("transform.scale.x");
+        let _: () = msg_send![&*stream.layer, setValue: &*scale, forKeyPath: &*path];
+    }
 }
 
 fn new_layer() -> Option<Retained<AnyObject>> {

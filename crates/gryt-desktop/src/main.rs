@@ -4208,7 +4208,7 @@ impl Client {
         }
         if camera::previewing() {
             camera::go_live();
-        } else if let Err(e) = camera::start(&camera_ui::camera_id(), camera_ui::camera_fps(), 0, true) {
+        } else if let Err(e) = camera::start(&camera_ui::camera_id(), &camera_ui::camera_quality(), camera_ui::camera_fps(), 0, true) {
             let mut st = self.shared.lock().expect("ui state");
             toasts::push(&mut st, toasts::line("camera", e, toasts::Tone::Bad, now_ms()));
             return;
@@ -4223,7 +4223,7 @@ impl Client {
         {
             let live = camera::running();
             if live || camera::previewing() {
-                let _ = camera::start(&id, camera_ui::camera_fps(), 0, live);
+                let _ = camera::start(&id, &camera_ui::camera_quality(), camera_ui::camera_fps(), 0, live);
             }
         }
     }

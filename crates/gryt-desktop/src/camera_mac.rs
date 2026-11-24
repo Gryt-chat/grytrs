@@ -27,11 +27,28 @@ unsafe extern "C" {
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
     fn CMSampleBufferGetImageBuffer(buffer: *mut c_void) -> *mut CVImageBuffer;
+    fn CMVideoFormatDescriptionGetDimensions(description: *const FormatDescription) -> Dimensions;
+}
+
+/// `CMFormatDescriptionRef`'s pointee, named so objc2's checked sends match AVFoundation's type.
+#[repr(C)]
+struct FormatDescription([u8; 0]);
+// SAFETY: the pointee is the C struct of that name, only ever passed by pointer.
+unsafe impl objc2::encode::RefEncode for FormatDescription {
+    const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("opaqueCMFormatDescription", &[]));
+}
+
+#[repr(C)]
+struct Dimensions {
+    width: i32,
+    height: i32,
 }
 
 #[link(name = "CoreVideo", kind = "framework")]
 unsafe extern "C" {
     static kCVPixelBufferPixelFormatTypeKey: &'static AnyObject;
+    static kCVPixelBufferWidthKey: &'static AnyObject;
+    static kCVPixelBufferHeightKey: &'static AnyObject;
 }
 
 unsafe extern "C" {
@@ -113,20 +130,64 @@ pub fn devices() -> Vec<(String, String)> {
     }
 }
 
-/// Starts camera `device` (the default where it's gone or empty) at `fps`, replacing one already
-/// running. `send` false is the preview. Asks for access first if macOS hasn't been asked, and
-/// starts once it's given. The errors are `useCamera`'s.
-pub fn start(device: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'static str> {
+fn device_for(id: &str) -> Option<Retained<AnyObject>> {
+    let device_class = class(c"AVCaptureDevice")?;
+    // SAFETY: AVCaptureDevice's documented class methods.
+    unsafe {
+        let chosen: Option<Retained<AnyObject>> = if id.is_empty() { None } else { msg_send![device_class, deviceWithUniqueID: &*objc2_foundation::NSString::from_str(id)] };
+        chosen.or_else(|| msg_send![device_class, defaultDeviceWithMediaType: AVMediaTypeVideo])
+    }
+}
+
+/// `cameraCapabilities`: the largest size and the fastest rate any of the camera's formats offers,
+/// separately, and what it's producing while it runs.
+pub fn capabilities(id: &str) -> gryt_core::stream_quality::Capabilities {
+    use gryt_core::stream_quality::{Capabilities, Mode};
+    let mut ceiling: Option<Mode> = None;
+    if let Some(device) = device_for(id) {
+        // SAFETY: AVCaptureDevice's `formats`, AVCaptureDeviceFormat's description and frame rate
+        // ranges, and Core Media's dimensions of that description.
+        unsafe {
+            let formats: Retained<AnyObject> = msg_send![&*device, formats];
+            let count: usize = msg_send![&*formats, count];
+            for i in 0..count {
+                let format: Retained<AnyObject> = msg_send![&*formats, objectAtIndex: i];
+                let description: *const FormatDescription = msg_send![&*format, formatDescription];
+                let size = CMVideoFormatDescriptionGetDimensions(description);
+                let ranges: Retained<AnyObject> = msg_send![&*format, videoSupportedFrameRateRanges];
+                let n: usize = msg_send![&*ranges, count];
+                let fastest = (0..n).map(|j| {
+                    let r: Retained<AnyObject> = msg_send![&*ranges, objectAtIndex: j];
+                    let max: f64 = msg_send![&*r, maxFrameRate];
+                    max
+                }).fold(0.0, f64::max);
+                let m = ceiling.get_or_insert(Mode { width: 0.0, height: 0.0, fps: 0.0 });
+                m.width = m.width.max(f64::from(size.width));
+                m.height = m.height.max(f64::from(size.height));
+                m.fps = m.fps.max(fastest);
+            }
+        }
+    }
+    let (w, h) = *SIZE.lock().unwrap();
+    let secs = STARTED.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f64()).max(0.001);
+    let live = (RUNNING.lock().unwrap().is_some() && w > 0).then(|| Mode { width: f64::from(w), height: f64::from(h), fps: SENT.load(Ordering::Relaxed) as f64 / secs });
+    Capabilities { ceiling, live }
+}
+
+/// Starts camera `device` (the default where it's gone or empty) at `quality` and `fps`, replacing
+/// one already running. `send` false is the preview. Asks for access first if macOS hasn't been
+/// asked, and starts once it's given. The errors are `useCamera`'s.
+pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'static str> {
     stop();
     SENDING.store(send, Ordering::Relaxed);
     match authorization() {
         3 => {}
         0 => {
             let Some(device_class) = class(c"AVCaptureDevice") else { return Err("No camera detected. Make sure one is connected.") };
-            let chosen = device.to_string();
+            let (chosen, quality) = (device.to_string(), quality.to_string());
             let block = RcBlock::new(move |granted: Bool| {
                 if granted.as_bool() {
-                    if let Err(e) = start(&chosen, fps, kbps, send) {
+                    if let Err(e) = start(&chosen, &quality, fps, kbps, send) {
                         eprintln!("camera   {e}");
                     }
                 }
@@ -141,13 +202,7 @@ pub fn start(device: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'stat
     // SAFETY: each message below is sent to the class or object AVFoundation documents it on, with
     // the argument and return types it declares.
     let session = unsafe {
-        let device_class = class(c"AVCaptureDevice").ok_or("No camera detected. Make sure one is connected.")?;
-        let chosen: Option<Retained<AnyObject>> = if device.is_empty() { None } else { msg_send![device_class, deviceWithUniqueID: &*objc2_foundation::NSString::from_str(device)] };
-        let device = match chosen {
-            Some(d) => Some(d),
-            None => msg_send![device_class, defaultDeviceWithMediaType: AVMediaTypeVideo],
-        };
-        let device: Retained<AnyObject> = device.ok_or("No camera detected. Make sure one is connected.")?;
+        let device: Retained<AnyObject> = device_for(device).ok_or("No camera detected. Make sure one is connected.")?;
         let input_class = class(c"AVCaptureDeviceInput").ok_or("Failed to start camera. Please try again.")?;
         let input: Option<Retained<AnyObject>> = msg_send![input_class, deviceInputWithDevice: &*device, error: std::ptr::null_mut::<*mut AnyObject>()];
         let input = input.ok_or("Failed to start camera — is it in use by another application?")?;
@@ -156,7 +211,15 @@ pub fn start(device: &str, fps: u32, kbps: u32, send: bool) -> Result<(), &'stat
         let _: () = msg_send![&*session, addInput: &*input];
         let output: Retained<AnyObject> = msg_send![class(c"AVCaptureVideoDataOutput").ok_or("Failed to start camera. Please try again.")?, new];
         let format: Retained<AnyObject> = msg_send![class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?, numberWithUnsignedInt: u32::from_be_bytes(*b"420v")];
-        let settings: Retained<AnyObject> = msg_send![class(c"NSDictionary").ok_or("Failed to start camera. Please try again.")?, dictionaryWithObject: &*format, forKey: kCVPixelBufferPixelFormatTypeKey];
+        let settings: Retained<AnyObject> = msg_send![class(c"NSMutableDictionary").ok_or("Failed to start camera. Please try again.")?, new];
+        let _: () = msg_send![&*settings, setObject: &*format, forKey: kCVPixelBufferPixelFormatTypeKey];
+        // A quality below native is the output scaled to its box; native is the camera's own size.
+        if let Some((w, h)) = gryt_core::stream_quality::quality_box(quality) {
+            let number = class(c"NSNumber").ok_or("Failed to start camera. Please try again.")?;
+            let (w, h): (Retained<AnyObject>, Retained<AnyObject>) = (msg_send![number, numberWithUnsignedInt: w], msg_send![number, numberWithUnsignedInt: h]);
+            let _: () = msg_send![&*settings, setObject: &*w, forKey: kCVPixelBufferWidthKey];
+            let _: () = msg_send![&*settings, setObject: &*h, forKey: kCVPixelBufferHeightKey];
+        }
         let _: () = msg_send![&*output, setVideoSettings: &*settings];
         let _: () = msg_send![&*output, setAlwaysDiscardsLateVideoFrames: Bool::YES];
         let delegate: Retained<Delegate> = msg_send![Delegate::class(), new];
@@ -275,6 +338,7 @@ pub fn stats() -> serde_json::Value {
         "preview": previewing(),
         "authorization": authorization(),
         "size": *SIZE.lock().unwrap(),
+        "ceiling": capabilities("").ceiling.map(|m| (m.width, m.height, m.fps)),
         "fps": sent as f64 / secs,
         "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
         "encodeMs": ENCODE_US.load(Ordering::Relaxed) as f64 / sent.max(1) as f64 / 1000.0,
