@@ -231,7 +231,8 @@ pub fn render(view: &Shared, window: &mut Window, cx: &mut Context<Client>) -> O
     let (vw, vh) = (f32::from(size.width), f32::from(size.height));
     let (bw, bh) = ((vw - 2.0 * SIDE).max(80.0), (vh - TOP - BOTTOM).max(80.0));
     let (cx0, cy0) = (vw / 2.0, TOP + bh / 2.0);
-    let urls: Vec<String> = view.lightbox.iter().map(|f| view.file_url(f, false).unwrap_or_default()).collect();
+    // A staged file is a path on this machine, opened before it's sent.
+    let urls: Vec<String> = view.lightbox.iter().map(|f| if f.starts_with('/') { f.clone() } else { view.file_url(f, false).unwrap_or_default() }).collect();
     // Each item's attachment, from the chat it was opened in: a video's size and poster.
     let files: Vec<Option<gryt_core::protocol::Attachment>> = view
         .lightbox
