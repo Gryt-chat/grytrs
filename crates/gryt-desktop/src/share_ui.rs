@@ -21,6 +21,8 @@ struct Picker {
     tab: Tab,
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
     picked: Option<Source>,
+    /// The picked window's quality and frame rate, as its card's select has them.
+    preset: (&'static str, f64),
 }
 
 static PICKER: Mutex<Option<Picker>> = Mutex::new(None);
@@ -62,7 +64,7 @@ pub fn sharing() -> Option<String> {
 
 /// Opens the picker and fills it in the background: the list first, then a picture per source.
 pub fn open_picker() {
-    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None });
+    *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picked: None, preset: gryt_core::stream_quality::DEFAULT_SCREEN });
     std::thread::Builder::new()
         .name("share-sources".into())
         .spawn(|| {
@@ -125,10 +127,13 @@ pub fn debug(c: &mut Client, line: &str) {
                 println!("share    {} sources, {}", p.sources.len(), if p.picked.is_some() { "one picked" } else { "none matched" });
             }
         }
+        // go [fps] [height] [kbps]: what's left out comes from the picked card's quality, as the button does.
         Some("go") => {
-            let fps = words.next().and_then(|w| w.parse().ok()).unwrap_or(60);
-            let height = words.next().and_then(|w| w.parse().ok()).unwrap_or(1080);
-            let kbps = words.next().and_then(|w| w.parse().ok()).unwrap_or(8000);
+            let preset = PICKER.lock().unwrap().as_ref().map_or(gryt_core::stream_quality::DEFAULT_SCREEN, |p| p.preset);
+            let (to_height, to_kbps) = gryt_core::stream_quality::screen_share_target(preset.0, preset.1);
+            let fps = words.next().and_then(|w| w.parse().ok()).unwrap_or(preset.1 as u32);
+            let height = words.next().and_then(|w| w.parse().ok()).unwrap_or(to_height);
+            let kbps = words.next().and_then(|w| w.parse().ok()).unwrap_or(to_kbps);
             let picked = PICKER.lock().unwrap().as_ref().and_then(|p| p.picked.clone());
             if let Some(source) = picked {
                 let name = match &source {
@@ -252,6 +257,44 @@ fn live_menu(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// The picked card's bar over its picture: the quality select. Gryt's sound switch has nothing to
+/// turn here yet: the Mac's shares have no sound, and Windows' always carry it.
+fn quality_bar(current: (&'static str, f64), cx: &mut Context<Client>) -> AnyElement {
+    use gryt_core::stream_quality::{screen_preset_name, SCREEN_PRESETS};
+    let mut presets: Vec<(&'static str, f64)> = SCREEN_PRESETS.iter().map(|p| (p.quality, p.fps)).collect();
+    if !presets.contains(&gryt_core::stream_quality::DEFAULT_SCREEN) {
+        presets.push(gryt_core::stream_quality::DEFAULT_SCREEN);
+    }
+    let options = presets
+        .into_iter()
+        .map(|(q, fps)| {
+            let pick: crate::select::Pick = std::rc::Rc::new(move |_: &mut Client| {
+                if let Some(p) = PICKER.lock().unwrap().as_mut() {
+                    p.preset = (q, fps);
+                }
+            });
+            (screen_preset_name(q, fps), (q, fps) == current, pick)
+        })
+        .collect();
+    div()
+        .absolute()
+        .left(px(6.0))
+        .right(px(6.0))
+        .bottom(px(6.0))
+        .flex()
+        .items_center()
+        .gap_2()
+        .p_1()
+        .rounded(px(10.0))
+        .bg(crate::theme::rgba(0x111318e0))
+        .text_color(rgb(0xe0e0e6))
+        // Its own clicks, so they don't also toggle the card under it.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().flex_1().min_w(px(0.0)).child(crate::select::select_small("share-quality", screen_preset_name(current.0, current.1), options, cx)))
+        .child(crate::probe::probe("share-quality-bar"))
+        .into_any_element()
+}
+
 fn badge(text: &str, size: f32) -> impl IntoElement {
     div()
         .flex()
@@ -284,6 +327,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
         .collect();
     let screens_before = |i: usize| p.sources[..i].iter().filter(|(s, _)| matches!(s, Source::Monitor { .. })).count();
     let picked = p.picked.clone();
+    let preset = p.preset;
     let any = !p.sources.is_empty();
     let tabs = div()
         .flex()
@@ -332,6 +376,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     if let Some(p) = PICKER.lock().unwrap().as_mut() {
                         p.picked = if p.picked.as_ref() == Some(&toggle) { None } else { Some(toggle.clone()) };
+                        p.preset = gryt_core::stream_quality::DEFAULT_SCREEN;
                     }
                     cx.notify();
                 }))
@@ -349,6 +394,7 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 )
                 .child(div().h(px(38.0)).px_3().flex().items_center().text_size(px(t::TEXT_SM)).font_weight(gpui::FontWeight::BOLD).child(div().truncate().child(label)))
                 .children(on.then(|| div().absolute().left_2().top_2().child(badge("1", 26.0))))
+                .children(on.then(|| quality_bar(preset, cx)))
                 .into_any_element()
         })
         .collect();
@@ -367,9 +413,10 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
                 Source::Window { .. } => source.label(i),
             })
             .unwrap_or_default();
+        let (height, kbps) = gryt_core::stream_quality::screen_share_target(preset.0, preset.1);
         go = go.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
             close_picker();
-            start(this, source.clone(), name.clone());
+            start_at(this, source.clone(), name.clone(), preset.1 as u32, height, kbps);
             cx.notify();
         }));
     } else {

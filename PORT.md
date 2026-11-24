@@ -891,8 +891,15 @@ here, ahead of everything else, against the TSX.
       capture path the share uses. `capture_sources.rs` lists the windows a
       person would pick, which leaves out tool windows, cloaked ones,
       suspended app frames and our own. It takes one pick for now, so there's
-      no hint about picking several and no quality select yet. It fades out
-      on close like the other dialogs.
+      no hint about picking several yet. The picked card has Gryt's quality
+      bar over its picture: a small select of the three screen presets,
+      starting at Sharp text · 30 as Gryt's settings do. Share sends that
+      preset's height and `estimateBitrate`, and native keeps the source's
+      height and the sender's floor. Not yet: the sound switch (the Mac's
+      shares have no sound, and Windows' always carry it), remembering the
+      quality per app, and the Screen Recording banner. Checked: Smooth ·
+      60 went out with a 9747 kbps target. It fades out on close like the
+      other dialogs.
       Share audio is in, so `ScreenAudioSourcesModal` is next. It needs a
       list of the apps playing sound, which the helper can't give yet.
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields` — blocked.

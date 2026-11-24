@@ -48,6 +48,17 @@ pub const CAMERA_PRESETS: [Preset; 3] = [
     Preset { quality: "360p", fps: 15.0, hint: "Saves data", name: None },
 ];
 
+/// `screenShareQuality` and `screenShareFps` as Gryt's settings start them.
+pub const DEFAULT_SCREEN: (&str, f64) = ("native", 30.0);
+
+/// What a picked preset asks of the native encoder: the height it caps at, and `estimateBitrate`
+/// in kbps. Native has neither, so it keeps the source's height and the sender's own floor.
+pub fn screen_share_target(quality: &str, fps: f64) -> (u32, u32) {
+    let height = quality_box(quality).map_or(u32::MAX, |(_, h)| h);
+    let kbps = estimate_bitrate(quality, fps).filter(|b| b.is_finite()).map_or(0, |b| (b / 1000.0) as u32);
+    (height, kbps)
+}
+
 /// The value the Custom row carries, which is not a `quality@fps` pair.
 pub const CUSTOM_KEY: &str = "custom";
 
@@ -190,6 +201,13 @@ pub fn bitrate_label(kbps: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preset_asks_for_its_height_and_estimate() {
+        assert_eq!(screen_share_target("native", 30.0), (u32::MAX, 0));
+        assert_eq!(screen_share_target("720p", 30.0), (720, 3000));
+        assert_eq!(screen_share_target("1080p", 60.0), (1080, 9747));
+    }
 
     #[test]
     fn heights_take_the_usual_names() {
