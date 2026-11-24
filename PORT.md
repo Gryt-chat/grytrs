@@ -2144,8 +2144,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and not seen, with only two dev servers. Video avatars and video
       banners play on the member card and the DM panel on macOS, muted and
       looped as `CardVideo` does. Each frame is drawn as an image, so the
-      avatar can be round. Still not done: uploading a video avatar, and
-      the fade a video banner gets on a card coloured whole. The owl designer is in. The camera badge asks first, as
+      avatar can be round. A video goes up as it is (mp4, WebM, QuickTime,
+      up to 25 MB), only to servers whose `server_info.video_profiles` says
+      they take one, with the web toasts for none or some. Use this avatar
+      everywhere sends a video to those servers and its still to the rest,
+      as `copyVideoAvatar` does. Checked: refused by a server with no
+      worker, taken by one whose worker says `video-v1`. The copy is built
+      and not seen, with one server. Still not done: the fade a video
+      banner gets on a card coloured whole. The owl designer is in. The camera badge asks first, as
       `AvatarChoiceDialog` does: design an owl, or upload a picture. The
       designer is `owl_designer.rs` in both crates, with `encode_worn` in
       `owl.rs`. It has the rail with its counts and new badges, the grid of

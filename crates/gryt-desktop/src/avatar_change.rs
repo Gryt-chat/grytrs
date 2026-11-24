@@ -17,6 +17,7 @@ struct Target {
     base: String,
     token: String,
     permitted: bool,
+    video: bool,
     limit: Option<f64>,
     commands: tokio::sync::mpsc::UnboundedSender<Command>,
 }
@@ -32,6 +33,7 @@ fn targets(c: &Client, tab: &str) -> Vec<Target> {
                 base: st.http_base(),
                 token: st.token.clone(),
                 permitted: ps::may_upload_picture(&st.catalogue, st.permissions_known.then_some(st.permissions.as_slice())),
+                video: st.takes_video,
                 limit: st.avatar_max_bytes,
                 commands: s.commands.clone(),
             }
@@ -117,11 +119,21 @@ pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
         say(c, "That file couldn't be read.", toasts::Tone::Bad);
         return;
     };
-    if mime_of(&bytes).is_none() {
-        c.say_not_ported("A video avatar");
+    if bytes.len() as u64 > ps::MAX_AVATAR_FILE {
+        say(c, ps::AVATAR_TOO_LARGE, toasts::Tone::Bad);
         return;
     }
-    start(c, tab, None, move || Ok(bytes));
+    let video = ps::video_mime(&bytes).is_some();
+    if mime_of(&bytes).is_none() && !video {
+        say(c, ps::NOT_AN_AVATAR, toasts::Tone::Bad);
+        return;
+    }
+    let all = targets(c, tab);
+    if video && all.is_empty() {
+        say(c, ps::VIDEO_NEEDS_A_SERVER, toasts::Tone::Bad);
+        return;
+    }
+    start(c, all, None, video, move || Ok(bytes));
 }
 
 /// `handleUseOwl`: the owl's PNG to the servers that take a picture, and the worn code alone
@@ -140,7 +152,7 @@ pub fn upload_owl(c: &Client, tab: &str, png: Vec<u8>, worn: String) {
         say(c, gryt_core::owl_designer::SAVED_FOR_LATER, toasts::Tone::Plain);
         return;
     }
-    start(c, tab, Some(worn), move || Ok(png));
+    start(c, all, Some(worn), false, move || Ok(png));
 }
 
 /// `handleSyncFromServer`: that server's own picture, fetched and put on every server. Names stay.
@@ -150,10 +162,11 @@ pub fn copy_everywhere(c: &Client, host: &str) {
     }
     let source = c.servers.iter().find(|s| s.host == host).and_then(|s| {
         let st = s.shared.lock().expect("ui state");
-        let avatar = st.members.iter().find(|m| m.id == st.me)?.avatar.clone()?;
-        Some((st.file_url(&avatar, false)?, st.token.clone()))
+        let me = st.members.iter().find(|m| m.id == st.me)?;
+        let avatar = me.avatar.clone()?;
+        Some((st.file_url(&avatar, false)?, st.file_url(&avatar, true), me.avatar_video, st.token.clone()))
     });
-    let Some((url, token)) = source else {
+    let Some((url, still, video, token)) = source else {
         say(c, ps::NOTHING_TO_COPY, toasts::Tone::Bad);
         return;
     };
@@ -161,14 +174,32 @@ pub fn copy_everywhere(c: &Client, host: &str) {
         let st = s.shared.lock().expect("ui state");
         st.worn_of(&st.me).map(String::from)
     });
-    start(c, "all", worn, move || {
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        let r = rt.block_on(gryt_core::http::send("GET", &url, 16 * 1024 * 1024, (!token.is_empty()).then_some(token.as_str()), None)).map_err(|e| e.to_string())?;
-        if !(200..300).contains(&r.status) {
-            return Err(format!("the server answered {}", r.status));
-        }
-        as_uploadable(r.body)
-    });
+    if !video || worn.is_some() {
+        start(c, targets(c, "all"), worn, false, move || as_uploadable(get(&url, &token)?));
+        return;
+    }
+    // `copyVideoAvatar`: the video to servers that take one, its still to the rest.
+    let (takes, rest): (Vec<Target>, Vec<Target>) = targets(c, "all").into_iter().filter(|t| t.host != host).partition(|t| t.video);
+    if takes.is_empty() && rest.is_empty() {
+        say(c, ps::NOWHERE_TO_COPY, toasts::Tone::Plain);
+        return;
+    }
+    if !takes.is_empty() {
+        let token = token.clone();
+        start(c, takes, None, true, move || get(&url, &token));
+    }
+    if let (false, Some(still)) = (rest.is_empty(), still) {
+        start(c, rest, None, false, move || as_uploadable(get(&still, &token)?));
+    }
+}
+
+fn get(url: &str, token: &str) -> Result<Vec<u8>, String> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let r = rt.block_on(gryt_core::http::send("GET", url, ps::MAX_AVATAR_FILE as usize, (!token.is_empty()).then_some(token), None)).map_err(|e| e.to_string())?;
+    if !(200..300).contains(&r.status) {
+        return Err(format!("the server answered {}", r.status));
+    }
+    Ok(r.body)
 }
 
 /// `asUploadableAvatar`: GIF and WebP go as they are, anything else is drawn and sent as PNG. A
@@ -183,21 +214,32 @@ fn as_uploadable(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
-/// The upload itself, on its own thread: `fetch` gives the picture, then each server the tab
-/// covers that takes one gets it.
-fn start(c: &Client, tab: &str, worn: Option<String>, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
-    let all = targets(c, tab);
-    let permitted: Vec<Target> = all.iter().filter(|t| t.permitted).map(|t| Target { commands: t.commands.clone(), host: t.host.clone(), base: t.base.clone(), token: t.token.clone(), permitted: true, limit: t.limit }).collect();
+/// The upload itself, on its own thread: `fetch` gives the picture or video, then each of
+/// `all` that takes it gets it.
+fn start(c: &Client, all: Vec<Target>, worn: Option<String>, video: bool, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
+    let total = all.len();
+    let mut permitted: Vec<Target> = all.into_iter().filter(|t| t.permitted).collect();
     if permitted.is_empty() {
-        say(c, ps::no_picture_allowed(all.len()), toasts::Tone::Bad);
+        say(c, ps::no_picture_allowed(total), toasts::Tone::Bad);
         return;
+    }
+    if video {
+        let takes = permitted.iter().filter(|t| t.video).count();
+        if takes == 0 {
+            say(c, ps::no_video_taken(permitted.len()), toasts::Tone::Bad);
+            return;
+        }
+        if takes < permitted.len() {
+            say(c, ps::video_goes_to(takes, permitted.len()), toasts::Tone::Plain);
+        }
+        permitted.retain(|t| t.video);
     }
     let limit = ps::avatar_max_bytes(&permitted.iter().map(|t| t.limit).collect::<Vec<_>>());
     let shared = c.shared.clone();
     UPLOADING.store(true, Ordering::Relaxed);
     crate::wake();
     std::thread::spawn(move || {
-        let fetched = fetch().and_then(|b| mime_of(&b).map(|m| (b, m)).ok_or_else(|| "it isn't a picture".to_string()));
+        let fetched = fetch().and_then(|b| mime_of(&b).or_else(|| ps::video_mime(&b)).map(|m| (b, m)).ok_or_else(|| "it isn't a picture".to_string()));
         let (bytes, mime) = match fetched {
             Ok(got) => got,
             Err(why) => {
@@ -208,9 +250,13 @@ fn start(c: &Client, tab: &str, worn: Option<String>, fetch: impl FnOnce() -> Re
                 return;
             }
         };
-        let animated = matches!(mime, "image/gif" | "image/webp");
-        let (bytes, mime) = if animated || bytes.len() as u64 <= limit { (bytes, mime) } else { fit(bytes, limit) };
-        let ext = mime.trim_start_matches("image/");
+        // Animation and video pass through: the server converts them.
+        let moving = matches!(mime, "image/gif" | "image/webp") || mime.starts_with("video/");
+        let (bytes, mime) = if moving || bytes.len() as u64 <= limit { (bytes, mime) } else { fit(bytes, limit) };
+        let ext = match mime {
+            "video/quicktime" => "mov",
+            m => m.trim_start_matches("image/").trim_start_matches("video/"),
+        };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let (mut failed, mut processing) = (0usize, false);
         for t in &permitted {
@@ -243,6 +289,8 @@ fn start(c: &Client, tab: &str, worn: Option<String>, fetch: impl FnOnce() -> Re
         }
         let (text, tone) = if failed > 0 {
             (ps::upload_failed(failed, permitted.len()), toasts::Tone::Bad)
+        } else if video {
+            (ps::VIDEO_UPLOADED.to_string(), toasts::Tone::Plain)
         } else if processing {
             (ps::AVATAR_PROCESSING.to_string(), toasts::Tone::Plain)
         } else {

@@ -265,6 +265,9 @@ pub struct ServerInfo {
     /// The biggest avatar file this server takes, in bytes.
     #[serde(default)]
     pub avatar_max_bytes: Option<f64>,
+    /// Takes a video avatar or banner: its worker converts video, and the owner allows it.
+    #[serde(default)]
+    pub video_profiles: bool,
     #[serde(default)]
     pub role: String,
     /// Every role held. An older server sends only `role`.
