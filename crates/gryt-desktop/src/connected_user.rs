@@ -50,14 +50,56 @@ pub fn seats(roster: &gryt_core::held_presence::Roster, channel: &str) -> Vec<Se
 }
 
 /// `ChannelList`'s voice item: the row and its people in one card, outlined in the accent and filled when it's your call.
+/// Each channel's seats as last drawn, and the ones that left with where they sat and when.
+static LAST: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<Seat>>>> = std::sync::Mutex::new(None);
+static LEAVING: std::sync::Mutex<Vec<(String, usize, Seat, i64)>> = std::sync::Mutex::new(Vec::new());
+
+/// The seats to draw: those here, and for 250 ms those that just left, at the place they had.
+fn with_leavers(channel: &str, here: &[Seat]) -> Vec<(Seat, bool)> {
+    let now = crate::now_ms();
+    let mut last = LAST.lock().unwrap();
+    let before = last.get_or_insert_with(Default::default).insert(channel.into(), here.to_vec()).unwrap_or_default();
+    let mut leaving = LEAVING.lock().unwrap();
+    for (ix, seat) in before.into_iter().enumerate() {
+        if !here.iter().any(|s| s.client == seat.client) && !leaving.iter().any(|(c, _, s, _)| c == channel && s.client == seat.client) {
+            leaving.push((channel.into(), ix, seat, now));
+        }
+    }
+    leaving.retain(|(c, _, s, at)| now - at < ENTER_MS as i64 && !(c == channel && here.iter().any(|h| h.client == s.client)));
+    let mut out: Vec<(Seat, bool)> = here.iter().cloned().map(|s| (s, false)).collect();
+    for (_, ix, seat, _) in leaving.iter().filter(|(c, ..)| c == channel) {
+        out.insert((*ix).min(out.len()), (seat.clone(), true));
+    }
+    if leaving.iter().any(|(c, ..)| c == channel) {
+        crate::ANIMATE_UNTIL.fetch_max(now + ENTER_MS as i64 + 50, std::sync::atomic::Ordering::Relaxed);
+    }
+    out
+}
+
 pub fn card(view: &Shared, channel: &str, row: AnyElement, cx: &mut Context<Client>) -> AnyElement {
-    let here = seats(&view.roster, channel);
+    let here = with_leavers(channel, &seats(&view.roster, channel));
     if here.is_empty() {
         return row;
     }
     let in_call = view.in_voice.as_deref() == Some(channel);
     let edge = if in_call { rgb(t::ACCENT_6) } else { gpui::rgba(t::ACCENT_A3) };
-    let people: Vec<AnyElement> = here.iter().map(|seat| self::row(view, seat, channel, cx)).collect();
+    let people: Vec<AnyElement> = here
+        .iter()
+        .map(|(seat, leaving)| {
+            let drawn = self::row(view, seat, channel, cx);
+            if !leaving {
+                return drawn;
+            }
+            // `AnimatePresence`'s exit: the row folds and fades over the same 250 ms it came in over.
+            let exit = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+            div()
+                .w_full()
+                .overflow_hidden()
+                .child(drawn)
+                .with_animation(gpui::ElementId::Name(format!("seat-leave-{}", seat.client).into()), exit, |d, v| d.h(px(ROW_HEIGHT * (1.0 - v))).opacity(1.0 - v))
+                .into_any_element()
+        })
+        .collect();
     div()
         .relative()
         .flex()
@@ -197,7 +239,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                 )
                 .child(status),
         )
-        // shortcut: fades and grows in like `motion.div`, but leaving rows go at once; animate the exit when the sidebar keeps the leavers.
         .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
             d.h(px(ROW_HEIGHT * v)).opacity(v)
         })
@@ -207,6 +248,17 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
 #[cfg(test)]
 mod tests {
     use super::seats;
+
+    #[test]
+    fn a_seat_that_leaves_stays_in_its_place_while_it_folds_away() {
+        let seat = |c: &str| super::Seat { client: c.into(), user: c.into(), name: c.into(), muted: false, deafened: false, afk: false, camera: false, shares: 0, connecting: false };
+        let shown = |v: Vec<(super::Seat, bool)>| v.into_iter().map(|(s, l)| (s.client, l)).collect::<Vec<_>>();
+        assert_eq!(shown(super::with_leavers("leave-test", &[seat("a"), seat("b"), seat("c")])).len(), 3);
+        let after = shown(super::with_leavers("leave-test", &[seat("a"), seat("c")]));
+        assert_eq!(after, [("a".into(), false), ("b".into(), true), ("c".into(), false)]);
+        let back = shown(super::with_leavers("leave-test", &[seat("a"), seat("b"), seat("c")]));
+        assert!(back.iter().all(|(_, l)| !l), "coming back cancels the exit");
+    }
     use serde_json::json;
 
     #[test]
