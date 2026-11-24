@@ -109,6 +109,8 @@ pub enum Event {
     SessionReplaced(String),
     /// `profile:media-refused`: the worker turned down an upload, so the old avatar or banner stays.
     MediaRefused(String),
+    /// `profile:error`: the server turned down a profile or card update, in its own words.
+    ProfileError(String),
     /// `Command::Close` ran: the client is done with this server.
     Closed,
     /// `chat:merge_user`.
@@ -1681,6 +1683,8 @@ impl Session {
                     Action::Send(socketio::encode_event(events::AVATAR_UPDATED, &[])),
                 ]
             }
+            // Only a string is a reason, as `cardSettings` reads it.
+            events::PROFILE_ERROR => first.as_str().map(|t| vec![Action::Event(Event::ProfileError(t.to_string()))]).unwrap_or_default(),
             events::SERVER_SESSION_REPLACED => {
                 self.access_token = None;
                 self.refresh_token = None;
@@ -2970,6 +2974,14 @@ mod tests {
         assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: true }]);
         let out = s.on_frame(r#"42["report:already_reported",{"messageId":"m"}]"#);
         assert_eq!(events(&out), vec![Event::MessageReported { message_id: "m".into(), new: false }]);
+    }
+
+    #[test]
+    fn a_profile_error_is_its_message_when_it_is_a_string() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["profile:error","Banner too large"]"#);
+        assert_eq!(events(&out), vec![Event::ProfileError("Banner too large".into())]);
+        assert!(events(&s.on_frame(r#"42["profile:error",{"message":"x"}]"#)).is_empty());
     }
 
     #[test]

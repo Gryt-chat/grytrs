@@ -587,6 +587,9 @@ pub fn save(c: &mut Client, cx: &mut Context<Client>) {
     if c.card_edit.busy {
         return;
     }
+    for s in &c.servers {
+        s.shared.lock().expect("ui state").card_refusal = None;
+    }
     let card = draft_now(c, cx);
     if let Some(banner) = c.card_edit.banner.clone() {
         return save_with_banner(c, card, banner, cx);
@@ -1392,6 +1395,20 @@ fn about_pane(c: &Client, cx: &mut Context<Client>) -> Vec<AnyElement> {
 }
 
 /// The settings page: the card, and the way into the editor.
+/// Refusals come back per server, so they're listed per server rather than as a toast.
+fn refusals(c: &Client) -> Option<AnyElement> {
+    let lines: Vec<String> = c
+        .servers
+        .iter()
+        .filter_map(|s| {
+            let st = s.shared.lock().expect("ui state");
+            let message = st.card_refusal.clone()?;
+            Some(format!("{}: {message}", if st.server.is_empty() { &s.host } else { &st.server }))
+        })
+        .collect();
+    (!lines.is_empty()).then(|| div().flex().flex_col().gap_1().text_size(px(t::TEXT_XS)).text_color(rgb(t::DANGER)).children(lines).into_any_element())
+}
+
 pub fn page(c: &Client, cx: &mut Context<Client>) -> AnyElement {
     crate::user_settings::container()
         .child(
@@ -1537,7 +1554,10 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
                 )),
         )
         .child(div().id("card-pane").flex().flex_col().flex_1().min_h(px(0.0)).gap_6().p_4().overflow_y_scroll().children(content));
+    // Gryt scrolls the whole body; here the column scrolls, so a refusal under Used before is reachable.
     let figure = div()
+        .id("card-figure")
+        .overflow_y_scroll()
         .flex()
         .flex_col()
         .flex_none()
@@ -1549,7 +1569,8 @@ pub fn dialog(c: &Client, window_h: f32, cx: &mut Context<Client>) -> Option<Any
         .bg(rgb(t::SURFACE))
         .child(with_a_game(c, cx))
         .child(staged(c, cx))
-        .children(used_before(cx));
+        .children(used_before(cx))
+        .children(refusals(c));
     Some(
         div()
             .id("card-editor")
