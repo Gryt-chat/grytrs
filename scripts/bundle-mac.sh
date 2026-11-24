@@ -2,12 +2,18 @@
 # Builds GrytRS.app: the release binary, the voice helper next to it, and the Info.plist macOS
 # reads permission prompts from. Usage: scripts/bundle-mac.sh <gryt-voice> [identity] [out dir] [profile]
 # With a provisioning profile for chat.gryt.rs.mac the app may read Gryt's seed from iCloud Keychain.
+# With NOTARY_KEY (an App Store Connect .p8), NOTARY_KEY_ID and NOTARY_ISSUER set, a Developer ID
+# build is notarized and stapled, and a zip to hand out is left next to it.
 set -eu
 voice=${1:?path to a built gryt-voice}
 identity=${2:-}
 out=${3:-target/bundle}
 profile=${4:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
+# Apple's timestamp server now and then answers with a clock error; a second try goes through.
+sign() {
+  codesign --force --options runtime --timestamp "$@" || { sleep 5; codesign --force --options runtime --timestamp "$@"; } || { sleep 15; codesign --force --options runtime --timestamp "$@"; }
+}
 app="$out/GrytRS.app"
 
 cargo build --release -p gryt-desktop --manifest-path "$root/Cargo.toml"
@@ -61,7 +67,7 @@ for lib in $(otool -L "$app/Contents/MacOS/gryt-desktop" | awk '/\/opt\/homebrew
   chmod u+w "$app/Contents/Frameworks/$name"
   install_name_tool -id "@rpath/$name" "$app/Contents/Frameworks/$name"
   install_name_tool -change "$lib" "@executable_path/../Frameworks/$name" "$app/Contents/MacOS/gryt-desktop"
-  [ -n "$identity" ] && codesign --force --options runtime -s "$identity" "$app/Contents/Frameworks/$name"
+  [ -n "$identity" ] && sign -s "$identity" "$app/Contents/Frameworks/$name"
 done
 if otool -L "$app/Contents/MacOS/gryt-desktop" | grep -q /opt/homebrew/; then
   echo "still linked against Homebrew" >&2
@@ -88,7 +94,19 @@ if [ -n "$profile" ]; then
 ENT
 fi
 if [ -n "$identity" ]; then
-  codesign --force --options runtime --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
-  codesign --force --options runtime --entitlements "$entitlements" -s "$identity" "$app"
+  sign --entitlements "$root/scripts/entitlements.mac.plist" -s "$identity" "$app/Contents/MacOS/gryt-voice"
+  sign --entitlements "$entitlements" -s "$identity" "$app"
+fi
+
+if [ -n "${NOTARY_KEY:-}" ]; then
+  zip="$out/GrytRS-$version-mac-arm64.zip"
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  xcrun notarytool submit "$zip" --key "$NOTARY_KEY" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER:?}" --wait
+  xcrun stapler staple "$app"
+  # Zipped again, so the copy handed out carries the ticket and opens offline.
+  rm -f "$zip"
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "$zip"
 fi
 echo "$app"
