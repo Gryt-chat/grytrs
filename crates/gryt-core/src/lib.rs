@@ -134,6 +134,7 @@ pub mod pairing_approver;
 pub mod pairing_crypto;
 pub mod history_chunks;
 pub mod pairing_envelope;
+pub mod pairing_history;
 pub mod pairing_new_device;
 pub mod pairing_relay;
 pub mod random_name;
