@@ -54,6 +54,17 @@ pub fn overflow_lines(hidden: usize) -> (String, &'static str) {
     )
 }
 
+/// `peersInChannel`: who else has joined that voice channel, one entry per person however many sockets.
+pub fn peers_in_channel(roster: &crate::held_presence::Roster, channel: &str, me: &str) -> std::collections::BTreeSet<String> {
+    let text = |c: &serde_json::Value, k: &str| c.get(k).and_then(serde_json::Value::as_str).map(str::to_string);
+    roster
+        .iter()
+        .filter(|(_, c)| c.get("hasJoinedChannel").and_then(serde_json::Value::as_bool) == Some(true) && text(c, "voiceChannelId").as_deref() == Some(channel))
+        .map(|(id, c)| text(c, "serverUserId").filter(|u| !u.is_empty()).unwrap_or_else(|| id.clone()))
+        .filter(|who| who != me)
+        .collect()
+}
+
 /// `peerChange`: which sound a change in the call's people calls for. An arrival wins when both happen.
 pub fn peer_change(before: &std::collections::BTreeSet<String>, after: &std::collections::BTreeSet<String>) -> Option<PeerChange> {
     if after.iter().any(|p| !before.contains(p)) {
@@ -74,6 +85,21 @@ pub enum PeerChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_people_who_joined_that_channel_count() {
+        let c = |user: &str, ch: &str, joined: bool| serde_json::json!({"serverUserId": user, "voiceChannelId": ch, "hasJoinedChannel": joined});
+        let roster = vec![
+            ("s1".to_string(), c("me", "voice", true)),
+            ("s2".to_string(), c("wren", "voice", true)),
+            ("s3".to_string(), c("wren", "voice", true)),
+            ("s4".to_string(), c("left", "voice", false)),
+            ("s5".to_string(), c("other", "lounge", true)),
+            ("s6".to_string(), serde_json::json!({"voiceChannelId": "voice", "hasJoinedChannel": true})),
+        ];
+        let peers: Vec<String> = peers_in_channel(&roster, "voice", "me").into_iter().collect();
+        assert_eq!(peers, vec!["s6".to_string(), "wren".to_string()]);
+    }
 
     #[test]
     fn an_arrival_wins_over_a_departure() {

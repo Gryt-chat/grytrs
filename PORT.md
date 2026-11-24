@@ -41,8 +41,8 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
-5. **Voice and video.** Last, as decided. Five rows open, and nobody has heard
-   sound through the port yet.
+5. **Voice and video.** Last, as decided. Five rows open. Sound was first
+   heard through the port on macOS on 2026-11-24.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
@@ -2615,8 +2615,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `peer-leave.mp3`, on your connect and disconnect switches and volumes,
       as `usePeerVoiceSounds` does. The people already there when you join
       don't count, and an arrival wins when both happen. Core's
-      `peer_change` has the rule, with a test. Not heard yet: the test
-      server has no SFU, so no call reaches connected.
+      `peer_change` and `peers_in_channel` have the rules, with tests. Only
+      someone whose `hasJoinedChannel` is set counts, as in Gryt. Checked
+      with two port windows in one call: Wren leaving played the leave
+      sound, and coming back played the join sound.
 - [x] notifications: `notificationSettings`, `notificationOverrideList`
       and `serverNotificationList`, on `notificationPrefs.ts` as Core's
       `notification_prefs.rs`. The store has the global ceiling and a level
@@ -3600,10 +3602,12 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       replaces the old link too. Checked on the dev servers: a join on A, a
       leave, a join on Bokhylla and a join back on A each got their own
       engine session.
-- [ ] Nobody has heard sound through the port yet. Levels stayed at
-      -120 dBFS here, because Windows' default recording device is Steam
-      Streaming Microphone, which is silent. Every headset was unplugged.
-      It needs a call with a real microphone and someone on the other end.
+- [x] Sound has been heard through the port, on macOS on 2026-11-24. Two
+      port windows on one Mac, each with its own `gryt-voice` and identity,
+      joined one call through a local SFU with `AUDIO_UDP_PORT` set. The
+      Mac's mic went through one engine and the SFU into the other, and came
+      out of AirPods. On Windows the default recording device was Steam's
+      silent mic, so it's still unheard there.
 - [x] Avatars draw on real servers now. Every Gryt server re-encodes
       avatars to AVIF, which GPUI can't read, so the port turns on
       `image`'s `avif-native`. That's Mozilla's `mp4parse` for the
