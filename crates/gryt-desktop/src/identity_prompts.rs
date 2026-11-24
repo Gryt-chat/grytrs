@@ -166,7 +166,7 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(words_panel(words, copy, cx))
+                .child(words_panel(words, copy, ip::WORDS_NOTE, "Copy", |c| c.shared.lock().expect("ui state").save_words = Some(None), cx))
                 .child(div().flex().flex_wrap().gap_2().child(button(
                     "words-done",
                     ui::Tone::Primary,
@@ -186,7 +186,7 @@ pub fn save_words(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement>
 
 /// `RecoveryWordsPanel`, as much as this dialog shows of it. The file and
 /// the scannable code are the settings row's.
-fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div {
+pub(crate) fn words_panel(words: &str, copy: String, note: &'static str, copy_label: &'static str, hide: impl Fn(&mut Client) + 'static, cx: &mut Context<Client>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -195,7 +195,7 @@ fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div
         .rounded(px(t::radius_md()))
         .border_1()
         .border_color(rgb(t::BORDER))
-        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ip::WORDS_NOTE))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(note))
         .child(
             div()
                 .p_3()
@@ -221,7 +221,7 @@ fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div
                     ui::button("words-copy", ui::Tone::Neutral, ui::Size::Small)
                         .gap(px(6.0))
                         .child(icons::icon(icons::COPY_SIMPLE_REGULAR, 16.0, t::TEXT))
-                        .child(crate::ui::lift("Copy"))
+                        .child(crate::ui::lift(copy_label))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |_, _, _, cx| {
@@ -229,8 +229,6 @@ fn words_panel(words: &str, copy: String, cx: &mut Context<Client>) -> gpui::Div
                             }),
                         ),
                 )
-                .child(button("words-hide", ui::Tone::Neutral, ui::Size::Small, "Hide", |c| {
-                    c.shared.lock().expect("ui state").save_words = Some(None);
-                }, cx)),
+                .child(button("words-hide", ui::Tone::Neutral, ui::Size::Small, "Hide", hide, cx)),
         )
 }

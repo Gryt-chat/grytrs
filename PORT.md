@@ -48,9 +48,12 @@ Server administration, and identity and onboarding have no open rows.
 Channels and threads have one: `DiscordMemberSection`, the "On Discord" list
 in the member list, with the Discord badge on those members' avatars.
 Identity still has gaps outside the list: the seed isn't protected with
-DPAPI on Windows yet (GRYT-2232), there's no restoring from
-recovery words (GRYT-2254), and the linking dialogs don't speak the pairing
-protocol yet (GRYT-2256).
+DPAPI on Windows yet (GRYT-2232), and the linking dialogs don't speak the
+pairing protocol yet (GRYT-2256). The Security page's recovery key
+(`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
+from them: the seed is replaced, and the app starts again as Gryt reloads.
+Older backup files can't be imported, and the field shows the words as
+they're typed, since the port's fields can't mask.
 
 ## Client — the look, redone first
 
