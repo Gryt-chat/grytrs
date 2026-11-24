@@ -940,8 +940,19 @@ here, ahead of everything else, against the TSX.
       Turn camera off. Closing the preview stops it. Checked between two
       port windows: the preview drew and named the camera, Turn camera on
       sent it (the other window watched 1920x1080 at 31 fps), and pressing
-      the button again turned it off. Not yet: Quality and frame rate,
-      Mirror my own view, Keep my face centered and Center it now, and
+      the button again turned it off. Both popups now have
+      `QualityFields`: Native with the camera's own size and fastest rate
+      (read from its AVCaptureDevice formats as `cameraCapabilities`),
+      the presets that differ from it, and Custom with Resolution and
+      Frame rate. A quality below native scales the capture output to its
+      box. Mirror my own view (`cameraMirrored` against `cameraFlipped`)
+      flips your own layer. Cameras fill their tile, as `object-cover`.
+      The preview keeps its choices until Turn camera on, and Cancel
+      discards them; the menu applies them at once. Checked: Native read
+      1920x1080 at 60 fps on a Cam Link, Saves data restarted the preview
+      at 640x360 and 15 fps, Custom opened its two rows, and Cancel stored
+      nothing. The mirror isn't seen in a screenshot, since it's on the
+      video layer. Not yet: Keep my face centered and Center it now, and
       `cameraFields` on the settings page.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
