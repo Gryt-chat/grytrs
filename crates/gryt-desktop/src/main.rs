@@ -13474,7 +13474,9 @@ fn main() {
 
     // The real engine if a path was given and it starts, the feeder otherwise.
     // Falling back silently would be worse than saying which one is running.
-    let (engine, real_voice) = match &args.voice_exe {
+    // A bundle carries the helper next to the app, so `--voice` is only needed outside one.
+    let bundled = std::env::current_exe().ok().map(|e| e.with_file_name("gryt-voice")).filter(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned());
+    let (engine, real_voice) = match args.voice_exe.as_ref().or(bundled.as_ref()) {
         Some(path) => match voice::Engine::spawn(path) {
             Ok(engine) => {
                 println!("voice    {path}");
