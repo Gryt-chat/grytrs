@@ -219,7 +219,23 @@ pub fn start(scale: f32, cx: &mut App) -> bool {
             }
         }
     }
-    #[cfg(not(windows))]
+    // macOS has its own, with the loupe and Esc: NSColorSampler. It calls back with nil on Esc.
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (scale, cx, capture);
+        let handler = block2::RcBlock::new(|color: *mut objc2_app_kit::NSColor| {
+            // SAFETY: the sampler hands over a live NSColor or nil, on the main thread.
+            let Some(color) = (unsafe { color.as_ref() }) else { return };
+            let Some(srgb) = color.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace()) else { return };
+            let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            *PICKED.lock().expect("eyedropper") = Some(format!("#{:02x}{:02x}{:02x}", byte(srgb.redComponent()), byte(srgb.greenComponent()), byte(srgb.blueComponent())));
+            crate::wake();
+        });
+        // SAFETY: AppKit's own sampler, started on the main thread; it keeps itself until done.
+        unsafe { objc2_app_kit::NSColorSampler::new().showSamplerWithSelectionHandler(&handler) };
+        true
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (scale, cx, capture);
         false
