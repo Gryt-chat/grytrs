@@ -93,6 +93,13 @@ pub fn stats_of(id: u64) -> Option<StreamStats> {
     STATS.lock().unwrap().as_ref()?.get(&id).cloned()
 }
 
+/// Every stream coming in, by sender and track, for `share stats`.
+pub fn inbound() -> serde_json::Value {
+    let stats = STATS.lock().unwrap();
+    let streams = stats.iter().flatten().map(|(id, st)| (format!("{}/{}", id >> 8, id & 0xff), serde_json::json!({ "height": st.height, "fps": st.fps })));
+    serde_json::Value::Object(streams.collect())
+}
+
 /// Microseconds since a frame's stamp, or None for a sender that doesn't stamp server time.
 fn age_us(stamp: u32) -> Option<i64> {
     let age = server_now_us().wrapping_sub(stamp) as i32 as i64;
@@ -212,8 +219,9 @@ pub async fn run(offer: AudioUdp) {
                     }
                 }
                 Ok(Incoming::KeyframeAsked { track }) => {
-                    if track == crate::video_send::SCREEN_TRACK {
-                        crate::video_send::keyframe_wanted();
+                    // Track 0 is a camera, every other one a shared window.
+                    if track > 0 {
+                        crate::video_send::keyframe_wanted_on(track);
                     }
                     #[cfg(target_os = "macos")]
                     if track == crate::camera::CAMERA_TRACK {
@@ -273,7 +281,9 @@ fn decode_and_present(frames: mpsc::Receiver<Frame>) {
                         if f.track == crate::camera::CAMERA_TRACK {
                             crate::camera::keyframe_wanted();
                         }
-                        crate::video_send::keyframe_wanted();
+                        if f.track > 0 {
+                            crate::video_send::keyframe_wanted_on(f.track);
+                        }
                     } else if let Some(tx) = OUTBOX.lock().unwrap().as_ref() {
                         let _ = tx.send(Out::Request(gryt_core::video_wire::keyframe_request(f.sender, f.track)));
                     }
