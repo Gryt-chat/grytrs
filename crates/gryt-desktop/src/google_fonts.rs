@@ -22,12 +22,20 @@ fn cache(url: &str) -> Option<std::path::PathBuf> {
 
 fn fetch(families: Vec<String>) {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    let Some(url) = gf::css_url(&families) else { return };
-    let css = match rt.block_on(gryt_core::http::get(&url, 1024 * 1024)) {
-        Ok(r) if r.status == 200 => String::from_utf8_lossy(&r.body).into_owned(),
-        Ok(r) => return eprintln!("fonts    Google answered {} for {}", r.status, families.join(", ")),
-        Err(e) => return eprintln!("fonts    {e}"),
-    };
+    // One family at a time, so one Google refuses doesn't stop the rest loading.
+    let mut css = String::new();
+    for family in &families {
+        let ask = |weights| rt.block_on(gryt_core::http::get(&gf::css_url(family, weights), 1024 * 1024));
+        let answer = match ask(true) {
+            Ok(r) if r.status == 400 => ask(false),
+            other => other,
+        };
+        match answer {
+            Ok(r) if r.status == 200 => css.push_str(&String::from_utf8_lossy(&r.body)),
+            Ok(r) => eprintln!("fonts    Google answered {} for {family}", r.status),
+            Err(e) => eprintln!("fonts    {e}"),
+        }
+    }
     let mut files = Vec::new();
     for u in gf::font_urls(&css) {
         let path = cache(&u);
