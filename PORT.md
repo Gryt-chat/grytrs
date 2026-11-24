@@ -3056,7 +3056,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       numbers are made up, so there's nothing to port. `callStatsRecorder`
       is `call_stats.rs`. Checked in a screenshot with the debug socket's
       new `overlay`.
-- [ ] `videoDebugOverlay`, which waits on video. The rest of the Advanced
+- [x] `videoDebugOverlay`, in `debug_overlay.rs`, with Show video debug
+      overlay on the Advanced page, stored as `showVideoDebugOverlay`. The
+      panel opens 680px in from the right as Gryt's does, titled Video
+      Debug with Streaming, No video or Disconnected. Its numbers come from
+      Gryt's own transport: Connection (RTT while connected, the path,
+      the state), Outbound #1 while sharing (codec, fps, bitrate, target,
+      encode time, drops, encoder) and an Inbound per watched stream
+      (size, fps, bitrate, decode time, how far behind the sender, freezes,
+      decoder). The WebRTC rows (ICE, RTCP, QP, NACK) have nothing to read
+      and are left out. Checked idle and while sharing; Inbound is built,
+      not seen, since watching takes a call. The rest of the Advanced
       page is in. Voice quality is Gryt's slider, 96 to 510 kbps in steps of
       6. It's stored as `voiceBitrateKbps` and sent to the engine at launch
       and on every move. Gryt's default went from 192 to 510 on main, and the
