@@ -140,6 +140,12 @@ impl Identity {
         Self { key, public, subject, issuer }
     }
 
+    /// The same key under another id: an account key is known by its certificate's `sub`.
+    pub fn with_subject(mut self, subject: String) -> Self {
+        self.subject = subject;
+        self
+    }
+
     pub fn secret_bytes(&self) -> [u8; 32] {
         self.key.to_bytes().into()
     }
@@ -192,13 +198,14 @@ impl Identity {
     /// ES256 over `header.payload`. The signature is the fixed 64-byte r||s
     /// form JWS wants, not DER.
     fn sign_jws(&self, claims: &str) -> Result<String, Error> {
-        let signing_input = format!(
-            "{}.{}",
-            b64url(br#"{"alg":"ES256","typ":"JWT"}"#),
-            b64url(claims.as_bytes())
-        );
+        Ok(self.sign_jws_with_header(r#"{"alg":"ES256","typ":"JWT"}"#, claims))
+    }
+
+    /// ES256 over `header.payload` with a header of the caller's, such as one carrying our JWK.
+    pub fn sign_jws_with_header(&self, header: &str, claims: &str) -> String {
+        let signing_input = format!("{}.{}", b64url(header.as_bytes()), b64url(claims.as_bytes()));
         let sig: Signature = self.key.sign(signing_input.as_bytes());
-        Ok(format!("{signing_input}.{}", b64url(&sig.to_bytes())))
+        format!("{signing_input}.{}", b64url(&sig.to_bytes()))
     }
 }
 
