@@ -259,6 +259,11 @@ pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 pub static ANIMATE_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// `JUMP_MARK_MS`: how long a jumped-to message keeps its outline.
 const JUMP_MARK_MS: i64 = 5_000;
+/// `useJumpToMessage`: 1,000 messages at 50 a page, paced under chat:fetch's 15 in 10 s.
+const JUMP_MAX_PAGES: u32 = 20;
+const JUMP_PAGE_GAP_MS: i64 = 750;
+const JUMP_TOAST: &str = "jump-to-message";
+const JUMP_NOT_FOUND: &str = "Couldn\u{2019}t find that message in this conversation\u{2019}s history.";
 
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
 /// what decides which five-minute step it is signed for.
@@ -1432,6 +1437,8 @@ struct Client {
     listed: (Option<String>, usize, String, String, u64),
     /// A row a jump scrolled to, centred again each frame until the rows above it are measured.
     centre_on: Option<(usize, u8)>,
+    /// `useJumpToMessage`'s search: the message, its conversation, pages loaded, and when the last went.
+    jump_search: Option<(String, Option<String>, u32, i64)>,
     /// The `appended` value already scrolled for, so one new message scrolls
     /// once rather than on every frame after it.
     scrolled_at: u64,
@@ -4061,19 +4068,33 @@ impl Client {
             .map_or_else(|| (self.shared.clone(), self.commands.clone()), |s| (s.shared.clone(), s.commands.clone()))
     }
 
-    /// `useJumpToMessage` for a message already loaded: scrolled to and marked for five seconds.
-    /// One not loaded yet waits for the history, as `pendingJump` does.
-    // shortcut: no paging older or not-found toast yet (GRYT-2167).
+    /// `useJumpToMessage`: a loaded message is scrolled to and marked for five seconds. One that
+    /// isn't is looked for in older pages, up to 20, paced under the server's chat:fetch limit.
     pub fn jump_to_message(&mut self, message_id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         let dm = match (st.panel, st.dm_open.as_ref(), st.mls.is_some()) {
             (Panel::Messages, Some(id), true) => st.dm_messages.get(id),
             _ => None,
         };
+        let in_dm = dm.is_some();
         let Some(ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
+            // A DM's archive is all here, so there's nothing older to load.
+            if in_dm || st.exhausted {
+                st.pending_jump = None;
+                self.jump_search = None;
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, JUMP_NOT_FOUND, toasts::Tone::Bad, now_ms()));
+                return;
+            }
             st.pending_jump = Some(message_id.to_string());
+            if self.jump_search.as_ref().is_none_or(|(id, ..)| id != message_id) {
+                self.jump_search = Some((message_id.to_string(), st.open.clone(), 0, 0));
+                toasts::push(&mut st, toasts::line(JUMP_TOAST, "Looking further back\u{2026}", toasts::Tone::Plain, now_ms()));
+            }
             return;
         };
+        if self.jump_search.take().is_some() {
+            toasts::dismiss(&mut st, JUMP_TOAST);
+        }
         st.pending_jump = None;
         st.jump_mark = Some((message_id.to_string(), now_ms() + JUMP_MARK_MS));
         drop(st);
@@ -4090,6 +4111,8 @@ impl Client {
         if let Some(id) = view.pending_jump.clone() {
             if view.messages.iter().any(|m| m.message_id == id) {
                 self.jump_to_message(&id);
+            } else {
+                self.search_older(view);
             }
         }
         let Some((ix, tries)) = self.centre_on else { return };
@@ -4101,6 +4124,37 @@ impl Client {
         if self.centre_on.is_some() {
             ANIMATE_UNTIL.fetch_max(now_ms() + 100, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// One more older page while a jump is looking, until it shows, the history ends or 20 pages
+    /// have gone. A search belongs to the conversation it started in.
+    fn search_older(&mut self, view: &Shared) {
+        let Some((_, conversation, pages, last_at)) = self.jump_search.clone() else { return };
+        let give_up = |c: &mut Client, text: Option<&str>| {
+            c.jump_search = None;
+            let mut st = c.shared.lock().expect("ui state");
+            st.pending_jump = None;
+            match text {
+                Some(t) => toasts::push(&mut st, toasts::line(JUMP_TOAST, t, toasts::Tone::Bad, now_ms())),
+                None => toasts::dismiss(&mut st, JUMP_TOAST),
+            }
+        };
+        if view.open != conversation {
+            return give_up(self, None);
+        }
+        if view.loading_older {
+            return;
+        }
+        if view.exhausted || pages >= JUMP_MAX_PAGES {
+            return give_up(self, Some(JUMP_NOT_FOUND));
+        }
+        // Rendering stops when nothing changes, so this keeps a frame coming until the next page.
+        ANIMATE_UNTIL.fetch_max(now_ms() + JUMP_PAGE_GAP_MS + 50, std::sync::atomic::Ordering::Relaxed);
+        if now_ms() < last_at + JUMP_PAGE_GAP_MS {
+            return;
+        }
+        self.jump_search = Some((view.pending_jump.clone().unwrap_or_default(), conversation, pages + 1, now_ms()));
+        self.load_older();
     }
 
     /// Tells the list element what changed, with the smallest splice that is
@@ -9483,7 +9537,7 @@ impl Client {
             if st.loading_older || st.exhausted {
                 return;
             }
-            let oldest = st.messages.first().map(|m| m.message_id.clone());
+            let oldest = st.messages.first().and_then(|m| m.fetch_cursor());
             st.loading_older = true;
             (st.open.clone(), oldest)
         };
@@ -11397,6 +11451,15 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             let alive = this.update(cx, |client, cx| {
                 // Here rather than in render, which a covered window doesn't run.
                 pairing_run::join_pending(client);
+                // A jump looking through older pages keeps going while the window is covered.
+                if client.jump_search.is_some() {
+                    let view = client.shared.lock().expect("ui state").clone();
+                    if let Some(id) = view.pending_jump.clone().filter(|id| view.messages.iter().any(|m| &m.message_id == id)) {
+                        client.jump_to_message(&id);
+                    } else {
+                        client.search_older(&view);
+                    }
+                }
                 if now != last || client.in_call() {
                     cx.notify();
                 }
@@ -14006,6 +14069,7 @@ fn main() {
                     search_near_end: Default::default(),
                     listed: (None, 0, String::new(), String::new(), 0),
                     centre_on: None,
+                    jump_search: None,
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
