@@ -19,6 +19,14 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
             Some(p) => read_file(p)?,
             None => read()?,
         };
+        // The account's own seed, where this build may read it, before anything kept only here.
+        let stored = match dev.is_none().then(synced).flatten() {
+            Some(s) => {
+                println!("seed     from iCloud Keychain");
+                Some(s)
+            }
+            None => stored,
+        };
         let seed = match stored {
             Some(s) => s,
             None => {
@@ -40,6 +48,11 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
 /// relaunches straight after, since every key in memory came from the old seed.
 pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
     assert_usable_seed(seed)?;
+    // Restored on purpose, so iCloud follows, as Gryt Chat and the phone do.
+    #[cfg(target_os = "macos")]
+    if std::env::var_os(DEV_SEED_FILE).is_none() {
+        write_synced(seed);
+    }
     match std::env::var_os(DEV_SEED_FILE) {
         Some(p) => replace_file(std::path::Path::new(&p), seed),
         #[cfg(target_os = "macos")]
@@ -75,6 +88,32 @@ fn to_hex(seed: &[u8]) -> String {
 const SERVICE: &str = "gryt-rs";
 #[cfg(target_os = "macos")]
 const ACCOUNT: &str = "identity-seed";
+
+/// The seed Gryt Chat and the iPhone app keep in iCloud Keychain (GRYT-1881). Only a build signed
+/// with Gryt's provisioning profile is in this access group; any other reads nothing.
+#[cfg(target_os = "macos")]
+fn synced_options() -> security_framework::passwords_options::PasswordOptions {
+    let mut o = security_framework::passwords_options::PasswordOptions::new_generic_password("chat.gryt.identity", "seed");
+    o.set_access_group("8883W2XTQ8.chat.gryt.app");
+    o.set_access_synchronized(Some(true));
+    o.use_protected_keychain();
+    o
+}
+
+#[cfg(target_os = "macos")]
+fn synced() -> Option<[u8; SEED_BYTES]> {
+    from_hex(&security_framework::passwords::generic_password(synced_options()).ok()?).ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn synced() -> Option<[u8; SEED_BYTES]> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn write_synced(seed: &[u8]) {
+    let _ = security_framework::passwords::set_generic_password_options(to_hex(seed).as_bytes(), synced_options());
+}
 
 #[cfg(target_os = "macos")]
 fn read() -> Result<Option<[u8; SEED_BYTES]>, String> {
