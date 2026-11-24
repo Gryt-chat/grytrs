@@ -438,7 +438,7 @@ fn shares_here(view: &Shared, channel: &str, order: &[String]) -> Vec<ShareTile>
                 user: user.clone(),
                 nickname: nickname.clone(),
                 name: si::share_of(client, i).name,
-                track: si::track_of(i),
+                track: si::track_of(&si::share_of(client, i), i),
             });
         }
     }
