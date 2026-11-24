@@ -655,6 +655,22 @@ impl Driver {
 }
 
 /// Why a send or a membership change didn't go through. `code` is `MlsDriverErrorCode`.
+/// Where a group stands, for a link's history snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupPosition {
+    pub conversation_id: String,
+    pub group_id: String,
+    pub seq: u64,
+    pub epoch: u64,
+}
+
+/// One group's answer to `add_own_device`: added, or why not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnDeviceAdd {
+    pub conversation_id: String,
+    pub error: Option<&'static str>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DriverError {
     pub code: &'static str,
@@ -1240,6 +1256,51 @@ impl Driver {
             return Ok(());
         }
         self.reconcile(conversation_id, &mut group, &peer, true).await
+    }
+
+    /// Pairing: each group's cursor now, which is what a history snapshot covers.
+    pub fn group_positions(&mut self) -> Vec<GroupPosition> {
+        let ids: Vec<String> = self.records.groups.keys().cloned().collect();
+        ids.into_iter()
+            .filter_map(|c| {
+                let epoch = self.load(&c)?.epoch().as_u64();
+                let r = self.group_record(&c)?;
+                Some(GroupPosition { group_id: r.group_id.clone(), seq: r.cursor, epoch, conversation_id: c })
+            })
+            .collect()
+    }
+
+    /// Pairing: one of your own new devices added to every group now, as `addOwnDevice` does.
+    /// `not_own_device` when the server doesn't list it as yours, which can trail its KeyPackages.
+    pub async fn add_own_device(&mut self, device_id: &str) -> Result<Vec<OwnDeviceAdd>, DriverError> {
+        let r = self.call("mls:devices", json!({}), vec![]).await?;
+        let listed = r.body["devices"].as_array().into_iter().flatten().any(|d| d["serverUserId"] == self.me.as_str() && d["deviceId"] == device_id);
+        if device_id == self.device_id() || !listed {
+            return Err(DriverError::new("not_own_device", "The server doesn't list that device as one of yours."));
+        }
+        let me = self.me.clone();
+        let ids: Vec<String> = self.records.groups.keys().cloned().collect();
+        let mut out = Vec::new();
+        for c in ids {
+            let outcome = match self.load(&c) {
+                None => Err("not_in_group"),
+                Some(mut group) => match self.catch_up(&c, &mut group).await {
+                    Ok(true) => match self.peer_in(&c, &group, &me) {
+                        // The person key check is `vouch`'s, inside the reconcile, as a send's adds are.
+                        Some(peer) => match self.reconcile(&c, &mut group, &peer, true).await {
+                            Ok(()) if self.mls.members(&group).unwrap_or_default().iter().any(|(_, cert)| cert.device_id == device_id) => Ok(()),
+                            Ok(()) => Err("no_key_package"),
+                            Err(e) => Err(e.code),
+                        },
+                        None => Err("not_in_group"),
+                    },
+                    Ok(false) => Err("not_in_group"),
+                    Err(e) => Err(DriverError::from(e).code),
+                },
+            };
+            out.push(OwnDeviceAdd { conversation_id: c, error: outcome.err() });
+        }
+        Ok(out)
     }
 
     /// Rejoins: drops a copy that can't follow the log and joins again, or asks to be added.
