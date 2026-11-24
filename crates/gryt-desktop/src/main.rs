@@ -9258,11 +9258,14 @@ impl Client {
         self.effects = gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&self.audio, self.esports_mode));
         self.engine.send(&effects_line(&self.effects));
         user_store_file::save_audio(&self.audio);
+        user_store_file::set("rnnoiseEnabled", serde_json::json!(self.rnnoise));
+        user_store_file::set("eSportsModeEnabled", serde_json::json!(self.esports_mode));
     }
 
     fn set_output(&mut self, gain: f32) {
         self.output_gain = gain;
         self.engine.send(&format!("output {gain}"));
+        user_store_file::set("outputVolume", serde_json::json!((gain * 100.0).round()));
     }
 
     pub(crate) fn set_bitrate(&mut self, bitrate: i32) {
@@ -13536,9 +13539,12 @@ fn main() {
             Ok(engine) => {
                 println!("voice    {path}");
                 // The helper starts on its own defaults, which leave the compressor off.
-                let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), false)));
+                let (_, esports, output) = user_store_file::switches();
+                let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
                 println!("voice    {stored}");
                 engine.send(&stored);
+                println!("voice    output {output}");
+                engine.send(&format!("output {output}"));
                 engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
                 let (mic, speaker) = user_store_file::devices();
                 engine.send(&format!("mic {mic}"));
@@ -13987,10 +13993,10 @@ fn main() {
                     poll_options,
                     // The helper's own defaults, so the panel shows what the
                     // engine is actually running rather than zeroes.
-                    effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), false)),
+                    effects: gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), user_store_file::switches().1)),
                     audio: user_store_file::audio(),
-                    rnnoise: true,
-                    esports_mode: false,
+                    rnnoise: user_store_file::switches().0,
+                    esports_mode: user_store_file::switches().1,
                     push_to_talk: gryt_core::push_to_talk::is_push_to_talk(user_store_file::read().get(gryt_core::push_to_talk::INPUT_MODE_KEY, serde_json::Value::Null).as_str().map(serde_json::Value::from).as_ref()),
                     ptt_held: false,
                     audio_select_open: false,
@@ -13998,7 +14004,7 @@ fn main() {
                     audio_devices_asked: false,
                     test_mic: false,
                     monitor_sent: 0,
-                    output_gain: 1.0,
+                    output_gain: user_store_file::switches().2,
                     bitrate: user_store_file::bitrate_kbps() as i32 * 1000,
                     gains: std::collections::HashMap::new(),
                     senders_applied: 0,

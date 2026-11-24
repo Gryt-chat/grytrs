@@ -2759,8 +2759,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `user_store.rs` is that store and `loadAudioFromCache`. 8 rows from
       Gryt's own function match, a blank `micID` and a stored null among
       them. Gryt keeps one store per signed-in user, and the port has one
-      identity, so it has one file. The presets' eSports switch, the output
-      volume and the other audio settings aren't stored yet. Checked
+      identity, so it has one file. Noise reduction, the eSports preset and
+      the output volume are stored too (`rnnoiseEnabled`,
+      `eSportsModeEnabled`, `outputVolume`), and the engine starts on them:
+      a stored eSports sent `effects 50 1 200 0.3 0 -20 0 50 0` and a stored
+      150 sent `output 1.5` at launch. Checked
       across a relaunch. With the volume at 80, the gate at 12 and the
       compressor at 20, the next launch sent the engine
       `effects 80 12 200 0.8 0 -20 1 20 1`. The engine used to start on
