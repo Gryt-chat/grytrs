@@ -61,12 +61,16 @@ pub fn primary_family(stack: &str) -> String {
 /// The bundled faces, which the app draws in by weight-named family.
 pub const BUNDLED: [&str; 2] = ["Atkinson Hyperlegible Next", "Atkinson Hyperlegible Mono"];
 
-/// A CSS generic or system keyword as the Windows face it lands on.
+/// The faces CSS's generics land on here: Windows' own, or the Mac's.
+const SANS: &str = if cfg!(target_os = "macos") { "Helvetica Neue" } else { "Segoe UI" };
+const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "Consolas" };
+
+/// A CSS generic or system keyword as the face it lands on.
 fn generic(name: &str) -> Option<&'static str> {
     match name {
-        "ui-sans-serif" | "system-ui" | "sans-serif" | "-apple-system" => Some("Segoe UI"),
+        "ui-sans-serif" | "system-ui" | "sans-serif" | "-apple-system" => Some(SANS),
         "ui-serif" | "serif" => Some("Georgia"),
-        "ui-monospace" | "monospace" => Some("Consolas"),
+        "ui-monospace" | "monospace" => Some(MONO),
         _ => None,
     }
 }
@@ -101,11 +105,12 @@ mod face_tests {
 
     #[test]
     fn a_stack_lands_on_a_face_this_machine_has() {
-        assert_eq!(stack_faces("\"Inter\", ui-sans-serif, system-ui, sans-serif"), ["Inter", "Segoe UI", "Segoe UI", "Segoe UI"]);
-        let has = |f: &str| f == "Segoe UI" || f == "Georgia";
+        assert_eq!(stack_faces("\"Inter\", ui-sans-serif, system-ui, sans-serif"), ["Inter", SANS, SANS, SANS]);
+        assert_eq!(stack_faces("ui-monospace, monospace"), [MONO, MONO]);
+        let has = |f: &str| f == SANS || f == "Georgia";
         let fonts = |stack: &str| -> Palette { [("body".to_string(), stack.to_string())].into_iter().collect() };
         assert_eq!(face_for(None, "body", &has), None, "the bundled face");
-        assert_eq!(face_for(Some(&fonts("\"Inter\", ui-sans-serif, sans-serif")), "body", &has).as_deref(), Some("Segoe UI"));
+        assert_eq!(face_for(Some(&fonts("\"Inter\", ui-sans-serif, sans-serif")), "body", &has).as_deref(), Some(SANS));
         assert_eq!(face_for(Some(&fonts("ui-serif, Georgia, serif")), "body", &has).as_deref(), Some("Georgia"));
         assert_eq!(face_for(Some(&fonts("\"Nothing Here\"")), "body", &has), None);
     }
