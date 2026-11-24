@@ -38,12 +38,11 @@ pub fn families(stacks: &[String]) -> Vec<String> {
 }
 
 /// One css2 request for all of them, weights 400 to 700, as the web's link asks.
-pub fn css_url(families: &[String]) -> Option<String> {
-    if families.is_empty() {
-        return None;
-    }
-    let query: Vec<String> = families.iter().map(|n| format!("family={}:wght@400..700", n.trim().replace(' ', "+"))).collect();
-    Some(format!("https://fonts.googleapis.com/css2?{}&display=swap", query.join("&")))
+/// One family's css2 request. Weights 400..700, since the interface uses regular to semibold,
+/// or none for a family Google refuses that range for, which it answers with a 400.
+pub fn css_url(family: &str, weights: bool) -> String {
+    let axis = if weights { ":wght@400..700" } else { "" };
+    format!("https://fonts.googleapis.com/css2?family={}{axis}&display=swap", family.trim().replace(' ', "+"))
 }
 
 /// The font files a css2 answer points at, for a client Google serves TrueType to.
@@ -70,11 +69,8 @@ mod tests {
     fn asks_for_what_the_web_asks_for() {
         let stacks = ["\"Inter\", ui-sans-serif".to_string(), "Atkinson Hyperlegible Next, sans-serif".to_string(), "'Fira Code', monospace".to_string(), "Inter".to_string(), "Evil<script>".to_string()];
         assert_eq!(families(&stacks), ["Fira Code", "Inter"]);
-        assert_eq!(
-            css_url(&families(&stacks)).unwrap(),
-            "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400..700&family=Inter:wght@400..700&display=swap"
-        );
-        assert_eq!(css_url(&[]), None);
+        assert_eq!(css_url("Fira Code", true), "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400..700&display=swap");
+        assert_eq!(css_url("Lobster", false), "https://fonts.googleapis.com/css2?family=Lobster&display=swap");
         let css = "@font-face { src: url(https://fonts.gstatic.com/s/inter/a.ttf) format('truetype'); }\n@font-face { src: url(https://evil.example/x.ttf); }";
         assert_eq!(font_urls(css), ["https://fonts.gstatic.com/s/inter/a.ttf"]);
     }
