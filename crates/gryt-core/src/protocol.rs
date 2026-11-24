@@ -896,6 +896,16 @@ impl Message {
         }
     }
 
+    /// `chat:fetch`'s `before` for the page older than this line: the server's own ISO string,
+    /// or epoch milliseconds written as one. The server reads a time there, not an id.
+    pub fn fetch_cursor(&self) -> Option<String> {
+        match self.created_at.as_ref()? {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)).map(ms_to_iso),
+            _ => None,
+        }
+    }
+
     /// Whether this line should sit under the previous one with no header: the
     /// same person, within five minutes, neither of them a system line.
     pub fn groups_with(&self, previous: &Message) -> bool {
@@ -917,6 +927,22 @@ impl Message {
 
 /// `2026-11-08T17:41:32.123Z` and the forms around it, to epoch milliseconds.
 /// Days-from-civil is Howard Hinnant's algorithm, which is the standard one.
+/// Epoch milliseconds as `Date.toISOString` writes them, in UTC.
+pub fn ms_to_iso(ms: i64) -> String {
+    let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
+}
+
 pub fn iso_to_ms(s: &str) -> Option<i64> {
     let bytes = s.as_bytes();
     if bytes.len() < 19 {
@@ -1066,6 +1092,13 @@ mod tests {
     use super::*;
 
 
+
+    #[test]
+    fn times_write_as_to_iso_string_does() {
+        assert_eq!(ms_to_iso(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(ms_to_iso(1_795_560_171_123), "2026-11-24T22:42:51.123Z");
+        assert_eq!(ms_to_iso(951_782_400_000), "2000-02-29T00:00:00.000Z");
+    }
 
     #[test]
     fn an_mls_stand_in_line_is_marked() {
