@@ -7151,13 +7151,13 @@ impl Client {
     /// frame that drew "0s" has already gone out.
     /// `usePeerVoiceSounds`: a sound when someone joins or leaves the call you're connected to.
     fn tick_peer_sounds(&self) {
-        use gryt_core::voice_call::{peer_change, PeerChange};
+        use gryt_core::voice_call::{peer_change, peers_in_channel, PeerChange};
         type Seen = (usize, String, std::collections::BTreeSet<String>);
         static LAST: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
         let now: Option<Seen> = {
             let st = self.shared.lock().expect("ui state");
             (st.voice_state == gryt_core::voice_lifecycle::Connection::Connected).then_some(()).and(st.in_voice.clone()).map(|ch| {
-                let peers = crate::voice_view::in_channel(&st.roster, &ch, Some(&ch), &st.me).into_iter().filter(|id| *id != st.me).collect();
+                let peers = peers_in_channel(&st.roster, &ch, &st.me);
                 (std::sync::Arc::as_ptr(&self.shared) as usize, ch, peers)
             })
         };
@@ -12200,6 +12200,8 @@ fn spawn_session(
                             st.file_access = s.file_access().clone();
                             st.token = s.access_token().unwrap_or_default().to_string();
                             if let Some(ch) = &auto_voice {
+                                // As `join_voice` does, so the window knows it's in the call.
+                                st.in_voice = Some(ch.clone());
                                 let _ = auto_tx.send(Command::JoinVoice(ch.clone()));
                                 let _ = auto_tx.send(Command::VoiceJoined(true));
                             }
