@@ -474,6 +474,8 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
         let mut answered: std::collections::HashSet<String> = Default::default();
         // The member keys' last evaluation, for whether an ask comes from a key this device trusts.
         let mut key_states: std::collections::BTreeMap<String, member_keys::MemberKeyState> = Default::default();
+        // A server whose MLS state wouldn't open, such as one sealed by the seed this device had before.
+        let mut unopened: Option<(String, String)> = None;
         loop {
             let next = match waiting.iter().map(|(f, _)| f.give_up).min() {
                 None => rx.recv().await,
@@ -546,6 +548,10 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                             }
                             Err(e) => {
                                 status(&shared, format!("Encrypted messages: {e}"));
+                                // `LocalHistoryProblem`'s notice, so Clear local history can start it again.
+                                shared.lock().expect("ui state").dm_archive_failed = true;
+                                unopened = Some((scope.clone(), me.clone()));
+                                crate::wake();
                                 continue;
                             }
                         }
@@ -710,6 +716,27 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     let listed = d.own_devices().await.map_err(|e| e.message);
                     shared.lock().expect("ui state").own_devices = Some(listed);
                     crate::wake();
+                }
+                Job::RetryArchive | Job::ClearArchive if store.is_none() && unopened.is_some() => {
+                    // `clear()`: messages and MLS state go, and the server's session starts again fresh.
+                    let (scope, me) = unopened.take().expect("checked");
+                    if matches!(job, Job::ClearArchive) {
+                        for kind in ["archive", "state"] {
+                            if let Some(p) = file(&scope, kind) {
+                                let _ = std::fs::remove_file(p);
+                            }
+                        }
+                    }
+                    {
+                        let mut st = shared.lock().expect("ui state");
+                        st.dm_archive_failed = false;
+                        if st.status.starts_with("Encrypted messages:") {
+                            st.status = "joined".into();
+                        }
+                    }
+                    if let Some(tx) = shared.lock().expect("ui state").mls.clone() {
+                        let _ = tx.send(Job::Ready { scope, me });
+                    }
                 }
                 Job::RetryArchive | Job::ClearArchive => {
                     let Some(s) = &store else { continue };
