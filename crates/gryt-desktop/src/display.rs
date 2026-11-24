@@ -13,6 +13,34 @@ use crate::{theme as t, Client};
 static CHAT_FONT: AtomicU32 = AtomicU32::new(16);
 /// `theme.emojiSize`, 12 to 96, default 64.
 static EMOJI_SIZE: AtomicU32 = AtomicU32::new(64);
+/// `theme.uiScale` in percent, 50 to 200: the window's zoom, as Electron's page zoom is Gryt's.
+static UI_SCALE: AtomicU32 = AtomicU32::new(100);
+
+pub fn ui_scale() -> f32 {
+    UI_SCALE.load(Ordering::Relaxed) as f32 / 100.0
+}
+
+fn save_scale(write: impl FnOnce(&mut gryt_core::theme::settings::ThemeSettings) -> (&'static str, String)) {
+    let mut t = crate::local_store::theme();
+    let (key, value) = write(&mut t);
+    crate::local_store::set_item(key, value);
+    UI_SCALE.store((t.ui_scale * 100.0).round() as u32, Ordering::Relaxed);
+}
+
+/// `useZoomShortcuts`: Ctrl or Cmd with + / − / 0, wherever focus is.
+pub fn zoom_key(e: &gpui::KeyDownEvent) -> bool {
+    let m = &e.keystroke.modifiers;
+    if !(m.control || m.platform) {
+        return false;
+    }
+    match e.keystroke.key.as_str() {
+        "=" | "+" => save_scale(|t| t.zoom_in()),
+        "-" => save_scale(|t| t.zoom_out()),
+        "0" => save_scale(|t| t.reset_zoom()),
+        _ => return false,
+    }
+    true
+}
 
 pub fn chat_font() -> f32 {
     CHAT_FONT.load(Ordering::Relaxed) as f32
@@ -36,6 +64,7 @@ pub fn set_emoji_size(px: u32) {
 pub fn load(t: &gryt_core::theme::settings::ThemeSettings) {
     CHAT_FONT.store(t.chat_font_size.clamp(10.0, 24.0) as u32, Ordering::Relaxed);
     EMOJI_SIZE.store(t.emoji_size.clamp(12.0, 96.0) as u32, Ordering::Relaxed);
+    UI_SCALE.store((t.ui_scale.clamp(0.5, 2.0) * 100.0).round() as u32, Ordering::Relaxed);
 }
 
 /// Each track's bounds from the last paint, so a press can be turned into a value.
@@ -130,17 +159,35 @@ fn setting(title: &'static str, readout: String, control: AnyElement) -> gpui::D
         .child(control)
 }
 
-/// `DisplaySettings`, less the UI scale, which this port can't back: it draws
-/// in fixed pixels rather than rems.
+/// `DisplaySettings`.
 pub fn page(cx: &mut Context<Client>) -> AnyElement {
     let font = CHAT_FONT.load(Ordering::Relaxed);
     let emoji = EMOJI_SIZE.load(Ordering::Relaxed);
+    let scale = UI_SCALE.load(Ordering::Relaxed);
+    let muted = |text: &'static str| div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(text);
     div()
         .flex()
         .flex_col()
         .gap_8()
         .pb_4()
         .child(crate::user_settings::heading("Display"))
+        .child(
+            setting("UI scale", format!("{scale}%"), slider("ui-scale", scale, 50, 200, 10, |_, v| save_scale(|t| t.set_ui_scale(f64::from(v) / 100.0)), cx))
+                .child(muted("Ctrl+Plus / Ctrl+Minus to zoom, Ctrl+0 to reset"))
+                .children((scale != 100).then(|| {
+                    div()
+                        .id("ui-scale-reset")
+                        .w_auto()
+                        .text_size(px(t::TEXT_XS))
+                        .text_color(rgb(t::ACCENT_11))
+                        .cursor_pointer()
+                        .child("Reset to 100%")
+                        .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                            save_scale(|t| t.reset_zoom());
+                            cx.notify();
+                        }))
+                })),
+        )
         .child(
             setting("Chat font size", format!("{font}px"), slider("chat-font-size", font, 10, 24, 1, |_, v| set_chat_font(v), cx)).child(
                 div()
