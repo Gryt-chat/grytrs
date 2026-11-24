@@ -1100,10 +1100,11 @@ fn account(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
-fn security(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+fn security(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let on = !view.dm_key_warnings_off;
     container()
         .child(heading(us::SECURITY_TITLE))
+        .child(crate::recovery_key::section(c, cx))
         .child(group(us::KEY_WARNINGS.0, us::KEY_WARNINGS.1).child(
             div()
                 .id("key-warnings")
@@ -1148,7 +1149,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
         ("sound-video", Some("camera")) => return crate::camera_settings::page(cx),
         ("chat-notifications", Some("notifications")) => return crate::notify_prefs::page(view, group, cx),
         ("account", Some("privacy")) => return privacy(view, cx),
-        ("account", Some("security")) => return security(view, cx),
+        ("account", Some("security")) => return security(view, c, cx),
         ("account", Some("account")) => return account(cx),
         ("extensions", _) => return crate::addons_page::page(cx),
         ("support", _) => return support(cx),

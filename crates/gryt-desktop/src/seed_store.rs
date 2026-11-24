@@ -36,6 +36,27 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
     .clone()
 }
 
+/// `restoreIdentityFromWords`' write: the seed the words describe, in place of this one. The app
+/// relaunches straight after, since every key in memory came from the old seed.
+pub fn replace(seed: &[u8; SEED_BYTES]) -> Result<(), String> {
+    assert_usable_seed(seed)?;
+    match std::env::var_os(DEV_SEED_FILE) {
+        Some(p) => replace_file(std::path::Path::new(&p), seed),
+        #[cfg(target_os = "macos")]
+        None => write(seed),
+        #[cfg(not(target_os = "macos"))]
+        None => replace_file(&path()?, seed),
+    }
+}
+
+/// A new file beside the old one, then renamed over it, so a failed write leaves the old seed.
+fn replace_file(path: &std::path::Path, seed: &[u8]) -> Result<(), String> {
+    let next = path.with_extension("next");
+    let _ = std::fs::remove_file(&next);
+    write_file(&next, seed)?;
+    std::fs::rename(&next, path).map_err(|e| format!("Couldn't save your identity: {e}"))
+}
+
 fn from_hex(text: &[u8]) -> Result<[u8; SEED_BYTES], String> {
     let text = std::str::from_utf8(text).map_err(|_| LOCKED.to_string())?.trim();
     let bytes: Vec<u8> = (0..text.len())
