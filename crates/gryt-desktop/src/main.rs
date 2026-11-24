@@ -4008,6 +4008,7 @@ impl Client {
             None,
             tx.clone(),
         );
+        user_store_file::save_server(&host, "");
         self.servers.push(Server { host, shared, commands: tx });
         push_contact_prefs(self.servers.last().expect("just pushed"));
         let _ = self.servers.last().expect("just pushed").commands.send(Command::SetBackground(away::current()));
@@ -4880,6 +4881,7 @@ impl Client {
         for host in hosts {
             let Some(ix) = self.servers.iter().position(|s| &s.host == host) else { continue };
             let server = self.servers.remove(ix);
+            user_store_file::forget_server(host);
             {
                 let mut st = server.shared.lock().expect("ui state");
                 st.closing = true;
@@ -10729,6 +10731,34 @@ fn grouped(value: &str) -> String {
     out
 }
 
+/// `mainApp`'s screen for no server at all, in the server view's place beside the rail.
+fn nothing_here(cx: &mut Context<Client>) -> gpui::AnyElement {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_3()
+                .max_w(px(384.0))
+                .text_center()
+                .child(div().text_size(px(t::TEXT_LG)).line_height(px(28.0)).child("Nothing here yet"))
+                .child(div().text_size(px(t::TEXT_SM)).text_color(rgb(t::MUTED)).child(ui::lift("Gryt is empty until you join a server. Add a friend\u{2019}s with an invite, or start one of your own.")))
+                .child(ui::button("nothing-here-add", ui::Tone::Primary, ui::Size::Medium).child("Add a server").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        add_server::open(this, window, cx);
+                        cx.notify();
+                    }),
+                )),
+        )
+        .into_any_element()
+}
+
 /// `MemberSidebar.tsx`: a `--gryt-neutral-3` card at `--gryt-radius-lg`,
 /// `SIDEBAR_WIDTH_PX` wide, `flex flex-col h-full p-3 gap-1` inside. Rows are
 /// 12px-radius, `8px 12px`, and take `--gryt-neutral-4` under the cursor.
@@ -11771,7 +11801,7 @@ impl Render for Client {
             .children(service_banner::strip(&view, cx))
             .child(rail)
             // `Discovery` takes the server view's place, next to the rail.
-            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else { match states::pane(&view, cx) {
+            .children(if let Some(d) = discovery::pane(&view, &hosts, cx) { vec![d] } else if self.servers.is_empty() { vec![nothing_here(cx)] } else { match states::pane(&view, cx) {
                 // `ServerLoadingStates` and `UnreachableServer` replace the
                 // whole view, sidebar included: there are no channels to show
                 // from a server that has not answered.
@@ -12061,9 +12091,6 @@ fn parse() -> Result<Args, String> {
             host => out.hosts.push(host.to_string()),
         }
     }
-    if out.hosts.is_empty() && out.link.is_none() && !out.register_protocol {
-        return Err("usage: gryt-desktop <host[:port]> [<host[:port]>...] [--secure] [--nickname N] [--secret B64] [--invite CODE]".into());
-    }
     Ok(out)
 }
 
@@ -12325,6 +12352,7 @@ fn spawn_session(
                                 // just the one on screen.
                                 dm_feeds::store()
                                     .set_name(&st.host.clone(), &info.name);
+                                user_store_file::save_server(&st.host, &info.name);
                                 // `useAllFriends` asks each socket as it
                                 // comes up.
                                 let _ = auto_tx.send(Command::ListFriends);
@@ -13514,7 +13542,7 @@ fn main() {
     bug_report::mark_started();
     sealed_files::clear_temp();
     prefs::load();
-    let args = match parse() {
+    let mut args = match parse() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
@@ -13537,12 +13565,10 @@ fn main() {
             return;
         }
     }
+    // No server named: the ones joined before, as Gryt reopens with its `servers`. None at all
+    // opens on "Nothing here yet".
     if args.hosts.is_empty() {
-        if let Some(url) = &args.link {
-            eprintln!("link     no port is running to open {url}, and this launch names no server");
-            std::process::exit(2);
-        }
-        return;
+        args.hosts = user_store_file::servers();
     }
     links::listen();
     tray::start();
@@ -13625,8 +13651,13 @@ fn main() {
     // The socket is what `--debug-port` adds.
     let (debug_tx, debug_rx) = unbounded_channel();
 
-    let shared = servers[0].shared.clone();
-    let tx = servers[0].commands.clone();
+    let (shared, tx) = match servers.first() {
+        Some(first) => (first.shared.clone(), first.commands.clone()),
+        None => {
+            let off = local_store::get_item(gryt_core::user_settings::KEY_WARNINGS_OFF_KEY).as_deref() == Some("1");
+            (Arc::new(Mutex::new(Shared { status: "no servers".into(), dm_key_warnings_off: off, ..Default::default() })), unbounded_channel().0)
+        }
+    };
     let target = Arc::new(Mutex::new(ActiveTarget {
         shared: shared.clone(),
         commands: tx.clone(),
