@@ -8,12 +8,13 @@ pub static AUTO_LOAD_EMBEDS: AtomicBool = AtomicBool::new(false);
 pub static MIC_SILENT_DISMISSED: AtomicBool = AtomicBool::new(false);
 
 /// Each switch, its key, and Gryt's default for it.
-fn switches() -> [(&'static AtomicBool, &'static str, bool); 8] {
+fn switches() -> [(&'static AtomicBool, &'static str, bool); 9] {
     [
         (&BLUR_PROFANITY, "blurProfanity", true),
         (&AUTO_LOAD_EMBEDS, "autoLoadEmbeds", false),
         (&crate::debug_overlay::SHOW_ADVANCED, "showAdvanced", false),
         (&crate::debug_overlay::SHOW_MIC, "showDebugOverlay", false),
+        (&crate::debug_overlay::SHOW_VIDEO, "showVideoDebugOverlay", false),
         (&crate::debug_overlay::SHOW_PEER_LATENCY, "showPeerLatency", true),
         (&crate::add_server::OFFICIAL_HIDDEN, "officialServerHidden", false),
         (&MIC_SILENT_DISMISSED, "micSilentWarningDismissed", false),
