@@ -78,6 +78,11 @@ static PEER_PINS: LazyLock<Arc<Mutex<Pins>>> = LazyLock::new(|| {
     Arc::new(Mutex::new(pins))
 });
 
+/// Every peer pin, keyed `"<scope> <member id>"`, for a link's envelope.
+pub fn peer_pins() -> Pins {
+    PEER_PINS.lock().expect("peer pins").clone()
+}
+
 fn save_pins(pins: &Pins) {
     if let (Some(d), Ok(text)) = (dir(), serde_json::to_string(pins)) {
         write(&d.join("peer-pins.json"), text.as_bytes());
