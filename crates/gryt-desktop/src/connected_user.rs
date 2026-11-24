@@ -188,9 +188,13 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
             )
         });
     let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+    // `RowPeek`: in the call you're in, while its view is hidden, their newest call message beside the row.
+    let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
+    let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     div()
         .id(gpui::SharedString::from(format!("seat-row-{}", seat.client)))
+        .relative()
         .w_full()
         .overflow_hidden()
         // `UserContextMenu`, as on a member row: disconnect, mute and deafen on the server, kick, ban, roles.
@@ -239,6 +243,37 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                 )
                 .child(status),
         )
+        .child(crate::probe::probe(format!("seat-row:{}", seat.client)))
+        // Placed against where the row was drawn last frame, as the port's other popups are.
+        .children(peek.zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(text, at)| {
+            let slide = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
+            // Deferred and anchored, as Gryt portals it: the card and the list both clip, and the peek reaches past them.
+            let left = at.left() + px(96.0_f32.min(f32::from(at.size.width) - 8.0));
+            div().child(gpui::deferred(
+                gpui::anchored().position(gpui::point(left, at.top() + px(2.0))).child(
+                    div()
+                        .max_w(px(260.0))
+                        .px(px(10.0))
+                        .py(px(5.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(t::TEXT_XS))
+                        .font_family(t::font_body_semibold())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .bg(rgb(0xf4f3ff))
+                        .text_color(rgb(0x16151f))
+                        .rounded_tl(px(12.0))
+                        .rounded_tr(px(12.0))
+                        .rounded_br(px(12.0))
+                        .rounded_bl(px(4.0))
+                        .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0.0, 0.0, 0.0, 0.45), offset: gpui::point(px(0.0), px(8.0)), blur_radius: px(20.0), spread_radius: px(0.0), inset: false }])
+                        .child(crate::ui::lift(text.clone()))
+                        .with_animation(gpui::ElementId::Name(format!("peek-{}-{text}", seat.client).into()), slide, |d, v| d.opacity(v).ml(px(-6.0 * (1.0 - v)))),
+                ),
+            )
+            .with_priority(1))
+        }))
         .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
             d.h(px(ROW_HEIGHT * v)).opacity(v)
         })
