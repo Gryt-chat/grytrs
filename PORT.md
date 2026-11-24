@@ -882,15 +882,25 @@ here, ahead of everything else, against the TSX.
       what the encoder sends, titled `Your Screen` and with nothing to stop
       watching. Shares carry sound on Windows: everything but Gryt for a
       screen, the window's own app for a window, none for a window of ours.
-      It plays mixed in with the voices while you watch. Not yet: `Add a
-      window`, per-window quality, and the share volume slider.
+      It plays mixed in with the voices while you watch. On macOS several
+      windows go out at once, each on its own track named in its stream id
+      (`gryt-video:<track>`), so stopping one leaves the others where they
+      are. The menu numbers each window with its own ✕, has `Add a window`,
+      and the button carries the count. The first window of a share carries
+      its sound, since the voice helper captures one at a time. Windows
+      still sends one window (`video_send::MULTI`). Checked between two port
+      windows: two windows arrived on tracks 1 and 2, stopping window 1 left
+      track 2 running, and an added window took track 1. Not yet:
+      per-window quality and sound in the menu, and the share volume slider.
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
       capture path the share uses. `capture_sources.rs` lists the windows a
       person would pick, which leaves out tool windows, cloaked ones,
-      suspended app frames and our own. It takes one pick for now, so there's
-      no hint about picking several yet. The picked card has Gryt's quality
+      suspended app frames and our own. On macOS it takes several picks,
+      numbered in the order picked, with `Share N windows`; adding leaves out
+      what's already shared and says `Add a window`. There's no hint about
+      sound yet. Each picked card has Gryt's quality
       bar over its picture: a small select of the three screen presets,
       starting at Sharp text · 30 as Gryt's settings do. Share sends that
       preset's height and `estimateBitrate`, and native keeps the source's

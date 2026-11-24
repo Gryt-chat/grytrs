@@ -15,6 +15,26 @@ use crate::screen_capture::{Capture, video_device};
 
 /// A screen share goes out on track 1; 0 is left for a camera.
 pub const SCREEN_TRACK: u8 = 1;
+/// One window at a time here, on track 1.
+pub const MULTI: bool = false;
+
+pub fn start_on(track: u8, source: &crate::capture_sources::Source, fps: u32, height: u32, kbps: u32, _sound: bool) {
+    if track == SCREEN_TRACK {
+        start(source, fps, height, kbps);
+    }
+}
+
+pub fn stop_track(track: u8) {
+    if track == SCREEN_TRACK {
+        stop();
+    }
+}
+
+pub fn keyframe_wanted_on(track: u8) {
+    if track == SCREEN_TRACK {
+        keyframe_wanted();
+    }
+}
 
 static SHARING: AtomicBool = AtomicBool::new(false);
 static KEYFRAME: AtomicBool = AtomicBool::new(false);

@@ -3,7 +3,7 @@
 //! out through the call's video session. The same calls as Windows' `video_send`.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use gryt_core::video_wire::{Codec, Header};
@@ -14,8 +14,14 @@ use crate::h264::Encoder;
 /// A screen share goes out on track 1; 0 is left for a camera.
 pub const SCREEN_TRACK: u8 = 1;
 
-static KEYFRAME: AtomicBool = AtomicBool::new(false);
-static FRAME_NO: AtomicU64 = AtomicU64::new(0);
+/// Several windows can go out at once, each on a track of its own from 1 up.
+pub const MULTI: bool = true;
+/// Tracks whose next frame must be a keyframe, one bit each.
+static KEYFRAMES: AtomicU64 = AtomicU64::new(0);
+/// Per track, and kept across shares: a viewer drops frame numbers at or behind the last it showed.
+static FRAME_NOS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
+/// The window whose sound goes out; the voice helper captures one at a time.
+static SOUND_TRACK: AtomicU8 = AtomicU8::new(SCREEN_TRACK);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static BYTES: AtomicU64 = AtomicU64::new(0);
 static ENCODE_US: AtomicU64 = AtomicU64::new(0);
@@ -31,7 +37,16 @@ struct Running {
 // SAFETY: the capture stream is only dropped, which stops it; ScreenCaptureKit allows that from any thread.
 unsafe impl Send for Running {}
 
-static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+static RUNNING: Mutex<Vec<(u8, Running)>> = Mutex::new(Vec::new());
+
+fn take_keyframe(track: u8) -> bool {
+    KEYFRAMES.fetch_and(!(1 << track), Ordering::Relaxed) & (1 << track) != 0
+}
+
+/// The tracks going out now.
+pub fn tracks() -> Vec<u8> {
+    RUNNING.lock().unwrap().iter().map(|(t, _)| *t).collect()
+}
 
 /// A captured frame on its way to the encoder.
 struct Captured(objc2_core_foundation::CFRetained<objc2_core_video::CVImageBuffer>, u32);
@@ -47,6 +62,13 @@ unsafe impl<T> Send for Starting<T> {}
 /// replacing any share already running.
 pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     stop();
+    start_on(SCREEN_TRACK, source, fps, height, kbps, true);
+}
+
+/// `source` on `track` (1 to 63), next to whatever else is out. `sound_too` moves the share's sound to it.
+pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, sound_too: bool) {
+    let track = track.clamp(1, 63);
+    stop_track(track);
     let (dw, dh) = source.pixels();
     let height = height.min(dh) & !1;
     let width = ((dw as u64 * height as u64 / dh.max(1) as u64) as u32 & !1).max(2);
@@ -54,12 +76,17 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
     *TARGET_KBPS.lock().unwrap() = kbps;
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
-    KEYFRAME.store(true, Ordering::Relaxed);
-    for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
-        counter.store(0, Ordering::Relaxed);
+    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    if RUNNING.lock().unwrap().is_empty() {
+        for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
+            counter.store(0, Ordering::Relaxed);
+        }
+        *STARTED.lock().unwrap() = Some(Instant::now());
     }
-    *STARTED.lock().unwrap() = Some(Instant::now());
-    sound(source);
+    if sound_too {
+        SOUND_TRACK.store(track, Ordering::Relaxed);
+        sound(source);
+    }
     std::thread::Builder::new()
         .name("screen-encode".into())
         .spawn(move || {
@@ -77,22 +104,22 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 };
                 let began = Instant::now();
-                let key = KEYFRAME.swap(false, Ordering::Relaxed);
+                let key = take_keyframe(track);
                 // SAFETY: a CVImageBuffer from ScreenCaptureKit is a CVPixelBuffer.
                 let picture = unsafe { &*objc2_core_foundation::CFRetained::as_ptr(&image).as_ptr().cast::<objc2_core_video::CVPixelBuffer>() };
                 match encoder.encode(picture, key) {
                     Ok(None) => {
                         DROPPED.fetch_add(1, Ordering::Relaxed);
                         if key {
-                            KEYFRAME.store(true, Ordering::Relaxed);
+                            KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
                         }
                     }
                     Ok(Some(e)) => {
                         let head = Header {
                             keyframe: e.keyframe,
-                            track: SCREEN_TRACK,
+                            track,
                             codec: Codec::H264 as u8,
-                            frame: FRAME_NO.fetch_add(1, Ordering::Relaxed) as u16,
+                            frame: FRAME_NOS[track as usize].fetch_add(1, Ordering::Relaxed) as u16,
                             piece: 0,
                             pieces: 1,
                             layer: 0,
@@ -123,7 +150,7 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
         .spawn(move || {
             let mut ready = ready;
             match wait(|| ready.0.try_recv().ok(), Duration::from_secs(5)) {
-                Some(Ok(capture)) => *RUNNING.lock().unwrap() = Some(Running { _capture: capture, stop: stop_tx }),
+                Some(Ok(capture)) => RUNNING.lock().unwrap().push((track, Running { _capture: capture, stop: stop_tx })),
                 Some(Err(e)) => eprintln!("video    share: {e}"),
                 None => eprintln!("video    share: screen capture didn't start"),
             }
@@ -132,10 +159,21 @@ pub fn start(source: &Source, fps: u32, height: u32, kbps: u32) {
 }
 
 pub fn stop() {
-    if let Some(running) = RUNNING.lock().unwrap().take() {
+    for (_, running) in RUNNING.lock().unwrap().drain(..) {
         let _ = running.stop.try_send(());
     }
     crate::voice::command("share off".into());
+}
+
+/// Stops the window on `track` and leaves the rest; its sound goes with it.
+pub fn stop_track(track: u8) {
+    let mut running = RUNNING.lock().unwrap();
+    if let Some(at) = running.iter().position(|(t, _)| *t == track) {
+        let _ = running.remove(at).1.stop.try_send(());
+        if SOUND_TRACK.load(Ordering::Relaxed) == track {
+            crate::voice::command("share off".into());
+        }
+    }
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -188,12 +226,13 @@ fn sound(source: &Source) {
 
 /// A frame of the share's sound from the voice helper, on the screen track's audio twin.
 pub fn share_audio(seq: u16, opus: &[u8]) {
-    if RUNNING.lock().unwrap().is_none() || opus.len() > gryt_core::video_wire::MAX_PIECE {
+    let track = SOUND_TRACK.load(Ordering::Relaxed);
+    if !tracks().contains(&track) || opus.len() > gryt_core::video_wire::MAX_PIECE {
         return;
     }
     let head = Header {
         keyframe: true,
-        track: SCREEN_TRACK | gryt_core::video_wire::AUDIO_TRACK,
+        track: track | gryt_core::video_wire::AUDIO_TRACK,
         codec: Codec::Opus as u8,
         frame: seq,
         piece: 0,
@@ -205,9 +244,11 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
     crate::video_receive::send(head, opus.to_vec());
 }
 
-/// A viewer asked the SFU for a keyframe of our share; the next frame will be one.
-pub fn keyframe_wanted() {
-    KEYFRAME.store(true, Ordering::Relaxed);
+/// A viewer asked the SFU for a keyframe of the window on `track`.
+pub fn keyframe_wanted_on(track: u8) {
+    if track < 64 {
+        KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    }
 }
 
 /// `share <fps> [height] [kbps] [source]`, `share stop`, `share stats`, `share sources`; source is an
@@ -223,9 +264,11 @@ pub fn verb(line: &str) -> serde_json::Value {
             let secs = STARTED.lock().unwrap().map_or(0.0, |s| s.elapsed().as_secs_f64()).max(0.001);
             let sent = SENT.load(Ordering::Relaxed);
             serde_json::json!({
-                "sharing": RUNNING.lock().unwrap().is_some(),
+                "sharing": !RUNNING.lock().unwrap().is_empty(),
+                "tracks": tracks(),
                 "audioOut": AUDIO_OUT.load(Ordering::Relaxed),
                 "audioIn": crate::video_receive::SHARE_AUDIO_IN.load(Ordering::Relaxed),
+                "inbound": crate::video_receive::inbound(),
                 "fps": sent as f64 / secs,
                 "kbps": BYTES.load(Ordering::Relaxed) as f64 * 8.0 / 1000.0 / secs,
                 "dropped": DROPPED.load(Ordering::Relaxed),
