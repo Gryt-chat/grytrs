@@ -36,7 +36,8 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
    (2026-11-24): the theme editor, typefaces, eyedropper, UI scale and
    video avatars. Still open, each waiting on something else:
    - A live call: `latencyPanel`, and hearing the join and leave sounds.
-   - The camera: `cameraSettings`. Sign-in: the account page.
+   - The camera page is in, but Flip camera and Keep my face centered
+     aren't. Sign-in: the account page.
    - Blocked: Rich Presence and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
@@ -924,8 +925,8 @@ here, ahead of everything else, against the TSX.
       only the microphone text. A camera shows in its owner's voice tile,
       over the avatar and under the name: `cameraEnabled` from the client
       list turns watching track 0 on and off, through the same watch list
-      a share uses, so a rejoin asks again. Your own camera is decoded from
-      what the encoder sends, as your own share is. Camera and share tiles
+      a share uses, so a rejoin asks again. Your own camera shows the captured
+      frames as they are, with no encode and decode between. Camera and share tiles
       rank first, as `prioritisedPeople` does. Checked: the other window
       watched it without being asked, 1920x1080 at 31 fps, and its tile
       moved to the top. The call bar has `CameraControl` between the
@@ -952,8 +953,15 @@ here, ahead of everything else, against the TSX.
       1920x1080 at 60 fps on a Cam Link, Saves data restarted the preview
       at 640x360 and 15 fps, Custom opened its two rows, and Cancel stored
       nothing. The mirror isn't seen in a screenshot, since it's on the
-      video layer. Not yet: Keep my face centered and Center it now, and
-      `cameraFields` on the settings page.
+      video layer. Settings → Voice & video → Camera
+      (`camera_settings.rs`) has the Preview with its size chip, Camera
+      Device, Video Quality (capped at what the camera reaches), Frame
+      Rate and Mirror preview. The page runs the preview while it's shown
+      and stops it once it isn't. Checked: the preview started at
+      1920x1080 outside a call, the device select listed all three
+      cameras, and leaving the page stopped it. The picture itself wasn't
+      seen: the Cam Link had no signal and the built-in camera was shut.
+      Not yet: Flip camera, Keep my face centered and Center it now.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

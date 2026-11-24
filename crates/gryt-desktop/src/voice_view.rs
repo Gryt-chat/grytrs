@@ -1584,7 +1584,6 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
                 .children({
                     #[cfg(target_os = "macos")]
                     {
-                        crate::camera_ui::sync(view);
                         crate::camera_ui::button(view, view.may_here("share_video"), |id, glyph, state, click| bar_button(id, glyph, state, false, true, click), cx)
                     }
                     #[cfg(not(target_os = "macos"))]
