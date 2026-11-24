@@ -24,6 +24,14 @@ pub fn devices() -> (String, String) {
     (name("micID"), name("outputDeviceID"))
 }
 
+/// `rnnoiseEnabled`, `eSportsModeEnabled` and `outputVolume` as a gain, as stored or Gryt's defaults.
+pub fn switches() -> (bool, bool, f32) {
+    let audio = us::load_audio(&read());
+    let flag = |k: &str, d: bool| audio.get(k).and_then(serde_json::Value::as_bool).unwrap_or(d);
+    let output = audio.get("outputVolume").and_then(serde_json::Value::as_f64).unwrap_or(100.0);
+    (flag("rnnoiseEnabled", true), flag("eSportsModeEnabled", false), output as f32 / 100.0)
+}
+
 /// `afkTimeoutMinutes`, as stored or Gryt's default of 5.
 pub fn afk_minutes() -> u32 {
     read().get("afkTimeoutMinutes", serde_json::json!(gryt_core::voice_afk::DEFAULT_MINUTES)).as_f64().map_or(gryt_core::voice_afk::DEFAULT_MINUTES, |v| v.max(0.0).round() as u32)
