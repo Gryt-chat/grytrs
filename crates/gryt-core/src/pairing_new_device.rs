@@ -51,6 +51,15 @@ pub struct ServerDevice {
     pub device_id: String,
 }
 
+/// Where a linked device keeps the history it's handed.
+pub struct HistoryNeeds {
+    /// The store the envelope names: its host and transfer id.
+    pub store_for: Box<dyn Fn(&str, &str) -> crate::pairing_history::ServerStore + Send + Sync>,
+    /// Files records into the archive. An error ends the link as history_failed.
+    pub sink: Box<dyn FnMut(Vec<crate::history_chunks::Record>) -> Result<(), String> + Send>,
+    pub on_progress: Box<dyn Fn(&crate::pairing::HistoryProgress) + Send + Sync>,
+}
+
 pub struct Options {
     pub relay: Relay,
     pub device: DeviceInfo,
@@ -64,6 +73,8 @@ pub struct Options {
     pub stop: watch::Receiver<Option<&'static str>>,
     /// The devices on each server, sent once the app has joined them.
     pub ready: oneshot::Receiver<Vec<ServerDevice>>,
+    /// Without it, history A sends is left where A put it.
+    pub history: Option<HistoryNeeds>,
 }
 
 struct Current {
@@ -253,6 +264,16 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
     };
     let commit = std::mem::replace(&mut o.commit, Box::new(|_, _| Ok(())));
     commit(&envelope, tokens.as_ref()).map_err(|_| ended("tampered"))?;
+    // History only ever comes from a server the envelope names.
+    let mut needs = o.history.take();
+    let mut receiver = match (&needs, &envelope.history) {
+        (Some(n), Some(pe::History { key, manifest, host: Some(host), transfer: Some(transfer) })) => {
+            let mut r = crate::pairing_history::Receiver::new((n.store_for)(host, transfer), key.clone());
+            r.list_manifest(manifest).map_err(|_| ended("tampered"))?;
+            Some(r)
+        }
+        _ => None,
+    };
     (o.on_state)(&State::Joining { servers: envelope.servers.clone(), from: envelope.from.clone() });
 
     let (_, ready) = tokio::sync::oneshot::channel();
@@ -264,17 +285,38 @@ async fn run_inner(o: &mut Options, current: &mut Option<Current>) -> Result<Str
     o.relay.post(&cur.mailbox.id, &cur.mailbox.token, json!({ "type": "sealed", "body": body })).await?;
     (o.on_state)(&State::Linked { from: envelope.from.clone() });
 
-    // No history sink yet: read A's history messages until its last, or A closing, is the finish.
+    // Chunks listed so far are fetched before the next message is read; A's last, or A closing, is the finish.
     loop {
+        if let (Some(r), Some(n)) = (receiver.as_mut(), needs.as_mut()) {
+            if !r.idle() {
+                r.fetch_one(&mut *n.sink).await.map_err(|_| ended("history_failed"))?;
+                (n.on_progress)(&r.progress);
+                continue;
+            }
+            if r.final_seen {
+                r.progress.complete = true;
+                (n.on_progress)(&r.progress);
+                return Ok(envelope.from.clone());
+            }
+        }
         let next = or_stop(&mut o.stop, async { Ok(cur.mailbox.next(&o.relay, None).await?) }).await;
         match next {
             Ok(message) => {
                 let session = cur.session.as_mut().ok_or_else(|| ended("tampered"))?;
-                if open_json(session, message.as_ref(), Some("history"))?["final"] == json!(true) {
-                    return Ok(envelope.from.clone());
+                let body = open_json(session, message.as_ref(), Some("history"))?;
+                match receiver.as_mut() {
+                    Some(r) => r.list(&body).map_err(|_| ended("tampered"))?,
+                    None if body["final"] == json!(true) => return Ok(envelope.from.clone()),
+                    None => {}
                 }
             }
-            Err(e) if matches!(reason_for(&e).as_str(), "cancelled_by_other" | "expired") => return Ok(envelope.from.clone()),
+            Err(e) if matches!(reason_for(&e).as_str(), "cancelled_by_other" | "expired") => {
+                if let (Some(r), Some(n)) = (receiver.as_mut(), needs.as_ref()) {
+                    r.abandon();
+                    (n.on_progress)(&r.progress);
+                }
+                return Ok(envelope.from.clone());
+            }
             Err(e) => return Err(e),
         }
     }
@@ -319,6 +361,7 @@ mod tests {
             }),
             stop,
             ready,
+            history: None,
         };
         assert!(matches!(run(o).await, State::Done { .. }));
     }

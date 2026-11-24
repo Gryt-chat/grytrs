@@ -55,6 +55,7 @@ fn shown(state: &State) -> Approver {
         State::Browser { device, .. } => Approver::Browser(device.name.clone()),
         State::WaitingReady { device } => Approver::WaitingReady(device.name.clone()),
         State::Adding { device, devices } => Approver::Adding { name: device.name.clone(), done: 0, total: devices.len() as u32 },
+        State::Sending { .. } => Approver::Sending,
         State::Done { device } => Approver::Done { name: device.name.clone(), failed: 0 },
         State::Ended { reason } => Approver::Ended(reason.clone()),
     }
@@ -80,6 +81,8 @@ pub fn start(c: &Client, claim: Claim) {
     let drivers: Vec<(String, Driver)> = c.servers.iter().filter_map(|s| Some((s.host.clone(), s.shared.lock().expect("ui state").mls.clone()?))).collect();
     let failed = Arc::new(AtomicUsize::new(0));
     let add = adder(drivers.clone(), shared.clone(), failed.clone());
+    let servers: Vec<(String, Arc<Mutex<crate::Shared>>)> = c.servers.iter().map(|s| (s.host.clone(), s.shared.clone())).collect();
+    let history = Some(history_source(drivers.clone(), servers, shared.clone()));
     let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
     std::thread::Builder::new()
         .name("approve-device".into())
@@ -88,7 +91,7 @@ pub fn start(c: &Client, claim: Claim) {
                 let shared = shared.clone();
                 move |s: &State| {
                     println!("pairing  approver {s:?}");
-                    let in_flight = matches!(s, State::SigningIn { .. } | State::Browser { .. } | State::WaitingReady { .. } | State::Adding { .. });
+                    let in_flight = matches!(s, State::SigningIn { .. } | State::Browser { .. } | State::WaitingReady { .. } | State::Adding { .. } | State::Sending { .. });
                     let over = matches!(s, State::Done { .. } | State::Ended { .. });
                     if in_flight && !held.swap(true, Ordering::Relaxed) {
                         crate::linked_devices::HELD.fetch_add(1, Ordering::Relaxed);
@@ -124,6 +127,7 @@ pub fn start(c: &Client, claim: Claim) {
                 stop: stop_rx,
                 approve: approve_rx,
                 add,
+                history,
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(pa::run(o));
@@ -181,6 +185,49 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
             }
         })
     })
+}
+
+/// `historyArchive` and `chooseHistoryServer`: every DM here, and the first server both devices are
+/// on that's signed in and holds linked devices' history.
+fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mutex<crate::Shared>>)>, window: Window) -> pa::HistorySource {
+    use gryt_core::pairing_history as ph;
+    let records = Box::new(move || {
+        Box::pin(async move {
+            let mut all = Vec::new();
+            for (_, tx) in &drivers {
+                let (done, answer) = oneshot::channel();
+                if tx.send(crate::mls_desktop::Job::HistoryRecords { done }).is_ok() {
+                    all.extend(answer.await.unwrap_or_default());
+                }
+            }
+            all
+        }) as pa::BoxFuture<Vec<gryt_core::history_chunks::Record>>
+    });
+    let choose = Box::new(move |wanted: Vec<Server>| {
+        Box::pin(async move {
+            for w in wanted {
+                let Some((_, shared)) = servers.iter().find(|(h, _)| *h == w.host) else { continue };
+                let (base, signed_in) = {
+                    let st = shared.lock().expect("ui state");
+                    (st.http_base(), !st.token.is_empty())
+                };
+                if !signed_in || !ph::takes_link_history(&base).await {
+                    println!("pairing  history can't go through {} (signed in {signed_in})", w.host);
+                    continue;
+                }
+                let shared = shared.clone();
+                let token: ph::TokenFor = Arc::new(move || Some(shared.lock().expect("ui state").token.clone()).filter(|t| !t.is_empty()));
+                return Some((w.host, ph::ServerStore { base, transfer: ph::new_transfer(), token }));
+            }
+            None
+        }) as pa::BoxFuture<Option<(String, ph::ServerStore)>>
+    });
+    let on_progress = Box::new(move |p: &gryt_core::pairing::HistoryProgress| {
+        println!("pairing  history {} of {:?} messages, complete {}, missing {}, refused {}", p.messages, p.total, p.complete, p.missing, p.refused);
+        window.now().lock().expect("ui state").linking.history = Some(p.clone());
+        crate::wake();
+    });
+    pa::HistorySource { records, choose, on_progress }
 }
 
 /// Deny, "They don't match" and Cancel.
@@ -244,6 +291,10 @@ use gryt_core::pairing_new_device::{self as pn, ServerDevice};
 static LINKING: Mutex<Option<watch::Sender<Option<&'static str>>>> = Mutex::new(None);
 /// Servers a link hands a device that had none, for the window to join.
 static TO_JOIN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The servers a link joined here, for its history's tokens and archive.
+static JOINED: Mutex<BTreeMap<String, Arc<Mutex<crate::Shared>>>> = Mutex::new(BTreeMap::new());
+/// The envelope's scopes, to file each record under the server it came from.
+static SCOPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 /// This device's MLS device id on each server, once its driver is up.
 static DEVICES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
@@ -260,7 +311,8 @@ pub fn join_pending(c: &mut Client) {
     }
     let was_empty = c.servers.is_empty();
     for host in hosts {
-        c.add_server_quietly(&host, None);
+        let ix = c.add_server_quietly(&host, None);
+        JOINED.lock().unwrap().insert(host, c.servers[ix].shared.clone());
     }
     // Off the stand-in for no servers, with the link's dialog carried over.
     if was_empty && !c.servers.is_empty() {
@@ -287,6 +339,7 @@ fn shown_link(state: &pn::State) -> crate::linking::NewDevice {
 /// `commit`: the seed, the account, the servers and the pins, all before anything is said back.
 fn keep(envelope: &Envelope, tokens: Option<&pn::Tokens>) -> Result<(), String> {
     crate::seed_store::replace(&envelope.seed)?;
+    *SCOPES.lock().unwrap() = envelope.servers.iter().map(|s| (s.scope.clone(), s.host.clone())).collect();
     use gryt_core::server_scheme as ss;
     for s in &envelope.servers {
         crate::user_store_file::save_server(&s.host, &s.name);
@@ -322,6 +375,7 @@ pub fn start_link(c: &Client) {
     let (stop_tx, stop_rx) = watch::channel(None);
     *LINKING.lock().unwrap() = Some(stop_tx);
     let window = Window(c.target.clone());
+    let window2 = window.clone();
     // A device with servers restarts on the new identity; one with none joins them now, as Gryt does.
     let fresh = c.servers.is_empty();
     c.shared.lock().expect("ui state").linking.replaces = usize::from(!fresh);
@@ -354,6 +408,8 @@ pub fn start_link(c: &Client) {
                 on_state: Box::new(set),
                 stop: stop_rx,
                 ready: ready_rx,
+                // A device that restarts can't reach the store before it has; it gets no history.
+                history: fresh.then(|| history_needs(window2)),
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(pn::run(o));
@@ -376,6 +432,52 @@ fn joined(hosts: Vec<String>) -> Vec<ServerDevice> {
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
+}
+
+/// `historySink` and `openServerHistory` for a device that joins its servers in place.
+fn history_needs(window: Window) -> pn::HistoryNeeds {
+    use gryt_core::pairing_history as ph;
+    let store_for = Box::new(|host: &str, transfer: &str| {
+        let stored = crate::local_store::get_item(gryt_core::server_scheme::KEY);
+        let secure = gryt_core::server_scheme::remembered(stored.as_deref(), host).unwrap_or(false);
+        let host_owned = host.to_string();
+        let token: ph::TokenFor = Arc::new(move || {
+            let shared = JOINED.lock().unwrap().get(&host_owned).cloned()?;
+            Some(shared.lock().expect("ui state").token.clone()).filter(|t| !t.is_empty())
+        });
+        ph::ServerStore { base: format!("{}://{host}", if secure { "https" } else { "http" }), transfer: transfer.into(), token }
+    });
+    let sink = Box::new(|records: Vec<gryt_core::history_chunks::Record>| {
+        let mut by_host: BTreeMap<String, Vec<gryt_core::history_chunks::Record>> = BTreeMap::new();
+        let scopes = SCOPES.lock().unwrap().clone();
+        for r in records {
+            if let Some(host) = scopes.get(&r.scope) {
+                by_host.entry(host.clone()).or_default().push(r);
+            }
+        }
+        for (host, records) in by_host {
+            // The archive opens once the server's MLS session has started; that's waited for here.
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            let tx = loop {
+                let tx = JOINED.lock().unwrap().get(&host).and_then(|s| s.lock().expect("ui state").mls.clone());
+                match tx {
+                    Some(tx) if DEVICES.lock().unwrap().contains_key(&host) => break tx,
+                    _ if std::time::Instant::now() > until => return Err(format!("{host} didn't open its message archive.")),
+                    _ => std::thread::sleep(std::time::Duration::from_millis(250)),
+                }
+            };
+            let (done, answer) = std::sync::mpsc::channel();
+            tx.send(crate::mls_desktop::Job::HistoryPut { records, done }).map_err(|e| e.to_string())?;
+            answer.recv().map_err(|e| e.to_string())??;
+        }
+        Ok(())
+    });
+    let on_progress = Box::new(move |p: &gryt_core::pairing::HistoryProgress| {
+        println!("pairing  history {} of {:?} messages, complete {}, missing {}, refused {}", p.messages, p.total, p.complete, p.missing, p.refused);
+        window.now().lock().expect("ui state").linking.history = Some(p.clone());
+        crate::wake();
+    });
+    pn::HistoryNeeds { store_for, sink, on_progress }
 }
 
 /// "They don't match", Cancel and closing the dialog.
