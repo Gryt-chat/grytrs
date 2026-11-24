@@ -2936,8 +2936,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       restarts in under a second, and "Gryt updated to vX" with What's new
       shows when the window is next looked at. `GRYT_RS_UPDATE_FEED` points
       it at a stand-in; `scripts/update-manifest.sh` writes the manifest.
-      Not yet: coming back to the same channel and window, a translocated
-      app (it waits until moved), and the page.
+      The restart comes back to the same window frame (windowed, maximized
+      or fullscreen) and server, with each server's last channel as before.
+      Not yet: a translocated app (it waits until moved), and the page.
       Running a plugin needs a JavaScript engine the port doesn't have.
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows
