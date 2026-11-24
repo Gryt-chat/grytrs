@@ -2211,10 +2211,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Try a different file." Then the port sends `avatar:updated`, and the
       server sends the member list again. `profile:updated` needs nothing
       here. The server sends the member list right after it, and that's
-      where the port reads your own name and avatar. `profile:error` waits
-      for the card page, the only place Gryt shows it. Built and tested, not
-      run yet, since the local servers have no image worker to refuse a
-      file.
+      where the port reads your own name and avatar. `profile:error` is in:
+      each server's refusal is kept and listed under the card page's
+      preview as `<server>: <message>` in danger text, and Save clears
+      them, as `cardSettings` does. The preview column scrolls, where Gryt
+      scrolls the whole body, so the list stays reachable under Used
+      before. Checked by renaming to `bot-x`, which the server refuses. The
+      media refusal is built and tested, not run yet, since the local
+      servers have no image worker to refuse a file.
 - [x] `cardSettings`, `CardPresetTile`. Blocked in part: video banners, with
       video. The Core half is in.
       `card_style.rs` is `@gryt/ui`'s `cardStyle.ts` and `patterns.ts`: it

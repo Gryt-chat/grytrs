@@ -467,7 +467,7 @@ async fn main() {
             println!("session  replaced: {toast}");
             true
         }
-        Event::MediaRefused(toast) => {
+        Event::MediaRefused(toast) | Event::ProfileError(toast) => {
             println!("profile  {toast}");
             true
         }

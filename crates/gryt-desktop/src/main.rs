@@ -735,6 +735,8 @@ pub struct Shared {
     pub catalogue: Vec<String>,
     /// `server_info.avatar_max_bytes`, the biggest avatar file this server takes.
     pub avatar_max_bytes: Option<f64>,
+    /// `profile:error`'s message, shown under the card preview until the next Save.
+    pub card_refusal: Option<String>,
     /// `server_info.video_profiles`: takes a video avatar.
     pub takes_video: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
@@ -1952,6 +1954,10 @@ impl Client {
                     "import close" => theme_import::close(),
                     other if other.starts_with("library ") => theme_library::verb(&other[8..]),
                     other if other.starts_with("editor ") => theme_editor::verb(self, &other[7..].to_string(), window, cx),
+                    other if other.starts_with("name ") => {
+                        let text = other[5..].to_string();
+                        self.profile_name.update(cx, |f, cx| f.set_text(text, window, cx));
+                    }
                     other if other.starts_with("import text ") => {
                         let text = other[12..].to_string();
                         self.theme_import_input.update(cx, |f, cx| f.set_text(text, window, cx));
@@ -3592,6 +3598,8 @@ impl Client {
                     let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok()).collect();
                     // `x y` moves the pointer; `x y delta` pinches there.
                     let input = match n[..] {
+                        // `x y scroll dy`: the wheel there, dy pixels down.
+                        [x, y, dy] if at.contains("scroll") => Some(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: gpui::point(px(x), px(y)), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-dy))), ..Default::default() })),
                         [x, y, delta] => Some(gpui::PlatformInput::Pinch(gpui::PinchEvent { position: gpui::point(px(x), px(y)), delta, ..Default::default() })),
                         [x, y] => Some(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() })),
                         _ => None,
@@ -13195,6 +13203,7 @@ fn spawn_session(
                         Event::MediaRefused(text) => {
                             toasts::push(&mut st, toasts::line("media-refused", &text, toasts::Tone::Bad, now_ms()));
                         }
+                        Event::ProfileError(text) => st.card_refusal = Some(text),
                         // Ahead of the three events that actually drop this
                         // device, so the modal is up before the status line
                         // says the server ended it.
