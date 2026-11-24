@@ -856,9 +856,16 @@ here, ahead of everything else, against the TSX.
       layer through the hole `surface(Underlay)` cuts, as on Windows. The
       decode thread hands frames straight to it, at most one per refresh.
       Checked on a 240 Hz Mac against the PC's 1080p 240 fps pattern: 236-239
-      fps, 7.6 ms capture to screen. The Mac can't share yet.
-      Still to come: a share button and picker, a place for video in
-      the call view, rounded corners, and 4K at 240 fps.
+      fps, 7.6 ms capture to screen. The Mac shares too, through the same
+      share button and picker: ScreenCaptureKit hands over frames and
+      VideoToolbox encodes them (`video_send_mac.rs`). Checked on
+      2026-11-24 with two port windows in one call through a local SFU with
+      `VIDEO_TRANSPORT=true`: a QuickTime window went out at 29 fps with a
+      7.7 ms encode, and the other window's tile read 480p 29 fps. None of
+      it is WebRTC, on either side. `sharepicker pick` takes part of a
+      window's title now, so a test can pick a window without anyone
+      looking at the picker. Still to come: rounded corners, and 4K at
+      240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
       `ScreenShareControl` is in, in `share_ui.rs`. The bar button is grey and
       idle as `Share your screen`. Live, it's green and opens a `You're
