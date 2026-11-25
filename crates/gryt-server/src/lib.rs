@@ -2,6 +2,7 @@
 
 pub mod config;
 mod cors;
+pub mod db;
 mod http;
 pub mod socket;
 mod time;

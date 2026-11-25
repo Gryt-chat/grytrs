@@ -10,6 +10,7 @@ const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat
 pub struct Config {
     pub host: String,
     pub port: u16,
+    pub data_dir: std::path::PathBuf,
     pub server_name: Option<String>,
     pub description: Option<String>,
     pub instance_id: Option<String>,
@@ -38,6 +39,7 @@ impl Config {
         }
         Self {
             host: get("HOST").unwrap_or("127.0.0.1").to_string(),
+            data_dir: get("DATA_DIR").unwrap_or("./data").into(),
             // Number("abc") is NaN in the TS server and the listen fails; here it is the default.
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),
             server_name: get("SERVER_NAME").map(String::from),
