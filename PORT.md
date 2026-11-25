@@ -240,7 +240,7 @@ here, ahead of everything else, against the TSX.
 - [x] `sidebar.tsx` — the server rail
 - [x] `miniControls` — mute, deafen, leave, only while in a call
 - [x] `ServerSidebar`, `ServerHeader`, `ChannelList` — the channel column
-- [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. While the card is open the dot shows the avatar, since a stream draws in one place.
+- [x] `ConnectedUser` — the people under a voice channel, in its call card (`connected_user.rs`). With the camera dot and its card, the row peek, the right-click menu and the fade as a row leaves. On macOS the dot and the card both show the camera, through a second layer for the stream; Windows has one layer per stream, so there the dot shows the avatar while the card is open (GRYT-2287).
 - [x] `MemberSidebar` — and `.member-row` in `style.css`
 - [x] `MemberIdentityCard` — and `memberCard.css`
 - [x] `MessageRow` — the message row
@@ -901,8 +901,8 @@ here, ahead of everything else, against the TSX.
       7.7 ms encode, and the other window's tile read 480p 29 fps. None of
       it is WebRTC, on either side. `sharepicker pick` takes part of a
       window's title now, so a test can pick a window without anyone
-      looking at the picker. Still to come: rounded corners, and 4K at
-      240 fps.
+      looking at the picker. Camera tiles have Gryt's rounded corners now.
+      Still to come: 4K at 240 fps.
 - [ ] `FocusedVideoView`, `ShareTileBar`, `ScreenShareControl`.
       `ScreenShareControl` is in, in `share_ui.rs`. The bar button is grey and
       idle as `Share your screen`. Live, it's green and opens a `You're
@@ -915,8 +915,10 @@ here, ahead of everything else, against the TSX.
       it, it shows the title and the stop-watching, fullscreen and back
       buttons, and they hide 2.5 s after the pointer stops. Escape leaves
       focus. Under it is a 140 px strip of everyone that scrolls sideways.
-      In that strip the focused share is a card, because one video layer can
-      only be in one place. Your own share gets a tile too, decoded from
+      On macOS the focused share is in that strip too, drawn from a second
+      layer of the same stream. Windows has one layer per stream, so there
+      it's a card. Clicking the focused share again leaves focus, as Gryt's
+      `handleFocus` does. Your own share gets a tile too, decoded from
       what the encoder sends, titled `Your Screen` and with nothing to stop
       watching. Shares carry sound on Windows: everything but Gryt for a
       screen, the window's own app for a window, none for a window of ours.

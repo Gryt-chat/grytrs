@@ -130,6 +130,19 @@ unsafe impl Send for Stream {}
 
 static STREAMS: Mutex<Option<HashMap<u64, Stream>>> = Mutex::new(None);
 
+/// Set on an underlay id for a stream's second view, so one stream can show in two places.
+const SECOND: u64 = 1 << 48;
+
+/// The id of `id`'s second view: its own layer, fed the same frames.
+pub fn second_view(id: u64) -> Option<u64> {
+    Some(id | SECOND)
+}
+
+/// The stream `id` and its second view, where they've been drawn.
+fn views(streams: &mut HashMap<u64, Stream>, id: u64) -> impl Iterator<Item = &mut Stream> {
+    streams.iter_mut().filter(move |(k, _)| **k & !SECOND == id).map(|(_, s)| s)
+}
+
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's layer under it.
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     let mut streams = STREAMS.lock().unwrap();
@@ -139,7 +152,8 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
             // Track 0 is a camera, which fills its tile as `object-cover` does; a share fits.
             let layer = if id & 0xff == 0 { camera_box(&video) } else { video.clone() };
             gpui_macos::register_underlay(id, layer.clone());
-            streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing: (0.5, 0.5), last: 0 });
+            let framing = streams.get(&(id & !SECOND)).map_or((0.5, 0.5), |s| s.framing);
+            streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing, last: 0 });
         }
     }
     if let Some(stream) = streams.get(&id) {
@@ -150,23 +164,27 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
 
 /// `scaleX(-1)` on a stream's picture, for a camera seen as in a mirror.
 pub fn set_mirrored(id: u64, on: bool) {
-    let streams = STREAMS.lock().unwrap();
-    let Some(stream) = streams.as_ref().and_then(|s| s.get(&id)) else { return };
-    // SAFETY: NSNumber and CALayer's key-value setter, on the layer this module made.
-    unsafe {
-        let scale: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if on { -1.0f64 } else { 1.0f64 }];
-        let path = objc2_foundation::NSString::from_str("transform.scale.x");
-        let _: () = msg_send![&*stream.layer, setValue: &*scale, forKeyPath: &*path];
+    let mut streams = STREAMS.lock().unwrap();
+    let Some(streams) = streams.as_mut() else { return };
+    for stream in views(streams, id) {
+        // SAFETY: NSNumber and CALayer's key-value setter, on the layer this module made.
+        unsafe {
+            let scale: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if on { -1.0f64 } else { 1.0f64 }];
+            let path = objc2_foundation::NSString::from_str("transform.scale.x");
+            let _: () = msg_send![&*stream.layer, setValue: &*scale, forKeyPath: &*path];
+        }
     }
 }
 
 /// Where a camera's face sits in its tile, as `toObjectPosition` puts it; 0.5, 0.5 is the middle.
 pub fn set_framing(id: u64, x: f64, y: f64) {
     let mut streams = STREAMS.lock().unwrap();
-    let Some(stream) = streams.as_mut().and_then(|s| s.get_mut(&id)) else { return };
-    if stream.framing != (x, y) {
-        stream.framing = (x, y);
-        fit(stream);
+    let Some(streams) = streams.as_mut() else { return };
+    for stream in views(streams, id) {
+        if stream.framing != (x, y) {
+            stream.framing = (x, y);
+            fit(stream);
+        }
     }
 }
 
@@ -265,15 +283,16 @@ impl Presenter {
     /// Never more than a refresh ahead, so a burst can't build up delay.
     pub fn present(&mut self, picture: &Picture) -> Result<()> {
         let mut streams = STREAMS.lock().unwrap();
-        let Some(stream) = streams.as_mut().and_then(|m| m.get_mut(&self.id)) else { return Ok(()) };
+        let Some(streams) = streams.as_mut() else { return Ok(()) };
+        let mut views: Vec<&mut Stream> = views(streams, self.id).collect();
+        let Some(last) = views.iter().map(|v| v.last).max() else { return Ok(()) };
         let period = PERIOD_NS.load(Ordering::Relaxed) as i64;
         // SAFETY: Core Media calls on a live pixel buffer; the sample buffer and format are released here.
         unsafe {
             let now = CMClockGetTime(CMClockGetHostTimeClock());
             let now_ns = (now.value as i128 * 1_000_000_000 / now.timescale.max(1) as i128) as i64;
             // A bunched frame waits a refresh; each frame after takes a quarter back, so the wait doesn't stick.
-            let at = now_ns.max((stream.last + period - period / 4).min(now_ns + period));
-            stream.last = at;
+            let at = now_ns.max((last + period - period / 4).min(now_ns + period));
             self.ahead_us = (at - now_ns) / 1000;
             let image = objc2_core_foundation::CFRetained::as_ptr(picture).as_ptr() as CFRef;
             let mut format = std::ptr::null();
@@ -291,12 +310,16 @@ impl Presenter {
             if made != 0 {
                 return Err(format!("sample buffer: OSStatus {made}"));
             }
-            stream.size = (objc2_core_video::CVPixelBufferGetWidth(picture) as f64, objc2_core_video::CVPixelBufferGetHeight(picture) as f64);
-            let status: isize = msg_send![&*stream.video, status];
-            if status == 2 {
-                let _: () = msg_send![&*stream.video, flush];
+            let size = (objc2_core_video::CVPixelBufferGetWidth(picture) as f64, objc2_core_video::CVPixelBufferGetHeight(picture) as f64);
+            for stream in views.iter_mut() {
+                stream.last = at;
+                stream.size = size;
+                let status: isize = msg_send![&*stream.video, status];
+                if status == 2 {
+                    let _: () = msg_send![&*stream.video, flush];
+                }
+                let _: () = msg_send![&*stream.video, enqueueSampleBuffer: sample as *const CMSampleBuffer];
             }
-            let _: () = msg_send![&*stream.video, enqueueSampleBuffer: sample as *const CMSampleBuffer];
             CFRelease(sample);
         }
         Ok(())
@@ -305,10 +328,14 @@ impl Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
-        if let Some(stream) = STREAMS.lock().unwrap().as_mut().and_then(|m| m.remove(&self.id)) {
-            // SAFETY: flushing a layer this stream owned before letting the window drop it.
-            let _: () = unsafe { msg_send![&*stream.video, flushAndRemoveImage] };
-            gpui_macos::unregister_underlay(self.id);
+        let mut streams = STREAMS.lock().unwrap();
+        let Some(streams) = streams.as_mut() else { return };
+        for id in [self.id, self.id | SECOND] {
+            if let Some(stream) = streams.remove(&id) {
+                // SAFETY: flushing a layer this stream owned before letting the window drop it.
+                let _: () = unsafe { msg_send![&*stream.video, flushAndRemoveImage] };
+                gpui_macos::unregister_underlay(id);
+            }
         }
     }
 }
@@ -316,6 +343,13 @@ impl Drop for Presenter {
 #[cfg(test)]
 mod tests {
     use super::cover;
+
+    #[test]
+    fn a_second_view_never_lands_on_another_stream() {
+        let top = crate::video_receive::underlay_of(u32::MAX, u8::MAX);
+        assert_eq!(top & super::SECOND, 0);
+        assert_eq!(super::second_view(top).unwrap() & !super::SECOND, top);
+    }
 
     #[test]
     fn a_wide_picture_in_a_square_box_slides_sideways() {

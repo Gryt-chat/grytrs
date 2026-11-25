@@ -287,8 +287,8 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                                 .size(px(if live.is_some() { LIVE } else { AVATAR }))
                                 .child(crate::voice_view::halo(hue, level, AVATAR))
                                 .child(match live {
-                                    // shortcut: a stream draws in one place, so the dot shows the avatar while its card shows the camera. Upgrade with a second layer per stream.
-                                    Some(underlay) => live_dot(&seat.client, channel, if card { face } else { crate::video_presenter::video_tile(underlay, LIVE / 2.0).into_any_element() }, cx),
+                                    // Without a second view (Windows) the dot shows the avatar while its card has the camera.
+                                    Some(underlay) => live_dot(&seat.client, channel, if card && crate::video_presenter::second_view(underlay).is_none() { face } else { crate::video_presenter::video_tile(underlay, LIVE / 2.0).into_any_element() }, cx),
                                     None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),
                                 }),
                         )
@@ -398,7 +398,7 @@ fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::
                                 .rounded(px(12.0))
                                 .overflow_hidden()
                                 .bg(rgb(t::ACCENT_4))
-                                .child(crate::video_presenter::video_tile(underlay, 12.0))
+                                .child(crate::video_presenter::video_tile(crate::video_presenter::second_view(underlay).unwrap_or(underlay), 12.0))
                                 .child(
                                     div()
                                         .absolute()
