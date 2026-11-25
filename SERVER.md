@@ -1,0 +1,80 @@
+# The server in Rust
+
+Sivert decided on 2026-11-25 to start the services now, server first. The SFU
+gets its own plan once the server is done. Until then the Go SFU keeps running
+next to this server, the same way it runs next to the TS one.
+
+## What it is
+
+`crates/gryt-server`, a library and a `gryt-server` binary in this workspace.
+It's a library so the desktop client can embed it. That's the "embedded server"
+row PORT.md has blocked.
+
+`packages/server` is 248 files and about 43,000 lines of TypeScript, so this
+happens in slices, and each one gets its own PR.
+
+## What has to stay the same
+
+- **The wire.** Socket.IO v4 over WebSocket only, since every client connects
+  with `transports: ["websocket"]`. The event names, the payloads and the REST
+  routes all stay as they are. The web client, the phone and this client
+  connect to it without changing anything.
+- **The database file.** It opens a `gryt.db` the TS server wrote, and the TS
+  server can read what it writes back. So switching a server between the two
+  is swapping the binary. The schema DDL comes over as it is, and a test
+  checks that a fresh Rust database has the same `sqlite_master` as a fresh
+  TS one. Where `schema_meta` names a migration it doesn't know, the server
+  refuses to start.
+- **Tokens.** HS256 JWTs signed with the same `JWT_SECRET`, so a signed-in
+  client stays signed in across the switch.
+- **Uploads.** The same `DATA_DIR` layout on disk. S3 comes later.
+- **Config.** The same environment variables.
+
+## How it's checked
+
+There's a harness in `scripts/server-parity` that sends the same requests and
+socket events to a TS server and a Rust server and diffs what comes back. On
+top of that, each slice gets tried with this client and the web client
+pointed at the Rust server.
+
+## Review
+
+Almost everything here is what Gryt marks review-required on the TS side:
+the auth, the middleware, the database and the storage. Since nothing runs
+this code yet, each slice merges into this repo once the local gate passes.
+Before it runs anywhere, embedded in the app or on beta or prod, Sivert reads
+all of it. That's GRYT-2288.
+
+## Dependencies
+
+Most of this builds on what's already in the tree: tokio, tokio-tungstenite
+(it accepts as well as connects), rustls, p256, hmac and sha2 for the JWTs,
+serde_json and base64. Core's Socket.IO codec is the client's half, so the
+server has its own small one. Sivert picked these two new ones on 2026-11-25:
+
+- **rusqlite**, with SQLite bundled. It's the same SQLite on Windows, macOS,
+  Linux, iOS and Android, with FTS5 and the JSON functions the TS schema uses.
+  The OS's own SQLite was the alternative, but Windows doesn't promise FTS5
+  and Linux distros ship different versions. It builds with the C compiler
+  `ring` already needs.
+- **hyper 1**, HTTP/1 only, for the REST routes. TLS and HTTP/2 end at the
+  proxy in front, as they do for the TS server. axum was the alternative, but
+  it brings tower and a lot more with it. A parser of our own that faces the
+  internet was the riskier choice.
+
+## Slices
+
+1. The crate, the binary, config, `GET /health` and `/info`, and the
+   Socket.IO handshake over WebSocket.
+2. The schema, plus the `sqlite_master` test against a fresh TS database.
+3. Joining: the signed challenge, identity certificates, issuing and
+   refreshing JWTs.
+4. Reading: server info, channels, members, and `chat:fetch` with
+   before, after and around.
+5. Writing: send, edit, delete, reactions, typing and read state.
+6. Uploads and file tokens on disk, plus the image-worker calls.
+7. Voice signalling to the Go SFU.
+8. Roles, permissions, moderation, invites and the join policy, plus the
+   HTTP and socket rate limits.
+9. Everything else, area by area: MLS and DMs, link history, push, Discord
+   import, bots and webhooks.
