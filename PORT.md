@@ -40,8 +40,11 @@ starts. Decided 2026-11-23. The open rows for each area are further down.
      and the embedded server.
 4. **The shell.** Done (2026-11-24): `NoticeDialog`, and the crash screen
    in place of `ErrorBoundary`. `videoDebugOverlay` waits on video.
-5. **Voice and video.** Last, as decided. Five rows open. Sound was first
-   heard through the port on macOS on 2026-11-24.
+5. **Voice and video.** Done on macOS (2026-11-25). Four rows stay open
+   for their Windows parts, which need the Windows PC: several windows
+   in one share, `ScreenAudioSourcesModal` (Gryt only offers it on
+   Windows), the camera, a second layer per stream (GRYT-2287), and 4K at
+   240 fps. Sound was first heard through the port on macOS on 2026-11-24.
 6. **Services.** The server and the SFU, after the client.
 
 Server administration, and identity and onboarding have no open rows.
