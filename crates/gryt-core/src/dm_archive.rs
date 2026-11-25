@@ -57,6 +57,16 @@ pub enum Content {
     ImportBundle { id: String, attachments: Map<String, Value> },
 }
 
+impl Content {
+    /// The message it is, or for an edit, a delete or a reaction, the one it changes.
+    pub fn id(&self) -> &str {
+        match self {
+            Content::Message { id, .. } | Content::Edit { id, .. } | Content::Delete { id } | Content::Reaction { id, .. } => id,
+            Content::History { id, .. } | Content::Import { id, .. } | Content::ImportBundle { id, .. } => id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Read {
     Content(Content),

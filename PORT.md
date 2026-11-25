@@ -62,8 +62,9 @@ link. History from before the link goes across too (`pairing_history`,
 #330): the approver seals its archive newest day first onto a server both
 are on (`/api/link-history`), lists it in the envelope and in pages, and
 the new device fetches, checks and files it. Checked: 268 of 268 messages
-crossed, and the DM read the same on both. Not yet: the tail of messages
-that land during the transfer (GRYT-2284). The Security page's recovery key
+crossed, and the DM read the same on both. Messages archived while the
+link runs go after the snapshot as its tail, those the new device can't
+read, after a minute's late window (GRYT-2284). The Security page's recovery key
 (`LocalIdentitySection`, `recovery_key.rs`) shows the 24 words and restores
 from them: the seed is replaced, and the app starts again as Gryt reloads.
 Older backup files can't be imported, and the field shows the words as

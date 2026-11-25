@@ -57,6 +57,8 @@ pub enum Job {
     /// A link's history arriving: the records filed into this server's archive.
     HistoryPut { records: Vec<gryt_core::history_chunks::Record>, done: std::sync::mpsc::Sender<Result<(), String>> },
     AddOwnDevice { device_id: String, done: tokio::sync::oneshot::Sender<Result<Vec<gryt_core::mls_driver::OwnDeviceAdd>, &'static str>> },
+    /// Where each group's log is read up to, for a link's snapshot cut.
+    GroupPositions { done: tokio::sync::oneshot::Sender<Vec<gryt_core::mls_driver::GroupPosition>> },
 }
 
 fn dir() -> Option<std::path::PathBuf> {
@@ -311,8 +313,10 @@ impl MlsEvents for Events {
             Content::Message { text, attachments, .. } => Some((text.clone(), attachments.as_ref().map_or(0, |a| a.len()))),
             _ => None,
         };
+        let id = content.id().to_string();
         let mut s = self.0.lock().expect("archive");
         s.apply(&m.conversation_id, &m.sender_server_user_id, Some(&m.sender_device_id), content, at);
+        note_archived(&s, &m.conversation_id, &id, m.seq, m.epoch as i64);
         s.show(&m.conversation_id);
         let shared = s.shared.clone();
         drop(s);
@@ -495,13 +499,26 @@ fn sync_held(store: &Option<Arc<Mutex<Store>>>, waiting: &[(Flight, Content)]) {
     }
 }
 
+/// A running link's history tail hears of every MLS message archived here. A send's epoch is -1.
+fn note_archived(s: &Store, conversation_id: &str, id: &str, seq: u64, epoch: i64) {
+    if !crate::pairing_run::noting() {
+        return;
+    }
+    let Some(m) = s.archive.messages(conversation_id).iter().find(|m| m.message_id == id) else { return };
+    let host = s.shared.lock().expect("ui state").host.clone();
+    let record = gryt_core::pairing_history::to_record(&s.scope, conversation_id, m);
+    crate::pairing_run::note(gryt_core::pairing_history::Noted { host, conversation_id: conversation_id.into(), seq, epoch, record });
+}
+
 /// Sends one flight and archives it once sent. Offline, it comes back to go after the next start.
 async fn deliver(d: &mut Driver, me: &str, store: &Arc<Mutex<Store>>, shared: &Arc<Mutex<Shared>>, mut f: Flight, content: Content) -> Option<(Flight, Content)> {
     match d.fly(&mut f).await {
-        Ok(_) => {
+        Ok(seq) => {
             let mut s = store.lock().expect("archive");
             let device = d.device_id().to_string();
+            let id = content.id().to_string();
             s.apply(&f.conversation_id, me, Some(&device), content, now_ms());
+            note_archived(&s, &f.conversation_id, &id, seq, -1);
             s.show(&f.conversation_id);
             drop(s);
             send_toast(shared, None);
@@ -970,6 +987,9 @@ pub fn start(seed: [u8; 32], wire: Wire, shared: Arc<Mutex<Shared>>, session: Un
                     if let (Some(d), Some(p)) = (driver.as_mut(), &people) {
                         check_own_devices(d, &shared, &p.scope.clone()).await;
                     }
+                }
+                Job::GroupPositions { done } => {
+                    let _ = done.send(driver.as_mut().map(|d| d.group_positions()).unwrap_or_default());
                 }
                 Job::AddOwnDevice { device_id, done } => {
                     let r = match (driver.as_mut(), &people) {
