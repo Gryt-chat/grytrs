@@ -83,7 +83,7 @@ pub enum Event {
     DiscordPeople,
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
-    History(Vec<protocol::Message>),
+    History(Vec<protocol::Message>, protocol::PageOf),
     /// A message whose text or reactions changed. Replace the one with this id.
     Edited(protocol::Message),
     Deleted(protocol::Deleted),
@@ -333,6 +333,10 @@ pub enum Command {
     FetchHistory { conversation_id: String, limit: u32 },
     /// Older than a message id, for scrollback.
     FetchBefore { conversation_id: String, limit: u32, before: String },
+    /// Half a page either side of one message, as `useHistoryWindow.openAt` asks.
+    FetchAround { conversation_id: String, limit: u32, around: String },
+    /// Newer than an ISO time, paging a window down towards the present.
+    FetchAfter { conversation_id: String, limit: u32, after: String },
     /// `chat:send` carrying a poll instead of text. `PollDialog` is what
     /// builds one there.
     Poll {
@@ -983,6 +987,14 @@ impl Session {
             Command::FetchBefore { conversation_id, limit, before } => self.emit(
                 events::CHAT_FETCH,
                 json!({ "conversationId": conversation_id, "limit": limit, "before": before }),
+            ),
+            Command::FetchAround { conversation_id, limit, around } => self.emit(
+                events::CHAT_FETCH,
+                json!({ "conversationId": conversation_id, "limit": limit, "around": around }),
+            ),
+            Command::FetchAfter { conversation_id, limit, after } => self.emit(
+                events::CHAT_FETCH,
+                json!({ "conversationId": conversation_id, "limit": limit, "after": after }),
             ),
             Command::FetchMembers => self.emit(events::MEMBERS_FETCH, json!({})),
             Command::React { conversation_id, message_id, src } => self.emit(
@@ -1756,7 +1768,8 @@ impl Session {
                 )))],
             },
             events::CHAT_HISTORY => {
-                let mut out = vec![Action::Event(Event::History(protocol::messages_from(&first)))];
+                let page = serde_json::from_value(first.clone()).unwrap_or_default();
+                let mut out = vec![Action::Event(Event::History(protocol::messages_from(&first), page))];
                 if first.get("threads").and_then(Value::as_array).is_some_and(|t| !t.is_empty()) {
                     out.push(Action::Event(Event::ThreadSummary { kind: "history", payload: first["threads"].clone() }));
                 }

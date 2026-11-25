@@ -505,7 +505,7 @@ async fn main() {
             println!("stale    the server does not recognise this session");
             true
         }
-        Event::History(ms) => {
+        Event::History(ms, _) => {
             println!("history  {} messages", ms.len());
             for m in &ms {
                 let marks: String = m
