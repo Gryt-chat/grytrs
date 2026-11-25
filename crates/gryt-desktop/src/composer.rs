@@ -840,6 +840,10 @@ impl Composer {
             return;
         }
         let target = self.target.lock().expect("active target");
+        if matches!(command, Command::Send { thread_id: None, .. }) {
+            // Sending from an old window returns to the present, where the message will appear.
+            crate::leave_window(&mut target.shared.lock().expect("ui state"));
+        }
         if with_files {
             crate::attach_upload::send(&target.shared, target.commands.clone(), std::mem::take(&mut self.staged), command);
         } else {

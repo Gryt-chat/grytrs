@@ -166,6 +166,9 @@ pub enum Request {
     /// The Server identities page: `unblock N`, `forget N`, `yes` or `no`.
     Identities(String),
     Older,
+    /// The page below an open history window, and the way back to the present.
+    Newer,
+    Present,
     JoinVoice(String),
     LeaveVoice,
     Mute(bool),
@@ -211,6 +214,8 @@ card <member id>          open a member card
 panel pins|search|settings|none
 search <query>            search this server
 older                     load an older page
+newer                     load the page below a history window
+present                   leave a history window for the present
 channel next|prev         move one text channel
 server next|prev          switch server
 voice join <id>|leave
@@ -268,6 +273,8 @@ fn snapshot(st: &Shared) -> Value {
         "editing": st.editing,
         "replyingTo": st.replying_to.as_ref().map(|m| m.message_id.clone()),
         "exhausted": st.exhausted,
+        "window": st.present.is_some(),
+        "loadingNewer": st.loading_newer,
         "loadingOlder": st.loading_older,
         "revision": st.revision,
         "channels": st.channels.iter().map(|c| json!({
@@ -885,6 +892,8 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "panel" => send(Request::Panel(rest.into())),
         "search" => send(Request::Search(rest.into())),
         "older" => send(Request::Older),
+        "newer" => send(Request::Newer),
+        "present" => send(Request::Present),
         "quit" => send(Request::Quit),
         // leftlist [right] pin|enter|leave: a side list's pin and the pointer over its edge
         "leftlist" => send(Request::LeftList(rest.trim().into())),
