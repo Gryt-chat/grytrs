@@ -181,35 +181,43 @@ fn listed(n: usize, e: &Entry) -> Value {
 pub struct Sender {
     pub store: ServerStore,
     pub key: [u8; 32],
-    /// Planned and not yet uploaded, newest first.
-    queue: std::collections::VecDeque<Vec<Record>>,
+    /// Planned and not yet uploaded, newest first, then the tail. True where the cap applies.
+    queue: std::collections::VecDeque<(Vec<Record>, bool)>,
     /// Uploaded and not yet listed.
     unlisted: Vec<(usize, Entry)>,
     slot: usize,
     bytes: usize,
     pub progress: HistoryProgress,
+    /// While set, the last page isn't final: more of the tail is coming.
+    pub hold: bool,
 }
 
 impl Sender {
     /// The whole archive, planned. `records` is every DM message on the servers in the envelope.
     pub fn new(store: ServerStore, records: &[Record]) -> Result<Sender, String> {
-        let queue = hc::plan(records)?.into();
+        let queue = hc::plan(records)?.into_iter().map(|c| (c, true)).collect();
         let progress = HistoryProgress { total: Some(records.len() as u64), ..Default::default() };
-        Ok(Sender { store, key: hc::new_key(), queue, unlisted: Vec::new(), slot: 0, bytes: 0, progress })
+        Ok(Sender { store, key: hc::new_key(), queue, unlisted: Vec::new(), slot: 0, bytes: 0, progress, hold: false })
+    }
+
+    /// `send(records)`: the tail goes after the snapshot, past the cap, which leaves room for it.
+    pub fn add_tail(&mut self, records: &[Record]) -> Result<(), String> {
+        self.queue.extend(hc::plan(records)?.into_iter().map(|c| (c, false)));
+        Ok(())
     }
 
     /// Seals and uploads the next planned chunk. False once there's none, or the cap or server says stop.
     pub async fn upload_one(&mut self) -> Result<bool, StoreError> {
-        let Some(records) = self.queue.pop_front() else { return Ok(false) };
+        let Some((records, capped)) = self.queue.pop_front() else { return Ok(false) };
         let (entry, sealed) = hc::seal(&self.key, &records).map_err(|_| StoreError::Refused)?;
-        if self.bytes + sealed.len() > SNAPSHOT_MAX_BYTES || self.slot >= MAX_CHUNKS {
+        if capped && (self.bytes + sealed.len() > SNAPSHOT_MAX_BYTES || self.slot >= MAX_CHUNKS) {
             return Ok(self.truncate());
         }
         let n = self.slot;
         match self.store.put(n, &sealed).await {
             Ok(()) => {}
             // The server's own caps: whatever didn't fit stays behind, as with our own.
-            Err(StoreError::Full) => return Ok(self.truncate()),
+            Err(StoreError::Full) if capped => return Ok(self.truncate()),
             Err(e) => return Err(e),
         }
         self.slot += 1;
@@ -221,7 +229,7 @@ impl Sender {
     }
 
     fn truncate(&mut self) -> bool {
-        self.queue.clear();
+        self.queue.retain(|(_, capped)| !capped);
         self.progress.truncated = true;
         false
     }
@@ -239,10 +247,15 @@ impl Sender {
         if *finished {
             return Ok(None);
         }
-        while self.unlisted.len() < PAGE_ENTRIES && self.upload_one().await? {}
+        while self.unlisted.len() < PAGE_ENTRIES && !self.queue.is_empty() {
+            self.upload_one().await?;
+        }
+        if self.hold && self.unlisted.is_empty() {
+            return Ok(None);
+        }
         let take = self.unlisted.len().min(PAGE_ENTRIES);
         let chunks: Vec<Value> = self.unlisted.drain(..take).map(|(n, e)| listed(n, &e)).collect();
-        let last = self.queue.is_empty() && self.unlisted.is_empty();
+        let last = self.queue.is_empty() && self.unlisted.is_empty() && !self.hold;
         let mut m = json!({ "t": "history", "chunks": chunks });
         if let Some(t) = self.progress.total {
             m["total"] = json!(t);
@@ -257,6 +270,33 @@ impl Sender {
         }
         Ok(Some(m))
     }
+}
+
+/// `HistoryNotedMessage`: one MLS message this device archived while a link ran. A sent one has
+/// epoch -1, since a send's epoch isn't known where it's archived.
+#[derive(Debug, Clone)]
+pub struct Noted {
+    pub host: String,
+    pub conversation_id: String,
+    pub seq: u64,
+    pub epoch: i64,
+    pub record: Record,
+}
+
+/// Each server's groups, by conversation: the seq the snapshot covers up to.
+pub type Snap = std::collections::HashMap<String, std::collections::HashMap<String, u64>>;
+/// Each server's groups the new device went into, by conversation: the seq and epoch it went in at.
+pub type Added = std::collections::HashMap<String, std::collections::HashMap<String, (u64, u64)>>;
+
+/// `createTailRecorder().take`: what the new device needs of what was noted. Past the snapshot,
+/// and before its add, or sent in an older epoch that landed after it.
+pub fn tail(noted: Vec<Noted>, snap: &Snap, added: &Added) -> Vec<Record> {
+    noted
+        .into_iter()
+        .filter(|m| snap.get(&m.host).and_then(|g| g.get(&m.conversation_id)).is_none_or(|&cut| m.seq > cut))
+        .filter(|m| !added.get(&m.host).and_then(|g| g.get(&m.conversation_id)).is_some_and(|&(seq, epoch)| m.seq >= seq && m.epoch >= epoch as i64))
+        .map(|m| m.record)
+        .collect()
 }
 
 /* ── N: the receiver ───────────────────────────────────────────────── */
@@ -356,6 +396,32 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As approver.test.ts's tail: the snapshot covers seq 3 and N went in at seq 6, epoch 2.
+    #[test]
+    fn the_tail_is_what_the_new_device_cant_read() {
+        let noted = |seq, epoch, id: &str| Noted {
+            host: "h".into(),
+            conversation_id: "dm".into(),
+            seq,
+            epoch,
+            record: Record { scope: "s".into(), conversation_id: "dm".into(), message_id: id.into(), sent_at: 0, message: json!({}) },
+        };
+        let snap: Snap = [("h".to_string(), [("dm".to_string(), 3)].into())].into();
+        let added: Added = [("h".to_string(), [("dm".to_string(), (6, 2))].into())].into();
+        let all = vec![
+            noted(3, 1, "in the snapshot"),
+            noted(4, 1, "before the add"),
+            noted(5, -1, "sent before the add"),
+            noted(7, 1, "old epoch, after the add"),
+            noted(7, 2, "N can read it"),
+            noted(8, -1, "sent after the add"),
+        ];
+        let ids: Vec<String> = tail(all.clone(), &snap, &added).into_iter().map(|r| r.message_id).collect();
+        assert_eq!(ids, ["before the add", "sent before the add", "old epoch, after the add", "sent after the add"]);
+        // A group with no position and no add: everything noted goes.
+        assert_eq!(tail(all, &Snap::new(), &Added::new()).len(), 6);
+    }
 
     #[test]
     fn a_message_round_trips_as_a_record() {

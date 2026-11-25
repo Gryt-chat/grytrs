@@ -131,11 +131,25 @@ pub fn start(c: &Client, claim: Claim) {
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             rt.block_on(pa::run(o));
+            *NOTED.lock().unwrap() = None;
         })
         .ok();
 }
 
 type Driver = tokio::sync::mpsc::UnboundedSender<crate::mls_desktop::Job>;
+
+/// `createTailRecorder`: every MLS message archived while a link runs, from its snapshot cut on.
+static NOTED: Mutex<Option<Vec<gryt_core::pairing_history::Noted>>> = Mutex::new(None);
+
+pub fn noting() -> bool {
+    NOTED.lock().unwrap().is_some()
+}
+
+pub fn note(m: gryt_core::pairing_history::Noted) {
+    if let Some(noted) = NOTED.lock().unwrap().as_mut() {
+        noted.push(m);
+    }
+}
 
 /// Whichever server the window is on, which joining a link's servers changes under the dialog.
 #[derive(Clone)]
@@ -149,10 +163,11 @@ impl Window {
 
 /// `addEverywhere`: the new device into every DM on each server it's on, with progress. The server
 /// lists it once its KeyPackages are in, which can trail its "ready", so that's asked again.
-fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<()> + Send> {
+fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize>) -> Box<dyn FnOnce(Vec<ServerDevice>) -> pa::BoxFuture<gryt_core::pairing_history::Added> + Send> {
     Box::new(move |devices| {
         Box::pin(async move {
             let (mut done, mut total) = (0u32, 0u32);
+            let mut added = gryt_core::pairing_history::Added::new();
             for dev in devices {
                 let Some((_, tx)) = drivers.iter().find(|(h, _)| *h == dev.host) else { continue };
                 for tries in 0.. {
@@ -165,6 +180,8 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
                             total += adds.len() as u32;
                             done += adds.iter().filter(|a| a.error.is_none()).count() as u32;
                             failed.fetch_add(adds.iter().filter(|a| a.error.is_some()).count(), Ordering::Relaxed);
+                            let into = added.entry(dev.host.clone()).or_default();
+                            into.extend(adds.iter().filter_map(|a| Some((a.conversation_id.clone(), a.add?))));
                             println!("pairing  added {} to {} of {} DMs on {}", dev.device_id, done, total, dev.host);
                             let on = shared.now();
                             let mut st = on.lock().expect("ui state");
@@ -183,6 +200,7 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
                     }
                 }
             }
+            added
         })
     })
 }
@@ -191,6 +209,21 @@ fn adder(drivers: Vec<(String, Driver)>, shared: Window, failed: Arc<AtomicUsize
 /// on that's signed in and holds linked devices' history.
 fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mutex<crate::Shared>>)>, window: Window) -> pa::HistorySource {
     use gryt_core::pairing_history as ph;
+    let at = drivers.clone();
+    let positions = Box::new(move || {
+        Box::pin(async move {
+            *NOTED.lock().unwrap() = Some(Vec::new());
+            let mut snap = ph::Snap::new();
+            for (host, tx) in &at {
+                let (done, answer) = oneshot::channel();
+                if tx.send(crate::mls_desktop::Job::GroupPositions { done }).is_ok() {
+                    snap.insert(host.clone(), answer.await.unwrap_or_default().into_iter().map(|p| (p.conversation_id, p.seq)).collect());
+                }
+            }
+            snap
+        }) as pa::BoxFuture<ph::Snap>
+    });
+    let noted = Box::new(|| NOTED.lock().unwrap().as_mut().map(std::mem::take).unwrap_or_default());
     let records = Box::new(move || {
         Box::pin(async move {
             let mut all = Vec::new();
@@ -227,7 +260,7 @@ fn history_source(drivers: Vec<(String, Driver)>, servers: Vec<(String, Arc<Mute
         window.now().lock().expect("ui state").linking.history = Some(p.clone());
         crate::wake();
     });
-    pa::HistorySource { records, choose, on_progress }
+    pa::HistorySource { records, choose, on_progress, positions, noted }
 }
 
 /// Deny, "They don't match" and Cancel.

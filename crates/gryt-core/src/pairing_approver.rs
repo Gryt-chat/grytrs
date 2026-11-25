@@ -53,7 +53,15 @@ pub struct HistorySource {
     /// `chooseHistoryServer`: a server both devices are on that holds it, and its store.
     pub choose: Box<dyn FnOnce(Vec<crate::pairing_envelope::Server>) -> BoxFuture<Option<(String, ServerStore)>> + Send>,
     pub on_progress: Box<dyn Fn(&HistoryProgress) + Send + Sync>,
+    /// Starts noting every MLS message archived here, then reads where each group is. Noting
+    /// starts first, so nothing lands between the two unseen.
+    pub positions: Box<dyn FnOnce() -> BoxFuture<crate::pairing_history::Snap> + Send>,
+    /// What's been noted since the last call.
+    pub noted: Box<dyn Fn() -> Vec<crate::pairing_history::Noted> + Send + Sync>,
 }
+
+/// `HISTORY_LATE_WINDOW_MS`: how long after the adds old-epoch messages are still collected.
+const LATE_WINDOW_MS: u64 = 60_000;
 
 pub struct Options {
     pub relay: Relay,
@@ -65,8 +73,8 @@ pub struct Options {
     /// Set to "cancelled" (Deny, Cancel) or "mismatch" to stop.
     pub stop: watch::Receiver<Option<&'static str>>,
     pub approve: oneshot::Receiver<Approval>,
-    /// Adds N's device on each server to every DM there. Done once it resolves.
-    pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<()> + Send>,
+    /// Adds N's device on each server to every DM there, and says where it went into each.
+    pub add: Box<dyn FnOnce(Vec<ServerDevice>) -> BoxFuture<crate::pairing_history::Added> + Send>,
     /// Without it, no history goes across.
     pub history: Option<HistorySource>,
 }
@@ -199,16 +207,17 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
     }
     (o.on_state)(&if envelope.account.is_some() { State::SigningIn { device: device.clone() } } else { State::WaitingReady { device: device.clone() } });
     // History up to the envelope's budget goes in it; the rest is listed after N is ready.
-    let mut history: Option<(Sender, Box<dyn Fn(&HistoryProgress) + Send + Sync>)> = None;
+    let mut history: Option<(Sender, Box<dyn Fn(&HistoryProgress) + Send + Sync>, _, crate::pairing_history::Snap)> = None;
     if let Some(h) = o.history.take() {
         if let Some((host, store)) = (h.choose)(envelope.servers.clone()).await {
+            let snap = (h.positions)().await;
             let records = (h.records)().await;
             if let Ok(mut sender) = Sender::new(store, &records) {
                 let budget = std::time::Instant::now() + std::time::Duration::from_millis(5_000.min((deadline_ms - now_ms() - 10_000).max(0)) as u64);
                 if let Ok(manifest) = sender.for_envelope(budget).await {
                     (h.on_progress)(&sender.progress);
                     envelope.history = Some(pe::History { key: sender.key.to_vec(), manifest, host: Some(host), transfer: Some(sender.store.transfer.clone()) });
-                    history = Some((sender, h.on_progress));
+                    history = Some((sender, h.on_progress, h.noted, snap));
                 }
             }
         }
@@ -237,16 +246,27 @@ async fn run_inner(o: &mut Options, live: &mut Option<Live>) -> Result<DeviceInf
         .filter_map(|d| Some(ServerDevice { host: d["host"].as_str()?.into(), device_id: d["deviceId"].as_str()?.into() }))
         .collect();
     (o.on_state)(&State::Adding { device: device.clone(), devices: devices.clone() });
-    let add = std::mem::replace(&mut o.add, Box::new(|_| Box::pin(async {})));
-    add(devices).await;
-    if let Some((mut sender, on_progress)) = history {
+    let add = std::mem::replace(&mut o.add, Box::new(|_| Box::pin(async { Default::default() })));
+    let added = add(devices).await;
+    if let Some((mut sender, on_progress, noted, snap)) = history {
         (o.on_state)(&State::Sending { device: device.clone() });
-        // shortcut: no tail; messages archived while the transfer runs stay on this device. GRYT-2284.
         let mut finished = false;
-        while let Some(message) = sender.next_message(&mut finished).await.map_err(|e| Stop::Ended(format!("approve:history_{e:?}")))? {
-            let body = crate::pairing_relay::seal_json(session, &message)?;
-            relay.post(&l.mailbox.id, &l.mailbox.token, json!({ "type": "sealed", "body": body })).await?;
-            on_progress(&sender.progress);
+        // The tail so far, then after the late window the last of it, which ends the transfer.
+        for last in [false, true] {
+            if last && added.values().any(|g| !g.is_empty()) {
+                or_stop(&mut o.stop, async {
+                    tokio::time::sleep(std::time::Duration::from_millis(LATE_WINDOW_MS)).await;
+                    Ok(())
+                })
+                .await?;
+            }
+            sender.add_tail(&crate::pairing_history::tail(noted(), &snap, &added)).map_err(|_| ended("approve:history_tail"))?;
+            sender.hold = !last;
+            while let Some(message) = sender.next_message(&mut finished).await.map_err(|e| Stop::Ended(format!("approve:history_{e:?}")))? {
+                let body = crate::pairing_relay::seal_json(session, &message)?;
+                relay.post(&l.mailbox.id, &l.mailbox.token, json!({ "type": "sealed", "body": body })).await?;
+                on_progress(&sender.progress);
+            }
         }
         l.sent_history = true;
     }
@@ -297,7 +317,12 @@ mod tests {
             }),
             stop,
             approve,
-            add: Box::new(|devices| Box::pin(async move { println!("A add {devices:?}") })),
+            add: Box::new(|devices| {
+                Box::pin(async move {
+                    println!("A add {devices:?}");
+                    Default::default()
+                })
+            }),
             history: None,
         };
         assert!(matches!(run(o).await, State::Done { .. }));
