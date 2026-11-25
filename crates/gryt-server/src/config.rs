@@ -1,0 +1,107 @@
+//! The same environment variables the TS server reads, with its defaults.
+
+use std::collections::HashMap;
+
+/// The dev origins are matched exactly, so both spellings of loopback are listed.
+const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
+const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+    pub server_name: Option<String>,
+    pub description: Option<String>,
+    pub instance_id: Option<String>,
+    pub cors_origins: Vec<String>,
+    pub identity_tiers: Vec<&'static str>,
+    pub uploads_disabled: bool,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        Self::from_map(&std::env::vars().collect())
+    }
+
+    pub fn from_map(env: &HashMap<String, String>) -> Self {
+        let get = |k: &str| env.get(k).map(String::as_str).filter(|v| !v.is_empty());
+        let production = get("NODE_ENV").is_some_and(|v| v.eq_ignore_ascii_case("production"));
+        let mut cors_origins: Vec<String> = get("CORS_ORIGIN")
+            .unwrap_or(DEFAULT_CORS_ORIGINS)
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+        if !production {
+            cors_origins.extend(DEV_CORS_ORIGINS.map(String::from));
+        }
+        Self {
+            host: get("HOST").unwrap_or("127.0.0.1").to_string(),
+            // Number("abc") is NaN in the TS server and the listen fails; here it is the default.
+            port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),
+            server_name: get("SERVER_NAME").map(String::from),
+            description: get("SERVER_DESCRIPTION").map(String::from),
+            instance_id: get("SERVER_INSTANCE_ID").map(String::from),
+            cors_origins,
+            identity_tiers: identity_tiers(get("GRYT_IDENTITY_TIERS").unwrap_or("")),
+            uploads_disabled: ["DISABLE_UPLOADS", "DISABLE_S3"]
+                .iter()
+                .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
+        }
+    }
+}
+
+/// Defaults to `account` alone, and an unparseable value falls back to the
+/// same rather than to something more permissive.
+fn identity_tiers(raw: &str) -> Vec<&'static str> {
+    let mut tiers = Vec::new();
+    for t in raw.split(',').map(|s| s.trim().to_ascii_lowercase()) {
+        let tier = match t.as_str() {
+            "account" => "account",
+            "local" => "local",
+            _ => continue,
+        };
+        if !tiers.contains(&tier) {
+            tiers.push(tier);
+        }
+    }
+    if tiers.is_empty() { vec!["account"] } else { tiers }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(pairs: &[(&str, &str)]) -> Config {
+        Config::from_map(&pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn defaults_match_the_ts_server() {
+        let c = cfg(&[]);
+        assert_eq!((c.host.as_str(), c.port), ("127.0.0.1", 5000));
+        assert_eq!(c.identity_tiers, ["account"]);
+        assert!(c.cors_origins.contains(&"https://app.gryt.chat".to_string()));
+        assert!(c.cors_origins.contains(&"http://localhost:3666".to_string()));
+        assert!(!c.uploads_disabled);
+    }
+
+    #[test]
+    fn production_drops_the_dev_origins() {
+        let c = cfg(&[("NODE_ENV", "Production"), ("CORS_ORIGIN", " https://a.test ,,")]);
+        assert_eq!(c.cors_origins, ["https://a.test"]);
+    }
+
+    #[test]
+    fn tiers_dedupe_and_never_widen_on_junk() {
+        assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "Local, account,local")]).identity_tiers, ["local", "account"]);
+        assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "bot,anyone")]).identity_tiers, ["account"]);
+    }
+
+    #[test]
+    fn either_flag_turns_uploads_off() {
+        assert!(cfg(&[("DISABLE_S3", " TRUE ")]).uploads_disabled);
+        assert!(!cfg(&[("DISABLE_UPLOADS", "1")]).uploads_disabled);
+    }
+}

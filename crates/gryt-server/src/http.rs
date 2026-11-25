@@ -1,0 +1,185 @@
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use http_body_util::Full;
+use hyper::body::Incoming;
+use hyper::header::{HeaderValue, CONTENT_TYPE};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+
+use crate::{Config, cors, socket, time};
+
+type Res = Response<Full<Bytes>>;
+
+/// Accepts until the listener fails for good. Bind it yourself, so an embedding
+/// app can pick port 0 and read back what it got.
+pub async fn serve(listener: TcpListener, cfg: Config) -> std::io::Result<()> {
+    let cfg = Arc::new(cfg);
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _peer)) => stream,
+            // Out of file descriptors and the like: wait rather than spin or exit.
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let cfg = cfg.clone();
+        tokio::spawn(async move {
+            let svc = service_fn(move |req| {
+                let cfg = cfg.clone();
+                async move { Ok::<_, Infallible>(handle(req, &cfg)) }
+            });
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(30))
+                .serve_connection(TokioIo::new(stream), svc)
+                .with_upgrades()
+                .await;
+        });
+    }
+}
+
+fn header<'a>(req: &'a Request<Incoming>, name: &str) -> Option<&'a str> {
+    req.headers().get(name).and_then(|v| v.to_str().ok())
+}
+
+fn json(status: StatusCode, body: &Value) -> Res {
+    let mut res = Response::new(Full::new(Bytes::from(body.to_string())));
+    *res.status_mut() = status;
+    res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    res
+}
+
+fn handle(mut req: Request<Incoming>, cfg: &Config) -> Res {
+    if req.uri().path().starts_with("/socket.io/") {
+        return socket_io(&mut req, cfg);
+    }
+    let origin = header(&req, "origin").map(String::from);
+    let host = header(&req, "host").map(String::from);
+    // Express matches without case or a trailing slash.
+    let path = req.uri().path().trim_end_matches('/').to_ascii_lowercase();
+    let mut res = match (req.method(), path.as_str()) {
+        (&Method::OPTIONS, _) => {
+            let mut r = Response::new(Full::default());
+            *r.status_mut() = StatusCode::NO_CONTENT;
+            r
+        }
+        (&Method::GET | &Method::HEAD, "/health") => health(cfg),
+        (&Method::GET | &Method::HEAD, "/info") => info(cfg),
+        _ => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
+    };
+    cors::apply(res.headers_mut(), origin.as_deref(), &cfg.cors_origins, host.as_deref());
+    if path == "/info" && res.status() == StatusCode::OK {
+        res.headers_mut().insert("access-control-allow-origin", HeaderValue::from_static("*"));
+    }
+    res
+}
+
+fn health(cfg: &Config) -> Res {
+    // shortcut: always healthy until the database lands in slice 2, which adds the write probe.
+    json(
+        StatusCode::OK,
+        &json!({
+            "status": "healthy",
+            "service": "signaling-server",
+            "serverName": cfg.server_name.as_deref().unwrap_or("unknown"),
+            "timestamp": time::iso_now(),
+        }),
+    )
+}
+
+/// The TS server's answer when it can't read its config, which is all there is before slice 2.
+fn info(cfg: &Config) -> Res {
+    json(
+        StatusCode::OK,
+        &json!({
+            "serverId": cfg.instance_id,
+            "name": cfg.server_name.as_deref().unwrap_or("Unknown Server"),
+            "description": cfg.description.as_deref().unwrap_or("A Gryt server"),
+            "members": "0",
+            "lanOpen": false,
+            "identityTiers": cfg.identity_tiers,
+            "joinPolicy": "invite",
+            "linkHistory": !cfg.uploads_disabled,
+        }),
+    )
+}
+
+/// engine.io's own error answers: JSON for a plain request, a raw 400 for an upgrade.
+fn engine_error(upgrade: bool, code: u8, message: &str) -> Res {
+    if upgrade {
+        let mut res = Response::new(Full::new(Bytes::from(message.to_string())));
+        *res.status_mut() = StatusCode::BAD_REQUEST;
+        res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/html"));
+        res.headers_mut().insert("connection", HeaderValue::from_static("close"));
+        return res;
+    }
+    let status = if code == 4 { StatusCode::FORBIDDEN } else { StatusCode::BAD_REQUEST };
+    json(status, &json!({ "code": code, "message": message }))
+}
+
+fn socket_io(req: &mut Request<Incoming>, cfg: &Config) -> Res {
+    let upgrade = header(req, "upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
+    let query: Vec<(&str, &str)> = req
+        .uri()
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .collect();
+    let param = |k: &str| query.iter().find(|(key, _)| *key == k).map(|(_, v)| *v);
+
+    // shortcut: no polling transport, since every Gryt client connects with websocket only.
+    if param("transport") != Some("websocket") {
+        return engine_error(upgrade, 0, "Transport unknown");
+    }
+    if param("EIO") != Some("4") {
+        return engine_error(upgrade, 5, "Unsupported protocol version");
+    }
+    if param("sid").is_some() {
+        return engine_error(upgrade, 1, "Session ID unknown");
+    }
+    if req.method() != Method::GET {
+        return engine_error(upgrade, 2, "Bad handshake method");
+    }
+    if !upgrade {
+        return engine_error(false, 3, "Bad request");
+    }
+    // No origin at all is a non-browser client: a bot, curl, the SFU.
+    if let Some(origin) = header(req, "origin")
+        && !cors::origin_allowed(origin, &cfg.cors_origins, header(req, "host"))
+    {
+        return engine_error(true, 4, &format!("CORS origin not allowed: {origin}"));
+    }
+    let Some(key) = header(req, "sec-websocket-key").filter(|_| header(req, "sec-websocket-version") == Some("13"))
+    else {
+        return engine_error(true, 3, "Bad request");
+    };
+    let accept = derive_accept_key(key.as_bytes());
+
+    let on_upgrade = hyper::upgrade::on(req);
+    tokio::spawn(async move {
+        let Ok(upgraded) = on_upgrade.await else { return };
+        let config = WebSocketConfig::default().max_message_size(Some(socket::MAX_PAYLOAD)).max_frame_size(Some(socket::MAX_PAYLOAD));
+        let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;
+        socket::run(ws).await;
+    });
+
+    let mut res = Response::new(Full::default());
+    *res.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    let h = res.headers_mut();
+    h.insert("upgrade", HeaderValue::from_static("websocket"));
+    h.insert("connection", HeaderValue::from_static("Upgrade"));
+    h.insert("sec-websocket-accept", HeaderValue::from_str(&accept).expect("base64 is a valid header"));
+    res
+}
