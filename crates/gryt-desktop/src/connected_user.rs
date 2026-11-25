@@ -11,6 +11,59 @@ const RING: f32 = 2.0;
 /// `px-3 py-2` round the 24px avatar.
 const ROW_HEIGHT: f32 = 40.0;
 const ENTER_MS: u64 = 250;
+/// `LiveDot`'s `h-7 w-7`, and Base UI `PreviewCard`'s default open and close delays.
+const LIVE: f32 = 28.0;
+const CARD_OPEN_MS: i64 = 600;
+const CARD_CLOSE_MS: i64 = 300;
+
+/// The one LiveDot the pointer is on or just left, and whether its card has opened.
+struct Pointed {
+    client: String,
+    entered: i64,
+    over: bool,
+    left: i64,
+    open: bool,
+}
+
+static POINTED: std::sync::Mutex<Option<Pointed>> = std::sync::Mutex::new(None);
+
+/// The pointer onto or off a dot or its card.
+fn point(client: &str, over: bool) {
+    let now = crate::now_ms();
+    let mut p = POINTED.lock().unwrap();
+    match p.as_mut() {
+        Some(q) if q.client == client => {
+            if over && !q.over && !q.open {
+                q.entered = now;
+            }
+            q.over = over;
+            q.left = now;
+        }
+        _ if over => *p = Some(Pointed { client: client.into(), entered: now, over: true, left: now, open: false }),
+        _ => {}
+    }
+    crate::ANIMATE_UNTIL.fetch_max(now + CARD_OPEN_MS + 50, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Open once the pointer has stayed 600 ms, and shut 300 ms after it leaves both dot and card.
+fn settle(q: &mut Pointed, now: i64) -> bool {
+    if q.over && now - q.entered >= CARD_OPEN_MS {
+        q.open = true;
+    }
+    if !q.over && now - q.left >= CARD_CLOSE_MS {
+        q.open = false;
+    }
+    q.open
+}
+
+fn card_open(client: &str) -> bool {
+    let mut p = POINTED.lock().unwrap();
+    let open = p.as_mut().filter(|q| q.client == client).is_some_and(|q| settle(q, crate::now_ms()));
+    if p.as_ref().is_some_and(|q| q.client == client && !q.over && !q.open) {
+        *p = None;
+    }
+    open
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Seat {
@@ -140,6 +193,10 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
     let speaking = level > 0.25;
     let picture = crate::owls::designed_for(&seat.name, worn.as_deref())
         .or_else(|| view.avatar_url(&seat.user).and_then(|url| images::cache().get(&url)));
+    // `liveCameraFor`: in the call you're in, while its view is hidden, a camera replaces the avatar.
+    let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
+    let live = hidden.then(|| crate::voice_view::camera_underlay(view, &seat.user)).flatten();
+    let card = live.is_some() && card_open(&seat.client);
     let face = match picture {
         Some(image) => img(image).size(px(AVATAR)).rounded(px(AVATAR / 2.0)).into_any_element(),
         None => crate::ui::avatar_for(&seat.name, worn.as_deref(), None, AVATAR).into_any_element(),
@@ -189,7 +246,6 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
         });
     let enter = gpui::Animation::new(std::time::Duration::from_millis(ENTER_MS)).with_easing(t::motion_ease_in_out);
     // `RowPeek`: in the call you're in, while its view is hidden, their newest call message beside the row.
-    let hidden = view.in_voice.as_deref() == Some(channel) && view.open.as_deref() != Some(channel);
     let peek = hidden.then(|| view.call_bubbles.bubbles.get(&seat.user).and_then(|l| l.last()).map(|b| b.text.clone())).flatten().filter(|t| !t.is_empty());
     let (id, nickname, role) = (seat.user.clone(), seat.name.clone(), member.map(|m| m.role.clone()).unwrap_or_default());
     div()
@@ -228,9 +284,13 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
                                 .flex_none()
                                 .items_center()
                                 .justify_center()
-                                .size(px(AVATAR))
+                                .size(px(if live.is_some() { LIVE } else { AVATAR }))
                                 .child(crate::voice_view::halo(hue, level, AVATAR))
-                                .child(div().relative().size(px(AVATAR)).child(face).child(ring)),
+                                .child(match live {
+                                    // shortcut: a stream draws in one place, so the dot shows the avatar while its card shows the camera. Upgrade with a second layer per stream.
+                                    Some(underlay) => live_dot(&seat.client, channel, if card { face } else { crate::video_presenter::video_tile(underlay, LIVE / 2.0).into_any_element() }, cx),
+                                    None => div().relative().size(px(AVATAR)).child(face).child(ring).into_any_element(),
+                                }),
                         )
                         .child(
                             div()
@@ -275,15 +335,126 @@ pub fn row(view: &Shared, seat: &Seat, channel: &str, cx: &mut Context<Client>) 
             )
             .with_priority(1))
         }))
+        .children(live.filter(|_| card).zip(crate::probe::bounds(&format!("seat-row:{}", seat.client))).map(|(underlay, at)| {
+            live_card(&seat.client, &seat.name, channel, underlay, at, cx)
+        }))
         .with_animation(gpui::ElementId::Name(format!("seat-{}", seat.client).into()), enter, |d, v| {
             d.h(px(ROW_HEIGHT * v)).opacity(v)
         })
         .into_any_element()
 }
 
+/// `LiveDot`: their camera in a 28px circle ringed in `--gryt-success-11`. A press opens the call.
+fn live_dot(client: &str, channel: &str, picture: AnyElement, cx: &mut Context<Client>) -> AnyElement {
+    let (who, channel) = (client.to_string(), channel.to_string());
+    div()
+        .id(gpui::SharedString::from(format!("live-dot-{client}")))
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(LIVE))
+        .rounded_full()
+        .bg(rgb(t::ACCENT_4))
+        .cursor_pointer()
+        .child(picture)
+        .child(div().absolute().top(px(-2.0)).left(px(-2.0)).size(px(LIVE + 4.0)).rounded_full().border(px(2.0)).border_color(rgb(t::SUCCESS_11)))
+        .on_hover(move |over, _, _| point(&who, *over))
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            this.open_channel(&channel);
+            cx.notify();
+        }))
+        .into_any_element()
+}
+
+/// `PreviewCard.Popup`: 208 wide, 16px right of the whole row and centred on it, with the camera and Open the call.
+fn live_card(client: &str, name: &str, channel: &str, underlay: u64, row: gpui::Bounds<gpui::Pixels>, cx: &mut Context<Client>) -> AnyElement {
+    const HEIGHT: f32 = 8.0 + 108.0 + 8.0 + 32.0 + 8.0;
+    let (who, channel) = (client.to_string(), channel.to_string());
+    let at = gpui::point(row.right() + px(16.0), row.center().y - px(HEIGHT / 2.0));
+    div()
+        .child(
+            gpui::deferred(
+                gpui::anchored().position(at).child(
+                    div()
+                        .id(gpui::SharedString::from(format!("live-card-{client}")))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w(px(208.0))
+                        .p_2()
+                        .rounded(px(16.0))
+                        .bg(rgb(t::NEUTRAL_2))
+                        .border_1()
+                        .border_color(rgb(t::NEUTRAL_6))
+                        .on_hover({
+                            let who = who.clone();
+                            move |over, _, _| point(&who, *over)
+                        })
+                        .child(
+                            div()
+                                .relative()
+                                .h(px(108.0))
+                                .rounded(px(12.0))
+                                .overflow_hidden()
+                                .bg(rgb(t::ACCENT_4))
+                                .child(crate::video_presenter::video_tile(underlay, 12.0))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .bottom(px(6.0))
+                                        .left(px(8.0))
+                                        .px_2()
+                                        .py(px(2.0))
+                                        .rounded_full()
+                                        .bg(gpui::rgba(0x111318cc))
+                                        .text_size(px(t::TEXT_XS))
+                                        .font_family(t::font_body_bold())
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .child(crate::ui::lift(name.to_string())),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id(gpui::SharedString::from(format!("live-open-{client}")))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .h(px(32.0))
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(rgb(t::NEUTRAL_5))
+                                .hover(|d| d.bg(rgb(t::NEUTRAL_6)))
+                                .text_size(px(13.0))
+                                .font_family(t::font_body_bold())
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(t::NEUTRAL_12))
+                                .child(crate::ui::lift("Open the call"))
+                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                    this.open_channel(&channel);
+                                    cx.notify();
+                                })),
+                        ),
+                ),
+            )
+            .with_priority(1),
+        )
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::seats;
+
+    #[test]
+    fn the_card_opens_after_a_hover_and_outlasts_the_gap_to_it() {
+        let mut q = super::Pointed { client: "c".into(), entered: 0, over: true, left: 0, open: false };
+        assert!(!super::settle(&mut q, 500));
+        assert!(super::settle(&mut q, 600));
+        (q.over, q.left) = (false, 700);
+        assert!(super::settle(&mut q, 900), "still open crossing to the card");
+        assert!(!super::settle(&mut q, 1000));
+    }
 
     #[test]
     fn a_seat_that_leaves_stays_in_its_place_while_it_folds_away() {
