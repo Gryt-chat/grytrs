@@ -669,6 +669,9 @@ pub struct GroupPosition {
 pub struct OwnDeviceAdd {
     pub conversation_id: String,
     pub error: Option<&'static str>,
+    /// The group's seq and epoch once the device was in. At or after its real add, so a history
+    /// tail cut there carries a few messages too many rather than missing one.
+    pub add: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1298,7 +1301,8 @@ impl Driver {
                     Err(e) => Err(DriverError::from(e).code),
                 },
             };
-            out.push(OwnDeviceAdd { conversation_id: c, error: outcome.err() });
+            let add = outcome.is_ok().then(|| Some((self.group_record(&c)?.cursor, self.load(&c)?.epoch().as_u64()))).flatten();
+            out.push(OwnDeviceAdd { conversation_id: c, error: outcome.err(), add });
         }
         Ok(out)
     }
