@@ -971,6 +971,24 @@ pub fn iso_to_ms(s: &str) -> Option<i64> {
     Some(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms)
 }
 
+/// What a `chat:history` page was asked with and what's left either side of it.
+/// `around` and `after` come only from a server that has them (GRYT-1686).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct PageOf {
+    #[serde(default)]
+    pub before: Option<String>,
+    #[serde(default)]
+    pub after: Option<String>,
+    #[serde(default)]
+    pub around: Option<String>,
+    #[serde(rename = "anchorFound", default)]
+    pub anchor_found: bool,
+    #[serde(rename = "hasMore", default)]
+    pub has_more: Option<bool>,
+    #[serde(rename = "hasNewer", default)]
+    pub has_newer: bool,
+}
+
 /// `chat:history` answers a fetch. The server has sent `messages` under a few
 /// names over time, so take the first array that looks right.
 pub fn messages_from(payload: &serde_json::Value) -> Vec<Message> {

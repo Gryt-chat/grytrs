@@ -3262,10 +3262,11 @@ fn row_inner(
 ///
 /// There is no "New messages" line in the list. This port had one; the real
 /// client marks unread with this pill and the channel row's badge instead.
-fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElement> {
-    if new_below == 0 {
+fn jump_to_present(new_below: u64, window: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if new_below == 0 && !window {
         return None;
     }
+    let count = (new_below > 0).then(|| if new_below > 99 { "99+".to_string() } else { new_below.to_string() });
     Some(
         div()
             .relative()
@@ -3294,20 +3295,13 @@ fn jump_to_present(new_below: u64, cx: &mut Context<Client>) -> Option<AnyElemen
                             .text_size(px(t::TEXT_XS))
                             .text_color(rgb(t::NEUTRAL_12))
                             .cursor_pointer()
-                            .child(
+                            .children(count.map(|n| {
                                 div()
                                     .font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(t::ACCENT_11))
-                                    .child(format!(
-                                        "{} new",
-                                        if new_below > 99 {
-                                            "99+".to_string()
-                                        } else {
-                                            new_below.to_string()
-                                        }
-                                    )),
-                            )
-                            .child(div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}"))
+                                    .child(format!("{n} new"))
+                            }))
+                            .children((new_below > 0).then(|| div().text_color(rgb(t::NEUTRAL_9)).child("\u{b7}")))
                             .child(div().child("Jump to present"))
                             .child(icons::icon(icons::ARROW_DOWN_BOLD, 12.0, t::NEUTRAL_12)),
                     )
@@ -4500,7 +4494,7 @@ pub fn pane(
                 .children(bar)
                 .into_any_element()
         })
-        .children(jump_to_present(new_below, cx))
+        .children(jump_to_present(new_below, view.present.is_some(), cx))
         .child(
             div()
                 .flex()

@@ -263,6 +263,8 @@ const JUMP_MARK_MS: i64 = 5_000;
 const JUMP_MAX_PAGES: u32 = 20;
 const JUMP_PAGE_GAP_MS: i64 = 750;
 const JUMP_TOAST: &str = "jump-to-message";
+/// `OPEN_TIMEOUT_MS`: an older server may not answer `around` at all.
+const JUMP_OPEN_TIMEOUT_MS: i64 = 8_000;
 const JUMP_NOT_FOUND: &str = "Couldn\u{2019}t find that message in this conversation\u{2019}s history.";
 
 /// Epoch milliseconds. A signed file URL carries its own expiry, so this is
@@ -457,9 +459,12 @@ fn signed_out_store(change: impl FnOnce(Option<&str>) -> Option<String>) {
 /// comes out of it, and `shouldFetchHistory` says whether to ask the server. True to fetch.
 fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     if let Some(old) = st.open.take() {
-        let list = std::mem::take(&mut st.messages);
+        let shown = std::mem::take(&mut st.messages);
+        let list = st.present.take().map_or(shown, |(run, _)| run);
         st.cache.insert(old, list);
     }
+    st.loading_newer = false;
+    st.opening_at = None;
     let cached = next.as_ref().and_then(|id| st.cache.remove(id));
     let has_cache = cached.is_some();
     st.messages = cached.unwrap_or_default();
@@ -474,9 +479,59 @@ fn switch_open(st: &mut Shared, next: Option<String>) -> bool {
     fetch
 }
 
+/// `useHistoryWindow`'s `chat:history`: an `around` page opens a window at the message, and
+/// `after` pages walk it down until it meets the present and joins the channel's run.
+fn window_page(st: &mut Shared, page: &[Message], of: &gryt_core::protocol::PageOf) {
+    let merge = |a: &[Message], b: &[Message], gone: &std::collections::HashSet<String>| gryt_core::message_merge::merge_messages(a, b, gone, &|_| false);
+    if let Some(around) = &of.around {
+        if st.opening_at.as_ref().is_none_or(|(id, _)| id != around) {
+            return;
+        }
+        st.opening_at = None;
+        if !of.anchor_found {
+            st.pending_jump = None;
+            toasts::push(st, toasts::line(JUMP_TOAST, "That message isn\u{2019}t there any more.", toasts::Tone::Bad, now_ms()));
+            return;
+        }
+        let (run, exhausted) = st.present.take().unwrap_or_else(|| (std::mem::take(&mut st.messages), st.exhausted));
+        if of.has_newer {
+            st.present = Some((run, exhausted));
+            st.messages = merge(&[], page, &st.deleted_ids);
+            st.exhausted = !of.has_more.unwrap_or(true);
+        } else {
+            st.messages = merge(&run, page, &st.deleted_ids);
+            st.exhausted = exhausted;
+        }
+        st.loading_older = false;
+        st.loading_newer = false;
+        return;
+    }
+    if st.present.is_none() {
+        return;
+    }
+    st.loading_newer = false;
+    st.messages = merge(&st.messages, page, &st.deleted_ids);
+    if !of.has_newer {
+        let (run, _) = st.present.take().expect("window open");
+        st.messages = merge(&run, &st.messages, &st.deleted_ids);
+    }
+}
+
+/// `returnToPresent`: an open window gives way to the channel's own run. Sending does it too.
+pub(crate) fn leave_window(st: &mut Shared) {
+    if let Some((run, exhausted)) = st.present.take() {
+        st.messages = run;
+        st.exhausted = exhausted;
+        st.loading_older = false;
+        st.loading_newer = false;
+        st.revision += 1;
+        st.to_present = true;
+    }
+}
+
 /// Every list a message can be in: the open channel's and each cached one.
 fn message_lists(st: &mut Shared) -> impl Iterator<Item = &mut Vec<Message>> {
-    std::iter::once(&mut st.messages).chain(st.cache.values_mut())
+    std::iter::once(&mut st.messages).chain(st.present.as_mut().map(|p| &mut p.0)).chain(st.cache.values_mut())
 }
 
 /// `server_voice_disconnect` raised on this server, for `tick_hang_ups` to finish.
@@ -1136,6 +1191,14 @@ pub struct Shared {
     /// means there is nothing older to ask for.
     pub loading_older: bool,
     pub exhausted: bool,
+    /// `useHistoryWindow`: while history is open at an old message, `messages` is that window
+    /// and this is the channel's own run to the present, with its `exhausted`.
+    pub present: Option<(Vec<Message>, bool)>,
+    pub loading_newer: bool,
+    /// Set as a window closes, so the next frame scrolls to the end it went back to.
+    pub to_present: bool,
+    /// An `around` fetch on its way: the message, and when to stop waiting for an older server.
+    pub opening_at: Option<(String, i64)>,
     pub latency_ms: Option<i64>,
     /// The server's clock minus ours, for reading the time a sender stamped into its picture.
     pub server_clock_us: Option<i64>,
@@ -1441,6 +1504,8 @@ struct Client {
     centre_on: Option<(usize, u8)>,
     /// `useJumpToMessage`'s search: the message, its conversation, pages loaded, and when the last went.
     jump_search: Option<(String, Option<String>, u32, i64)>,
+    /// The message a jump already asked the server to open history at, so a failed try pages instead.
+    window_tried: Option<String>,
     /// The `appended` value already scrolled for, so one new message scrolls
     /// once rather than on every frame after it.
     scrolled_at: u64,
@@ -1615,6 +1680,9 @@ impl Client {
                     };
                     if let Some(conversation_id) = open {
                         self.note_wrote(&conversation_id);
+                        if editing.is_none() && thread_id.is_none() {
+                            leave_window(&mut self.shared.lock().expect("ui state"));
+                        }
                         let _ = self.commands.send(match editing {
                             Some(message_id) => Command::Edit { conversation_id, message_id, text },
                             None => Command::Send {
@@ -3709,6 +3777,8 @@ impl Client {
                     }
                 }
                 R::Older => self.load_older(),
+                R::Newer => self.load_newer(),
+                R::Present => self.jump_to_present(),
                 R::JoinVoice(id) => self.join_voice(&id),
                 R::LeaveVoice => self.hang_up(),
                 R::Mute(on) => self.set_muted(on),
@@ -4084,13 +4154,22 @@ impl Client {
         let in_dm = dm.is_some();
         let Some(ix) = dm.unwrap_or(&st.messages).iter().position(|m| m.message_id == message_id) else {
             // A DM's archive is all here, so there's nothing older to load.
-            if in_dm || st.exhausted {
+            if in_dm || (st.exhausted && st.present.is_none()) {
                 st.pending_jump = None;
                 self.jump_search = None;
                 toasts::push(&mut st, toasts::line(JUMP_TOAST, JUMP_NOT_FOUND, toasts::Tone::Bad, now_ms()));
                 return;
             }
             st.pending_jump = Some(message_id.to_string());
+            // `openAt` first: one fetch for the page around it. Paging back is for a server without `around`.
+            if self.window_tried.as_deref() != Some(message_id) {
+                self.window_tried = Some(message_id.to_string());
+                if let Some(conversation_id) = st.open.clone() {
+                    st.opening_at = Some((message_id.to_string(), now_ms() + JUMP_OPEN_TIMEOUT_MS));
+                    let _ = self.commands.send(Command::FetchAround { conversation_id, limit: PAGE, around: message_id.to_string() });
+                    return;
+                }
+            }
             if self.jump_search.as_ref().is_none_or(|(id, ..)| id != message_id) {
                 self.jump_search = Some((message_id.to_string(), st.open.clone(), 0, 0));
                 toasts::push(&mut st, toasts::line(JUMP_TOAST, "Looking further back\u{2026}", toasts::Tone::Plain, now_ms()));
@@ -4100,6 +4179,7 @@ impl Client {
         if self.jump_search.take().is_some() {
             toasts::dismiss(&mut st, JUMP_TOAST);
         }
+        self.window_tried = None;
         st.pending_jump = None;
         st.jump_mark = Some((message_id.to_string(), now_ms() + JUMP_MARK_MS));
         drop(st);
@@ -4113,13 +4193,7 @@ impl Client {
 
     /// `scrollIntoView({ block: "center" })` once the row has bounds, and a waiting jump once its history is in.
     fn settle_jump(&mut self, view: &Shared) {
-        if let Some(id) = view.pending_jump.clone() {
-            if view.messages.iter().any(|m| m.message_id == id) {
-                self.jump_to_message(&id);
-            } else {
-                self.search_older(view);
-            }
-        }
+        self.advance_jump(view);
         let Some((ix, tries)) = self.centre_on else { return };
         let off = self.messages.bounds_for_item(ix).map(|row| row.center().y - self.messages.viewport_bounds().center().y);
         if let Some(off) = off {
@@ -4131,12 +4205,33 @@ impl Client {
         }
     }
 
+    /// A waiting jump: shown once its message is in, waiting on an `around` answer until that times
+    /// out, then paging back. Called from the frame timer too, since a covered window doesn't render.
+    fn advance_jump(&mut self, view: &Shared) {
+        let Some(id) = view.pending_jump.clone() else {
+            self.window_tried = None;
+            return;
+        };
+        if view.messages.iter().any(|m| m.message_id == id) {
+            self.jump_to_message(&id);
+        } else if let Some((_, until)) = view.opening_at {
+            if now_ms() > until {
+                self.shared.lock().expect("ui state").opening_at = None;
+            }
+        } else if self.jump_search.is_none() {
+            self.jump_to_message(&id);
+        } else {
+            self.search_older(view);
+        }
+    }
+
     /// One more older page while a jump is looking, until it shows, the history ends or 20 pages
     /// have gone. A search belongs to the conversation it started in.
     fn search_older(&mut self, view: &Shared) {
         let Some((_, conversation, pages, last_at)) = self.jump_search.clone() else { return };
         let give_up = |c: &mut Client, text: Option<&str>| {
             c.jump_search = None;
+            c.window_tried = None;
             let mut st = c.shared.lock().expect("ui state");
             st.pending_jump = None;
             match text {
@@ -4563,8 +4658,29 @@ impl Client {
 
     /// What the pill does: back to the end, and the count goes with it.
     fn jump_to_present(&mut self) {
+        leave_window(&mut self.shared.lock().expect("ui state"));
         self.messages.scroll_to_end();
         self.new_below = 0;
+    }
+
+    /// `loadNewer`: the page below a window. The scroll position is pinned first, or the list
+    /// would follow the new rows to its end and ask for the next page straight away.
+    fn load_newer(&self) {
+        let (open, newest) = {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.loading_newer || st.present.is_none() {
+                return;
+            }
+            st.loading_newer = true;
+            (st.open.clone(), st.messages.last().and_then(|m| m.fetch_cursor()))
+        };
+        match (open, newest) {
+            (Some(conversation_id), Some(after)) => {
+                self.messages.scroll_to(self.messages.logical_scroll_top());
+                let _ = self.commands.send(Command::FetchAfter { conversation_id, limit: PAGE, after });
+            }
+            _ => self.shared.lock().expect("ui state").loading_newer = false,
+        }
     }
 
     /// `CollapsibleText`'s toggle, by row rather than by id: the row is what
@@ -11456,14 +11572,10 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             let alive = this.update(cx, |client, cx| {
                 // Here rather than in render, which a covered window doesn't run.
                 pairing_run::join_pending(client);
-                // A jump looking through older pages keeps going while the window is covered.
-                if client.jump_search.is_some() {
+                // A jump keeps going while the window is covered.
+                if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
-                    if let Some(id) = view.pending_jump.clone().filter(|id| view.messages.iter().any(|m| &m.message_id == id)) {
-                        client.jump_to_message(&id);
-                    } else {
-                        client.search_older(&view);
-                    }
+                    client.advance_jump(&view);
                 }
                 if now != last || client.in_call() {
                     cx.notify();
@@ -11620,6 +11732,10 @@ impl Render for Client {
             *SHOWN_HOST.lock().expect("shown host") = view.host.clone();
         }
         self.sync_list(&view);
+        if view.to_present {
+            self.shared.lock().expect("ui state").to_present = false;
+            self.messages.scroll_to_end();
+        }
         self.settle_jump(&view);
         let items: Vec<RailItem> = self
             .servers
@@ -11696,6 +11812,9 @@ impl Render for Client {
         // does and what scrolling there by hand does too.
         if self.messages.is_scrolled_to_end().unwrap_or(false) {
             self.new_below = 0;
+            if view.present.is_some() {
+                self.load_newer();
+            }
         }
 
         // Fullscreen is the voice panel alone at the window's size, with nothing else drawn.
@@ -12787,16 +12906,29 @@ fn spawn_session(
                         Event::SearchResults(r) => {
                             search_panel::results(&mut st, r);
                         }
-                        Event::History(ms) => {
+                        Event::History(ms, of) => {
                             st.revision += 1;
-                            st.exhausted = ms.len() < PAGE as usize;
-                            st.loading_older = false;
                             // `handleHistoryPayload`: merged into what's shown, and a page
                             // for a channel no longer open into its cached copy.
                             let open = st.open.clone();
                             let (page, elsewhere): (Vec<Message>, Vec<Message>) =
                                 ms.into_iter().partition(|m| open.as_deref() == Some(m.conversation_id.as_str()));
-                            st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
+                            if of.around.is_some() || of.after.is_some() {
+                                window_page(&mut st, &page, &of);
+                            } else if of.before.is_none() && st.present.is_some() {
+                                // The newest page belongs to the channel's run, below the window's gap.
+                                let st = &mut *st;
+                                let (run, _) = st.present.as_mut().expect("window open");
+                                *run = gryt_core::message_merge::merge_messages(run, &page, &st.deleted_ids, &|_| false);
+                            } else {
+                                // A server without `around` answers it with the newest page, so the jump pages back instead.
+                                if of.before.is_none() {
+                                    st.opening_at = None;
+                                }
+                                st.exhausted = !of.has_more.unwrap_or(page.len() >= PAGE as usize);
+                                st.loading_older = false;
+                                st.messages = gryt_core::message_merge::merge_messages(&st.messages, &page, &st.deleted_ids, &|_| false);
+                            }
                             let mut by_channel: std::collections::HashMap<String, Vec<Message>> = Default::default();
                             for m in elsewhere {
                                 by_channel.entry(m.conversation_id.clone()).or_default().push(m);
@@ -12878,6 +13010,10 @@ fn spawn_session(
                                         open.replies.push(m);
                                     }
                                 }
+                            } else if st.open.as_deref() == Some(m.conversation_id.as_str()) && st.present.is_some() {
+                                let st = &mut *st;
+                                let (run, _) = st.present.as_mut().expect("window open");
+                                *run = gryt_core::message_merge::merge_messages(run, std::slice::from_ref(&m), &st.deleted_ids, &|_| false);
                             } else if st.open.as_deref() == Some(m.conversation_id.as_str()) {
                                 let before = st.messages.len();
                                 st.messages = gryt_core::message_merge::merge_messages(&st.messages, &[m], &st.deleted_ids, &|_| false);
@@ -14112,6 +14248,7 @@ fn main() {
                     listed: (None, 0, String::new(), String::new(), 0),
                     centre_on: None,
                     jump_search: None,
+                    window_tried: None,
                     scrolled_at: 0,
                     fullscreen_focus: cx.focus_handle(),
                     card_menu_focus: cx.focus_handle(),
@@ -14256,5 +14393,84 @@ mod message_time_tests {
             assert_eq!(message_time(at(2026, 10, 30, 12, 0), now), "Oct 30, 2026");
             assert_eq!(day_label(at(2026, 11, 6, 10, 0), now), "Friday, November 6, 2026");
         }
+    }
+}
+
+#[cfg(test)]
+mod history_window_tests {
+    use super::{leave_window, switch_open, window_page, Message, Shared};
+    use gryt_core::protocol::PageOf;
+
+    fn run(from: u32, to: u32) -> Vec<Message> {
+        (from..=to)
+            .map(|i| {
+                let at = format!("2026-11-20T{:02}:{:02}:00.000Z", 8 + i / 60, i % 60);
+                serde_json::from_value(serde_json::json!({ "conversation_id": "c", "message_id": format!("m{i:03}"), "created_at": at })).unwrap()
+            })
+            .collect()
+    }
+
+    fn ends(list: &[Message]) -> (usize, String, String) {
+        (list.len(), list[0].message_id.clone(), list[list.len() - 1].message_id.clone())
+    }
+
+    fn opened_at(id: &str) -> Shared {
+        let mut st = Shared { open: Some("c".into()), messages: run(100, 149), ..Default::default() };
+        st.opening_at = Some((id.into(), i64::MAX));
+        st.pending_jump = Some(id.into());
+        st
+    }
+
+    #[test]
+    fn a_window_opens_pages_down_and_joins_the_present() {
+        let mut st = opened_at("m020");
+        let around = PageOf { around: Some("m020".into()), anchor_found: true, has_newer: true, has_more: Some(false), ..Default::default() };
+        window_page(&mut st, &run(1, 45), &around);
+        assert_eq!(ends(&st.messages), (45, "m001".into(), "m045".into()));
+        assert_eq!(st.present.as_ref().map(|(r, _)| ends(r)), Some((50, "m100".into(), "m149".into())));
+        assert!(st.exhausted && st.opening_at.is_none());
+
+        let after = |more| PageOf { after: Some("x".into()), has_newer: more, ..Default::default() };
+        window_page(&mut st, &run(46, 95), &after(true));
+        assert_eq!(ends(&st.messages), (95, "m001".into(), "m095".into()));
+        window_page(&mut st, &run(96, 120), &after(false));
+        assert!(st.present.is_none());
+        assert_eq!(ends(&st.messages), (149, "m001".into(), "m149".into()));
+    }
+
+    #[test]
+    fn a_message_gone_ends_the_jump_and_another_answer_is_ignored() {
+        let mut st = opened_at("m020");
+        let other = PageOf { around: Some("m030".into()), anchor_found: true, has_newer: true, ..Default::default() };
+        window_page(&mut st, &run(5, 55), &other);
+        assert!(st.present.is_none() && st.opening_at.is_some());
+
+        window_page(&mut st, &[], &PageOf { around: Some("m020".into()), ..Default::default() });
+        assert!(st.present.is_none() && st.pending_jump.is_none() && st.opening_at.is_none());
+        assert_eq!(ends(&st.messages), (50, "m100".into(), "m149".into()));
+    }
+
+    #[test]
+    fn a_window_that_reaches_the_present_joins_it_at_once() {
+        let mut st = opened_at("m090");
+        window_page(&mut st, &run(65, 115), &PageOf { around: Some("m090".into()), anchor_found: true, ..Default::default() });
+        assert!(st.present.is_none());
+        assert_eq!(ends(&st.messages), (85, "m065".into(), "m149".into()));
+    }
+
+    #[test]
+    fn leaving_or_switching_away_keeps_the_channel_run() {
+        let around = PageOf { around: Some("m020".into()), anchor_found: true, has_newer: true, has_more: Some(false), ..Default::default() };
+        let mut st = opened_at("m020");
+        window_page(&mut st, &run(1, 45), &around);
+        leave_window(&mut st);
+        assert_eq!(ends(&st.messages), (50, "m100".into(), "m149".into()));
+        assert!(!st.exhausted && st.to_present);
+
+        let mut st = opened_at("m020");
+        window_page(&mut st, &run(1, 45), &around);
+        switch_open(&mut st, Some("d".into()));
+        assert!(st.present.is_none());
+        assert_eq!(ends(&st.cache["c"]), (50, "m100".into(), "m149".into()));
     }
 }

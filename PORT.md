@@ -265,6 +265,11 @@ here, ahead of everything else, against the TSX.
 - [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
 - [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
       in-list divider in the real client; this port had invented one.
+- [x] `useHistoryWindow` — a jump to a message that isn't loaded asks for the
+      page around it (`chat:fetch` with `around`), then pages down with
+      `after` until it meets the present. The pill shows while a window is
+      open, and sending leaves it. A server without `around` gets the older
+      paging. Not here: the 300-message cap and `detach` (GRYT-2286).
 - [x] `UnreadScroller` — the sidebar's jump-to-next-unread. Measured off
       `ScrollHandle::bounds_for_item`, which is what `rowsOn`'s
       `getBoundingClientRect` does. Two gaps: the fade over each end is a
