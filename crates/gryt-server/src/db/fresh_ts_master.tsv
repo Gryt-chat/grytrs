@@ -1,0 +1,146 @@
+table	server_config	server_config	CREATE TABLE server_config (\n      id TEXT PRIMARY KEY DEFAULT 'config',\n      owner_gryt_user_id TEXT,\n      token_version INTEGER NOT NULL DEFAULT 0,\n      display_name TEXT,\n      description TEXT,\n      icon_url TEXT,\n      password_salt TEXT,\n      password_hash TEXT,\n      password_algo TEXT,\n      avatar_max_bytes INTEGER,\n      upload_max_bytes INTEGER,\n      emoji_max_bytes INTEGER,\n      voice_max_bitrate_bps INTEGER,\n      profanity_mode TEXT NOT NULL DEFAULT 'censor',\n      profanity_censor_style TEXT NOT NULL DEFAULT 'emoji',\n      system_channel_id TEXT,\n      avatar_thumb_px INTEGER,\n      lan_open INTEGER NOT NULL DEFAULT 0,\n      discoverable INTEGER NOT NULL DEFAULT 1,\n      allow_dms INTEGER NOT NULL DEFAULT 1,\n      spam_filter INTEGER NOT NULL DEFAULT 1,\n      spam_sensitivity TEXT NOT NULL DEFAULT 'normal',\n      video_profiles INTEGER NOT NULL DEFAULT 1,\n      chat_video_mode TEXT NOT NULL DEFAULT 'original',\n      plan_video_max TEXT,\n      plan_mode TEXT NOT NULL DEFAULT 'active',\n      link_history INTEGER NOT NULL DEFAULT 1,\n      external_emojis INTEGER NOT NULL DEFAULT 0,\n      is_configured INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    , sfu_secret TEXT, join_policy TEXT NOT NULL DEFAULT 'invite', default_role_account TEXT NOT NULL DEFAULT 'member', default_role_local TEXT NOT NULL DEFAULT 'member', bot_join_policy TEXT NOT NULL DEFAULT 'request', unread_from TEXT)
+index	sqlite_autoindex_server_config_1	server_config	
+table	users	users	CREATE TABLE users (\n      gryt_user_id TEXT NOT NULL UNIQUE,\n      server_user_id TEXT NOT NULL UNIQUE,\n      nickname TEXT NOT NULL,\n      avatar_file_id TEXT,\n      joined_with_invite_code TEXT,\n      is_active INTEGER NOT NULL DEFAULT 1,\n      is_server_muted INTEGER NOT NULL DEFAULT 0,\n      is_server_deafened INTEGER NOT NULL DEFAULT 0,\n      server_mute_expires_at TEXT,\n      token_version INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      last_seen TEXT NOT NULL\n    , nickname_change_count INTEGER NOT NULL DEFAULT 0, nickname_changed_at TEXT, avatar_worn TEXT, card_style TEXT, bio TEXT, pronouns TEXT, status_line TEXT, banner_file_id TEXT, dm_key_binding TEXT, dm_key_reset_binding TEXT, dm_key_reset_at INTEGER, dm_key_seen_at INTEGER, dm_key_holder TEXT, dm_key_handover TEXT, dm_key_handover_from TEXT, account_key TEXT, person_key_binding TEXT)
+index	sqlite_autoindex_users_1	users	
+index	sqlite_autoindex_users_2	users	
+index	idx_users_gryt_id	users	CREATE INDEX idx_users_gryt_id ON users(gryt_user_id)
+index	idx_users_server_id	users	CREATE INDEX idx_users_server_id ON users(server_user_id)
+table	roles	roles	CREATE TABLE roles (\n      server_user_id TEXT NOT NULL,\n      role TEXT NOT NULL DEFAULT 'member',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      PRIMARY KEY (server_user_id, role)\n    )
+index	sqlite_autoindex_roles_1	roles	
+index	idx_roles_role	roles	CREATE INDEX idx_roles_role ON roles(role)
+table	schema_meta	schema_meta	CREATE TABLE schema_meta (\n      key TEXT PRIMARY KEY,\n      value TEXT NOT NULL\n    )
+index	sqlite_autoindex_schema_meta_1	schema_meta	
+table	bots	bots	CREATE TABLE bots (\n      registration_id TEXT PRIMARY KEY,\n      bot_id TEXT UNIQUE,\n      claim_token TEXT UNIQUE,\n      nickname TEXT NOT NULL,\n      description TEXT,\n      requested_permissions TEXT NOT NULL DEFAULT '[]',\n      granted_permissions TEXT NOT NULL DEFAULT '[]',\n      rank INTEGER NOT NULL DEFAULT 0,\n      status TEXT NOT NULL DEFAULT 'pending',\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL,\n      decided_at TEXT,\n      decided_by_server_user_id TEXT\n    , more_permissions TEXT NOT NULL DEFAULT '[]', declined_permissions TEXT NOT NULL DEFAULT '[]')
+index	sqlite_autoindex_bots_1	bots	
+index	sqlite_autoindex_bots_2	bots	
+index	sqlite_autoindex_bots_3	bots	
+index	idx_bots_status	bots	CREATE INDEX idx_bots_status ON bots(status)
+table	role_definitions	role_definitions	CREATE TABLE role_definitions (\n      role_id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      color TEXT,\n      rank INTEGER NOT NULL DEFAULT 0,\n      permissions TEXT NOT NULL DEFAULT '[]',\n      is_system INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    , grantable_by_invite INTEGER NOT NULL DEFAULT 0, mentionable INTEGER NOT NULL DEFAULT 0, auto_grant_after_days INTEGER, auto_grant_after_messages INTEGER)
+index	sqlite_autoindex_role_definitions_1	role_definitions	
+table	bans	bans	CREATE TABLE bans (\n      gryt_user_id TEXT PRIMARY KEY,\n      banned_by_server_user_id TEXT NOT NULL,\n      reason TEXT,\n      created_at TEXT NOT NULL,\n      expires_at TEXT\n    )
+index	sqlite_autoindex_bans_1	bans	
+table	blocks	blocks	CREATE TABLE blocks (\n      blocker_gryt_user_id TEXT NOT NULL,\n      blocked_gryt_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (blocker_gryt_user_id, blocked_gryt_user_id)\n    )
+index	sqlite_autoindex_blocks_1	blocks	
+index	idx_blocks_blocked	blocks	CREATE INDEX idx_blocks_blocked ON blocks(blocked_gryt_user_id)
+table	contact_prefs	contact_prefs	CREATE TABLE contact_prefs (\n      gryt_user_id TEXT PRIMARY KEY,\n      messages TEXT NOT NULL,\n      calls TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_contact_prefs_1	contact_prefs	
+table	push_devices	push_devices	CREATE TABLE push_devices (\n      server_user_id TEXT NOT NULL,\n      install_id TEXT NOT NULL,\n      capability TEXT NOT NULL,\n      muted TEXT NOT NULL DEFAULT '[]',\n      loud TEXT NOT NULL DEFAULT '[]',\n      everyone INTEGER NOT NULL DEFAULT 0,\n      preview_key TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL, mls_device_id TEXT, dm_preview_key TEXT, dm_preview_sig TEXT,\n      PRIMARY KEY (server_user_id, install_id)\n    )
+index	sqlite_autoindex_push_devices_1	push_devices	
+table	friendships	friendships	CREATE TABLE friendships (\n      a_gryt_user_id TEXT NOT NULL,\n      b_gryt_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (a_gryt_user_id, b_gryt_user_id)\n    )
+index	sqlite_autoindex_friendships_1	friendships	
+index	idx_friendships_b	friendships	CREATE INDEX idx_friendships_b ON friendships(b_gryt_user_id)
+table	friend_requests	friend_requests	CREATE TABLE friend_requests (\n      from_gryt_user_id TEXT NOT NULL,\n      to_gryt_user_id TEXT NOT NULL,\n      ignored INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (from_gryt_user_id, to_gryt_user_id)\n    )
+index	sqlite_autoindex_friend_requests_1	friend_requests	
+index	idx_friend_requests_to	friend_requests	CREATE INDEX idx_friend_requests_to ON friend_requests(to_gryt_user_id)
+table	join_requests	join_requests	CREATE TABLE join_requests (\n      gryt_user_id TEXT PRIMARY KEY,\n      nickname TEXT NOT NULL,\n      note TEXT,\n      status TEXT NOT NULL DEFAULT 'pending',\n      created_at TEXT NOT NULL,\n      decided_at TEXT,\n      decided_by_server_user_id TEXT\n    )
+index	sqlite_autoindex_join_requests_1	join_requests	
+table	channels	channels	CREATE TABLE channels (\n      channel_id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      type TEXT NOT NULL DEFAULT 'text',\n      position INTEGER NOT NULL DEFAULT 0,\n      description TEXT,\n      require_push_to_talk INTEGER NOT NULL DEFAULT 0,\n      disable_rnnoise INTEGER NOT NULL DEFAULT 0,\n      max_bitrate INTEGER,\n      esports_mode INTEGER NOT NULL DEFAULT 0,\n      text_in_voice INTEGER NOT NULL DEFAULT 0,\n      -- How a text channel is presented (chat stream vs forum of topics) and\n      -- whether only bots/webhooks/system may post. GRYT-981 / GRYT-982.\n      layout TEXT NOT NULL DEFAULT 'chat',\n      automated INTEGER NOT NULL DEFAULT 0,\n      forum_tags TEXT,\n      -- 'all' | 'mentions' | 'none', or NULL to follow the kind. GRYT-1302.\n      default_notification TEXT,\n      -- Both of these are migrated into channel_permission_scopes on upgrade\n      -- and nothing reads them afterwards. They stay so that a server rolled\n      -- back to an older build still enforces the gate it had, which a dropped\n      -- column would lose silently. migrateRankGatesToScopes in\n      -- migrations/rankGates.ts is the one-way door, and schema_meta records\n      -- that it has run.\n      post_min_rank INTEGER,\n      view_min_rank INTEGER,\n      -- Which permission scope decides what each role may do here.\n      --\n      -- NULL means the channel has no scope of its own. It takes its folder's\n      -- while follows_folder is 1, and otherwise every role gets exactly what its\n      -- server-wide definition gives it. resolveChannelScopes decides which.\n      permission_scope_id TEXT,\n      -- 0 once somebody picks the channel's permissions for it. Only Everyone\n      -- needs it, since a scope of its own wins whatever this says.\n      follows_folder INTEGER NOT NULL DEFAULT 1,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_channels_1	channels	
+table	channel_permission_scopes	channel_permission_scopes	CREATE TABLE channel_permission_scopes (\n      scope_id TEXT PRIMARY KEY,\n      -- NULL for a channel's private scope. Templates are the named ones, and\n      -- they are the only ones the settings UI lists.\n      name TEXT,\n      is_template INTEGER NOT NULL DEFAULT 0,\n      -- A template the server ships and will not let you delete.\n      is_system INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_channel_permission_scopes_1	channel_permission_scopes	
+table	channel_permission_rules	channel_permission_rules	CREATE TABLE channel_permission_rules (\n      scope_id TEXT NOT NULL,\n      role_id TEXT NOT NULL,\n      permission TEXT NOT NULL,\n      effect TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (scope_id, role_id, permission)\n    )
+index	sqlite_autoindex_channel_permission_rules_1	channel_permission_rules	
+table	sidebar_items	sidebar_items	CREATE TABLE sidebar_items (\n      item_id TEXT PRIMARY KEY,\n      kind TEXT NOT NULL DEFAULT 'channel',\n      position INTEGER NOT NULL DEFAULT 0,\n      channel_id TEXT,\n      spacer_height INTEGER,\n      label TEXT,\n      parent_item_id TEXT,\n      -- A folder's scope, which its channels take unless they have their own.\n      permission_scope_id TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_sidebar_items_1	sidebar_items	
+table	messages	messages	CREATE TABLE messages (\n      conversation_id TEXT NOT NULL,\n      message_id TEXT NOT NULL,\n      sender_server_id TEXT NOT NULL,\n      text TEXT,\n      attachments TEXT,\n      reactions TEXT,\n      reply_to_message_id TEXT,\n      thread_id TEXT,\n      edited_at TEXT,\n      created_at TEXT NOT NULL, sealed TEXT, cards TEXT, text_fallback INTEGER NOT NULL DEFAULT 0, sender_display_name TEXT, sender_avatar_file_id TEXT, poll TEXT, mls_seq INTEGER, mls_sender_server_id TEXT, pinned_at TEXT, pinned_by TEXT,\n      PRIMARY KEY (conversation_id, message_id)\n    )
+index	sqlite_autoindex_messages_1	messages	
+index	idx_messages_conv_time	messages	CREATE INDEX idx_messages_conv_time ON messages(conversation_id, created_at)
+index	idx_messages_sender	messages	CREATE INDEX idx_messages_sender ON messages(sender_server_id)
+table	threads	threads	CREATE TABLE threads (\n      thread_id TEXT PRIMARY KEY,\n      conversation_id TEXT NOT NULL,\n      root_message_id TEXT NOT NULL,\n      title TEXT,\n      created_by TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'open',\n      reply_count INTEGER NOT NULL DEFAULT 0,\n      locked INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      last_message_at TEXT NOT NULL,\n      tags TEXT\n    , answer_message_id TEXT)
+index	sqlite_autoindex_threads_1	threads	
+index	idx_threads_root	threads	CREATE UNIQUE INDEX idx_threads_root ON threads(root_message_id)
+index	idx_threads_conv	threads	CREATE INDEX idx_threads_conv ON threads(conversation_id, last_message_at)
+table	conversations	conversations	CREATE TABLE conversations (\n      conversation_id TEXT PRIMARY KEY,\n      kind TEXT NOT NULL DEFAULT 'dm',\n      name TEXT,\n      icon_file_id TEXT,\n      created_by_server_user_id TEXT,\n      created_at TEXT NOT NULL,\n      last_message_at TEXT\n    )
+index	sqlite_autoindex_conversations_1	conversations	
+table	conversation_members	conversation_members	CREATE TABLE conversation_members (\n      conversation_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      hidden_at TEXT,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (conversation_id, server_user_id)\n    )
+index	sqlite_autoindex_conversation_members_1	conversation_members	
+index	idx_conversation_members_user	conversation_members	CREATE INDEX idx_conversation_members_user ON conversation_members(server_user_id)
+table	files	files	CREATE TABLE files (\n      file_id TEXT PRIMARY KEY,\n      s3_key TEXT NOT NULL,\n      mime TEXT,\n      size INTEGER,\n      width INTEGER,\n      height INTEGER,\n      thumbnail_key TEXT,\n      thumbnail_px INTEGER,\n      original_name TEXT,\n      dominant_color TEXT,\n      created_at TEXT NOT NULL\n    , deleted_at TEXT, uploaded_by_server_user_id TEXT)
+index	sqlite_autoindex_files_1	files	
+table	invites	invites	CREATE TABLE invites (\n      code TEXT PRIMARY KEY,\n      created_by_server_user_id TEXT,\n      expires_at TEXT,\n      max_uses INTEGER NOT NULL DEFAULT 1,\n      uses_remaining INTEGER NOT NULL DEFAULT 1,\n      uses_consumed INTEGER NOT NULL DEFAULT 0,\n      revoked INTEGER NOT NULL DEFAULT 0,\n      note TEXT,\n      created_at TEXT NOT NULL\n    , granted_role_id TEXT, granted_role_rank INTEGER)
+index	sqlite_autoindex_invites_1	invites	
+table	audit_log	audit_log	CREATE TABLE audit_log (\n      event_id TEXT PRIMARY KEY,\n      actor_server_user_id TEXT,\n      action TEXT NOT NULL,\n      target TEXT,\n      meta_json TEXT,\n      created_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_audit_log_1	audit_log	
+index	idx_audit_time	audit_log	CREATE INDEX idx_audit_time ON audit_log(created_at)
+table	refresh_tokens	refresh_tokens	CREATE TABLE refresh_tokens (\n      token_id TEXT PRIMARY KEY,\n      gryt_user_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      expires_at TEXT NOT NULL,\n      revoked INTEGER NOT NULL DEFAULT 0\n    )
+index	sqlite_autoindex_refresh_tokens_1	refresh_tokens	
+index	idx_refresh_tokens_gryt	refresh_tokens	CREATE INDEX idx_refresh_tokens_gryt ON refresh_tokens(gryt_user_id)
+table	emojis	emojis	CREATE TABLE emojis (\n      name TEXT PRIMARY KEY,\n      file_id TEXT NOT NULL,\n      s3_key TEXT NOT NULL,\n      uploaded_by_server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_emojis_1	emojis	
+table	emoji_jobs	emoji_jobs	CREATE TABLE emoji_jobs (\n      job_id TEXT PRIMARY KEY,\n      name TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'queued',\n      raw_s3_key TEXT NOT NULL,\n      raw_content_type TEXT NOT NULL,\n      raw_bytes INTEGER NOT NULL DEFAULT 0,\n      out_s3_key TEXT,\n      out_content_type TEXT,\n      file_id TEXT,\n      error_message TEXT,\n      uploaded_by_server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_emoji_jobs_1	emoji_jobs	
+index	idx_emoji_jobs_status	emoji_jobs	CREATE INDEX idx_emoji_jobs_status ON emoji_jobs(status, created_at)
+index	idx_emoji_jobs_created	emoji_jobs	CREATE INDEX idx_emoji_jobs_created ON emoji_jobs(created_at)
+index	idx_emoji_jobs_name	emoji_jobs	CREATE INDEX idx_emoji_jobs_name ON emoji_jobs(name, updated_at)
+table	reports	reports	CREATE TABLE reports (\n      report_id TEXT PRIMARY KEY,\n      message_id TEXT NOT NULL,\n      conversation_id TEXT NOT NULL,\n      reporter_server_user_id TEXT NOT NULL,\n      message_text TEXT,\n      message_attachments TEXT,\n      message_sender_server_id TEXT NOT NULL,\n      message_sender_nickname TEXT,\n      status TEXT NOT NULL DEFAULT 'pending',\n      resolved_by_server_user_id TEXT,\n      resolved_at TEXT,\n      created_at TEXT NOT NULL\n    , unverified INTEGER NOT NULL DEFAULT 0)
+index	sqlite_autoindex_reports_1	reports	
+index	idx_reports_status	reports	CREATE INDEX idx_reports_status ON reports(status, created_at)
+table	mentions	mentions	CREATE TABLE mentions (\n      conversation_id TEXT NOT NULL,\n      message_id TEXT NOT NULL,\n      server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      seen_at TEXT, kind TEXT NOT NULL DEFAULT 'user',\n      PRIMARY KEY (message_id, server_user_id),\n      -- The one foreign key in the schema, and it earns its place: a mention of\n      -- a deleted message is a badge that scrolls to a gap. Messages are\n      -- deleted from four places -- the delete handler, the empty-attachment\n      -- prune, a ban with content purge, and deleting a conversation -- and\n      -- the fifth one written later would be the one that forgot. Composite\n      -- because that is the messages primary key.\n      FOREIGN KEY (conversation_id, message_id)\n        REFERENCES messages(conversation_id, message_id) ON DELETE CASCADE\n    )
+index	sqlite_autoindex_mentions_1	mentions	
+index	idx_mentions_unseen	mentions	CREATE INDEX idx_mentions_unseen\n      ON mentions(server_user_id, created_at) WHERE seen_at IS NULL
+table	read_markers	read_markers	CREATE TABLE read_markers (\n      server_user_id TEXT NOT NULL,\n      conversation_id TEXT NOT NULL,\n      read_through_at TEXT NOT NULL,\n      read_through_message_id TEXT NOT NULL,\n      PRIMARY KEY (server_user_id, conversation_id)\n    )
+index	sqlite_autoindex_read_markers_1	read_markers	
+table	user_reports	user_reports	CREATE TABLE user_reports (\n      report_id TEXT PRIMARY KEY,\n      reported_server_user_id TEXT NOT NULL,\n      reported_nickname TEXT,\n      reporter_server_user_id TEXT NOT NULL,\n      reporter_nickname TEXT,\n      reason TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'pending',\n      resolved_by_server_user_id TEXT,\n      resolved_at TEXT,\n      created_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_user_reports_1	user_reports	
+index	idx_user_reports_status	user_reports	CREATE INDEX idx_user_reports_status ON user_reports(status, created_at)
+table	webhooks	webhooks	CREATE TABLE webhooks (\n      webhook_id TEXT PRIMARY KEY,\n      token TEXT NOT NULL,\n      channel_id TEXT NOT NULL,\n      display_name TEXT NOT NULL DEFAULT 'Webhook',\n      avatar_file_id TEXT,\n      created_by_server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_webhooks_1	webhooks	
+index	idx_webhooks_channel	webhooks	CREATE INDEX idx_webhooks_channel ON webhooks(channel_id)
+table	image_jobs	image_jobs	CREATE TABLE image_jobs (\n      job_id TEXT PRIMARY KEY,\n      file_id TEXT NOT NULL,\n      status TEXT NOT NULL DEFAULT 'queued',\n      raw_s3_key TEXT NOT NULL,\n      raw_content_type TEXT NOT NULL,\n      raw_bytes INTEGER NOT NULL DEFAULT 0,\n      error_message TEXT,\n      created_at TEXT NOT NULL,\n      updated_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_image_jobs_1	image_jobs	
+index	idx_image_jobs_status	image_jobs	CREATE INDEX idx_image_jobs_status ON image_jobs(status, created_at)
+table	mls_devices	mls_devices	CREATE TABLE mls_devices (\n      server_user_id TEXT NOT NULL,\n      device_id TEXT NOT NULL,\n      created_at TEXT NOT NULL,\n      last_seen_at TEXT NOT NULL,\n      PRIMARY KEY (server_user_id, device_id)\n    )
+index	sqlite_autoindex_mls_devices_1	mls_devices	
+table	mls_removed_devices	mls_removed_devices	CREATE TABLE mls_removed_devices (\n      server_user_id TEXT NOT NULL,\n      device_id TEXT NOT NULL,\n      removed_at TEXT NOT NULL,\n      PRIMARY KEY (server_user_id, device_id)\n    )
+index	sqlite_autoindex_mls_removed_devices_1	mls_removed_devices	
+table	mls_key_packages	mls_key_packages	CREATE TABLE mls_key_packages (\n      key_package_ref TEXT PRIMARY KEY,\n      server_user_id TEXT NOT NULL,\n      device_id TEXT NOT NULL,\n      data BLOB,\n      last_resort INTEGER NOT NULL DEFAULT 0,\n      created_at TEXT NOT NULL,\n      claimed_at TEXT,\n      not_before INTEGER NOT NULL DEFAULT 0,\n      not_after INTEGER NOT NULL DEFAULT 0\n    )
+index	sqlite_autoindex_mls_key_packages_1	mls_key_packages	
+index	idx_mls_key_packages_device	mls_key_packages	CREATE INDEX idx_mls_key_packages_device\n      ON mls_key_packages(server_user_id, device_id, last_resort, claimed_at)
+table	mls_groups	mls_groups	CREATE TABLE mls_groups (\n      group_id TEXT PRIMARY KEY,\n      conversation_id TEXT NOT NULL UNIQUE,\n      epoch INTEGER NOT NULL,\n      head_seq INTEGER NOT NULL,\n      created_by_server_user_id TEXT NOT NULL,\n      created_at TEXT NOT NULL\n    , group_info BLOB, group_info_epoch INTEGER)
+index	sqlite_autoindex_mls_groups_1	mls_groups	
+index	sqlite_autoindex_mls_groups_2	mls_groups	
+table	mls_log	mls_log	CREATE TABLE mls_log (\n      group_id TEXT NOT NULL,\n      seq INTEGER NOT NULL,\n      kind TEXT NOT NULL,\n      epoch INTEGER NOT NULL,\n      sender_server_user_id TEXT NOT NULL,\n      sender_device_id TEXT NOT NULL,\n      data BLOB NOT NULL,\n      created_at TEXT NOT NULL,\n      PRIMARY KEY (group_id, seq)\n    )
+index	sqlite_autoindex_mls_log_1	mls_log	
+index	idx_mls_log_created	mls_log	CREATE INDEX idx_mls_log_created ON mls_log(created_at)
+table	mls_attachments	mls_attachments	CREATE TABLE mls_attachments (\n      file_id TEXT NOT NULL,\n      group_id TEXT NOT NULL,\n      seq INTEGER NOT NULL,\n      PRIMARY KEY (file_id, group_id, seq),\n      FOREIGN KEY (group_id, seq) REFERENCES mls_log(group_id, seq) ON DELETE CASCADE\n    )
+index	sqlite_autoindex_mls_attachments_1	mls_attachments	
+index	idx_mls_attachments_entry	mls_attachments	CREATE INDEX idx_mls_attachments_entry ON mls_attachments(group_id, seq)
+table	mls_welcomes	mls_welcomes	CREATE TABLE mls_welcomes (\n      welcome_id TEXT PRIMARY KEY,\n      server_user_id TEXT NOT NULL,\n      device_id TEXT NOT NULL,\n      group_id TEXT NOT NULL,\n      data BLOB NOT NULL,\n      created_at TEXT NOT NULL\n    )
+index	sqlite_autoindex_mls_welcomes_1	mls_welcomes	
+index	idx_mls_welcomes_device	mls_welcomes	CREATE INDEX idx_mls_welcomes_device ON mls_welcomes(server_user_id, device_id)
+index	idx_mls_welcomes_created	mls_welcomes	CREATE INDEX idx_mls_welcomes_created ON mls_welcomes(created_at)
+table	messages_fts	messages_fts	CREATE VIRTUAL TABLE messages_fts USING fts5(\n      text, content = 'messages', content_rowid = 'rowid',\n      tokenize = 'unicode61 remove_diacritics 2'\n    )
+table	messages_fts_data	messages_fts_data	CREATE TABLE 'messages_fts_data'(id INTEGER PRIMARY KEY, block BLOB)
+table	messages_fts_idx	messages_fts_idx	CREATE TABLE 'messages_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID
+table	messages_fts_docsize	messages_fts_docsize	CREATE TABLE 'messages_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)
+table	messages_fts_config	messages_fts_config	CREATE TABLE 'messages_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID
+trigger	messages_fts_insert	messages	CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages BEGIN\n      INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);\n    END
+trigger	messages_fts_delete	messages	CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages BEGIN\n      INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);\n    END
+trigger	messages_fts_update	messages	CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages BEGIN\n      INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.rowid, old.text);\n      INSERT INTO messages_fts(rowid, text) VALUES (new.rowid, new.text);\n    END
+index	idx_channel_permission_rules_scope	channel_permission_rules	CREATE INDEX idx_channel_permission_rules_scope\n      ON channel_permission_rules (scope_id)
+table	dm_key_asks	dm_key_asks	CREATE TABLE dm_key_asks (\n    server_user_id TEXT NOT NULL,\n    binding TEXT NOT NULL,\n    device_name TEXT NOT NULL,\n    created_at INTEGER NOT NULL,\n    PRIMARY KEY (server_user_id, binding)\n  )
+index	sqlite_autoindex_dm_key_asks_1	dm_key_asks	
+index	idx_messages_thread	messages	CREATE INDEX idx_messages_thread ON messages(thread_id)
+index	idx_messages_pinned	messages	CREATE INDEX idx_messages_pinned ON messages(conversation_id, pinned_at) WHERE pinned_at IS NOT NULL
+table	webhook_media	webhook_media	CREATE TABLE webhook_media (\n    webhook_id TEXT NOT NULL,\n    sha256 TEXT NOT NULL,\n    file_id TEXT NOT NULL,\n    PRIMARY KEY (webhook_id, sha256)\n  )
+index	sqlite_autoindex_webhook_media_1	webhook_media	
+table	discord_imports	discord_imports	CREATE TABLE discord_imports (\n    import_id TEXT PRIMARY KEY,\n    folder TEXT NOT NULL,\n    status TEXT NOT NULL DEFAULT 'queued',\n    started_by_server_user_id TEXT NOT NULL,\n    progress TEXT,\n    warnings TEXT,\n    error_message TEXT,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL,\n    finished_at TEXT\n  )
+index	sqlite_autoindex_discord_imports_1	discord_imports	
+index	idx_discord_imports_status	discord_imports	CREATE INDEX idx_discord_imports_status ON discord_imports(status, created_at)
+table	discord_bridge	discord_bridge	CREATE TABLE discord_bridge (\n    id TEXT PRIMARY KEY CHECK (id = 'bridge'),\n    application_id TEXT NOT NULL,\n    bot_token TEXT NOT NULL,\n    guild_id TEXT,\n    guild_name TEXT,\n    status TEXT NOT NULL DEFAULT 'connecting',\n    direction TEXT,\n    copy_status TEXT NOT NULL DEFAULT 'idle',\n    copy_progress TEXT,\n    copy_started_by TEXT,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n  , sync_new_channels INTEGER NOT NULL DEFAULT 1, sync_off TEXT NOT NULL DEFAULT '[]', claim_id TEXT, copy_identity INTEGER NOT NULL DEFAULT 0)
+index	sqlite_autoindex_discord_bridge_1	discord_bridge	
+table	discord_bridge_messages	discord_bridge_messages	CREATE TABLE discord_bridge_messages (\n    gryt_message_id TEXT PRIMARY KEY,\n    gryt_conversation_id TEXT NOT NULL,\n    discord_channel_id TEXT NOT NULL,\n    discord_message_id TEXT NOT NULL UNIQUE,\n    from_gryt INTEGER NOT NULL DEFAULT 0\n  )
+index	sqlite_autoindex_discord_bridge_messages_1	discord_bridge_messages	
+index	sqlite_autoindex_discord_bridge_messages_2	discord_bridge_messages	
+table	discord_member_links	discord_member_links	CREATE TABLE discord_member_links (\n    discord_user_id TEXT PRIMARY KEY,\n    server_user_id TEXT NOT NULL,\n    linked_by TEXT NOT NULL,\n    proof TEXT NOT NULL,\n    created_at TEXT NOT NULL\n  )
+index	sqlite_autoindex_discord_member_links_1	discord_member_links	
+table	discord_bridge_excluded	discord_bridge_excluded	CREATE TABLE discord_bridge_excluded (\n    kind TEXT NOT NULL CHECK (kind IN ('discord', 'gryt')),\n    id TEXT NOT NULL,\n    created_at TEXT NOT NULL,\n    PRIMARY KEY (kind, id)\n  )
+index	sqlite_autoindex_discord_bridge_excluded_1	discord_bridge_excluded	
+table	discord_bridge_channels	discord_bridge_channels	CREATE TABLE discord_bridge_channels (\n    discord_channel_id TEXT PRIMARY KEY,\n    gryt_channel_id TEXT NOT NULL,\n    backfill_before TEXT,\n    backfill_done INTEGER NOT NULL DEFAULT 0\n  , webhook_id TEXT, webhook_token TEXT, skip INTEGER NOT NULL DEFAULT 0)
+index	sqlite_autoindex_discord_bridge_channels_1	discord_bridge_channels	
+index	idx_users_avatar_file	users	CREATE INDEX idx_users_avatar_file ON users(avatar_file_id)
+index	idx_conversations_icon_file	conversations	CREATE INDEX idx_conversations_icon_file ON conversations(icon_file_id)
+index	idx_webhooks_avatar_file	webhooks	CREATE INDEX idx_webhooks_avatar_file ON webhooks(avatar_file_id)
+table	message_attachments	message_attachments	CREATE TABLE message_attachments (\n        file_id TEXT NOT NULL,\n        conversation_id TEXT NOT NULL,\n        message_id TEXT NOT NULL,\n        PRIMARY KEY (file_id, conversation_id, message_id),\n        FOREIGN KEY (conversation_id, message_id)\n          REFERENCES messages(conversation_id, message_id) ON DELETE CASCADE\n      )
+index	sqlite_autoindex_message_attachments_1	message_attachments	
+index	idx_message_attachments_message	message_attachments	CREATE INDEX idx_message_attachments_message\n        ON message_attachments(conversation_id, message_id)

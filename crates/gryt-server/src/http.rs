@@ -1,6 +1,6 @@
 use std::convert::Infallible;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::Full;
@@ -16,14 +16,25 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
+use crate::db::{self, WriteProbe};
 use crate::{Config, cors, socket, time};
 
 type Res = Response<Full<Bytes>>;
 
+/// /health is public and polled, so the write probe runs at most this often.
+const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
+
+struct State {
+    cfg: Config,
+    /// None when it failed to open: the TS server still listens then, and says so on /health.
+    db: Option<Mutex<rusqlite::Connection>>,
+    probed: Mutex<(Option<Instant>, bool)>,
+}
+
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
-pub async fn serve(listener: TcpListener, cfg: Config) -> std::io::Result<()> {
-    let cfg = Arc::new(cfg);
+pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)) });
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,
@@ -60,7 +71,8 @@ fn json(status: StatusCode, body: &Value) -> Res {
     res
 }
 
-fn handle(mut req: Request<Incoming>, cfg: &Config) -> Res {
+fn handle(mut req: Request<Incoming>, state: &State) -> Res {
+    let cfg = &state.cfg;
     if req.uri().path().starts_with("/socket.io/") {
         return socket_io(&mut req, cfg);
     }
@@ -74,7 +86,7 @@ fn handle(mut req: Request<Incoming>, cfg: &Config) -> Res {
             *r.status_mut() = StatusCode::NO_CONTENT;
             r
         }
-        (&Method::GET | &Method::HEAD, "/health") => health(cfg),
+        (&Method::GET | &Method::HEAD, "/health") => health(state),
         (&Method::GET | &Method::HEAD, "/info") => info(cfg),
         _ => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
     };
@@ -85,17 +97,43 @@ fn handle(mut req: Request<Incoming>, cfg: &Config) -> Res {
     res
 }
 
-fn health(cfg: &Config) -> Res {
-    // shortcut: always healthy until the database lands in slice 2, which adds the write probe.
-    json(
-        StatusCode::OK,
-        &json!({
-            "status": "healthy",
-            "service": "signaling-server",
-            "serverName": cfg.server_name.as_deref().unwrap_or("unknown"),
-            "timestamp": time::iso_now(),
-        }),
-    )
+/// Used by the Docker healthcheck, so a database we can't write answers 503.
+fn health(state: &State) -> Res {
+    let mut body = json!({
+        "status": "healthy",
+        "service": "signaling-server",
+        "serverName": state.cfg.server_name.as_deref().unwrap_or("unknown"),
+        "timestamp": time::iso_now(),
+    });
+    let unhealthy = match &state.db {
+        None => Some("init failed"),
+        Some(conn) => (!writable(state, conn)).then_some("not writable"),
+    };
+    let Some(detail) = unhealthy else { return json(StatusCode::OK, &body) };
+    body["status"] = json!("unhealthy");
+    body["reason"] = json!("database");
+    body["detail"] = json!(detail);
+    json(StatusCode::SERVICE_UNAVAILABLE, &body)
+}
+
+fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
+    let mut probed = state.probed.lock().unwrap_or_else(|e| e.into_inner());
+    if probed.0.is_some_and(|at| at.elapsed() < WRITE_PROBE_INTERVAL) {
+        return probed.1;
+    }
+    probed.0 = Some(Instant::now());
+    let result = db::probe_write(&conn.lock().unwrap_or_else(|e| e.into_inner()));
+    // Busy means another process is writing, so the file works; keep the last answer.
+    if result != WriteProbe::Busy {
+        let now = result == WriteProbe::Ok;
+        if probed.1 && !now {
+            eprintln!("SQLite database can't be written. Check that the data folder and gryt.db belong to the user the server runs as.");
+        } else if !probed.1 && now {
+            eprintln!("SQLite database is writable again");
+        }
+        probed.1 = now;
+    }
+    probed.1
 }
 
 /// The TS server's answer when it can't read its config, which is all there is before slice 2.
