@@ -2,6 +2,11 @@
 
 use gpui::{IntoElement, div};
 
+/// One layer per stream here, so no second view.
+pub fn second_view(_: u64) -> Option<u64> {
+    None
+}
+
 pub fn video_tile(_: u64, _: f32) -> impl IntoElement {
     div()
 }

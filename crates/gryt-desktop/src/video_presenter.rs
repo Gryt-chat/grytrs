@@ -18,6 +18,11 @@ use crate::h264::Nv12;
 /// Each tile's size in physical pixels, from its last layout, by underlay id.
 static TILES: Mutex<Option<HashMap<u64, (u32, u32)>>> = Mutex::new(None);
 
+/// One layer per stream here, so no second view.
+pub fn second_view(_: u64) -> Option<u64> {
+    None
+}
+
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     div()

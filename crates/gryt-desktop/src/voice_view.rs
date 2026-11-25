@@ -467,6 +467,11 @@ fn share_underlay(s: &ShareTile) -> Option<u64> {
 }
 
 fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
+    share_tile_view(s, w, h, false, cx)
+}
+
+/// A share's tile, drawn from its second view when `second`, so it can sit in the strip under its own focus.
+fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context<Client>) -> AnyElement {
     let title = share_title(s);
     let watched = shown(s);
     let base = div().relative().flex_none().w(px(w)).h(px(h)).rounded(px(voice_layout::tile_radius(h))).overflow_hidden();
@@ -502,10 +507,14 @@ fn share_tile(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyEle
         .bg(rgb(0x000000))
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-            *FOCUSED.lock().unwrap() = Some(focus_id.clone());
+            let mut focused = FOCUSED.lock().unwrap();
+            *focused = (focused.as_deref() != Some(focus_id.as_str())).then(|| focus_id.clone());
             cx.notify();
         }))
-        .children(underlay.map(|id| crate::video_presenter::video_tile(id, voice_layout::tile_radius(h))))
+        .children(underlay.map(|id| {
+            let id = if second { crate::video_presenter::second_view(id).unwrap_or(id) } else { id };
+            crate::video_presenter::video_tile(id, voice_layout::tile_radius(h))
+        }))
         .children(underlay.is_none().then(|| {
             div()
                 .absolute()
@@ -763,7 +772,7 @@ fn share_tile_bar(
         .into_any_element()
 }
 
-/// The focused share in the strip under it: one video layer can only be in one place, so here it's a card.
+/// The focused share in the strip under it where a stream has one layer (Windows), so it can't draw twice.
 fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyElement {
     div()
         .id(gpui::ElementId::Name(format!("focused-card-{}", s.id).into()))
@@ -906,7 +915,10 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
         .pb(px(3.0))
         .overflow_x_scroll()
         .children(here.iter().map(|m| tile(view, m, STRIP_W, STRIP_H, None, cx)))
-        .children(shares.iter().map(|s| if s.id == f.id { focused_card(s, STRIP_W, STRIP_H, cx) } else { share_tile(s, STRIP_W, STRIP_H, cx) }));
+        .children(shares.iter().map(|s| match (s.id == f.id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
+            (true, None) => focused_card(s, STRIP_W, STRIP_H, cx),
+            (focused, _) => share_tile_view(s, STRIP_W, STRIP_H, focused, cx),
+        }));
     div()
         .flex()
         .flex_col()
@@ -1411,7 +1423,7 @@ fn tile(
             },
         ).child(ring))
         // The camera covers the tile, over the avatar and under the name and badges.
-        .children(m.camera.map(|id| div().absolute().inset_0().bg(rgb(0x000000)).child(crate::video_presenter::video_tile(id, corner))))
+        .children(m.camera.map(|id| div().absolute().inset_0().rounded(px(corner)).bg(rgb(0x000000)).child(crate::video_presenter::video_tile(id, corner))))
         .children((m.muted || m.deafened).then(|| muted_badge(&tint, m.deafened, h)))
         .child(
             div()
