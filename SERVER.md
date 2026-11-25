@@ -65,8 +65,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 ## Slices
 
 1. The crate, the binary, config, `GET /health` and `/info`, and the
-   Socket.IO handshake over WebSocket.
+   Socket.IO handshake over WebSocket. Done in #350.
 2. The schema, plus the `sqlite_master` test against a fresh TS database.
+   Done: `schema.sql` and `seed.sql` come from a fresh TS file through
+   `scripts/server-parity/dump-schema.mjs`, so rerun that when the TS schema
+   changes. An older file is refused with a list of what differs, and the TS
+   server migrates it. Whether to port the migrations is GRYT-2289.
 3. Joining: the signed challenge, identity certificates, issuing and
    refreshing JWTs.
 4. Reading: server info, channels, members, and `chat:fetch` with
