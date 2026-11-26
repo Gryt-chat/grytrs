@@ -45,7 +45,11 @@ pub fn restore(state: &State, conn: &Conn, token: &str) {
     }
     let result = state.db.as_ref().ok_or(rusqlite::Error::InvalidQuery).and_then(|db| restore_with(state, conn, &db.lock().unwrap(), token, p, now));
     match result {
-        Ok(true) => send_info(state, conn),
+        Ok(true) => {
+            crate::members::announce(state);
+            crate::details::send_details(state, conn);
+            send_info(state, conn);
+        }
         Ok(false) => {}
         Err(e) => {
             eprintln!("Error restoring session for {}: {e}", conn.id);
@@ -88,12 +92,13 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
             is_server_muted: muted,
             is_server_deafened: deafened,
             seq: conn.seq,
+            permissions: Some(crate::permissions::effective_standing(db, &p.server_user_id, Some(&p.gryt_user_id)).permissions),
+            color: crate::members::random_color(),
             ..Client::default()
         },
     );
     let keyed = TokenPayload { token_version: version, user_token_version: Some(user.token_version), ..p };
     conn.emit("file:key", tokens::file_url_key(&keyed, &state.cfg.jwt_secret, now));
-    // shortcut: the member list and server details after a restore come with the rest of slice 4.
     Ok(true)
 }
 

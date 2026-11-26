@@ -125,6 +125,13 @@ pub struct User {
     pub is_server_muted: bool,
     pub is_server_deafened: bool,
     pub server_mute_expires_at: Option<String>,
+    pub banner_file_id: Option<String>,
+    pub created_at: String,
+    pub last_seen: String,
+    pub nickname_change_count: i64,
+    pub nickname_changed_at: Option<String>,
+    pub dm_key_binding: Option<String>,
+    pub person_key_binding: Option<String>,
 }
 
 impl User {
@@ -153,7 +160,26 @@ fn row_to_user(r: &Row) -> rusqlite::Result<User> {
         is_server_muted: r.get::<_, Option<i64>>("is_server_muted")? == Some(1),
         is_server_deafened: r.get::<_, Option<i64>>("is_server_deafened")? == Some(1),
         server_mute_expires_at: text("server_mute_expires_at")?,
+        banner_file_id: text("banner_file_id")?,
+        created_at: r.get::<_, Option<String>>("created_at")?.unwrap_or_default(),
+        last_seen: r.get::<_, Option<String>>("last_seen")?.unwrap_or_default(),
+        nickname_change_count: r.get::<_, Option<i64>>("nickname_change_count")?.unwrap_or(0),
+        nickname_changed_at: text("nickname_changed_at")?,
+        dm_key_binding: text("dm_key_binding")?,
+        person_key_binding: text("person_key_binding")?,
     })
+}
+
+/// `getAllRegisteredUsers`: rowid order, as TS reads it with no ORDER BY.
+pub fn all_users(db: &Connection) -> rusqlite::Result<Vec<User>> {
+    let mut stmt = db.prepare("SELECT * FROM users")?;
+    stmt.query_map([], row_to_user)?.collect()
+}
+
+/// `listServerRoles`: oldest grant first, which breaks a rank tie.
+pub fn all_member_roles(db: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt = db.prepare("SELECT server_user_id, role FROM roles ORDER BY created_at ASC, role ASC")?;
+    stmt.query_map([], |r| Ok((r.get(0)?, normalize_role_id(r.get::<_, Option<String>>(1)?.as_deref()))))?.collect()
 }
 
 pub fn user_by_gryt_id(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<Option<User>> {
@@ -208,6 +234,13 @@ pub fn upsert_user(db: &Connection, gryt_user_id: &str, nickname: &str, invite_c
         is_server_muted: false,
         is_server_deafened: false,
         server_mute_expires_at: None,
+        banner_file_id: None,
+        created_at: now.clone(),
+        last_seen: now,
+        nickname_change_count: 0,
+        nickname_changed_at: None,
+        dm_key_binding: None,
+        person_key_binding: None,
     })
 }
 

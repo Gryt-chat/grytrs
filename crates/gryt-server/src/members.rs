@@ -1,0 +1,254 @@
+//! Who is here: `buildMemberList`, `syncAllClients` and `broadcastMemberList` in
+//! `socket/utils/clients.ts`, and `members:fetch`.
+
+use std::collections::{HashMap, HashSet};
+
+use hmac::{Hmac, Mac};
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Map, Value, json};
+
+use crate::auth::identity::{BOT_SUB_PREFIX, tier_of};
+use crate::db::{members, roles};
+use crate::details::public_client_list;
+use crate::http::{Client, State};
+use crate::permissions;
+use crate::socket::Conn;
+
+pub const COLORS: &[&str] = &[
+    "yellow", "amber", "orange", "tomato", "red", "ruby", "red", "pink", "plum", "purple", "violet", "iris", "indigo",
+    "blue", "cyan", "teal", "jade", "green", "grass", "lime", "mint", "sky",
+];
+
+pub fn random_color() -> &'static str {
+    let mut b = [0u8; 4];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    COLORS[u32::from_le_bytes(b) as usize % COLORS.len()]
+}
+
+/// `memberIdentity`: keyed on the raw `JWT_SECRET`, or "" when unset, as TS reads it.
+fn fingerprint(secret: &str, gryt_user_id: &str) -> String {
+    let mut m = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC takes any key length");
+    m.update(gryt_user_id.as_bytes());
+    crate::auth::jws::b64url(&m.finalize().into_bytes())
+}
+
+fn joined(c: &Client) -> bool {
+    c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"))
+}
+
+/// `listRolesByMember`: each member's roles, highest rank first, ties by grant order.
+fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let rank: HashMap<String, i64> = roles::list_role_definitions(db)?.into_iter().map(|d| (d.role_id, d.rank)).collect();
+    let mut by: HashMap<String, Vec<String>> = HashMap::new();
+    for (sid, role) in members::all_member_roles(db)? {
+        by.entry(sid).or_default().push(role);
+    }
+    for held in by.values_mut() {
+        held.sort_by_key(|r| std::cmp::Reverse(rank.get(r).copied().unwrap_or(-1)));
+    }
+    Ok(by)
+}
+
+/// `buildMemberList`. shortcut: no held voice for a dropped socket, no activity, until voice and presence land.
+pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, secret: &str) -> rusqlite::Result<Vec<Value>> {
+    let users = members::all_users(db)?;
+    let roles = roles_by_member(db)?;
+    let mut files: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    for id in users.iter().flat_map(|u| [u.avatar_file_id.as_ref(), u.banner_file_id.as_ref()]).flatten() {
+        let row = db.query_row("SELECT mime, dominant_color FROM files WHERE file_id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        if let Some(r) = row {
+            files.insert(id.clone(), r);
+        }
+    }
+    let is_video = |id: Option<&String>| id.and_then(|i| files.get(i)).and_then(|f| f.0.as_deref()).is_some_and(|m| m.starts_with("video/"));
+    // Checked now rather than at upload, so losing the permission takes the banner down.
+    let banner_shown: HashSet<&str> = users
+        .iter()
+        .filter(|u| u.banner_file_id.is_some() && u.is_active)
+        .filter(|u| permissions::effective_standing(db, &u.server_user_id, Some(&u.gryt_user_id)).has("upload_banner_image"))
+        .map(|u| u.server_user_id.as_str())
+        .collect();
+
+    // The most active session wins: in voice, then present, then away.
+    let rank = |c: &Client| if c.voice.has_joined_channel { 2 } else if c.voice.is_afk { 0 } else { 1 };
+    let mut ordered: Vec<&Client> = clients.values().filter(|c| joined(c)).collect();
+    ordered.sort_by_key(|c| c.seq);
+    let mut online: HashMap<&str, &Client> = HashMap::new();
+    for c in ordered {
+        let sid = c.server_user_id.as_deref().unwrap();
+        if online.get(sid).is_none_or(|e| rank(c) > rank(e)) {
+            online.insert(sid, c);
+        }
+    }
+
+    Ok(users
+        .iter()
+        .filter(|u| u.is_active)
+        .map(|u| {
+            let on = online.get(u.server_user_id.as_str()).copied();
+            let status = match on {
+                Some(c) if c.voice.is_afk => "afk",
+                Some(c) if c.voice.has_joined_channel => "in_voice",
+                Some(_) => "online",
+                None => "offline",
+            };
+            let shown = banner_shown.contains(u.server_user_id.as_str());
+            let held = roles.get(&u.server_user_id).cloned().unwrap_or_default();
+            let mut m = Map::new();
+            let mut put = |k: &str, v: Value| {
+                m.insert(k.into(), v);
+            };
+            put("serverUserId", u.server_user_id.clone().into());
+            put("nickname", u.nickname.clone().into());
+            put("identityTier", tier_of(&u.gryt_user_id).as_str().into());
+            put("identityFingerprint", fingerprint(secret, &u.gryt_user_id).into());
+            put("dmKeyBinding", u.dm_key_binding.clone().into());
+            put("personKeyBinding", u.person_key_binding.clone().into());
+            put("avatarFileId", u.avatar_file_id.clone().into());
+            put("avatarColor", u.avatar_file_id.as_ref().and_then(|i| files.get(i)).and_then(|f| f.1.clone()).into());
+            put("bannerFileId", if shown { u.banner_file_id.clone().into() } else { Value::Null });
+            put("avatarVideo", is_video(u.avatar_file_id.as_ref()).into());
+            put("bannerVideo", (shown && is_video(u.banner_file_id.as_ref())).into());
+            put("avatarWorn", u.avatar_worn.clone().into());
+            for (k, v) in crate::card::fields(u.card_style.as_deref(), u.bio.as_deref(), u.pronouns.as_deref(), u.status_line.as_deref()).as_object().unwrap() {
+                put(k, v.clone());
+            }
+            put("role", held.first().cloned().unwrap_or("member".into()).into());
+            put("roles", json!(held));
+            put("isBot", u.gryt_user_id.starts_with(BOT_SUB_PREFIX).into());
+            put("status", status.into());
+            // shortcut: stored text as is, where TS re-renders it through Date; the same for what either server wrote.
+            put("lastSeen", u.last_seen.clone().into());
+            put("createdAt", u.created_at.clone().into());
+            put("nicknameChangeCount", u.nickname_change_count.into());
+            put("nicknameChangedAt", u.nickname_changed_at.clone().into());
+            let v = on.map(|c| c.voice.clone()).unwrap_or_default();
+            put("isMuted", v.is_muted.into());
+            put("isDeafened", v.is_deafened.into());
+            put("isServerMuted", on.is_some_and(|c| c.is_server_muted).into());
+            put("isServerDeafened", on.is_some_and(|c| c.is_server_deafened).into());
+            put("color", on.map_or("#666666", |c| c.color).into());
+            put("isConnectedToVoice", v.is_connected_to_voice.into());
+            put("hasJoinedChannel", v.has_joined_channel.into());
+            put("voiceChannelId", if v.voice_channel_id.starts_with("dm_") { "" } else { v.voice_channel_id.as_str() }.into());
+            put("streamID", v.stream_id.clone().into());
+            Value::Object(m)
+        })
+        .collect())
+}
+
+/// `memberStateHash`: a change to anything else in a row isn't worth resending the list.
+fn member_state_hash(members: &[Value]) -> String {
+    const KEYS: &[&str] = &[
+        "serverUserId", "nickname", "identityFingerprint", "dmKeyBinding", "personKeyBinding", "nicknameChangedAt", "avatarFileId",
+        "avatarColor", "bannerFileId", "avatarVideo", "bannerVideo", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "role",
+        "isBot", "status", "activity", "richActivity", "isConnectedToVoice", "streamID", "hasJoinedChannel", "voiceChannelId", "isMuted",
+        "isDeafened", "isServerMuted", "isServerDeafened",
+    ];
+    let mut rows: Vec<Value> = members.iter().map(|m| KEYS.iter().filter_map(|k| m.get(*k).map(|v| (k.to_string(), v.clone()))).collect::<Map<_, _>>().into()).collect();
+    rows.sort_by(|a, b| a["serverUserId"].as_str().cmp(&b["serverUserId"].as_str()));
+    Value::Array(rows).to_string()
+}
+
+/// Whether a voice room has to be blanked per recipient. Unreadable rules say yes, where TS
+/// sends everybody the one list.
+fn scoped_in_use(db: &Connection, rooms: impl Iterator<Item = String>) -> bool {
+    let scoped = permissions::scoped_channel_ids(db);
+    scoped.is_none() || rooms.into_iter().any(|r| scoped.as_ref().is_some_and(|s| s.contains(&r)))
+}
+
+fn sockets(state: &State) -> Vec<Conn> {
+    state.sockets.lock().unwrap().values().cloned().collect()
+}
+
+/// `broadcastMemberList`. shortcut: sent at once where TS waits 200 ms to merge a burst; the dedupe still applies.
+pub(crate) fn broadcast_member_list(state: &State) {
+    let Some(db) = &state.db else { return };
+    let db = db.lock().unwrap();
+    let clients = state.clients.lock().unwrap();
+    let list = match build_member_list(&db, &clients, &state.cfg.member_secret) {
+        Ok(l) => l,
+        Err(e) => return eprintln!("Failed to broadcast member list: {e}"),
+    };
+    let hash = member_state_hash(&list);
+    {
+        let mut last = state.last_members.lock().unwrap();
+        if *last == hash {
+            return;
+        }
+        *last = hash;
+    }
+    let per_socket = scoped_in_use(&db, list.iter().map(|m| m["voiceChannelId"].as_str().unwrap_or("").to_string()));
+    for conn in sockets(state) {
+        let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.as_ref().is_some_and(|p| p.contains(&"view_members"))) else { continue };
+        if !per_socket {
+            conn.emit("members:list", Value::Array(list.clone()));
+            continue;
+        }
+        let visible = permissions::visible_channel_ids(&db, c.server_user_id.as_deref(), c.gryt_user_id.as_deref());
+        let rows = list.iter().cloned().map(|mut m| {
+            if !visible.contains(m["voiceChannelId"].as_str().unwrap_or("")) {
+                m["voiceChannelId"] = "".into();
+            }
+            m
+        });
+        conn.emit("members:list", Value::Array(rows.collect()));
+    }
+}
+
+/// `syncAllClients`. shortcut: sent at once where TS spaces them 100 ms apart; the dedupe still applies.
+pub(crate) fn sync_all_clients(state: &State) {
+    let db = state.db.as_ref().map(|d| d.lock().unwrap());
+    let clients = state.clients.lock().unwrap();
+    let mut ids: Vec<&String> = clients.iter().filter(|(_, c)| joined(c)).map(|(id, _)| id).collect();
+    ids.sort();
+    let hash = json!(ids.iter().map(|id| {
+        let c = &clients[*id];
+        let v = &c.voice;
+        let room = if v.voice_channel_id.starts_with("dm_") { "" } else { v.voice_channel_id.as_str() };
+        json!([id, c.server_user_id, c.nickname, v.has_joined_channel, room, v.is_connected_to_voice, v.is_muted, v.is_deafened, v.is_afk,
+            v.camera_enabled, v.camera_stream_id, v.screen_share_enabled, v.screen_share_video_stream_id, v.screen_share_audio_stream_id, v.screen_shares,
+            c.is_server_muted, c.is_server_deafened])
+    }).collect::<Vec<_>>()).to_string();
+    {
+        let mut last = state.last_clients.lock().unwrap();
+        if *last == hash {
+            return;
+        }
+        *last = hash;
+    }
+    let everyone = public_client_list(&clients, None);
+    let rooms = everyone.values().map(|c| c["voiceChannelId"].as_str().unwrap_or("").to_string());
+    let per_socket = db.as_ref().is_some_and(|db| scoped_in_use(db, rooms.filter(|r| !r.is_empty())));
+    // `verifiedClients`: the sockets that joined or restored a session.
+    for conn in sockets(state) {
+        let Some(c) = clients.get(&conn.id).filter(|c| c.permissions.is_some()) else { continue };
+        if !per_socket {
+            conn.emit("server:clients", Value::Object(everyone.clone()));
+            continue;
+        }
+        let visible = permissions::visible_channel_ids(db.as_ref().unwrap(), c.server_user_id.as_deref(), c.gryt_user_id.as_deref());
+        conn.emit("server:clients", Value::Object(public_client_list(&clients, Some(&visible.iter().map(String::as_str).collect()))));
+    }
+}
+
+/// `members:fetch`: quiet for anyone who hasn't joined or may not see the list.
+pub(crate) fn fetch(state: &State, conn: &Conn) {
+    let Some(db) = &state.db else { return conn.emit("members:error", "Failed to fetch member list".into()) };
+    let db = db.lock().unwrap();
+    let clients = state.clients.lock().unwrap();
+    let Some(c) = clients.get(&conn.id).filter(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) else { return };
+    if !joined(c) || !permissions::effective_standing(&db, c.server_user_id.as_deref().unwrap(), c.gryt_user_id.as_deref()).has("view_members") {
+        return;
+    }
+    match build_member_list(&db, &clients, &state.cfg.member_secret) {
+        Ok(list) => conn.emit("members:list", Value::Array(list)),
+        Err(_) => conn.emit("members:error", "Failed to fetch member list".into()),
+    }
+}
+
+/// What TS does once a socket has joined or restored: everyone hears about it.
+pub(crate) fn announce(state: &State) {
+    sync_all_clients(state);
+    broadcast_member_list(state);
+}

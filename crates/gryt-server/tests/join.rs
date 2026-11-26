@@ -46,6 +46,22 @@ async fn next(ws: &mut Ws) -> String {
     }
 }
 
+/// Every event up to and including `last`, in order.
+async fn until(ws: &mut Ws, last: &str) -> Vec<(String, Value)> {
+    let mut seen = Vec::new();
+    loop {
+        let v: Value = serde_json::from_str(next(ws).await.strip_prefix("42").unwrap()).unwrap();
+        seen.push((v[0].as_str().unwrap().to_string(), v[1].clone()));
+        if v[0] == last {
+            return seen;
+        }
+    }
+}
+
+fn names(seen: &[(String, Value)]) -> Vec<&str> {
+    seen.iter().map(|(e, _)| e.as_str()).collect()
+}
+
 async fn emit(ws: &mut Ws, event: &str, data: Value) -> (String, Value) {
     ws.send(Message::text(format!("42{}", json!([event, data])))).await.unwrap();
     let frame = next(ws).await;
@@ -77,7 +93,8 @@ async fn join_refusals_match_the_ts_wording() {
 }
 
 async fn join_as(ws: &mut Ws, id: &gryt_core::identity::Identity, nickname: &str) -> (String, Value) {
-    let (_, ch) = emit(ws, "server:join", json!({ "nickname": nickname })).await;
+    let (e, ch) = emit(ws, "server:join", json!({ "nickname": nickname })).await;
+    assert_eq!(e, "server:challenge", "{ch}");
     let assertion = id.assertion(ch["serverHost"].as_str().unwrap(), ch["nonce"].as_str().unwrap()).unwrap();
     emit(ws, "server:verify", json!({ "certificate": id.certificate().unwrap(), "assertion": assertion })).await
 }
@@ -92,8 +109,10 @@ async fn the_first_person_owns_the_server_and_the_next_needs_an_invite() {
     assert_eq!((joined["isOwner"].clone(), joined["setupRequired"].clone(), joined["nickname"].clone()), (json!(true), json!(true), json!("Kari")));
     let keys: Vec<&str> = joined.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["accessToken", "fileToken", "fileKey", "refreshToken", "nickname", "avatarFileId", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "isOwner", "setupRequired"]);
-    let setup: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!(setup[0], "server:setup_required");
+    let after = until(&mut ws, "members:list").await;
+    assert_eq!(names(&after), ["server:setup_required", "server:details", "server:info", "server:clients", "members:list"]);
+    let list = after[4].1.as_array().unwrap();
+    assert_eq!((list.len(), &list[0]["nickname"], &list[0]["role"], &list[0]["status"]), (1, &json!("Kari"), &json!("owner"), &json!("online")));
     let access = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false);
     assert_eq!(access.unwrap().server_host, addr);
 
@@ -137,7 +156,7 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     let dir = scratch();
     let (mut ws, addr, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SERVER_VERSION", "9.9.9")], Some(&dir)).await;
     let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
-    let _setup = next(&mut ws).await;
+    until(&mut ws, "members:list").await;
     let token = joined["accessToken"].as_str().unwrap().to_string();
 
     let (event, info) = emit(&mut ws, "server:info", json!(null)).await;
@@ -149,8 +168,12 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     let (event, key) = emit(&mut other, "session:restore", json!({ "accessToken": token })).await;
     assert_eq!(event, "file:key");
     assert_eq!(key["user"], joined["fileKey"]["user"]);
-    let restored: Value = serde_json::from_str(next(&mut other).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!(restored[1]["version"], "9.9.9");
+    // The member list is the same one person, so the dedupe holds it back.
+    let after = until(&mut other, "server:info").await;
+    assert_eq!(names(&after), ["server:clients", "server:details", "server:info"]);
+    assert_eq!(after[2].1["version"], "9.9.9");
+    let (event, both) = until(&mut ws, "server:clients").await.pop().unwrap();
+    assert_eq!((event.as_str(), both.as_object().unwrap().len()), ("server:clients", 2));
 
     let get = |auth: Option<String>| {
         let addr = addr.clone();
@@ -199,7 +222,7 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     let dir = scratch();
     let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SFU_PUBLIC_HOST", "ws://sfu.test")], Some(&dir)).await;
     let (_, _) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
-    let _setup = next(&mut ws).await;
+    until(&mut ws, "members:list").await;
     let (event, d) = emit(&mut ws, "server:details", json!(null)).await;
     assert_eq!(event, "server:details");
     let ids: Vec<&str> = d["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
