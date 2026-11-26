@@ -15,6 +15,7 @@
 mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
+mod embedded_server;
 mod google_fonts;
 mod lightbox;
 mod linked_devices;
@@ -13973,12 +13974,14 @@ fn main() {
     if let Some(port) = args.debug_port {
         debug::serve(port, target.clone(), debug_tx.clone());
     }
+    embedded_server::auto_start_if_needed();
     if real_voice {
         spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
     }
 
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
         cx.on_app_quit(|_| async { sealed_files::clear_temp() }).detach();
+        cx.on_app_quit(|_| async { embedded_server::stop_all() }).detach();
         icons::load_fonts(cx);
         hotkeys::apply(cx);
         // After the bindings, which is where the menu reads its shortcuts from.
