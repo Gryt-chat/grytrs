@@ -1,8 +1,12 @@
 //! The Discord bridge (`discord/`), on a Discord client of our own: `rest` for the HTTP API and
 //! `gateway` for the event stream, in place of discord.js.
 
+pub(crate) mod bridge;
+pub(crate) mod cache;
+pub(crate) mod db;
 pub(crate) mod gateway;
 pub(crate) mod rest;
+pub(crate) mod route;
 
 /// Guilds, members, presences, voice states, messages, message content and reactions, as the
 /// bridge's `new Client({ intents })` asks for.
