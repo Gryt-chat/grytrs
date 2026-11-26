@@ -65,14 +65,22 @@ struct File {
     part: i64,
 }
 
-struct Channel {
-    id: String,
-    name: String,
-    kind: &'static str,
-    topic: Option<String>,
-    category_id: Option<String>,
-    category_name: Option<String>,
+pub(crate) struct Channel {
+    pub(crate) id: String,
+    /// The owner matched it to a channel that's already here.
+    pub(crate) gryt_channel_id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) kind: &'static str,
+    pub(crate) topic: Option<String>,
+    pub(crate) category_id: Option<String>,
+    pub(crate) category_name: Option<String>,
     files: Vec<File>,
+}
+
+impl Channel {
+    pub(crate) fn planned(id: String, gryt_channel_id: Option<String>, name: String, kind: &'static str, topic: Option<String>, category_id: Option<String>, category_name: Option<String>) -> Self {
+        Self { id, gryt_channel_id, name, kind, topic, category_id, category_name, files: Vec::new() }
+    }
 }
 
 struct Thread {
@@ -80,6 +88,42 @@ struct Thread {
     name: String,
     parent_id: String,
     files: Vec<File>,
+}
+
+/// `createImportedChannels`: only what's missing, so a channel renamed after an earlier run stays.
+pub(crate) fn create_channels(db: &rusqlite::Connection, channels: &[Channel]) -> rusqlite::Result<()> {
+    let now = crate::time::iso_now();
+    let mut position = crate::db::channels::list_channels(db)?.iter().map(|c| c.position).fold(0, i64::max) + 1;
+    let items = crate::db::channels::list_sidebar_items(db)?;
+    let mut folders: Vec<String> = items.iter().filter(|i| i.kind == "folder").map(|i| i.item_id.clone()).collect();
+    let mut end = items.iter().map(|i| i.position).fold(0, i64::max) + 10;
+    for c in channels {
+        let id = c.gryt_channel_id.clone().unwrap_or_else(|| imported_id("channel", &c.id));
+        let parent = c.category_id.as_deref().map(folder_item_id);
+        if let Some(p) = parent.as_ref().filter(|p| !folders.contains(p)) {
+            let label = Some(c.category_name.clone().unwrap_or_else(|| "Discord".into()));
+            crate::db::channels::upsert_sidebar_item(db, &crate::db::channels::ItemWrite { item_id: p, kind: "folder", position: Some(end as f64), channel_id: None, spacer_height: None, label, parent_item_id: None }, &now)?;
+            end += 10;
+            folders.push(p.clone());
+        }
+        let exists = db.query_row("SELECT 1 FROM channels WHERE channel_id = ?", [&id], |_| Ok(())).ok().is_some();
+        if !exists {
+            let voice = c.kind == "voice";
+            crate::db::channels::upsert_channel(db, &crate::db::channels::ChannelWrite {
+                channel_id: &id, name: &c.name, voice, position: Some(position as f64), description: c.topic.clone(), push_to_talk: false, disable_rnnoise: false,
+                max_bitrate: None, esports_mode: false, text_in_voice: voice, forum: c.kind == "forum", automated: false, forum_tags: None, notification: None,
+            }, &now)?;
+            position += 1;
+        }
+        // The bridge passes every target, so each run puts them all back in Discord's order.
+        if c.gryt_channel_id.is_some() {
+            let end: i64 = db.query_row("SELECT COALESCE(MAX(position), 0) + 10 FROM sidebar_items", [], |r| r.get(0))?;
+            db.execute("UPDATE sidebar_items SET parent_item_id = ?, position = ?, updated_at = ? WHERE kind = 'channel' AND channel_id = ?", rusqlite::params![parent, end, now, id])?;
+        } else {
+            crate::db::channels::add_channel_row(db, &id, parent, &now)?;
+        }
+    }
+    Ok(())
 }
 
 fn part_of(name: &str) -> i64 {
@@ -95,7 +139,7 @@ fn parse_whole(path: &PathBuf) -> Option<Value> {
     serde_json::from_str(raw.strip_prefix('\u{feff}').unwrap_or(&raw)).ok()
 }
 
-struct Import<'a> {
+pub(crate) struct Import<'a> {
     state: &'a State,
     progress: Progress,
     warnings: Vec<String>,
@@ -106,7 +150,12 @@ struct Import<'a> {
     report: &'a mut dyn FnMut(&Progress, &[String]),
 }
 
-impl Import<'_> {
+impl<'a> Import<'a> {
+    /// For the bridge: no plan and no folder, and progress that goes nowhere.
+    pub(crate) fn live(state: &'a State, report: &'a mut dyn FnMut(&Progress, &[String])) -> Self {
+        Self { state, progress: Progress::default(), warnings: Vec::new(), channels: Vec::new(), threads: Vec::new(), names: HashMap::new(), notices: HashMap::new(), report }
+    }
+
     fn warn(&mut self, m: String) {
         if self.warnings.len() < 200 {
             self.warnings.push(m);
@@ -161,6 +210,7 @@ impl Import<'_> {
                 Some(c) => c.files.push(file),
                 None => self.channels.push(Channel {
                     id: ch_id,
+                    gryt_channel_id: None,
                     name,
                     kind: if VOICE_TYPES.contains(&kind) { "voice" } else if kind == "GuildForum" { "forum" } else { "text" },
                     topic: clip(ch.and_then(|c| c.get("topic")), 200),
@@ -175,7 +225,7 @@ impl Import<'_> {
             let parent = self.threads[i].parent_id.clone();
             if !self.channels.iter().any(|c| c.id == parent) {
                 let name = self.names.get(&parent).cloned().unwrap_or_else(|| format!("forum-{parent}"));
-                self.channels.push(Channel { id: parent, name, kind: "forum", topic: None, category_id: None, category_name: None, files: Vec::new() });
+                self.channels.push(Channel::planned(parent, None, name, "forum", None, None, None));
             }
         }
         for c in &mut self.channels {
@@ -191,36 +241,8 @@ impl Import<'_> {
         Ok(())
     }
 
-    /// `createImportedChannels`: only what's missing, so a channel renamed after an earlier run stays.
     fn create_channels(&self) -> Result<(), String> {
-        self.db(|db| {
-            let now = crate::time::iso_now();
-            let mut position = crate::db::channels::list_channels(db)?.iter().map(|c| c.position).fold(0, i64::max) + 1;
-            let items = crate::db::channels::list_sidebar_items(db)?;
-            let mut folders: Vec<String> = items.iter().filter(|i| i.kind == "folder").map(|i| i.item_id.clone()).collect();
-            let mut end = items.iter().map(|i| i.position).fold(0, i64::max) + 10;
-            for c in &self.channels {
-                let id = imported_id("channel", &c.id);
-                let parent = c.category_id.as_deref().map(folder_item_id);
-                if let Some(p) = parent.as_ref().filter(|p| !folders.contains(p)) {
-                    let label = Some(c.category_name.clone().unwrap_or_else(|| "Discord".into()));
-                    crate::db::channels::upsert_sidebar_item(db, &crate::db::channels::ItemWrite { item_id: p, kind: "folder", position: Some(end as f64), channel_id: None, spacer_height: None, label, parent_item_id: None }, &now)?;
-                    end += 10;
-                    folders.push(p.clone());
-                }
-                let exists = db.query_row("SELECT 1 FROM channels WHERE channel_id = ?", [&id], |_| Ok(())).ok().is_some();
-                if !exists {
-                    let voice = c.kind == "voice";
-                    crate::db::channels::upsert_channel(db, &crate::db::channels::ChannelWrite {
-                        channel_id: &id, name: &c.name, voice, position: Some(position as f64), description: c.topic.clone(), push_to_talk: false, disable_rnnoise: false,
-                        max_bitrate: None, esports_mode: false, text_in_voice: voice, forum: c.kind == "forum", automated: false, forum_tags: None, notification: None,
-                    }, &now)?;
-                    position += 1;
-                }
-                crate::db::channels::add_channel_row(db, &id, parent, &now)?;
-            }
-            Ok(())
-        })
+        self.db(|db| create_channels(db, &self.channels))
     }
 
     fn read(&mut self, file: &File) -> Vec<Value> {
@@ -271,7 +293,7 @@ impl Import<'_> {
         self.progress.current_channel = Some(name);
         let conversation = imported_id("channel", &id);
         for file in &files {
-            let assets = Assets { folder: f, json_dir: file.rel_dir.clone() };
+            let assets = Assets::Folder { folder: f, json_dir: file.rel_dir.clone() };
             let mut batch = Vec::new();
             for msg in self.read(file) {
                 if text(Some(&msg), "type") == Some("ThreadCreated")
@@ -302,23 +324,29 @@ impl Import<'_> {
         for file in &files {
             messages.extend(self.read(file));
         }
-        let assets = Assets { folder: f, json_dir: files[0].rel_dir.clone() };
-        let conversation = imported_id("channel", &parent);
+        let assets = Assets::Folder { folder: f, json_dir: files[0].rel_dir.clone() };
         let notice = self.notices.get(&id).cloned();
+        self.thread_messages(rows, &assets, &id, &name, &imported_id("channel", &parent), &messages, notice)
+    }
+
+    /// `importThreadMessages`, for the export and the live bridge: oldest first, safe to rerun.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn thread_messages(&mut self, rows: &mut RowBuilder, assets: &Assets, id: &str, name: &str, conversation: &str, messages: &[Value], notice: Option<String>) -> Result<(), String> {
+        let (id, name, conversation) = (id.to_string(), name.to_string(), conversation.to_string());
         let mut root_id = None;
         if self.db(|db| Ok(store::message_exists(db, &conversation, &imported_id("message", &id))))? {
             root_id = Some(id.clone());
         } else if let Some(n) = notice.filter(|n| self.db(|db| Ok(store::message_exists(db, &conversation, &imported_id("message", n)))).unwrap_or(false)) {
             root_id = Some(n);
         }
-        let mut replies = messages.as_slice();
+        let mut replies = messages;
         let mut root_row = None;
         if root_id.is_none() {
             let Some(at) = messages.iter().position(|m| IMPORTED_TYPES.contains(&text(Some(m), "type").unwrap_or("")) && snowflake(Some(m), "id").is_some()) else {
                 self.warn(format!("Thread \"{name}\" has no messages to import."));
                 return Ok(());
             };
-            let Some(row) = self.build(rows, &messages[at], &assets, &conversation, &id, None) else { return Ok(()) };
+            let Some(row) = self.build(rows, &messages[at], assets, &conversation, &id, None) else { return Ok(()) };
             root_row = Some((row.sender_server_id.clone(), crate::time::iso(row.created_at)));
             self.flush(&mut vec![row])?;
             root_id = snowflake(Some(&messages[at]), "id").map(String::from);
@@ -344,7 +372,7 @@ impl Import<'_> {
                 self.progress.messages_already_there += 1;
                 continue;
             }
-            if let Some(row) = self.build(rows, msg, &assets, &conversation, &id, Some(&thread_id)) {
+            if let Some(row) = self.build(rows, msg, assets, &conversation, &id, Some(&thread_id)) {
                 batch.push(row);
                 if batch.len() >= BATCH {
                     self.flush(&mut batch)?;

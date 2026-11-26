@@ -93,6 +93,11 @@ pub(crate) fn list_excluded(db: &Connection, kind: &str) -> rusqlite::Result<Vec
     db.prepare("SELECT id FROM discord_bridge_excluded WHERE kind = ?")?.query_map([kind], |r| r.get(0))?.collect()
 }
 
+/// Cheap enough per event: one row, read by its key.
+pub(crate) fn syncs(db: &Connection, kind: &str) -> bool {
+    !get(db).ok().flatten().is_some_and(|b| b.sync_off.iter().any(|k| k == kind))
+}
+
 pub(crate) fn excluded(db: &Connection, kind: &str, id: &str) -> bool {
     db.query_row("SELECT 1 FROM discord_bridge_excluded WHERE kind = ? AND id = ?", [kind, id], |_| Ok(())).optional().ok().flatten().is_some()
 }
