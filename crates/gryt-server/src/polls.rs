@@ -25,7 +25,7 @@ pub fn refusal(code: &str) -> String {
 }
 
 /// `Number(v)` for what a poll field can hold. shortcut: hex and binary strings read as NaN.
-fn js_number(v: &Value) -> f64 {
+pub(crate) fn js_number(v: &Value) -> f64 {
     match v {
         Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
         Value::Bool(b) => f64::from(u8::from(*b)),

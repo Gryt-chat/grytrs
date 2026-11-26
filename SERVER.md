@@ -159,7 +159,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    block ending a one-to-one call all take people out of voice. Pushing
    capabilities after a role or permission edit comes with slice 8.
 8. Editing roles and permissions, moderation, invites and the join policy,
-   plus the HTTP and socket rate limits.
+   plus the HTTP and socket rate limits. Moderation is in (`admin.rs`): kick,
+   ban with the content purge and the invite revoke, unban, the ban list,
+   mute, deafen, the audit log, and which invite a member came in on. A
+   banned member's files wait for the media sweep until slice 6.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,

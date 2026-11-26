@@ -307,3 +307,38 @@ pub fn image_job_failed(db: &Connection, file_id: &str) -> rusqlite::Result<bool
         .optional()
         .map(|s| s.flatten().as_deref() == Some("error"))
 }
+
+/// `purgeUserContent`: everything they wrote, and their name off every reaction. Returns what went.
+/// shortcut: the files those messages carried wait for the media sweep until uploads are ported.
+pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let deleted: Vec<(String, String)> =
+        db.prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?.query_map([sid], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    db.execute("DELETE FROM messages WHERE sender_server_id = ?", [sid])?;
+    // The LIKE only narrows it: the parse decides, since an id can contain this one.
+    let candidates: Vec<(String, String, String)> = db
+        .prepare("SELECT conversation_id, message_id, reactions FROM messages WHERE reactions IS NOT NULL AND reactions LIKE ?")?
+        .query_map([format!("%{sid}%")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (c, m, raw) in candidates {
+        let Ok(serde_json::Value::Array(list)) = serde_json::from_str(&raw) else { continue };
+        let mut touched = false;
+        let next: Vec<serde_json::Value> = list
+            .into_iter()
+            .map(|mut r| {
+                let Some(users) = r["users"].as_array().filter(|u| u.iter().any(|x| x == sid)) else { return r };
+                touched = true;
+                let users: Vec<serde_json::Value> = users.iter().filter(|x| *x != sid).cloned().collect();
+                let amount = users.len();
+                r["users"] = users.into();
+                r["amount"] = amount.into();
+                r
+            })
+            .filter(|r| r["users"].as_array().is_some_and(|u| !u.is_empty()))
+            .collect();
+        if touched {
+            let value = (!next.is_empty()).then(|| serde_json::Value::from(next).to_string());
+            db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![value, c, m])?;
+        }
+    }
+    Ok(deleted)
+}
