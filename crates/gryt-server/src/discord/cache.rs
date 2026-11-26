@@ -9,12 +9,13 @@ use serde_json::{Map, Value};
 pub(crate) struct Guild {
     /// The guild object itself, without the lists below.
     pub(crate) info: Map<String, Value>,
-    pub(crate) channels: BTreeMap<String, Value>,
-    pub(crate) threads: BTreeMap<String, Value>,
-    pub(crate) roles: BTreeMap<String, Value>,
-    pub(crate) members: BTreeMap<String, Value>,
-    pub(crate) presences: BTreeMap<String, Value>,
-    pub(crate) voice_states: BTreeMap<String, Value>,
+    pub(crate) channels: Map<String, Value>,
+    pub(crate) threads: Map<String, Value>,
+    pub(crate) roles: Map<String, Value>,
+    /// In the order they arrived, as a discord.js Collection iterates.
+    pub(crate) members: Map<String, Value>,
+    pub(crate) presences: Map<String, Value>,
+    pub(crate) voice_states: Map<String, Value>,
     pub(crate) emojis: Vec<Value>,
     /// Guilds come in order; discord.js's cache is a Map, so they're listed in that order.
     order: u64,
@@ -41,7 +42,7 @@ pub(crate) struct Cache {
     next: u64,
 }
 
-fn by_id(list: Option<&Value>, key: impl Fn(&Value) -> Option<String>) -> BTreeMap<String, Value> {
+fn by_id(list: Option<&Value>, key: impl Fn(&Value) -> Option<String>) -> Map<String, Value> {
     list.and_then(Value::as_array).into_iter().flatten().filter_map(|v| key(v).map(|k| (k, v.clone()))).collect()
 }
 
@@ -108,9 +109,9 @@ impl Cache {
             }
             "GUILD_DELETE" => return self.guilds.remove(&id(d).unwrap_or_default()).map(|g| Value::Object(g.info)),
             "CHANNEL_CREATE" | "CHANNEL_UPDATE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.channels.insert(id(d)?, d.clone())),
-            "CHANNEL_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.channels.remove(&id(d)?)),
+            "CHANNEL_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.channels.shift_remove(&id(d)?)),
             "THREAD_CREATE" | "THREAD_UPDATE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.threads.insert(id(d)?, d.clone())),
-            "THREAD_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.threads.remove(&id(d)?)),
+            "THREAD_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.threads.shift_remove(&id(d)?)),
             "THREAD_LIST_SYNC" => {
                 if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
                     g.threads.extend(by_id(d.get("threads"), id));
@@ -143,7 +144,7 @@ impl Cache {
                 if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
                     let n = (g.member_count().unwrap_or(1) - 1).max(0);
                     g.info.insert("member_count".into(), n.into());
-                    return g.members.remove(&user_id(d)?);
+                    return g.members.shift_remove(&user_id(d)?);
                 }
             }
             "GUILD_MEMBERS_CHUNK" => {
@@ -156,7 +157,7 @@ impl Cache {
             "VOICE_STATE_UPDATE" => {
                 let g = guild_mut(&mut self.guilds, gid.as_deref())?;
                 let key = user_id(d)?;
-                return if d.get("channel_id").is_none_or(Value::is_null) { g.voice_states.remove(&key) } else { g.voice_states.insert(key, d.clone()) };
+                return if d.get("channel_id").is_none_or(Value::is_null) { g.voice_states.shift_remove(&key) } else { g.voice_states.insert(key, d.clone()) };
             }
             "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
                 let role = d.get("role")?;
@@ -164,7 +165,7 @@ impl Cache {
             }
             "GUILD_ROLE_DELETE" => {
                 let role = d.get("role_id").and_then(Value::as_str)?.to_string();
-                return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.roles.remove(&role));
+                return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.roles.shift_remove(&role));
             }
             "GUILD_EMOJIS_UPDATE" => {
                 if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {

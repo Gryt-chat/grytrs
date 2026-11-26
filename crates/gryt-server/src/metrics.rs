@@ -31,7 +31,10 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/oembed/"), ("GET", "/api/media/metadata/"),
     ("POST", "/api/webhooks/:webhookId/:token"), ("GET", "/api/webhooks/"), ("POST", "/api/webhooks/"), ("GET", "/api/webhooks/:webhookId"), ("PATCH", "/api/webhooks/:webhookId"), ("DELETE", "/api/webhooks/:webhookId"),
     ("GET", "/api/imports/discord/folders"), ("GET", "/api/imports/discord/"), ("GET", "/api/imports/discord/:importId"), ("POST", "/api/imports/discord/"),
-    ("GET", "/api/discord/bridge/"), ("PUT", "/api/discord/bridge/"), ("PUT", "/api/discord/bridge/settings"), ("DELETE", "/api/discord/bridge/"), ("POST", "/api/discord/link/"),
+    ("GET", "/api/discord/bridge/"), ("PUT", "/api/discord/bridge/"), ("GET", "/api/discord/bridge/preview"), ("GET", "/api/discord/bridge/people"),
+    ("PUT", "/api/discord/bridge/people/:discordUserId"), ("DELETE", "/api/discord/bridge/people/:discordUserId"), ("GET", "/api/discord/bridge/channels"),
+    ("PUT", "/api/discord/bridge/channels"), ("PUT", "/api/discord/bridge/settings"), ("PUT", "/api/discord/bridge/sync"), ("DELETE", "/api/discord/bridge/"),
+    ("POST", "/api/discord/link/"), ("GET", "/api/discord/people/"),
     ("PUT", "/api/link-history/:transfer/:n"), ("GET", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer"),
 ];
 
