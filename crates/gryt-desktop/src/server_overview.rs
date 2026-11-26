@@ -15,23 +15,200 @@
 //! exists at all, and the replacement-style picker only while the mode
 //! replaces anything.
 //!
-//! Two gaps. Every field draws its value rather than taking the caret, as
-//! the rest of this port's inputs do, and the icon is an upload with no
-//! file picker here.
+//! One gap: the icon is an upload with no file picker here.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::server_overview as so;
+use serde_json::{Map, Value};
 
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::composer::Composer;
+use crate::select::Pick;
+use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
 /// `max-w-80` on the pickers.
 const PICKER: f32 = 320.0;
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+/// The five text fields. Each saves on blur.
+pub struct Fields {
+    pub name: Entity<Composer>,
+    pub description: Entity<Composer>,
+    pub avatar: Entity<Composer>,
+    pub upload: Entity<Composer>,
+    pub emoji: Entity<Composer>,
+    /// The `Overview::filled` they were last refilled from.
+    pub seen: std::cell::Cell<u64>,
+}
+
+impl Fields {
+    pub fn get(&self, which: &str) -> Option<&Entity<Composer>> {
+        Some(match which {
+            "name" => &self.name,
+            "description" => &self.description,
+            "avatar" => &self.avatar,
+            "upload" => &self.upload,
+            "emoji" => &self.emoji,
+            _ => return None,
+        })
+    }
+
+    /// Only after the server said something new, so a redraw never overwrites typing.
+    fn refill(&self, o: &crate::Overview, cx: &mut Context<Client>) {
+        if self.seen.get() == o.filled {
+            return;
+        }
+        self.seen.set(o.filled);
+        for (field, text) in [
+            (&self.name, &o.display_name),
+            (&self.description, &o.description),
+            (&self.avatar, &o.avatar_max_mb),
+            (&self.upload, &o.upload_max_mb),
+            (&self.emoji, &o.emoji_max_mb),
+        ] {
+            let text = text.clone();
+            field.update(cx, |f, cx| f.set_text_quietly(text, cx));
+        }
+    }
+}
+
+impl Client {
+    /// `emitSettingsUpdate` behind `saveIfChanged`. False where a guard refused it, and the
+    /// caller puts the control back.
+    pub fn save_overview(&self, patch: Map<String, Value>) -> bool {
+        let mut st = self.shared.lock().expect("ui state");
+        if !st.overview.saves.changed(&patch) {
+            return true;
+        }
+        let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
+        if let Some(why) = so::refusal(!st.failed, !st.token.is_empty(), can_edit) {
+            toasts::push(&mut st, toasts::line("overview-save", why, toasts::Tone::Bad, crate::now_ms()));
+            return false;
+        }
+        st.overview.saves.sent(&patch);
+        st.overview.saving = true;
+        let _ = self.commands.send(gryt_core::session::Command::UpdateServerSettings(patch));
+        true
+    }
+
+    /// Asks on open, and once more after three seconds if nothing came back.
+    pub fn ask_overview(&self, cx: &mut Context<Client>) {
+        let _ = self.commands.send(gryt_core::session::Command::GetServerSettings);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            let _ = this.update(cx, |c, _| {
+                if !c.shared.lock().expect("ui state").overview.saves.answered_once() {
+                    let _ = c.commands.send(gryt_core::session::Command::GetServerSettings);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// A switch flips at once, and flips back where the save is refused.
+    pub fn toggle_overview(&self, which: &str) {
+        let flip = |o: &mut crate::Overview| -> Option<(&'static str, bool)> {
+            let flipped = |v: &mut bool| {
+                *v = !*v;
+                *v
+            };
+            Some(match which {
+                "ov-video" => ("videoProfiles", flipped(&mut o.video_profiles)),
+                "ov-spam" => ("spamFilter", flipped(&mut o.spam_filter)),
+                "ov-lan" => ("lanOpen", flipped(&mut o.lan_open)),
+                "ov-discoverable" => ("discoverable", flipped(&mut o.discoverable)),
+                "ov-emoji" => {
+                    let next = !o.external_emojis.unwrap_or(false);
+                    o.external_emojis = Some(next);
+                    ("externalEmojis", next)
+                }
+                _ => return None,
+            })
+        };
+        let Some((key, next)) = flip(&mut self.shared.lock().expect("ui state").overview) else {
+            return println!("overview unknown switch: {which}");
+        };
+        if !self.save_overview(so::patch(key, next)) {
+            flip(&mut self.shared.lock().expect("ui state").overview);
+        }
+    }
+
+    /// A picker's choice. Only who can join and spam sensitivity go back on a refusal there.
+    pub fn pick_overview(&self, which: &str, value: &str) {
+        let (patch, before) = {
+            let mut st = self.shared.lock().expect("ui state");
+            let o = &mut st.overview;
+            let before = (o.join, o.sensitivity);
+            let patch = match which {
+                "join" => {
+                    o.join = so::JoinPolicy::parse(value);
+                    so::patch("joinPolicy", o.join.as_str())
+                }
+                "sensitivity" => {
+                    o.sensitivity = so::Sensitivity::parse(value);
+                    so::patch("spamSensitivity", o.sensitivity.as_str())
+                }
+                "profanity" => {
+                    o.profanity = so::Profanity::parse(value);
+                    so::patch("profanityMode", o.profanity.as_str())
+                }
+                "censor" => {
+                    o.censor = so::CensorStyle::parse(value);
+                    so::patch("profanityCensorStyle", o.censor.as_str())
+                }
+                "system" => {
+                    o.system_channel = (value != so::SYSTEM_CHANNEL_AUTO).then(|| value.to_string());
+                    so::patch("systemChannelId", o.system_channel.clone())
+                }
+                other => return println!("overview unknown picker: {other}"),
+            };
+            (patch, before)
+        };
+        if !self.save_overview(patch) {
+            let o = &mut self.shared.lock().expect("ui state").overview;
+            (o.join, o.sensitivity) = before;
+        }
+    }
+
+    /// A text field's blur: what it holds now, trimmed, against what the server last said.
+    pub fn save_overview_field(&self, which: &str, cx: &mut Context<Client>) {
+        let Some(field) = self.overview_fields.get(which) else { return };
+        let text = field.read(cx).text().to_string();
+        let patch = {
+            let o = &mut self.shared.lock().expect("ui state").overview;
+            match which {
+                "name" => {
+                    o.display_name = text.clone();
+                    so::patch("displayName", text.trim())
+                }
+                "description" => {
+                    o.description = text.clone();
+                    so::patch("description", text.trim())
+                }
+                "avatar" => {
+                    o.avatar_max_mb = text.clone();
+                    so::patch("avatarMaxBytes", so::mb_to_bytes(&text))
+                }
+                "upload" => {
+                    o.upload_max_mb = text.clone();
+                    so::patch("uploadMaxBytes", so::mb_to_bytes(&text))
+                }
+                _ => {
+                    o.emoji_max_mb = text.clone();
+                    so::patch("emojiMaxBytes", so::mb_to_bytes(&text))
+                }
+            }
+        };
+        self.save_overview(patch);
+    }
+}
+
+pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.overview;
     let can_edit = view.permissions.iter().any(|p| p == so::NEEDS);
+    fields.refill(s, cx);
 
     let mut page = div()
         .flex()
@@ -45,8 +222,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }),
         )
         .child(read_only(so::SERVER, &view.host))
-        .child(field(so::DISPLAY_NAME, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0))
-        .child(field(so::DESCRIPTION, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
+        .child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0))
+        .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
         .child(icon_row(s, can_edit, cx));
 
     // `media` is absent from an older server, and the section with it.
@@ -78,9 +255,9 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child(
             section(so::LIMITS)
                 .child(note(so::LIMITS_NOTE, t::TEXT))
-                .child(field(so::AVATAR_MAX, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
-                .child(field(so::UPLOAD_MAX, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
-                .child(field(so::EMOJI_MAX, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0)),
+                .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
+                .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
+                .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0)),
         )
         .child({
             let mut profanity = section(so::PROFANITY)
@@ -88,13 +265,15 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(picker(
                     "ov-profanity",
                     s.profanity.label(),
+                    options("profanity", so::PROFANITIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.profanity))),
                     can_edit,
                     f32::MAX,
                     cx,
                 ));
             if so::shows_censor_style(s.profanity) {
+                let styles = options("censor", so::CENSOR_STYLES.iter().map(|c| (c.label().to_string(), c.as_str().to_string(), *c == s.censor)));
                 profanity =
-                    profanity.child(picker("ov-censor", s.censor.label(), can_edit, f32::MAX, cx));
+                    profanity.child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx));
             }
             profanity
         })
@@ -106,6 +285,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 spam = spam.child(picker(
                     "ov-sensitivity",
                     s.sensitivity.label(),
+                    options("sensitivity", so::SENSITIVITIES.iter().map(|v| (v.label().to_string(), v.as_str().to_string(), *v == s.sensitivity))),
                     can_edit,
                     PICKER,
                     cx,
@@ -119,6 +299,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(picker(
                     "ov-system",
                     &system_channel_label(view),
+                    options("system", system_channels(view).into_iter()),
                     can_edit,
                     PICKER,
                     cx,
@@ -127,7 +308,14 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .child({
             let mut join = section(so::WHO_CAN_JOIN)
                 .child(note(so::WHO_CAN_JOIN_NOTE, t::TEXT))
-                .child(picker("ov-join", s.join.label(), can_edit, PICKER, cx));
+                .child(picker(
+                    "ov-join",
+                    s.join.label(),
+                    options("join", so::JOIN_POLICIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.join))),
+                    can_edit,
+                    PICKER,
+                    cx,
+                ));
             if so::shows_requests_note(s.join) {
                 join = join.child(note(so::REQUESTS_NOTE, t::TEXT));
             }
@@ -174,6 +362,27 @@ fn system_channel_label(view: &Shared) -> String {
     }
 }
 
+/// `Auto (first text channel)`, then every text channel.
+fn system_channels(view: &Shared) -> Vec<(String, String, bool)> {
+    let on = view.overview.system_channel.as_deref();
+    std::iter::once((so::SYSTEM_CHANNEL_AUTO_LABEL.to_string(), so::SYSTEM_CHANNEL_AUTO.to_string(), on.is_none()))
+        .chain(
+            view.channels
+                .iter()
+                .filter(|c| gryt_core::webhooks::is_text(&c.kind))
+                .map(|c| (format!("#{}", c.name), c.id.clone(), on == Some(c.id.as_str()))),
+        )
+        .collect()
+}
+
+fn options(which: &'static str, list: impl Iterator<Item = (String, String, bool)>) -> Vec<(String, bool, Pick)> {
+    list.map(|(label, value, on)| {
+        let pick: Pick = Rc::new(move |c: &mut Client| c.pick_overview(which, &value));
+        (label, on, pick)
+    })
+    .collect()
+}
+
 fn section(label: &str) -> gpui::Div {
     div()
         .flex()
@@ -213,8 +422,11 @@ fn read_only(label: &str, value: &str) -> AnyElement {
         .into_any_element()
 }
 
-/// `TextField`, drawing its value rather than taking the caret.
-fn field(label: &str, value: &str, placeholder: &str, can_edit: bool, height: f32) -> AnyElement {
+/// `TextField`. Locked, it draws its value at 50% rather than taking the caret.
+fn field(label: &str, input: &Entity<Composer>, value: &str, placeholder: &str, can_edit: bool, height: f32) -> AnyElement {
+    if can_edit {
+        return section(label).child(div().w_full().min_h(px(height)).child(input.clone())).into_any_element();
+    }
     let empty = value.trim().is_empty();
     section(label)
         .child(
@@ -229,7 +441,7 @@ fn field(label: &str, value: &str, placeholder: &str, can_edit: bool, height: f3
                 .bg(rgb(t::NEUTRAL_3))
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_6))
-                .when(!can_edit, |d| d.opacity(0.5))
+                .opacity(0.5)
                 .text_size(px(t::TEXT_SM))
                 .text_color(rgb(if empty { t::MUTED } else { t::TEXT }))
                 .child(if empty { placeholder.to_string() } else { value.to_string() }),
@@ -273,15 +485,22 @@ fn switch_row(
         .into_any_element()
 }
 
-/// `Select`, drawing its current option. The menu is its own row.
+/// `Select`. Locked, it draws its current option at 50% with no menu.
 fn picker(
     id: &'static str,
     label: &str,
+    options: Vec<(String, bool, Pick)>,
     can_edit: bool,
     max_w: f32,
     cx: &mut Context<Client>,
 ) -> AnyElement {
-    let _ = cx;
+    if can_edit {
+        return div()
+            .w_full()
+            .when(max_w.is_finite(), |d| d.max_w(px(max_w)))
+            .child(crate::select::select(id, label, options, cx))
+            .into_any_element();
+    }
     div()
         .id(id)
         .flex()
@@ -295,7 +514,7 @@ fn picker(
         .bg(rgb(t::NEUTRAL_3))
         .border_1()
         .border_color(rgb(t::NEUTRAL_6))
-        .when(!can_edit, |d| d.opacity(0.5))
+        .opacity(0.5)
         .text_size(px(t::TEXT_SM))
         .text_color(rgb(t::TEXT))
         .child(label.to_string())

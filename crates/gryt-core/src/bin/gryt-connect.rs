@@ -330,6 +330,10 @@ async fn main() {
             println!("roles    {} members", list.len());
             true
         }
+        Event::ServerSettings(s) => {
+            println!("settings {}", s.display_name);
+            true
+        }
         Event::Clients(clients) => {
             let in_voice = clients.iter().filter(|c| c.has_joined_channel).count();
             println!("clients  {} connected, {in_voice} in voice", clients.len());

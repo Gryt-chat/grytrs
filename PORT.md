@@ -1666,11 +1666,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       read-only heading without `manage_server`, the editable one with it,
       and both conditional sections with the video switch locked off against
       a live emoji switch — `findings/server-overview.md`.
-      Three gaps. Every field draws its value rather than taking the caret,
-      as the rest of this port's inputs do. The icon is an upload with no
-      file picker here. And `server:settings` is not asked for, so the form
-      starts from what the handshake said and the debug socket fills the
-      rest.
+      `server:settings:get` on open (again after 3 s if unanswered), and
+      `server:settings:update` with the changed field from every switch,
+      picker and text field (GRYT-2336). One gap: the icon is an upload with
+      no file picker here.
 - [x] `ServerRolesTab`, with `lib/memberFacts.ts` as `member_facts.rs` in
       Core. Who holds which role, and the facts every surface showing a
       member has to answer the same way.
