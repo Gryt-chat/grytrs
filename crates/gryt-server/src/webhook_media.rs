@@ -181,7 +181,7 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
         running.spawn(async move {
             let _turn = gate.acquire_owned().await;
             let left = until.saturating_duration_since(Instant::now());
-            (i, tokio::time::timeout(left, crate::safe_fetch::get(&url, ACCEPT, max)).await)
+            (i, tokio::time::timeout(left, crate::safe_fetch::get(&url, ACCEPT, crate::safe_fetch::Limit::Refuse(max))).await)
         });
     }
     while let Some(done) = running.join_next().await {

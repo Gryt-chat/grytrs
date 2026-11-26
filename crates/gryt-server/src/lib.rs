@@ -35,6 +35,7 @@ mod join;
 mod join_requests;
 mod keys;
 mod media;
+mod media_metadata;
 mod members;
 mod moderation;
 mod mls;
