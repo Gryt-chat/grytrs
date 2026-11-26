@@ -66,8 +66,8 @@ struct Proved {
     prior_sub: Option<String>,
 }
 
-fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, now: i64) -> Result<Proved, IdentityError> {
-    let verifier = Verifier { trusted_issuers: state.cfg.trusted_cert_issuers.clone(), ca_keys: bundled_ca_keys() };
+fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, now: i64, remote: Option<Result<Vec<crate::auth::jwks::RemoteKey>, String>>) -> Result<Proved, IdentityError> {
+    let verifier = Verifier { trusted_issuers: state.cfg.trusted_cert_issuers.clone(), ca_keys: bundled_ca_keys(), remote };
     let cert = verifier.verify_certificate(cert, now / 1000)?;
     let sub = verify_assertion(assertion, &cert.jwk, &ch.server_host, &ch.nonce, now)?;
     if sub != cert.sub {
@@ -93,7 +93,7 @@ fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, 
 }
 
 /// The second half of the join: the certificate and the assertion, then admission.
-pub fn verify(state: &State, conn: &Conn, p: &Value) {
+pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     let Some(ch) = state.challenges.consume(&conn.id) else {
         return refuse(conn, json!({ "error": "challenge_expired", "message": "Challenge expired or not found. Please try joining again.", "canReapply": true }));
     };
@@ -104,8 +104,10 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     let Some(assertion) = text("assertion") else {
         return refuse(conn, json!({ "error": "auth_required", "message": "Signed assertion is required.", "canReapply": true }));
     };
+    // After the challenge, as in TS: a socket that never asked for one can't make us fetch.
+    let remote = crate::auth::jwks::prepare(&state.cfg.trusted_cert_issuers, cert).await;
     let now = now_ms();
-    let proved = match prove(state, p, cert, assertion, &ch, now) {
+    let proved = match prove(state, p, cert, assertion, &ch, now, remote) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("Identity verification failed for {}: {}", conn.id, e.message);

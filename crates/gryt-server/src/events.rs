@@ -27,7 +27,7 @@ impl Handler for State {
         }
         match name {
             "server:join" => join::join(self, conn, &payload),
-            "server:verify" => join::verify(self, conn, &payload),
+            "server:verify" => join::verify(self, conn, &payload).await,
             "token:refresh" => join::refresh(self, conn, &payload),
             "server:info" => session::send_info(self, conn),
             "server:identify" => identify(self, conn, &payload),
