@@ -34,6 +34,9 @@ impl Handler for State {
             "chat:react" => crate::edits::react(self, conn, &payload),
             "chat:delete" => crate::edits::delete(self, conn, &payload),
             "chat:edit" => crate::edits::edit(self, conn, &payload),
+            "poll:vote" => crate::edits::vote(self, conn, &payload),
+            "chat:pin" => crate::edits::pin(self, conn, &payload),
+            "chat:pins" => crate::edits::pins(self, conn, &payload),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {

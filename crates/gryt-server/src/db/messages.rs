@@ -79,6 +79,11 @@ pub fn list_messages(db: &Connection, conversation_id: &str, limit: i64, before:
     Ok(rows)
 }
 
+/// `listPinnedMessages`: newest pin first.
+pub fn pinned_messages(db: &Connection, conversation_id: &str, limit: i64) -> rusqlite::Result<Vec<Message>> {
+    collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL ORDER BY pinned_at DESC LIMIT ?", &[&conversation_id, &limit])
+}
+
 /// `listMessagesAfter`, oldest first.
 pub fn list_messages_after(db: &Connection, conversation_id: &str, limit: i64, after: &str) -> rusqlite::Result<Vec<Message>> {
     collect(db, "SELECT * FROM messages WHERE conversation_id = ? AND thread_id IS NULL AND created_at > ? ORDER BY created_at ASC, message_id ASC LIMIT ?", &[&conversation_id, &after, &limit])

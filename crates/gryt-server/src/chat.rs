@@ -14,7 +14,7 @@ const WEBHOOK_PREFIX: &str = "webhook:";
 const DISCORD_PREFIX: &str = "discord:";
 
 /// `refuseRead`: "not yet" for a socket still restoring, so the client asks again.
-fn refuse_read(conn: &Conn, identified: bool, event: &str) {
+pub(crate) fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     conn.emit(event, if identified {
         json!({ "error": "forbidden", "message": "You do not have permission to read this channel.", "permission": "read_messages" })
     } else {
