@@ -560,6 +560,10 @@ pub fn debug(rest: &str) -> serde_json::Value {
             dismiss_error(id);
             json!({ "ok": true })
         }
+        ["pane", id, what, value @ ..] => {
+            crate::my_servers::debug(id, what, value.first().copied().unwrap_or(""));
+            json!({ "ok": true })
+        }
         ["autostart", id, on] => {
             set_auto_start(id, *on == "on");
             json!({ "ok": true })

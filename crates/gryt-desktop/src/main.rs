@@ -17,6 +17,7 @@ mod mls_desktop;
 mod sealed_files;
 mod embedded_server;
 mod create_server;
+mod my_servers;
 mod google_fonts;
 mod lightbox;
 mod linked_devices;
