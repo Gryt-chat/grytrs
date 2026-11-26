@@ -4264,7 +4264,7 @@ Still open from that pass:
   explicitly now. Core passes 872 of 872 alone, and Core and the desktop
   pass 971 of 971 together. This row said the app's theme links might not
   match Gryt's. That was wrong.
-- [ ] Rows higher up the message list are still a little off each, and that
+- [x] Rows higher up the message list are still a little off each, and that
   adds up going up. The root now sets 1.5 like Gryt's, and the name line,
   date separator and section labels carry their own 16px or 20px.
   Measured against Gryt's Electron at 1600×900 and 125%, an ordinary row is
@@ -4277,8 +4277,13 @@ Still open from that pass:
   a rule came to 229.6px against Gryt's 197.8. The port now works out one
   collapsed gap per pair of blocks from Gryt's stylesheet, keeps a blank
   line as a new paragraph, and sets headings at 1.3. The same message
-  measures 197.6. Gryt also keeps a picture's space when it fails to load,
-  from the size the message stores, and the port draws nothing there.
+  measures 197.6. Gryt keeps a picture's space too, from the size
+  the message stores, and so does the port now: a grey box while it loads
+  or when it never does. A 600x300 picture drew 480x300 here, 60px of
+  blank under it, and now draws at the stored size capped at 480, or 620
+  from a 1500px window as the CSS has it. Measured on a Retina Mac at
+  1600x900 against Gryt in a browser: the lines over 400px of list differ by at most
+  0.6px, which is device-pixel snapping.
 - [x] The hover toolbar showed wherever the real pointer was over the port's
   window, so a capture could carry it. `compare.sh` now moves the pointer
   off the window through the debug socket first, and GPUI drops the hover.
