@@ -7,8 +7,18 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "gryt-push"
+path = "src/main.rs"
+
 [dependencies]
 # All already in the workspace for gryt-server and gryt-sfu; the relay adds nothing to the tree.
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "io-util"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 sha2 = "0.10"
