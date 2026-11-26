@@ -266,7 +266,6 @@ fn run_server(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connecti
 }
 
 /// No permission: blocking has to work against somebody who outranks you.
-/// shortcut: a one-to-one call isn't ended and voice peers aren't re-hidden until voice is ported.
 pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
     if !crate::js::truthy(p.get("serverUserId")) {
         return server_error(conn, json!({ "error": "invalid_payload" }));
@@ -283,6 +282,9 @@ pub(crate) fn block(state: &State, conn: &Conn, p: &Value) {
             return Ok(());
         };
         db.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) VALUES (?, ?, ?)", [&auth.gryt_user_id, &target.gryt_user_id, &crate::time::iso_now()])?;
+        // The join is refused from now on, and a call already going ends too.
+        crate::voice::end_one_to_one_call(state, &auth.server_user_id, &target.server_user_id);
+        crate::voice::sync_hidden_peers(state, db, &auth.server_user_id)?;
         forget_friendship(db, &auth.gryt_user_id, &target.gryt_user_id)?;
         push_list(state, db, &auth.server_user_id, &auth.gryt_user_id)?;
         push_list(state, db, &target.server_user_id, &target.gryt_user_id)?;
@@ -300,6 +302,7 @@ pub(crate) fn unblock(state: &State, conn: &Conn, p: &Value) {
         let Some(auth) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
         if let Some(target) = p["serverUserId"].as_str().map(|t| members::user_by_server_id(db, t)).transpose()?.flatten() {
             db.execute("DELETE FROM blocks WHERE blocker_gryt_user_id = ? AND blocked_gryt_user_id = ?", [&auth.gryt_user_id, &target.gryt_user_id])?;
+            crate::voice::sync_hidden_peers(state, db, &auth.server_user_id)?;
             forget_friendship(db, &auth.gryt_user_id, &target.gryt_user_id)?;
             push_list(state, db, &target.server_user_id, &target.gryt_user_id)?;
         }

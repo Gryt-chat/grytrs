@@ -49,8 +49,8 @@ fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<Stri
     Ok(by)
 }
 
-/// `buildMemberList`. shortcut: no held voice for a dropped socket until voice lands.
-pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, secret: &str) -> rusqlite::Result<Vec<Value>> {
+/// `buildMemberList`. A dropped socket whose call carries on is still in it, under its stream id.
+pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, stash: &HashMap<String, crate::voice::Stash>, secret: &str) -> rusqlite::Result<Vec<Value>> {
     let users = members::all_users(db)?;
     let roles = roles_by_member(db)?;
     let mut files: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
@@ -86,10 +86,12 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
         .filter(|u| u.is_active)
         .map(|u| {
             let on = online.get(u.server_user_id.as_str()).copied();
+            let stashed = if on.is_some() { None } else { stash.get(&u.server_user_id) };
             let status = match on {
                 Some(c) if c.voice.is_afk => "afk",
                 Some(c) if c.voice.has_joined_channel => "in_voice",
                 Some(_) => "online",
+                None if stashed.is_some() => "in_voice",
                 None => "offline",
             };
             let shown = banner_shown.contains(u.server_user_id.as_str());
@@ -128,14 +130,20 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
             if let Some(r) = on.and_then(|c| c.rich_activity.clone()) {
                 put("richActivity", r);
             }
-            let v = on.map(|c| c.voice.clone()).unwrap_or_default();
+            let mut v = on.map(|c| c.voice.clone()).unwrap_or_default();
+            if let Some(h) = stashed {
+                v.is_muted = h.is_muted;
+                v.is_deafened = h.is_deafened;
+                v.voice_channel_id = h.voice_channel_id().into();
+                v.stream_id = h.stream_id().into();
+            }
             put("isMuted", v.is_muted.into());
             put("isDeafened", v.is_deafened.into());
             put("isServerMuted", on.is_some_and(|c| c.is_server_muted).into());
             put("isServerDeafened", on.is_some_and(|c| c.is_server_deafened).into());
             put("color", on.map_or("#666666", |c| c.color).into());
-            put("isConnectedToVoice", v.is_connected_to_voice.into());
-            put("hasJoinedChannel", v.has_joined_channel.into());
+            put("isConnectedToVoice", (v.is_connected_to_voice || stashed.is_some()).into());
+            put("hasJoinedChannel", (v.has_joined_channel || stashed.is_some()).into());
             put("voiceChannelId", if v.voice_channel_id.starts_with("dm_") { "" } else { v.voice_channel_id.as_str() }.into());
             put("streamID", v.stream_id.clone().into());
             Value::Object(m)
@@ -238,7 +246,7 @@ pub(crate) fn broadcast_member_list(state: &State) {
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
     let clients = state.clients.lock().unwrap();
-    let list = match build_member_list(&db, &clients, &state.cfg.member_secret) {
+    let list = match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg.member_secret) {
         Ok(l) => l,
         Err(e) => return eprintln!("Failed to broadcast member list: {e}"),
     };
@@ -313,7 +321,7 @@ pub(crate) fn fetch(state: &State, conn: &Conn) {
     if !joined(c) || !permissions::effective_standing(&db, c.server_user_id.as_deref().unwrap(), c.gryt_user_id.as_deref()).has("view_members") {
         return;
     }
-    match build_member_list(&db, &clients, &state.cfg.member_secret) {
+    match build_member_list(&db, &clients, &state.stash.lock().unwrap(), &state.cfg.member_secret) {
         Ok(list) => conn.emit("members:list", Value::Array(list)),
         Err(_) => conn.emit("members:error", "Failed to fetch member list".into()),
     }

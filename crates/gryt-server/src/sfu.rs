@@ -1,4 +1,3 @@
-#![allow(dead_code)] // The sync, capability pushes and voice kicks that use the rest land in 7c.
 //! The server's control connection to the SFU: `sfu/client.ts`, `clientRooms.ts` and
 //! `clientToken.ts`. Media never passes through here; rooms, audio state and join tokens do.
 //! shortcut: no virtual (Discord bridge) peers until the bridge is ported.
@@ -37,7 +36,6 @@ pub fn sign_client_token(secret: &str, user_id: &str, room_id: &str, expires_at_
 #[derive(Clone)]
 pub struct Tracked {
     pub room_id: String,
-    pub connected_at: i64,
 }
 
 pub struct Sfu {
@@ -104,11 +102,6 @@ impl Sfu {
         self.register_now(room_id)
     }
 
-    pub fn unregister_room(&self, room_id: &str) {
-        self.registered.lock().unwrap().remove(room_id);
-        self.to_reregister.lock().unwrap().remove(room_id);
-    }
-
     /// The capabilities go inside the signed payload, so adding one to a token breaks it.
     pub fn join_token(&self, room_id: &str, user_id: &str, capabilities: &[&str]) -> Value {
         let mut nonce = [0u8; 12];
@@ -150,7 +143,7 @@ impl Sfu {
         if active.contains_key(user_id) {
             return false;
         }
-        active.insert(user_id.into(), Tracked { room_id: room_id.into(), connected_at: crate::time::now_ms() });
+        active.insert(user_id.into(), Tracked { room_id: room_id.into() });
         true
     }
 
@@ -283,8 +276,7 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
     }
 }
 
-/// shortcut: the seat only, until the voice handlers own peer and sync events.
-fn handle(sfu: &Sfu, _state: &State, text: &str) {
+fn handle(_sfu: &Sfu, state: &State, text: &str) {
     let Ok(m) = serde_json::from_str::<Value>(text) else { return eprintln!("[SFU-Client] Error parsing SFU message") };
     let data = || m["data"].as_str().and_then(|d| serde_json::from_str::<Value>(d).ok()).unwrap_or(Value::Null);
     match m["event"].as_str() {
@@ -292,14 +284,17 @@ fn handle(sfu: &Sfu, _state: &State, text: &str) {
         Some("peer_joined") => {
             let d = data();
             if let (Some(room), Some(user)) = (d["room_id"].as_str(), d["user_id"].as_str()) {
-                sfu.untrack(user);
-                sfu.track(room, user);
+                crate::voice::on_peer_joined(state, room, user);
             }
         }
         Some("peer_left") => {
             if let Some(user) = data()["user_id"].as_str() {
-                sfu.untrack(user);
+                crate::voice::on_peer_left(state, user);
             }
+        }
+        Some("sync_response") => {
+            let d = data();
+            crate::voice::on_sync(state, d["rooms"].as_array().map_or(&[][..], |r| r.as_slice()));
         }
         _ => {}
     }

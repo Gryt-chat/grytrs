@@ -17,8 +17,8 @@ fn rounded(n: f64) -> f64 {
     (n * 10.0).round() / 10.0
 }
 
-/// The member's sockets learn the mute and its end. The row is written first, or a reconnect clears it.
-/// shortcut: no SFU audio push until voice signalling is ported.
+/// The member's sockets learn the mute and its end, and the SFU drops their audio. The row is
+/// written first, or a reconnect clears it.
 pub(crate) fn announce_mute(state: &State, server_user_id: &str, until_ms: Option<i64>, spam: bool) {
     let muted = until_ms.is_some();
     let mut clients = state.clients.lock().unwrap();
@@ -31,6 +31,10 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, until_ms: Optio
         let Some(c) = clients.get_mut(&conn.id).filter(|c| c.server_user_id.as_deref() == Some(server_user_id)) else { continue };
         c.is_server_muted = muted;
         conn.emit("server:muted", payload.clone());
+        // `pushSfuAudioState`.
+        if let Some(sfu) = state.sfu.get().filter(|_| c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty()) {
+            sfu.audio_state(&crate::voice::sfu_room_id(state, &c.voice.voice_channel_id), server_user_id, c.voice.is_muted || c.is_server_muted, c.voice.is_deafened || c.is_server_deafened);
+        }
     }
     drop(clients);
     if let Some(until) = until_ms {
@@ -139,7 +143,7 @@ pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, e
 }
 
 /// `evictUser`: inactive, refresh tokens gone, and every socket told and dropped.
-/// shortcut: no voice removal or plugin `member:left` until those are ported.
+/// shortcut: no plugin `member:left` until plugins are ported.
 pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: &str, action: &str, reason: Option<&str>) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [server_user_id])?;
     db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [server_user_id])?;
@@ -161,6 +165,8 @@ pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: 
         s
     };
     for c in targets {
+        // Before the socket goes: disconnecting doesn't touch the media path.
+        crate::voice::remove_from_voice(state, &c.id);
         c.emit("server:kicked", json!({ "action": action, "reason": message, "moderatorReason": trimmed }));
         c.disconnect();
     }
