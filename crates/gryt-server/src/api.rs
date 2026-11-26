@@ -17,6 +17,8 @@ const fn per_minute(limit: usize, ban_ms: Option<i64>) -> Rule {
 /// Chat files. A Discord import sends hundreds in one go, and each is capped by size.
 pub(crate) const CHAT_UPLOAD: Rule = per_minute(300, Some(30_000));
 pub(crate) const LINK_HISTORY: Rule = per_minute(300, Some(30_000));
+/// No ban: a ban is what took the emoji list down with the writes.
+pub(crate) const EMOJI_WRITE: Rule = per_minute(150, None);
 pub(crate) const FILE: Rule = per_minute(240, None);
 pub(crate) const PUBLIC: Rule = per_minute(60, None);
 pub(crate) const API: Rule = per_minute(240, None);
