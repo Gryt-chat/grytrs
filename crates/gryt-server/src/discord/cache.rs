@@ -103,6 +103,32 @@ impl Cache {
         self.messages.get(channel_id)?.iter().find(|m| m["id"].as_str() == Some(id))
     }
 
+    /// `client.channels.cache.get(id)`: a guild channel or thread.
+    pub(crate) fn channel(&self, id: &str) -> Option<&Value> {
+        self.guilds.values().find_map(|g| g.channels.get(id).or_else(|| g.threads.get(id)))
+    }
+
+    /// `reaction.me` on a cached message, keyed by the emoji's id or else its name, as discord.js keys it.
+    pub(crate) fn set_me(&mut self, channel_id: &str, id: &str, emoji: &Value, me: bool) {
+        let Some(m) = self.messages.get_mut(channel_id).and_then(|l| l.iter_mut().find(|m| m["id"].as_str() == Some(id))) else { return };
+        let key = |e: &Value| e["id"].as_str().or(e["name"].as_str()).map(String::from);
+        if !m["reactions"].is_array() {
+            m["reactions"] = Value::Array(Vec::new());
+        }
+        let list = m["reactions"].as_array_mut().unwrap();
+        match list.iter_mut().find(|r| key(&r["emoji"]) == key(emoji)) {
+            Some(r) => r["me"] = me.into(),
+            None if me => list.push(serde_json::json!({ "emoji": emoji, "me": true })),
+            None => {}
+        }
+    }
+
+    /// The bot's own reactions on a cached message: each emoji's name, and the emoji.
+    pub(crate) fn mine(&self, channel_id: &str, id: &str) -> Vec<(String, Value)> {
+        let list = self.message(channel_id, id).and_then(|m| m["reactions"].as_array());
+        list.into_iter().flatten().filter(|r| r["me"] == true).filter_map(|r| Some((r["emoji"]["name"].as_str()?.to_string(), r["emoji"].clone()))).collect()
+    }
+
     /// One gateway dispatch. Answers what it replaced, for the events that hand discord.js a `before`.
     pub(crate) fn apply(&mut self, t: &str, d: &Value) -> Option<Value> {
         let gid = d.get("guild_id").and_then(Value::as_str).map(String::from);
@@ -110,6 +136,10 @@ impl Cache {
             self.note_users(d);
         }
         let channel = d.get("channel_id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let by_bot = d["user_id"].as_str().is_some_and(|u| Some(u) == self.user.as_ref().and_then(|b| b["id"].as_str()));
+        if by_bot && matches!(t, "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE") {
+            self.set_me(&channel, d["message_id"].as_str().unwrap_or_default(), &d["emoji"], t == "MESSAGE_REACTION_ADD");
+        }
         match t {
             "READY" => self.user = d.get("user").cloned(),
             "MESSAGE_CREATE" => {

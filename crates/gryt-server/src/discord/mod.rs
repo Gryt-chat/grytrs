@@ -9,6 +9,7 @@ pub(crate) mod db;
 pub(crate) mod gateway;
 pub(crate) mod live;
 pub(crate) mod matching;
+pub(crate) mod outbound;
 pub(crate) mod presence;
 pub(crate) mod rest;
 pub(crate) mod route;
