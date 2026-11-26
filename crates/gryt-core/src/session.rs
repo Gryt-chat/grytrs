@@ -2702,7 +2702,8 @@ mod tests {
         let mut s = session();
         s.on_frame(r#"42["server:joined",{"accessToken":"at","refreshToken":"rt"}]"#);
         let Some(Action::Send(frame)) = s.apply(Command::ContactReachable(vec!["a".into(), "b".into()])) else { panic!("a frame") };
-        assert_eq!(frame, r#"42["contact:reachable",{"accessToken":"at","ids":["a","b"]}]"#);
+        let sent: serde_json::Value = serde_json::from_str(frame.strip_prefix("42").unwrap()).unwrap();
+        assert_eq!(sent, serde_json::json!(["contact:reachable", { "accessToken": "at", "ids": ["a", "b"] }]));
         assert_eq!(events(&s.on_frame(r#"42["contact:reachable",{"ids":["b"]}]"#)), vec![Event::Reachable(vec!["b".into()])]);
     }
 
