@@ -151,6 +151,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::upload_post::start();
     crate::link_preview::start();
     crate::emoji_queue::start(&cfg);
+    crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
         let (stream, peer) = match listener.accept().await {
@@ -269,6 +270,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     if req.method() != Method::OPTIONS
+        && let Some(rest) = mounted(req.uri().path(), "/api/imports/discord").map(String::from)
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::discord_import::route(state, req, &rest).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if req.method() != Method::OPTIONS
         && let Some(rest) = mounted(req.uri().path(), "/api/link-history").map(String::from)
     {
         let origin = header(&req, "origin").map(String::from);
@@ -369,7 +379,7 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
     if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
         return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
     }
-    if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() {
+    if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() || mounted(path, "/api/imports/discord").is_some() {
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
