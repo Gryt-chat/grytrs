@@ -7,6 +7,7 @@ pub mod config;
 mod cors;
 pub mod db;
 mod dm;
+mod edits;
 mod files;
 mod details;
 mod events;

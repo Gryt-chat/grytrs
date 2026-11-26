@@ -34,7 +34,7 @@ pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) ->
 
 /// `requireAuth`: the token in the payload, checked as a write needs it. Refusals go on
 /// `server:error` or `token:revoked`, never with a nonce.
-fn require_auth(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<TokenPayload>> {
+pub(crate) fn require_auth(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<TokenPayload>> {
     let refuse = |error: &str, message: &str| conn.emit("server:error", json!({ "error": error, "message": message }));
     let Some(token) = payload.get("accessToken").and_then(Value::as_str) else {
         refuse("invalid_payload", "accessToken is required.");
@@ -71,7 +71,7 @@ fn require_auth(db: &Connection, state: &State, conn: &Conn, payload: &Value, no
 }
 
 /// The sender's name, picture and bot tag on a message, as the live copy carries them.
-fn with_sender(mut m: Message, user: Option<&members::User>) -> Message {
+pub(crate) fn with_sender(mut m: Message, user: Option<&members::User>) -> Message {
     match user {
         Some(u) => {
             m.insert("sender_nickname".into(), u.nickname.clone().into());
@@ -90,10 +90,10 @@ fn with_sender(mut m: Message, user: Option<&members::User>) -> Message {
     m
 }
 
-/// `deliverableClientIds` for a channel: sockets that may read it, minus anyone who
-/// blocked the sender. The sender keeps their own copy.
-fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: &str) -> rusqlite::Result<Vec<Conn>> {
-    let blockers = msgs::blockers_of_sender(db, sender)?;
+/// `recipientClientIds` for a channel: sockets that may read it. With a sender, minus anyone
+/// who blocked them (`deliverableClientIds`); the sender keeps their own copy.
+pub(crate) fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
+    let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let gated = permissions::scoped_channel_ids(db).is_none_or(|s| s.contains(channel_id));
     let clients = state.clients.lock().unwrap();
     let mut view: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
@@ -112,7 +112,7 @@ fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: 
                 continue;
             }
         }
-        if sid != sender && blockers.contains(&sid) {
+        if Some(sid.as_str()) != sender && blockers.contains(&sid) {
             continue;
         }
         out.push(conn);
@@ -121,8 +121,8 @@ fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: 
 }
 
 /// A DM's sockets: everyone in it who has proved who they are, minus anyone who blocked the sender.
-fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: &str) -> rusqlite::Result<Vec<Conn>> {
-    let blockers = msgs::blockers_of_sender(db, sender)?;
+pub(crate) fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: Option<&str>) -> rusqlite::Result<Vec<Conn>> {
+    let blockers = sender.map(|s| msgs::blockers_of_sender(db, s)).transpose()?.unwrap_or_default();
     let clients = state.clients.lock().unwrap();
     let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
     sockets.sort_by_key(|c| c.seq);
@@ -130,7 +130,7 @@ fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: 
         .into_iter()
         .filter(|conn| {
             let sid = clients.get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
-            sid.is_some_and(|s| member_ids.contains(&s) && (s == sender || !blockers.contains(&s)))
+            sid.is_some_and(|s| member_ids.contains(&s) && (Some(s.as_str()) == sender || !blockers.contains(&s)))
         })
         .collect())
 }
@@ -190,7 +190,7 @@ fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerC
 }
 
 /// `mentionRights`: what the sender may ping here. A DM has no channel to reach everyone in.
-fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
+pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
     let at = text.contains('@');
     let roles = if at {
         crate::db::roles::list_role_definitions(db)?.into_iter().map(|r| (r.role_id, r.name, r.mentionable)).collect()
@@ -490,7 +490,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             announce_conversation(state, db, conversation_id, &dm_members);
         }
     }
-    let recipients = if is_dm { dm_recipients(state, db, &dm_members, sid)? } else { channel_recipients(state, db, conversation_id, sid)? };
+    let recipients = if is_dm { dm_recipients(state, db, &dm_members, Some(sid))? } else { channel_recipients(state, db, conversation_id, Some(sid))? };
     let mine = |v: &Value| {
         let mut v = v.clone();
         v["nonce"] = nonce.into();

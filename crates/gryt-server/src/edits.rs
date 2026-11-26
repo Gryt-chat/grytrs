@@ -1,0 +1,275 @@
+//! `chat:react`, `chat:delete` and `chat:edit` from `socket/handlers/chat.ts`, and
+//! `deleteMessageEverywhere` from `moderation/deleteMessage.ts`.
+
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use crate::db::members;
+use crate::db::messages::{self as msgs, Message};
+use crate::http::State;
+use crate::permissions;
+use crate::send::{channel_recipients, dm_recipients, require_auth, with_sender};
+use crate::socket::Conn;
+
+const MESSAGE_MAX_LEN: usize = 4000;
+
+/// Who hears about a change here: `recipientClientIds`, with no block filter.
+fn recipients(state: &State, db: &Connection, conversation_id: &str, is_dm: bool) -> rusqlite::Result<Vec<Conn>> {
+    if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, None) } else { channel_recipients(state, db, conversation_id, None) }
+}
+
+/// The checks every one of these makes after its own payload check: the token, then access.
+/// Some((sid, gryt, is_dm)) when both passed; each refusal is already sent.
+fn authorise(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<(String, String, bool)>> {
+    let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(None) };
+    let conversation_id = crate::js::string(&payload["conversationId"]);
+    match crate::chat::conversation_access(db, &conversation_id, &auth.server_user_id)? {
+        Ok(kind) => Ok(Some((auth.server_user_id, auth.gryt_user_id, kind == "dm"))),
+        Err(refusal) => {
+            conn.emit("chat:error", refusal);
+            Ok(None)
+        }
+    }
+}
+
+fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+    let Some(db) = &state.db else { return conn.emit("chat:error", failed.into()) };
+    if let Err(e) = f(&db.lock().unwrap()) {
+        eprintln!("{failed}: {e}");
+        conn.emit("chat:error", failed.into());
+    }
+}
+
+/// `applyReactionToggle`: the same src again takes your reaction back.
+fn toggle(reactions: &[Value], src: &Value, sid: &str) -> Vec<Value> {
+    let mut next: Vec<Value> = reactions.to_vec();
+    match next.iter_mut().find(|r| r.get("src") == Some(src)) {
+        Some(r) => {
+            let mut users: Vec<Value> = r.get("users").and_then(Value::as_array).cloned().unwrap_or_default();
+            match users.iter().position(|u| u.as_str() == Some(sid)) {
+                Some(i) => {
+                    users.remove(i);
+                }
+                None => users.push(sid.into()),
+            }
+            r["amount"] = users.len().into();
+            r["users"] = users.into();
+        }
+        None => next.push(json!({ "src": src, "amount": 1, "users": [sid] })),
+    }
+    next.into_iter().filter(|r| r.get("amount").and_then(Value::as_f64).is_some_and(|a| a > 0.0)).collect()
+}
+
+pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
+    let truthy = |k: &str| crate::js::truthy(p.get(k));
+    if !p.is_object() || !["conversationId", "messageId", "reactionSrc", "accessToken"].iter().all(|k| truthy(k)) {
+        return conn.emit("chat:error", "Invalid reaction payload".into());
+    }
+    run(state, conn, "Failed to add reaction", |db| {
+        let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
+        let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
+            conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to react here.", "permission": "add_reactions" }));
+            return Ok(());
+        }
+        if members::user_by_server_id(db, &sid)?.is_none() {
+            conn.emit("chat:error", "User not found".into());
+            return Ok(());
+        }
+        let Some(mut message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
+            conn.emit("chat:error", "Message not found".into());
+            return Ok(());
+        };
+        let old = message.get("reactions").and_then(Value::as_array).cloned().unwrap_or_default();
+        let next = toggle(&old, &p["reactionSrc"], &sid);
+        let stored = (!next.is_empty()).then(|| Value::Array(next.clone()));
+        db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), conversation_id, message_id])?;
+        message.insert("reactions".into(), stored.unwrap_or(Value::Null));
+
+        let poll = message.get("poll").cloned();
+        let now = crate::time::now_ms();
+        let shared = crate::chat::enrich_senders(db, vec![message])?.into_iter().map(|m| crate::chat::poll_for_viewer(m, None, now)).collect();
+        let shared = crate::chat::enrich_attachments(db, shared)?.pop().unwrap_or_default();
+        let clients = state.clients.lock().unwrap().clone();
+        for r in recipients(state, db, &conversation_id, is_dm)? {
+            // A poll is per viewer, so each gets their own picks back.
+            let viewer = clients.get(&r.id).and_then(|c| c.server_user_id.clone());
+            let mut out = shared.clone();
+            if let Some(poll) = &poll
+                && out.get("kind").is_some()
+            {
+                let mut theirs = Message::new();
+                theirs.insert("poll".into(), poll.clone());
+                if let Some(p) = crate::chat::poll_for_viewer(theirs, viewer.as_deref(), now).remove("poll") {
+                    out.insert("poll".into(), p);
+                }
+            }
+            r.emit("chat:reaction", Value::Object(out));
+        }
+        Ok(())
+    });
+}
+
+/// `deleteMessageEverywhere`: the row, then `chat:deleted`, then the thread counters.
+/// shortcut: the files it carried stay until the media sweep is ported (slice 6).
+fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
+    if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
+        return Ok(false);
+    }
+    let to = recipients(state, db, conversation_id, is_dm)?;
+    for r in &to {
+        r.emit("chat:deleted", json!({ "conversation_id": conversation_id, "message_id": message_id }));
+    }
+    if let Some(thread_id) = message.get("thread_id").and_then(Value::as_str) {
+        db.execute("UPDATE threads SET reply_count = MAX(0, reply_count - 1) WHERE thread_id = ?", [thread_id])?;
+        if let Some(t) = msgs::thread(db, thread_id)? {
+            let update = json!({
+                "conversation_id": t.conversation_id, "thread_id": t.thread_id, "root_message_id": t.root_message_id,
+                "reply_count": t.reply_count, "last_message_at": t.last_message_at, "status": t.status,
+            });
+            for r in &to {
+                r.emit("thread:updated", update.clone());
+            }
+        }
+        return Ok(true);
+    }
+    // A root takes its thread and every reply in it. GRYT-981.
+    let root: Option<(String, String, String)> = rusqlite::OptionalExtension::optional(db.query_row(
+        "SELECT thread_id, conversation_id, root_message_id FROM threads WHERE root_message_id = ?",
+        [message_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    ))?;
+    if let Some((thread_id, conv, root_id)) = root {
+        db.execute("DELETE FROM messages WHERE thread_id = ?", [&thread_id])?;
+        db.execute("DELETE FROM threads WHERE thread_id = ?", [&thread_id])?;
+        for r in &to {
+            r.emit("thread:deleted", json!({ "conversation_id": conv, "thread_id": thread_id, "root_message_id": root_id }));
+        }
+    }
+    Ok(true)
+}
+
+pub(crate) fn delete(state: &State, conn: &Conn, p: &Value) {
+    let truthy = |k: &str| crate::js::truthy(p.get(k));
+    if !p.is_object() || !["conversationId", "messageId", "accessToken"].iter().all(|k| truthy(k)) {
+        return conn.emit("chat:error", "Invalid delete payload".into());
+    }
+    run(state, conn, "Failed to delete message", |db| {
+        let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
+        let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        let Some(message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
+            conn.emit("chat:error", "Message not found".into());
+            return Ok(());
+        };
+        let own = message["sender_server_id"] == sid.as_str();
+        let may = |perm| permissions::may_in_channel(db, &conversation_id, Some(&sid), perm, Some(&gryt));
+        let allowed = if own { may("delete_own_messages") || may("manage_messages") } else { may("manage_messages") };
+        if !allowed {
+            let (message, permission) = if own {
+                ("You do not have permission to delete messages here.", "delete_own_messages")
+            } else {
+                ("You can only delete your own messages.", "manage_messages")
+            };
+            conn.emit("chat:error", json!({ "error": "forbidden", "message": message, "permission": permission }));
+            return Ok(());
+        }
+        if !delete_everywhere(state, db, &conversation_id, &message_id, &message, is_dm)? {
+            conn.emit("chat:error", "Failed to delete message".into());
+        }
+        Ok(())
+    });
+}
+
+pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
+    let truthy = |k: &str| crate::js::truthy(p.get(k));
+    if !p.is_object() || !truthy("conversationId") || !truthy("messageId") || !p["text"].is_string() || !truthy("accessToken") {
+        return conn.emit("chat:error", "Invalid edit payload".into());
+    }
+    let text = crate::js::trim(p["text"].as_str().unwrap());
+    if crate::js::len(text) > MESSAGE_MAX_LEN {
+        return conn.emit("chat:error", json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
+    }
+    if text.is_empty() {
+        return conn.emit("chat:error", "Edited message cannot be empty".into());
+    }
+    run(state, conn, "Failed to edit message", |db| {
+        let now = crate::time::now_ms();
+        let Some(auth) = require_auth(db, state, conn, p, now)? else { return Ok(()) };
+        let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
+        // The same mute as sending: an edit is how a muted member says something new.
+        if let Some(user) = members::user_by_server_id(db, sid)?
+            && user.moderation(now).0
+        {
+            let until = user.server_mute_expires_at.as_deref().map(crate::time::reiso);
+            let message = until.as_ref().map_or("You are muted on this server.".to_string(), |u| format!("You are muted on this server until {u}."));
+            conn.emit("chat:error", json!({ "error": "muted", "expiresAt": until, "message": message }));
+            return Ok(());
+        }
+        let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        let is_dm = match crate::chat::conversation_access(db, &conversation_id, sid)? {
+            Ok(kind) => kind == "dm",
+            Err(refusal) => {
+                conn.emit("chat:error", refusal);
+                return Ok(());
+            }
+        };
+        let Some(message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
+            conn.emit("chat:error", "Message not found".into());
+            return Ok(());
+        };
+        // Own messages only: editing somebody else's puts different words under their name.
+        if message["sender_server_id"] != sid {
+            conn.emit("chat:error", "You can only edit your own messages".into());
+            return Ok(());
+        }
+        if message.contains_key("poll") {
+            conn.emit("chat:error", json!({ "error": "poll_not_editable", "message": "Polls can't be edited." }));
+            return Ok(());
+        }
+        if !permissions::may_in_channel(db, &conversation_id, Some(sid), "edit_own_messages", Some(gryt)) {
+            conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to edit messages here.", "permission": "edit_own_messages" }));
+            return Ok(());
+        }
+        // An edit can't add a ping the sender couldn't have sent, and it notifies nobody.
+        let rights = crate::send::mention_rights(db, &conversation_id, sid, gryt, is_dm, text)?;
+        let edited = crate::mentions::canonicalize(text, &rights).text;
+        let changed = db.execute(
+            "UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?",
+            rusqlite::params![edited, crate::time::iso(now), conversation_id, message_id],
+        )?;
+        let Some(updated) = (changed > 0).then(|| msgs::message_by_id(db, &conversation_id, &message_id)).transpose()?.flatten() else {
+            conn.emit("chat:error", "Failed to edit message".into());
+            return Ok(());
+        };
+        let user = members::user_by_server_id(db, sid)?;
+        let enriched = match &user {
+            Some(_) => with_sender(updated, user.as_ref()),
+            None => {
+                let mut m = updated;
+                m.insert("sender_nickname".into(), "Unknown".into());
+                m.shift_remove("sender_avatar_file_id");
+                m.insert("sender_is_bot".into(), false.into());
+                m
+            }
+        };
+        let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![enriched])?.pop().unwrap_or_default());
+        for r in recipients(state, db, &conversation_id, is_dm)? {
+            r.emit("chat:edited", enriched.clone());
+        }
+        Ok(())
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_second_reaction_takes_the_first_back() {
+        let once = super::toggle(&[], &json!("👍"), "u");
+        assert_eq!(once, vec![json!({ "src": "👍", "amount": 1, "users": ["u"] })]);
+        let other = super::toggle(&once, &json!("👍"), "v");
+        assert_eq!(other[0]["amount"], 2);
+        assert_eq!(super::toggle(&super::toggle(&once, &json!("👍"), "u"), &json!("🎉"), "u"), vec![json!({ "src": "🎉", "amount": 1, "users": ["u"] })]);
+    }
+}
