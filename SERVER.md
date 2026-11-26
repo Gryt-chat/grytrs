@@ -91,6 +91,11 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    way TS reads it: roles, owner and bot standing, and channel and folder
    scopes, each checked against the TS services over a scripted database.
    TS caches the channel rules for 15 seconds and Rust reads them each time.
+   `server:details` matches TS key for key on a shared database, from
+   either side seeding the default channels, except for five flags Rust
+   reports as off until it handles them: polls (slice 5), the Discord
+   bridge (9) and folder scope edits (8). Every domain event passes the
+   plan-mode gate first, as in TS.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.

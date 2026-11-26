@@ -107,6 +107,9 @@ fn meta(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
 }
 
+/// Written while running rather than by a migration, so a fresh file lacks them.
+const RUNTIME_META: &[&str] = &["default_channels_seeded"];
+
 /// Every object and every `schema_meta` key a fresh TS file has, and nothing more.
 fn check(conn: &Connection) -> Result<(), OpenError> {
     let want_conn = expected()?;
@@ -125,7 +128,7 @@ fn check(conn: &Connection) -> Result<(), OpenError> {
         for key in want_meta.keys().filter(|k| !have_meta.contains_key(*k)) {
             diff.push(format!("migration {key} hasn't run"));
         }
-        for key in have_meta.keys().filter(|k| !want_meta.contains_key(*k)) {
+        for key in have_meta.keys().filter(|k| !want_meta.contains_key(*k) && !RUNTIME_META.contains(&k.as_str())) {
             diff.push(format!("unknown migration {key}"));
         }
         let version = "permission_schema_version";

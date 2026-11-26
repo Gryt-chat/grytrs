@@ -78,10 +78,14 @@ pub fn open_packet(sid: &str) -> String {
 }
 
 /// One connected socket, as a handler sees it.
+static NEXT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub struct Conn {
     pub id: String,
     /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.
     pub host: Option<String>,
+    /// Connection order, which is the order TS lists clients in.
+    pub seq: u64,
     out: mpsc::UnboundedSender<Option<String>>,
 }
 
@@ -150,7 +154,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        let c = conn.insert(Conn { id, host: host.clone(), out: out.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), out: out.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, .. }) if conn.is_some() => {

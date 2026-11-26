@@ -72,7 +72,9 @@ fn an_unknown_object_or_migration_is_refused() {
     let conn = Connection::open(dir.join("gryt.db")).unwrap();
     conn.execute_batch("INSERT INTO schema_meta VALUES ('from_the_future', '1')").unwrap();
     assert_eq!(schema_error(&dir), ["unknown migration from_the_future"]);
-    conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; UPDATE schema_meta SET value = '12' WHERE key = 'permission_schema_version'").unwrap();
+    conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; INSERT INTO schema_meta VALUES ('default_channels_seeded', '1')").unwrap();
+    open(&dir).expect("TS stamps this once it has seeded channels");
+    conn.execute_batch("UPDATE schema_meta SET value = '12' WHERE key = 'permission_schema_version'").unwrap();
     assert_eq!(schema_error(&dir), [r#"permission_schema_version is "12", not "11""#]);
     conn.execute_batch("CREATE TABLE extra (x); ALTER TABLE users ADD COLUMN y TEXT").unwrap();
     assert_eq!(schema_error(&dir), ["table users differs", "unknown table extra"]);

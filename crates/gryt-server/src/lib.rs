@@ -5,6 +5,7 @@ pub mod card;
 pub mod config;
 mod cors;
 pub mod db;
+mod details;
 mod events;
 mod http;
 mod js;

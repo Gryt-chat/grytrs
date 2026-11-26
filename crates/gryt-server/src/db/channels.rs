@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Value, json};
 
 use crate::js;
@@ -181,4 +181,84 @@ pub fn all_permission_rules(db: &Connection) -> rusqlite::Result<HashMap<String,
         }
     }
     Ok(by_scope)
+}
+
+const DEFAULTS_SEEDED: &str = "default_channels_seeded";
+
+fn mark_seeded(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("INSERT OR IGNORE INTO schema_meta (key, value) VALUES (?, '1')", [DEFAULTS_SEEDED]).map(drop)
+}
+
+/// `upsertServerChannel` with only what seeding sets; the rest go to their defaults.
+fn upsert_seed_channel(db: &Connection, id: &str, name: &str, voice: bool, position: f64, description: Option<&str>, now: &str) -> rusqlite::Result<()> {
+    let id = js::slice(js::trim(id), 64);
+    let name = js::slice(js::trim(name), 80);
+    let kind = if voice { "voice" } else { "text" };
+    let position = position.floor().clamp(0.0, 10_000.0) as i64;
+    let description = description.map(|d| js::slice(js::trim(d), 200));
+    db.execute(
+        "INSERT INTO channels (channel_id, name, type, position, description, require_push_to_talk, disable_rnnoise, max_bitrate, esports_mode, text_in_voice, layout, automated, forum_tags, default_notification, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, NULL, 0, 0, 'chat', 0, NULL, NULL, ?6, ?6)
+         ON CONFLICT(channel_id) DO UPDATE SET name=?2, type=?3, position=?4, description=?5, require_push_to_talk=0, disable_rnnoise=0, max_bitrate=NULL, esports_mode=0, text_in_voice=0, layout='chat', automated=0, forum_tags=NULL, default_notification=NULL, updated_at=?6",
+        rusqlite::params![id, name, kind, position, description, now],
+    )
+    .map(drop)
+}
+
+/// `ensureDefaultChannels`: once per server, so deleting every channel sticks.
+pub fn ensure_default_channels(db: &Connection, cfg: &crate::Config, now_ms: i64) -> rusqlite::Result<bool> {
+    if !list_channels(db)?.is_empty() {
+        mark_seeded(db)?;
+        return Ok(false);
+    }
+    if db.query_row("SELECT 1 FROM schema_meta WHERE key = ?", [DEFAULTS_SEEDED], |_| Ok(())).optional()?.is_some() {
+        return Ok(false);
+    }
+    mark_seeded(db)?;
+    let now = crate::time::iso(now_ms);
+    let or = |v: &Option<String>, d: &'static str, n| Some(js::slice(js::trim(v.as_deref().unwrap_or(d)), n).to_string()).filter(|s| !s.is_empty()).unwrap_or(d.into());
+    upsert_seed_channel(db, "general", "General", false, 10.0, Some("General text chat"), &now)?;
+    upsert_seed_channel(db, "random", "Random", false, 20.0, Some("Random discussions and off-topic chat"), &now)?;
+    let (voice_id, voice_name) = (or(&cfg.voice_channel_id, "voice", 64), or(&cfg.voice_channel_name, "Voice Chat", 80));
+    upsert_seed_channel(db, &voice_id, &voice_name, true, 30.0, Some("Voice communication channel"), &now)?;
+    // TS ignores anything here that throws, a bad row or a failed write alike.
+    if let Some(Value::Array(extra)) = cfg.additional_channels.as_deref().and_then(|s| serde_json::from_str(s).ok()) {
+        let mut pos = 40.0;
+        for ch in extra.iter().filter(|c| js::truthy(Some(c))) {
+            let field = |k: &str| ch.get(k).filter(|v| js::truthy(Some(v)));
+            let id = js::trim(&field("id").or(field("channel_id")).map(js::string).unwrap_or_default()).to_string();
+            let name = js::trim(&field("name").map(js::string).unwrap_or_default()).to_string();
+            let voice = field("type").map(js::string).unwrap_or("text".into()).to_lowercase() == "voice";
+            if id.is_empty() || name.is_empty() {
+                continue;
+            }
+            let position = ch.get("position").and_then(Value::as_f64).unwrap_or(pos);
+            let description = ch.get("description").filter(|v| !v.is_null()).map(js::string);
+            if upsert_seed_channel(db, &id, &name, voice, position, description.as_deref(), &now).is_err() {
+                break;
+            }
+            pos += 10.0;
+        }
+    }
+    Ok(true)
+}
+
+/// `ensureDefaultSidebarItems`: true when it seeded something, so permission answers moved.
+pub fn ensure_default_sidebar_items(db: &Connection, cfg: &crate::Config, now_ms: i64) -> rusqlite::Result<bool> {
+    if !list_sidebar_items(db)?.is_empty() {
+        mark_seeded(db)?;
+        return Ok(false);
+    }
+    ensure_default_channels(db, cfg, now_ms)?;
+    let chans = list_channels(db)?;
+    let now = crate::time::iso(now_ms);
+    for (i, ch) in chans.iter().enumerate() {
+        let item_id = js::slice(js::trim(&format!("sb_ch_{}", js::slice(&ch.channel_id, 54))), 64).to_string();
+        db.execute(
+            "INSERT INTO sidebar_items (item_id, kind, position, channel_id, spacer_height, label, parent_item_id, created_at, updated_at) VALUES (?1, 'channel', ?2, ?3, NULL, NULL, NULL, ?4, ?4)
+             ON CONFLICT(item_id) DO UPDATE SET kind='channel', position=?2, channel_id=?3, spacer_height=NULL, label=NULL, parent_item_id=NULL, updated_at=?4",
+            rusqlite::params![item_id, (i as i64 + 1) * 10, js::slice(js::trim(&ch.channel_id), 64), now],
+        )?;
+    }
+    Ok(!chans.is_empty())
 }
