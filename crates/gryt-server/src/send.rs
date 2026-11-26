@@ -137,7 +137,7 @@ pub(crate) fn dm_recipients(state: &State, db: &Connection, member_ids: &[String
 }
 
 /// `dm:opened` with each member's own view of the conversation, to all their sockets.
-fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String]) {
+pub(crate) fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String]) {
     let mut unique: Vec<&String> = Vec::new();
     for m in member_ids {
         if !unique.contains(&m) {

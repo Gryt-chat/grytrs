@@ -15,7 +15,7 @@ impl Handler for State {
         }
     }
 
-    async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) {
+    async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
         // Every domain handler in TS sits behind this; the three base events don't.
         if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name) {
@@ -37,6 +37,13 @@ impl Handler for State {
             "poll:vote" => crate::edits::vote(self, conn, &payload),
             "chat:pin" => crate::edits::pin(self, conn, &payload),
             "chat:pins" => crate::edits::pins(self, conn, &payload),
+            "dm:open" => crate::dm::open(self, conn, &payload),
+            "dm:group:create" => crate::dm::group_create(self, conn, &payload),
+            "dm:group:add" => crate::dm::group_add(self, conn, &payload),
+            "dm:group:leave" => crate::dm::group_leave(self, conn, &payload),
+            "dm:group:update" => crate::dm::group_update(self, conn, &payload),
+            "dm:list" => crate::dm::list(self, conn, &payload),
+            "dm:history:ask" => crate::dm::history_ask(self, conn, &payload, ack),
             "chat:search" => crate::search::search_messages(self, conn, &payload),
             "chat:typing" => crate::typing::typing(self, conn, &payload),
             "chat:stop_typing" => crate::typing::stop_typing(self, conn, &payload),
