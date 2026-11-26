@@ -68,7 +68,7 @@ pub(crate) fn emit(state: &State, db: &Connection, conversation_id: &str, event:
     Ok(())
 }
 
-fn upload_max(db: &Connection) -> u64 {
+pub(crate) fn upload_max(db: &Connection) -> u64 {
     crate::db::members::server_config(db).ok().flatten().and_then(|c| c.upload_max_bytes).unwrap_or(25 * 1024 * 1024).max(0) as u64
 }
 

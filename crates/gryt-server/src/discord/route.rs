@@ -1,5 +1,4 @@
 //! `routes/discordBridge.ts`: `/api/discord/bridge`, the owner's, and the two any member uses.
-//! shortcut: the copy routes come with the copy, and answer 404 until then.
 
 use std::sync::Arc;
 
@@ -280,6 +279,38 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
         };
     }
     match (&parts.method, at.as_str()) {
+        (&Method::POST, "/copy") => {
+            let direction = payload.get("direction").and_then(Value::as_str).filter(|d| super::db::DIRECTIONS.contains(d));
+            let Some(direction) = direction else { return bad("invalid_payload", Some("Pick which way the bridge goes.")) };
+            if super::db::get(&db.lock().unwrap()).ok().flatten().is_none_or(|b| b.status != "linked") {
+                return not_linked();
+            }
+            let identity = i64::from(payload.get("identity") == Some(&Value::Bool(true)));
+            let patch = [("direction", direction.to_string().into()), ("copy_status", "running".to_string().into()), ("copy_started_by", actor.clone().into()), ("copy_identity", identity.into())];
+            if let Err(e) = super::db::update(&db.lock().unwrap(), &patch) {
+                return failed(e);
+            }
+            let mut res = answer(state);
+            super::copy::run(state);
+            if res.status() == StatusCode::OK {
+                *res.status_mut() = StatusCode::ACCEPTED;
+            }
+            res
+        }
+        (&Method::POST, "/copy/pause") => {
+            let status = super::db::get(&db.lock().unwrap()).ok().flatten().map(|b| b.copy_status);
+            let (Some(paused), true) = (payload.get("paused").and_then(Value::as_bool), matches!(status.as_deref(), Some("running" | "paused"))) else {
+                return json(StatusCode::CONFLICT, &json!({ "error": "not_copying" }));
+            };
+            if let Err(e) = super::db::update(&db.lock().unwrap(), &[("copy_status", (if paused { "paused" } else { "running" }).to_string().into())]) {
+                return failed(e);
+            }
+            let res = answer(state);
+            if !paused {
+                super::copy::run(state);
+            }
+            res
+        }
         (&Method::GET | &Method::HEAD, "/preview") => preview(db).await,
         (&Method::GET | &Method::HEAD, "/people") => match people(db).await {
             Ok(v) => json(StatusCode::OK, &v),

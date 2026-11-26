@@ -1,5 +1,4 @@
 //! `discord/bridge.ts`: the bot's login, the one Discord server it keeps, and its status.
-//! shortcut: the copy attaches in its own slice.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -119,7 +118,7 @@ pub(crate) async fn release(token: &str, claim_id: Option<&str>) -> Result<(), s
 }
 
 /// `settleGuild`: the first guild the bot is in stays, any other is left.
-async fn settle(state: &State, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
+async fn settle(state: &Arc<State>, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
     let linked = state.db.as_ref().and_then(|d| super::db::get(&d.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
     let guilds: Vec<Guild> = cache.lock().unwrap().guilds().into_iter().cloned().collect();
     let keep = guilds.iter().find(|g| Some(g.id()) == linked.as_deref()).or(if linked.is_some() { None } else { guilds.first() });
@@ -135,6 +134,7 @@ async fn settle(state: &State, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
             set_status(state, "linked", Some(Some(g)));
             let app = state.db.as_ref().and_then(|d| super::db::get(&d.lock().unwrap()).ok().flatten()).map(|b| b.application_id).unwrap_or_default();
             super::commands::register(rest, &app, g.id()).await;
+            super::copy::run(state);
         }
         None => set_status(state, if linked.is_some() { "removed" } else { "waiting_for_invite" }, None),
     }

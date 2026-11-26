@@ -5,6 +5,7 @@ pub(crate) mod adapter;
 pub(crate) mod bridge;
 pub(crate) mod cache;
 pub(crate) mod commands;
+pub(crate) mod copy;
 pub(crate) mod db;
 pub(crate) mod gateway;
 pub(crate) mod live;
@@ -12,6 +13,7 @@ pub(crate) mod matching;
 pub(crate) mod outbound;
 pub(crate) mod presence;
 pub(crate) mod rest;
+pub(crate) mod roles;
 pub(crate) mod route;
 
 /// Guilds, members, presences, voice states, messages, message content and reactions, as the
