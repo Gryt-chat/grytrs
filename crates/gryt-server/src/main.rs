@@ -8,6 +8,10 @@ async fn main() -> std::io::Result<()> {
         std::process::exit(1);
     }
     let db = gryt_server::db::open(&cfg.data_dir).inspect_err(|e| eprintln!("SQLite initialization failed: {e}")).ok();
+    match gryt_server::auth::server_key::ServerKey::load(&cfg.data_dir) {
+        Ok(k) => eprintln!("Server identity key ready ({})", k.key_id),
+        Err(e) => eprintln!("Server identity initialization failed: {e}"),
+    }
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
     eprintln!("gryt-server listening on {}", listener.local_addr()?);
     tokio::select! {

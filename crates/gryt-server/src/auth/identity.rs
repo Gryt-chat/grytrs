@@ -146,7 +146,7 @@ fn public_p256(value: Option<&Value>) -> Result<(Claims, VerifyingKey), String> 
 }
 
 /// RFC 7638 over a JWK `public_p256` accepted, so the members need no escaping.
-fn thumbprint(jwk: &Claims) -> String {
+pub(crate) fn thumbprint(jwk: &Claims) -> String {
     let s = |k: &str| jwk[k].as_str().expect("checked by public_p256");
     let canonical = format!(r#"{{"crv":"{}","kty":"{}","x":"{}","y":"{}"}}"#, s("crv"), s("kty"), s("x"), s("y"));
     b64url(&Sha256::digest(canonical.as_bytes()))

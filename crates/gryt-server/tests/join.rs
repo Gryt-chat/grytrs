@@ -170,3 +170,26 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     assert_eq!(get(None).await, json!({ "error": "not_found" }));
     assert_eq!(get(Some(token)).await["name"], "Hytta");
 }
+
+#[tokio::test]
+async fn identify_proves_one_key_across_restarts() {
+    use gryt_core::server_pins::{Decision, Pins};
+    let dir = scratch();
+    let env = [("DATA_DIR", dir.to_str().unwrap()), ("EXTERNAL_HOST", "chat.test")];
+    let (mut ws, _) = connect(&env).await;
+    assert_eq!(emit(&mut ws, "server:identify", json!({})).await.1, json!({ "error": "invalid_nonce" }));
+    assert_eq!(emit(&mut ws, "server:identify", json!({ "clientNonce": "é".repeat(257) })).await.1, json!({ "error": "invalid_nonce" }));
+
+    let mut pins = Pins::default();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let (event, data) = emit(&mut ws, "server:identify", json!({ "clientNonce": "a" })).await;
+    assert_eq!((event.as_str(), &data["vouches"]), ("server:identity", &json!([])));
+    let first = pins.evaluate("chat.test", data["proof"].as_str(), "a", &[], now).unwrap();
+    assert!(matches!(first, Decision::Pin { .. }), "{first:?}");
+    pins.apply("chat.test", &first, now);
+
+    let (mut ws, _) = connect(&env).await;
+    let (_, data) = emit(&mut ws, "server:identify", json!({ "clientNonce": "b" })).await;
+    let again = pins.evaluate("chat.test", data["proof"].as_str(), "b", &[], now).unwrap();
+    assert!(matches!(again, Decision::Trusted { moved_from: None, .. }), "{again:?}");
+}

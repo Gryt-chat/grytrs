@@ -39,6 +39,8 @@ pub struct Config {
     /// Told to members only: a build number lets anyone scan for a known hole.
     pub server_version: String,
     pub mls_retention_days: i64,
+    /// Advisory in the server proof: a relay passes a genuine one on unchanged.
+    pub external_host: Option<String>,
 }
 
 impl Config {
@@ -61,6 +63,7 @@ impl Config {
         }
         Self {
             host: get("HOST").unwrap_or("127.0.0.1").to_string(),
+            external_host: get("EXTERNAL_HOST").map(String::from),
             data_dir: get("DATA_DIR").unwrap_or("./data").into(),
             // Number("abc") is NaN in the TS server and the listen fails; here it is the default.
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),
