@@ -169,7 +169,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    client's address as TS does (`address.rs`, `GRYT_TRUSTED_PROXY_HOPS`). The
    wrong-invite cooldowns wait for the rate limits. Roles are in
    (`roles_admin.rs`): who holds which, the role editor, deleting with
-   reassignment, and the joining defaults, each followed by the UI broadcast.
+   reassignment, and the joining defaults, each followed by the UI broadcast. The
+   bot registry's admin side is in (`bots.rs`): list, decide, register with a
+   claim token, update, revoke and the bot join policy. A bot joining comes
+   with slice 9.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
