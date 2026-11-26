@@ -186,17 +186,58 @@ fn is_hostname(v: &str) -> bool {
     v.len() <= 253 && v.contains('.') && v.bytes().any(|c| c.is_ascii_alphabetic()) && v.split('.').all(label)
 }
 
-/// `getAdvertisedAddresses`, private LAN first.
-// shortcut: only the address of the default route, since std can't list interfaces; read them all when a machine on two LANs needs it.
-pub fn advertised_addresses() -> Vec<String> {
-    let found = UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| s.connect(("8.8.8.8", 80)).and_then(|()| s.local_addr()));
-    match found {
-        Ok(std::net::SocketAddr::V4(a)) => {
-            let ip = a.ip().to_string();
-            (is_dialable_ipv4(&ip) && !is_cgnat_or_tailscale_ip(&ip)).then_some(ip).into_iter().collect()
+/// Windows names virtual adapters for the product, so the Linux and macOS names never matched.
+fn is_virtual_interface(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["docker", "br-", "bridge", "veth", "virbr", "vmnet", "vmware", "virtualbox", "hyper-v", "utun", "tun", "tap", "tailscale", "zt", "wg", "vboxnet", "vethernet"].iter().any(|p| n.starts_with(p))
+}
+
+/// `getIpv4Candidates` and the sort: every real interface's dialable address, private LAN first.
+fn pick_addresses(found: &[(String, String)]) -> Vec<String> {
+    let all = dedupe(found.iter().filter(|(n, ip)| !is_virtual_interface(n) && is_dialable_ipv4(ip) && !is_cgnat_or_tailscale_ip(ip)).map(|(_, ip)| ip.clone()));
+    let (lan, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|ip| is_private_lan_ip(ip));
+    lan.into_iter().chain(rest).collect()
+}
+
+/// Node's `networkInterfaces()`: each running, non-loopback interface's IPv4 addresses.
+#[cfg(unix)]
+fn interface_addresses() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut list = std::ptr::null_mut();
+    // SAFETY: the list is read only until freeifaddrs; sa_family says which sockaddr it is.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return out;
         }
+        let mut cur = list;
+        while !cur.is_null() {
+            let i = &*cur;
+            cur = i.ifa_next;
+            let up = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_uint;
+            if i.ifa_addr.is_null() || i.ifa_flags & up != up || i.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint != 0 || (*i.ifa_addr).sa_family as i32 != libc::AF_INET {
+                continue;
+            }
+            let ip = std::net::Ipv4Addr::from((*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr.to_ne_bytes());
+            out.push((std::ffi::CStr::from_ptr(i.ifa_name).to_string_lossy().into_owned(), ip.to_string()));
+        }
+        libc::freeifaddrs(list);
+    }
+    out
+}
+
+/// std can't list interfaces off Unix, so the address of the default route stands in.
+// shortcut: Windows still advertises only the default route's address; GetAdaptersAddresses would list them all.
+#[cfg(not(unix))]
+fn interface_addresses() -> Vec<(String, String)> {
+    match UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| s.connect(("8.8.8.8", 80)).and_then(|()| s.local_addr())) {
+        Ok(std::net::SocketAddr::V4(a)) => vec![("default".into(), a.ip().to_string())],
         _ => Vec::new(),
     }
+}
+
+/// `getAdvertisedAddresses`.
+pub fn advertised_addresses() -> Vec<String> {
+    pick_addresses(&interface_addresses())
 }
 
 /// `getLanIp`.
@@ -610,6 +651,14 @@ mod tests {
         assert_eq!(list_server_ids(&root), [other.id.clone()]);
         assert!(!c.config_path.exists() && other.config_path.exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn every_real_interface_is_advertised_private_first() {
+        let f = |n: &str, ip: &str| (n.to_string(), ip.to_string());
+        let found = [f("utun4", "10.9.0.2"), f("en0", "203.0.113.5"), f("en1", "192.168.1.4"), f("docker0", "172.17.0.1"), f("tailscale0", "100.64.0.3"), f("en2", "169.254.1.1"), f("en3", "192.168.1.4"), f("eth0", "10.0.0.7")];
+        assert_eq!(pick_addresses(&found), ["192.168.1.4", "10.0.0.7", "203.0.113.5"]);
+        assert!(interface_addresses().iter().all(|(_, ip)| ip != "127.0.0.1"));
     }
 
     #[test]
