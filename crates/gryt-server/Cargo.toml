@@ -29,7 +29,8 @@ sha1 = "0.11"
 regex = "1.13"
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
-[dev-dependencies]
-# The client's own identity code, so the tests join the way a real client does.
+# Our own crate: the DM and person key binding checks the client already makes, as @gryt/crypto.
 gryt-core = { path = "../gryt-core" }
+
+[dev-dependencies]
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
