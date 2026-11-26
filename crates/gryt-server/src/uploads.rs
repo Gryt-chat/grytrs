@@ -253,7 +253,7 @@ pub(crate) async fn read(state: Arc<State>, file_id: String, raw_query: Option<S
 }
 
 /// What TS's error handler makes of the storage's `NoSuchKey`.
-fn missing(key: &str) -> Response<Body> {
+pub(crate) fn missing(key: &str) -> Response<Body> {
     eprintln!("Object not found: {key}");
     json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "NoSuchKey", "message": format!("Object not found: {key}") }))
 }

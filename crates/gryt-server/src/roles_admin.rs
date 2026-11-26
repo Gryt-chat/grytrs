@@ -21,7 +21,7 @@ fn id_of(v: Option<&Value>) -> String {
     v.filter(|v| crate::js::truthy(Some(v))).map(|v| crate::js::trim(&crate::js::string(v)).to_lowercase()).unwrap_or_default()
 }
 
-fn verified(state: &State) -> Vec<Conn> {
+pub(crate) fn verified(state: &State) -> Vec<Conn> {
     let clients = state.clients.lock().unwrap();
     let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().filter(|c| clients.get(&c.id).is_some_and(|c| c.permissions.is_some())).cloned().collect();
     s.sort_by_key(|c| c.seq);
