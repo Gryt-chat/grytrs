@@ -247,6 +247,18 @@ pub fn visible_sidebar_items(items: &[SidebarItem], visible: &HashSet<&str>, kee
     kept.iter().filter(|it| it.kind != "folder" || filled.contains(it.item_id.as_str())).cloned().collect()
 }
 
+/// `mayViewChannel`: true for an id that isn't a channel, since DM ids reach it too.
+/// An unreadable rule table is an error, not a no, as in TS.
+pub fn may_view_channel(db: &Connection, channel_id: &str, sid: &str, gryt: Option<&str>) -> rusqlite::Result<bool> {
+    if unjoined(Some(sid)) {
+        return Ok(false);
+    }
+    if Rules::read(db)?.scope_of(channel_id).is_none() {
+        return Ok(true);
+    }
+    Ok(may_in_channel(db, channel_id, Some(sid), "read_messages", gryt))
+}
+
 /// `channelReaders`: which of these people may read one channel, with their roles. Fails shut, to nobody.
 pub fn channel_readers(db: &Connection, channel_id: &str, people: &[(String, String)]) -> Vec<(String, Vec<String>)> {
     let Ok(rules) = Rules::read(db) else { return Vec::new() };

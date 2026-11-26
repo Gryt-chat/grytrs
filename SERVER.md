@@ -110,7 +110,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    rewritten as TS stores them (`mentions.rs`, checked on the shared vectors
    and more), recorded in `mentions` and announced with `mention:new` as TS
    does, without the push. Thread replies bump the thread and send
-   `thread:updated`. Still to come: files, DMs and sealed DMs, polls, then
+   `thread:updated`. Files are checked as TS checks them (count, the
+   `attach_files` permission, that the sender can read each one, and the
+   size limit) and described on the live copy. Still to come: DMs and
+   sealed DMs, polls, then
    push, plugins, Discord and automatic roles. Until each lands, Rust
    refuses that kind of message with `not_supported`. The profanity and
    spam filters wait on GRYT-2292 and GRYT-2293 (porting `obscenity`, and
