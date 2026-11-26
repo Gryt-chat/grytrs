@@ -30,6 +30,8 @@ pub struct ServerConfig {
     pub plan_video_max: Option<String>,
     pub plan_mode: &'static str,
     pub allow_dms: bool,
+    pub spam_filter_enabled: bool,
+    pub spam_sensitivity: &'static str,
 }
 
 /// `String(v || "").trim().toLowerCase()`, then `^[a-z0-9][a-z0-9_-]{0,31}$` or `member`.
@@ -72,6 +74,12 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         external_emojis_enabled: r.get::<_, Option<i64>>("external_emojis")? == Some(1),
         plan_video_max: text("plan_video_max")?,
         allow_dms: r.get::<_, Option<i64>>("allow_dms")? != Some(0),
+        spam_filter_enabled: r.get::<_, Option<i64>>("spam_filter")? != Some(0),
+        spam_sensitivity: match text("spam_sensitivity")?.as_deref() {
+            Some("low") => "low",
+            Some("high") => "high",
+            _ => "normal",
+        },
         plan_mode: match text("plan_mode")?.as_deref() {
             Some("read_only") => "read_only",
             Some("paused") => "paused",

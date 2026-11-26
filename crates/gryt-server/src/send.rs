@@ -158,6 +158,37 @@ fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, 
     }
 }
 
+/// `attemptedMentions`: who a message tried to name, counting what went out as plain text.
+fn attempted_mentions(db: &Connection, text: &str, rights: Option<&crate::mentions::Rights>) -> rusqlite::Result<(f64, f64, f64, bool)> {
+    let Some(r) = rights.filter(|_| text.contains('@')) else { return Ok((0.0, 0.0, 0.0, rights.is_some_and(|r| r.everyone))) };
+    let all = crate::mentions::Rights { everyone: true, roles: r.roles.clone(), channels: r.channels.clone() };
+    let tried = crate::mentions::canonicalize(text, &all);
+    let members: Vec<(String, String)> = members::all_users(db)?.into_iter().map(|u| (u.server_user_id, u.nickname)).collect();
+    let users = crate::mentions::find_mentions(&tried.for_nicknames, &members).len() as f64;
+    Ok((users, f64::from(u8::from(tried.everyone) + u8::from(tried.here)), tried.role_ids.len() as f64, r.everyone))
+}
+
+/// Anybody who can already silence or remove a member, or run the server, and approved bots.
+const SPAM_EXEMPT: &[&str] = &["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles", "manage_server"];
+
+/// `droppedAsSpam`: the time the sender's mute ends if this send tripped the filter.
+fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerConfig>, user: &members::User, gryt: &str, send: &crate::spam::Send, is_dm: bool, now: i64) -> rusqlite::Result<Option<i64>> {
+    if cfg.is_some_and(|c| !c.spam_filter_enabled) {
+        return Ok(None);
+    }
+    let st = permissions::effective_standing(db, &user.server_user_id, Some(gryt));
+    if st.is_owner || gryt.starts_with(crate::auth::identity::BOT_SUB_PREFIX) || SPAM_EXEMPT.iter().any(|p| st.has(p)) {
+        return Ok(None);
+    }
+    let sensitivity = cfg.map_or("normal", |c| c.spam_sensitivity);
+    let since = crate::time::parse_iso(&user.created_at);
+    let verdict = state.spam.lock().unwrap().evaluate(&user.server_user_id, since, send, sensitivity, now);
+    if !verdict.spam {
+        return Ok(None);
+    }
+    crate::moderation::time_out_spammer(state, db, &user.server_user_id, &verdict, sensitivity, if is_dm { "dm" } else { "channel" }, now).map(Some)
+}
+
 /// `mentionRights`: what the sender may ping here. A DM has no channel to reach everyone in.
 fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
     let at = text.contains('@');
@@ -177,7 +208,7 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
 }
 
 /// `chat:send`. shortcut: polls are refused until their PR; DM push waits for push; the profanity
-/// filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
+/// filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
     let refuse = |e: Value| match &nonce {
@@ -188,17 +219,19 @@ pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
         return refuse("Invalid payload".into());
     }
     let Some(db) = &state.db else { return refuse("Failed to send message".into()) };
-    let db = db.lock().unwrap();
-    match send_with(state, conn, &db, payload, nonce.as_deref(), &refuse) {
-        Ok(()) => {}
-        Err(e) => {
-            eprintln!("chat:send failed: {e}");
-            refuse("Message not persisted (temporary storage issue)".into());
-        }
+    let timed_out = std::cell::Cell::new(false);
+    let result = send_with(state, conn, &db.lock().unwrap(), payload, nonce.as_deref(), &refuse, &timed_out);
+    if let Err(e) = result {
+        eprintln!("chat:send failed: {e}");
+        refuse("Message not persisted (temporary storage issue)".into());
+    }
+    // After the lock is let go: the broadcasts read the database themselves.
+    if timed_out.get() {
+        crate::members::announce(state);
     }
 }
 
-fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value)) -> rusqlite::Result<()> {
+fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value), timed_out: &std::cell::Cell<bool>) -> rusqlite::Result<()> {
     let now = crate::time::now_ms();
     let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(()) };
     let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
@@ -346,14 +379,35 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     };
     let reply_to = payload.get("replyToMessageId").and_then(Value::as_str);
     // Before the profanity pass, whose offsets are into the stored text.
-    let canonical = match text {
-        "" => None,
-        t => Some(crate::mentions::canonicalize(t, &mention_rights(db, conversation_id, sid, gryt, is_dm, t)?)),
-    };
+    let rights = if text.is_empty() { None } else { Some(mention_rights(db, conversation_id, sid, gryt, is_dm, text)?) };
+    let canonical = rights.as_ref().map(|r| crate::mentions::canonicalize(text, r));
+    let typed = text;
     let text = canonical.as_ref().map_or(text, |c| c.text.as_str());
 
     // Read before the insert: an empty one-to-one is in nobody's list but its opener's.
     let was_empty = is_dm && crate::dm::is_empty(db, conversation_id)?;
+    // DMs on metadata alone: who, how many, how big. Never the text, sealed or not.
+    let spam_send = if is_dm {
+        crate::spam::Send::Dm {
+            conversation_id: conversation_id.into(),
+            recipients: dm_members.iter().filter(|m| *m != sid).cloned().collect(),
+            size: crate::js::len(sealed.unwrap_or(typed)) as f64,
+            new_conversation: was_empty,
+            attachments: files.len() as f64,
+        }
+    } else {
+        let (users, mass, roles, allowed) = attempted_mentions(db, typed, rights.as_ref())?;
+        crate::spam::Send::Channel {
+            conversation_id: conversation_id.into(), text: typed.into(), user_mentions: users, mass_mentions: mass, role_mentions: roles,
+            may_mention_everyone: allowed, attachments: files.len() as f64,
+        }
+    };
+    if let Some(until) = dropped_as_spam(state, db, cfg.as_ref(), &user, gryt, &spam_send, is_dm, now)? {
+        let iso = crate::time::iso(until);
+        refuse(json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" }));
+        timed_out.set(true);
+        return Ok(());
+    }
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);
     let inserted = db.execute(

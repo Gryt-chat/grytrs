@@ -15,9 +15,11 @@ mod js;
 pub mod permissions;
 mod join;
 mod members;
+mod moderation;
 pub mod mentions;
 mod send;
 mod session;
+pub mod spam;
 pub mod socket;
 mod time;
 
