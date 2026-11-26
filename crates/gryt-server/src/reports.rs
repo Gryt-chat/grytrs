@@ -1,0 +1,545 @@
+//! Message and member reports and the moderators' queue: `socket/handlers/reports.ts`,
+//! `db/sqlite/reports.ts` and `userReports.ts`. shortcut: no rate limits until slice 8.
+
+use std::collections::HashMap;
+
+use rusqlite::{Connection, params};
+use serde_json::{Map, Value, json};
+
+use crate::auth::tokens::TokenPayload;
+use crate::db::members;
+use crate::http::State;
+use crate::moderation::audit;
+use crate::permissions::{self, Standing};
+use crate::socket::Conn;
+
+const REASON_MAX: usize = 1000;
+const MLS_ID_MAX: usize = 64;
+const MLS_TEXT_MAX: usize = 32_000;
+
+struct Report {
+    report_id: String,
+    message_id: String,
+    conversation_id: String,
+    reporter: String,
+    text: Option<String>,
+    attachments: Option<Vec<String>>,
+    sender: String,
+    sender_nickname: Option<String>,
+    unverified: bool,
+    created_at: String,
+}
+
+/// `listReports("pending")`: the newest hundred of any status, then the pending ones (GRYT-2302).
+fn pending(db: &Connection) -> rusqlite::Result<Vec<Report>> {
+    let mut stmt = db.prepare(
+        "SELECT report_id, message_id, conversation_id, reporter_server_user_id, message_text, message_attachments, message_sender_server_id,
+                message_sender_nickname, unverified, status, created_at FROM reports ORDER BY created_at DESC LIMIT ?",
+    )?;
+    let rows = stmt.query_map([100], |r| {
+        let status: Option<String> = r.get(9)?;
+        let attachments: Option<String> = r.get(5)?;
+        Ok((
+            status.unwrap_or("pending".into()),
+            Report {
+                report_id: r.get(0)?,
+                message_id: r.get(1)?,
+                conversation_id: r.get(2)?,
+                reporter: r.get(3)?,
+                text: r.get(4)?,
+                attachments: attachments.filter(|a| !a.is_empty()).and_then(|a| serde_json::from_str(&a).ok()),
+                sender: r.get(6)?,
+                sender_nickname: r.get(7)?,
+                unverified: r.get::<_, Option<i64>>(8)? == Some(1),
+                created_at: r.get(10)?,
+            },
+        ))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().filter(|(s, _)| s == "pending").map(|(_, r)| r).collect())
+}
+
+fn resolve_for_message(db: &Connection, message_id: &str, resolution: &str, by: &str, conversation_id: Option<&str>) -> rusqlite::Result<()> {
+    let now = crate::time::iso_now();
+    for r in pending(db)?.into_iter().filter(|r| r.message_id == message_id && conversation_id.is_none_or(|c| c == r.conversation_id)) {
+        db.execute("UPDATE reports SET status = ?, resolved_by_server_user_id = ?, resolved_at = ? WHERE report_id = ?", params![resolution, by, now, r.report_id])?;
+    }
+    Ok(())
+}
+
+struct Aggregate {
+    first: Report,
+    reporters: Vec<String>,
+    first_at: i64,
+    first_at_iso: String,
+    ids: Vec<String>,
+}
+
+/// One card per message: most reporters first, then the newest first report.
+fn aggregated(db: &Connection) -> rusqlite::Result<Vec<Aggregate>> {
+    let mut out: Vec<Aggregate> = Vec::new();
+    for r in pending(db)? {
+        let at = crate::time::parse_iso(&r.created_at).unwrap_or(0);
+        if let Some(a) = out.iter_mut().find(|a| a.first.conversation_id == r.conversation_id && a.first.message_id == r.message_id) {
+            if !a.reporters.contains(&r.reporter) {
+                a.reporters.push(r.reporter.clone());
+            }
+            a.ids.push(r.report_id.clone());
+            if at < a.first_at {
+                (a.first_at, a.first_at_iso) = (at, r.created_at.clone());
+            }
+        } else {
+            out.push(Aggregate { reporters: vec![r.reporter.clone()], first_at: at, first_at_iso: r.created_at.clone(), ids: vec![r.report_id.clone()], first: r });
+        }
+    }
+    out.sort_by(|a, b| b.reporters.len().cmp(&a.reporters.len()).then(b.first_at.cmp(&a.first_at)));
+    Ok(out)
+}
+
+fn insert_report(db: &Connection, r: &Report) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO reports (report_id, message_id, conversation_id, reporter_server_user_id, message_text, message_attachments, message_sender_server_id, message_sender_nickname, unverified, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+        params![
+            members::random_uuid(), r.message_id, r.conversation_id, r.reporter, r.text, r.attachments.as_ref().map(|a| json!(a).to_string()),
+            r.sender, r.sender_nickname, i64::from(r.unverified), crate::time::iso_now()
+        ],
+    )
+    .map(drop)
+}
+
+fn chat_error(conn: &Conn, v: Value) {
+    conn.emit("chat:error", v);
+}
+
+fn auth_with(state: &State, db: &Connection, conn: &Conn, p: &Value, perm: Option<&str>) -> rusqlite::Result<Option<(TokenPayload, Standing)>> {
+    let Some(a) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(None) };
+    let st = permissions::effective_standing(db, &a.server_user_id, Some(&a.gryt_user_id));
+    if let Some(perm) = perm.filter(|perm| !st.has(perm)) {
+        conn.emit("server:error", json!({ "error": "forbidden", "message": format!("You do not have permission to do that ({perm})."), "permission": perm }));
+        return Ok(None);
+    }
+    Ok(Some((a, st)))
+}
+
+/// The server never had an MLS message, so it keeps the reporter's copy, marked unverified.
+fn report_mls_copy(db: &Connection, conn: &Conn, reporter: &str, conversation_id: &str, p: &Value) -> rusqlite::Result<()> {
+    let copy = p["mls"].as_object().and_then(|m| {
+        let sender = m.get("senderServerUserId")?.as_str().filter(|s| !s.is_empty())?;
+        let text = m.get("text")?.as_str().filter(|t| crate::js::len(t) <= MLS_TEXT_MAX)?;
+        Some((sender.to_string(), text.to_string()))
+    });
+    let message_id = p["messageId"].as_str().filter(|m| crate::js::len(m) <= MLS_ID_MAX);
+    let (Some((sender, text)), Some(message_id)) = (copy, message_id) else {
+        chat_error(conn, "Invalid report payload".into());
+        return Ok(());
+    };
+    let members_of = crate::dm::member_ids(db, conversation_id)?;
+    let exists: bool = db.query_row("SELECT count(*) FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get::<_, i64>(0))? > 0;
+    // One answer for "no such DM" and "not yours", so neither can be probed.
+    if !exists || !members_of.iter().any(|m| m == reporter) || !members_of.contains(&sender) {
+        chat_error(conn, "Message not found".into());
+        return Ok(());
+    }
+    if sender == reporter {
+        chat_error(conn, "You cannot report your own message".into());
+        return Ok(());
+    }
+    if pending(db)?.iter().any(|r| r.message_id == message_id && r.reporter == reporter) {
+        conn.emit("report:already_reported", json!({ "messageId": message_id }));
+        return Ok(());
+    }
+    let sender_nickname = members::user_by_server_id(db, &sender)?.map(|u| u.nickname);
+    let report = Report {
+        report_id: String::new(), message_id: message_id.into(), conversation_id: conversation_id.into(), reporter: reporter.into(), text: Some(text),
+        attachments: None, sender, sender_nickname, unverified: true, created_at: String::new(),
+    };
+    insert_report(db, &report)?;
+    conn.emit("report:submitted", json!({ "messageId": message_id }));
+    audit(db, Some(reporter), "message_report", Some(message_id), Some(json!({ "conversationId": conversation_id, "unverified": true })));
+    Ok(())
+}
+
+pub(crate) fn report_message(state: &State, conn: &Conn, p: &Value) {
+    let field = |k: &str| p.get(k).filter(|v| crate::js::truthy(Some(v)));
+    if field("conversationId").is_none() || field("messageId").is_none() || field("accessToken").is_none() {
+        return chat_error(conn, "Invalid report payload".into());
+    }
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, None)? else { return Ok(()) };
+        let me = auth.server_user_id.as_str();
+        let conversation_id = crate::js::string(&p["conversationId"]);
+        // The permission only, not whether they can read it, as in TS (GRYT-2301).
+        if !permissions::may_in_channel(&db, &conversation_id, Some(me), "report_messages", Some(&auth.gryt_user_id)) {
+            chat_error(conn, json!({ "error": "forbidden", "message": "You do not have permission to report messages here.", "permission": "report_messages" }));
+            return Ok(());
+        }
+        if p.get("mls").is_some() {
+            return report_mls_copy(&db, conn, me, &conversation_id, p);
+        }
+        let message_id = crate::js::string(&p["messageId"]);
+        let Some(message) = crate::db::messages::message_by_id(&db, &conversation_id, &message_id)? else {
+            chat_error(conn, "Message not found".into());
+            return Ok(());
+        };
+        let sender = message["sender_server_id"].as_str().unwrap_or("").to_string();
+        if sender == me {
+            chat_error(conn, "You cannot report your own message".into());
+            return Ok(());
+        }
+        if pending(&db)?.iter().any(|r| r.message_id == message_id && r.reporter == me) {
+            conn.emit("report:already_reported", json!({ "messageId": p["messageId"] }));
+            return Ok(());
+        }
+        let report = Report {
+            report_id: String::new(), message_id: message_id.clone(), conversation_id: conversation_id.clone(), reporter: me.into(),
+            text: message["text"].as_str().map(String::from),
+            attachments: message["attachments"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()),
+            sender_nickname: members::user_by_server_id(&db, &sender)?.map(|u| u.nickname), sender, unverified: false, created_at: String::new(),
+        };
+        insert_report(&db, &report)?;
+        conn.emit("report:submitted", json!({ "messageId": p["messageId"] }));
+        audit(&db, Some(me), "message_report", Some(&message_id), Some(json!({ "conversationId": conversation_id })));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("chat:report failed {e}");
+        chat_error(conn, "Failed to submit report".into());
+    }
+}
+
+/// No rank check: reporting somebody who outranks you is the report that mustn't be refused.
+pub(crate) fn report_user(state: &State, conn: &Conn, p: &Value) {
+    let reason = p.get("reason").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
+    if !crate::js::truthy(p.get("serverUserId")) || !crate::js::truthy(p.get("accessToken")) || reason.is_empty() {
+        return chat_error(conn, "Invalid report payload".into());
+    }
+    if crate::js::len(reason) > REASON_MAX {
+        return chat_error(conn, format!("Keep the reason under {REASON_MAX} characters.").into());
+    }
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("report_messages"))? else { return Ok(()) };
+        let target_id = crate::js::string(&p["serverUserId"]);
+        if target_id == auth.server_user_id {
+            chat_error(conn, "You cannot report yourself".into());
+            return Ok(());
+        }
+        let Some(target) = members::user_by_server_id(&db, &target_id)? else {
+            chat_error(conn, "User not found".into());
+            return Ok(());
+        };
+        let already: i64 = db.query_row(
+            "SELECT count(*) FROM user_reports WHERE status = 'pending' AND reported_server_user_id = ? AND reporter_server_user_id = ?",
+            [&target_id, &auth.server_user_id],
+            |r| r.get(0),
+        )?;
+        if already > 0 {
+            conn.emit("report:user_already_reported", json!({ "serverUserId": p["serverUserId"] }));
+            return Ok(());
+        }
+        db.execute(
+            "INSERT INTO user_reports (report_id, reported_server_user_id, reported_nickname, reporter_server_user_id, reporter_nickname, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+            params![members::random_uuid(), target_id, target.nickname, auth.server_user_id, auth.nickname, reason, crate::time::iso_now()],
+        )?;
+        conn.emit("report:user_submitted", json!({ "serverUserId": p["serverUserId"] }));
+        // The reason stays out of the audit log, which a wider set of roles reads.
+        audit(&db, Some(&auth.server_user_id), "user_report", Some(&target_id), None);
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("user:report failed {e}");
+        chat_error(conn, "Failed to submit report".into());
+    }
+}
+
+fn user_reports(db: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = db.prepare(
+        "SELECT report_id, reported_server_user_id, reported_nickname, reporter_server_user_id, reporter_nickname, reason, created_at FROM user_reports WHERE status = 'pending' ORDER BY created_at ASC",
+    )?;
+    type Row = (String, String, Option<String>, String, Option<String>, String, String);
+    let rows: Vec<Row> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut by: Vec<(String, Option<String>, Vec<String>, Vec<Value>, i64, String, Vec<String>)> = Vec::new();
+    for (id, reported, nick, reporter, reporter_nick, reason, at) in rows {
+        let t = crate::time::parse_iso(&at).unwrap_or(0);
+        let i = match by.iter().position(|e| e.0 == reported) {
+            Some(i) => i,
+            None => {
+                by.push((reported.clone(), nick.clone(), Vec::new(), Vec::new(), t, at.clone(), Vec::new()));
+                by.len() - 1
+            }
+        };
+        let e = &mut by[i];
+        // The newest nickname wins, so a rename since the first report is the name a moderator finds.
+        if nick.is_some() {
+            e.1 = nick;
+        }
+        if !e.2.contains(&reporter) {
+            e.2.push(reporter.clone());
+        }
+        e.6.push(id);
+        e.3.push(json!({ "reporterServerUserId": reporter, "reporterNickname": reporter_nick, "reason": reason, "createdAt": crate::time::reiso(&at) }));
+        if t < e.4 {
+            (e.4, e.5) = (t, at);
+        }
+    }
+    by.sort_by(|a, b| b.2.len().cmp(&a.2.len()).then(a.4.cmp(&b.4)));
+    Ok(by
+        .into_iter()
+        .map(|(reported, nick, reporters, reasons, _, first, ids)| {
+            json!({
+                "reportedServerUserId": reported, "reportedNickname": nick, "reportCount": reporters.len(), "reporters": reporters, "reasons": reasons,
+                "firstReportedAt": crate::time::reiso(&first), "reportIds": ids,
+            })
+        })
+        .collect())
+}
+
+/// `view_reports` isn't `read_messages`, so a report in a channel the moderator can't see is left out.
+pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("view_reports"))? else { return Ok(()) };
+        let all = aggregated(&db)?;
+        let users = user_reports(&db)?;
+        let mut visible = Vec::new();
+        for a in all {
+            if permissions::may_view_channel(&db, &a.first.conversation_id, &auth.server_user_id, Some(&auth.gryt_user_id))? {
+                visible.push(a);
+            }
+        }
+        let mut files: HashMap<String, crate::db::messages::FileRow> = HashMap::new();
+        for id in visible.iter().flat_map(|a| a.first.attachments.iter().flatten()) {
+            if !files.contains_key(id)
+                && let Some(f) = crate::db::messages::file_row(&db, id)?
+            {
+                files.insert(id.clone(), f);
+            }
+        }
+        let reports: Vec<Value> = visible
+            .into_iter()
+            .map(|a| {
+                let r = &a.first;
+                let enriched = r.attachments.as_ref().map(|ids| {
+                    ids.iter()
+                        .map(|id| match files.get(id) {
+                            None => json!({ "file_id": id, "mime": null, "size": null, "original_name": null, "width": null, "height": null, "has_thumbnail": false }),
+                            Some(f) => json!({
+                                "file_id": id, "mime": f.mime, "size": f.size, "original_name": f.original_name, "width": f.width, "height": f.height,
+                                "has_thumbnail": f.has_thumbnail,
+                            }),
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let mut o = Map::new();
+                for (k, v) in [
+                    ("messageId", json!(r.message_id)), ("conversationId", json!(r.conversation_id)), ("messageText", json!(r.text)),
+                    ("attachments", json!(r.attachments)), ("enrichedAttachments", json!(enriched)), ("senderServerUserId", json!(r.sender)),
+                    ("senderNickname", json!(r.sender_nickname)),
+                ] {
+                    o.insert(k.into(), v);
+                }
+                if r.unverified {
+                    o.insert("unverified".into(), true.into());
+                }
+                o.insert("reportCount".into(), a.reporters.len().into());
+                o.insert("reporters".into(), json!(a.reporters));
+                o.insert("firstReportedAt".into(), crate::time::reiso(&a.first_at_iso).into());
+                o.insert("reportIds".into(), json!(a.ids));
+                Value::Object(o)
+            })
+            .collect();
+        conn.emit("reports:list", json!({ "serverId": state.cfg.server_id, "userReports": users, "reports": reports }));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("reports:list failed {e}");
+        conn.emit("server:error", json!({ "error": "reports_failed", "message": "Failed to load reports." }));
+    }
+}
+
+/// `requireOutranks`: never yourself, and only somebody ranked below you.
+fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Standing, target: &str, action: &str) -> bool {
+    let refuse = |m: String| conn.emit("server:error", json!({ "error": "forbidden", "message": m }));
+    if target == me.server_user_id {
+        refuse(format!("Cannot {action} yourself."));
+        return false;
+    }
+    if st.rank <= permissions::effective_standing(db, target, None).rank {
+        refuse(format!("Cannot {action} a user with an equal or higher role."));
+        return false;
+    }
+    true
+}
+
+fn everyone(state: &State) -> Vec<Conn> {
+    let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    s.sort_by_key(|c| c.seq);
+    s
+}
+
+/// Approve, delete, or delete everything they wrote and ban them. Deletions go to every
+/// socket, as TS sends them (GRYT-2300).
+pub(crate) fn resolve(state: &State, conn: &Conn, p: &Value) {
+    let field = |k: &str| p.get(k).filter(|v| crate::js::truthy(Some(v)));
+    if field("messageId").is_none() || field("action").is_none() || field("accessToken").is_none() {
+        return conn.emit("server:error", json!({ "error": "invalid_payload", "message": "Missing required fields." }));
+    }
+    let Some(db) = &state.db else { return };
+    let mut announce = false;
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let Some((auth, st)) = auth_with(state, &db, conn, p, Some("manage_reports"))? else { return Ok(()) };
+        let me = auth.server_user_id.as_str();
+        let message_id = crate::js::string(&p["messageId"]);
+        let conversation_id = field("conversationId").map(crate::js::string);
+        match p["action"].as_str() {
+            Some("approve") => {
+                resolve_for_message(&db, &message_id, "approved", me, conversation_id.as_deref())?;
+                audit(&db, Some(me), "report_approve", Some(&message_id), None);
+                conn.emit("reports:resolved", json!({ "messageId": p["messageId"], "action": "approve" }));
+            }
+            Some("delete") => {
+                resolve_for_message(&db, &message_id, "deleted", me, conversation_id.as_deref())?;
+                // An MLS message was never here to delete.
+                if let Some(c) = &conversation_id
+                    && crate::db::messages::message_by_id(&db, c, &message_id)?.is_some()
+                {
+                    db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [c, &message_id])?;
+                    for s in everyone(state) {
+                        s.emit("chat:deleted", json!({ "conversation_id": c, "message_id": message_id }));
+                    }
+                }
+                audit(&db, Some(me), "report_delete", Some(&message_id), Some(json!({ "conversationId": conversation_id })).map(drop_null));
+                conn.emit("reports:resolved", json!({ "messageId": p["messageId"], "action": "delete" }));
+            }
+            Some("delete_all_and_ban") => {
+                let Some(target) = field("senderServerUserId").map(crate::js::string) else {
+                    conn.emit("server:error", json!({ "error": "invalid_payload", "message": "senderServerUserId required for ban." }));
+                    return Ok(());
+                };
+                if !outranks(&db, conn, &auth, &st, &target, "ban") {
+                    return Ok(());
+                }
+                resolve_for_message(&db, &message_id, "deleted", me, None)?;
+                let deleted: Vec<(String, String)> =
+                    db.prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?.query_map([&target], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+                db.execute("DELETE FROM messages WHERE sender_server_id = ?", [&target])?;
+                for a in aggregated(&db)? {
+                    if a.first.sender == target {
+                        resolve_for_message(&db, &a.first.message_id, "deleted", me, None)?;
+                    }
+                }
+                let sockets = everyone(state);
+                for (c, m) in &deleted {
+                    for s in &sockets {
+                        s.emit("chat:deleted", json!({ "conversation_id": c, "message_id": m }));
+                    }
+                }
+                let mut affected: Vec<&str> = Vec::new();
+                for (c, _) in &deleted {
+                    if !affected.contains(&c.as_str()) {
+                        affected.push(c);
+                    }
+                }
+                for s in &sockets {
+                    s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": affected }));
+                }
+                let gryt = crate::moderation::gryt_of(state, &db, &target)?;
+                if let Some(g) = &gryt {
+                    let reason = "Banned via report review (all messages deleted)";
+                    crate::moderation::ban(&db, g, me, Some(reason), None)?;
+                    crate::moderation::evict(state, &db, &target, g, "ban", Some(reason))?;
+                }
+                audit(&db, Some(me), "report_delete_all_and_ban", Some(&target), Some(json!({ "deletedCount": deleted.len(), "affectedConversations": affected, "banned": gryt.is_some() })));
+                conn.emit("reports:resolved", json!({ "messageId": p["messageId"], "action": "delete_all_and_ban", "deletedCount": deleted.len() }));
+                announce = true;
+            }
+            _ => {}
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("reports:resolve failed {e}");
+        conn.emit("server:error", json!({ "error": "resolve_failed", "message": "Failed to resolve report." }));
+    }
+    if announce {
+        crate::members::announce(state);
+    }
+}
+
+/// `JSON.stringify` leaves an undefined value out.
+fn drop_null(mut v: Value) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.retain(|_, x| !x.is_null());
+    }
+    v
+}
+
+/// `manage_reports` gets the card, not the buttons: a kick still needs `kick_members`.
+pub(crate) fn resolve_user(state: &State, conn: &Conn, p: &Value) {
+    let field = |k: &str| p.get(k).filter(|v| crate::js::truthy(Some(v)));
+    if field("reportedServerUserId").is_none() || field("action").is_none() || field("accessToken").is_none() {
+        return conn.emit("server:error", json!({ "error": "invalid_payload", "message": "Missing required fields." }));
+    }
+    let Some(action) = p["action"].as_str().filter(|a| ["dismiss", "kick", "ban"].contains(a)) else {
+        return conn.emit("server:error", json!({ "error": "invalid_payload", "message": "Unknown action." }));
+    };
+    let Some(db) = &state.db else { return };
+    let mut announce = false;
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let Some((auth, st)) = auth_with(state, &db, conn, p, Some("manage_reports"))? else { return Ok(()) };
+        let me = auth.server_user_id.as_str();
+        let target = crate::js::string(&p["reportedServerUserId"]);
+        let close = |resolution: &str| db.execute(
+            "UPDATE user_reports SET status = ?, resolved_by_server_user_id = ?, resolved_at = ? WHERE reported_server_user_id = ? AND status = 'pending'",
+            params![resolution, me, crate::time::iso_now(), target],
+        );
+        if action == "dismiss" {
+            let closed = close("dismissed")?;
+            audit(&db, Some(me), "user_report_dismiss", Some(&target), Some(json!({ "closed": closed })));
+            conn.emit("reports:user_resolved", json!({ "reportedServerUserId": p["reportedServerUserId"], "action": "dismiss" }));
+            return Ok(());
+        }
+        let perm = if action == "ban" { "ban_members" } else { "kick_members" };
+        if !st.has(perm) {
+            conn.emit("server:error", json!({ "error": "forbidden", "message": format!("You do not have permission to do that ({perm})."), "permission": perm }));
+            return Ok(());
+        }
+        if !outranks(&db, conn, &auth, &st, &target, action) {
+            return Ok(());
+        }
+        // Before the eviction, which can fail partway and leave a card no button clears.
+        close("actioned")?;
+        let gryt = crate::moderation::gryt_of(state, &db, &target)?;
+        if let Some(g) = &gryt {
+            // TS calls `.trim()` on whatever came, so a reason that isn't text throws here.
+            let given = match p.get("reason") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(r)) => Some(crate::js::slice(crate::js::trim(r), REASON_MAX).to_string()),
+                Some(_) => return Err(rusqlite::Error::InvalidQuery),
+            };
+            let fallback = if action == "ban" { "Banned via report review" } else { "Kicked via report review" };
+            let reason = given.filter(|r| !r.is_empty()).unwrap_or(fallback.into());
+            if action == "ban" {
+                crate::moderation::ban(&db, g, me, Some(&reason), None)?;
+            }
+            crate::moderation::evict(state, &db, &target, g, action, Some(&reason))?;
+        }
+        audit(&db, Some(me), if action == "ban" { "user_report_ban" } else { "user_report_kick" }, Some(&target), Some(json!({ "evicted": gryt.is_some() })));
+        conn.emit("reports:user_resolved", json!({ "reportedServerUserId": p["reportedServerUserId"], "action": action }));
+        announce = true;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("reports:resolve_user failed {e}");
+        conn.emit("server:error", json!({ "error": "resolve_failed", "message": "Failed to resolve report." }));
+    }
+    if announce {
+        crate::members::announce(state);
+    }
+}
