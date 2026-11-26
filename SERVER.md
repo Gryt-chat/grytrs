@@ -143,7 +143,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    blocks exactly as TS does. TS's fallback that shows an unsaved message when the
    write fails isn't ported.
 6. Uploads and file tokens on disk, plus the image-worker calls, and the
-   `storage:` events that list and delete stored files.
+   `storage:` events that list and delete stored files. Reading a stored file is in
+   (`uploads.rs`, `storage.rs`): signed URLs and the old file token, the read
+   check, the quarantine wait, thumbnails, byte ranges and the download headers,
+   streamed from disk.
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,

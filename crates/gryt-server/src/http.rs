@@ -22,7 +22,14 @@ use crate::auth::server_key::ServerKey;
 use crate::db::{self, WriteProbe};
 use crate::{Config, cors, socket, time};
 
-type Res = Response<Full<Bytes>>;
+/// A body that can be one buffer or a file streamed from disk.
+pub(crate) type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
+type Res = Response<Body>;
+
+pub(crate) fn full(b: impl Into<Bytes>) -> Body {
+    use http_body_util::BodyExt;
+    Full::new(b.into()).map_err(|never| match never {}).boxed()
+}
 
 /// /health is public and polled, so the write probe runs at most this often.
 const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
@@ -153,7 +160,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
         tokio::spawn(async move {
             let svc = service_fn(move |req| {
                 let cfg = cfg.clone();
-                async move { Ok::<_, Infallible>(handle(req, &cfg, peer)) }
+                async move { Ok::<_, Infallible>(route(req, &cfg, peer).await) }
             });
             let _ = http1::Builder::new()
                 .timer(TokioTimer::new())
@@ -170,10 +177,50 @@ fn header<'a>(req: &'a Request<Incoming>, name: &str) -> Option<&'a str> {
 }
 
 fn json(status: StatusCode, body: &Value) -> Res {
-    let mut res = Response::new(Full::new(Bytes::from(body.to_string())));
+    let mut res = Response::new(full(body.to_string()));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
     res
+}
+
+/// The routes that wait on something go here; the rest answer at once.
+async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
+    let raw = req.uri().path().trim_end_matches('/').to_string();
+    // Express matches the route without case; the id keeps its own.
+    let id = raw.get(..19).filter(|p| p.eq_ignore_ascii_case("/api/uploads/files/")).map(|_| &raw[19..]).filter(|id| !id.is_empty() && !id.contains('/'));
+    if let Some(id) = id
+        && matches!(req.method(), &Method::GET | &Method::HEAD)
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let range = header(&req, "range").map(String::from);
+        let head = req.method() == Method::HEAD;
+        let mut res = crate::uploads::read(state.clone(), percent_decode(id), req.uri().query().map(String::from), host.clone().unwrap_or("unknown".into()), range, head).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    handle(req, state, peer)
+}
+
+/// `%XX` decoding, as Express decodes a route parameter.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
@@ -187,7 +234,7 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     let path = req.uri().path().trim_end_matches('/').to_ascii_lowercase();
     let mut res = match (req.method(), path.as_str()) {
         (&Method::OPTIONS, _) => {
-            let mut r = Response::new(Full::default());
+            let mut r = Response::new(full(Bytes::new()));
             *r.status_mut() = StatusCode::NO_CONTENT;
             r
         }
@@ -289,7 +336,7 @@ fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
 /// engine.io's own error answers: JSON for a plain request, a raw 400 for an upgrade.
 fn engine_error(upgrade: bool, code: u8, message: &str) -> Res {
     if upgrade {
-        let mut res = Response::new(Full::new(Bytes::from(message.to_string())));
+        let mut res = Response::new(full(message.to_string()));
         *res.status_mut() = StatusCode::BAD_REQUEST;
         res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/html"));
         res.headers_mut().insert("connection", HeaderValue::from_static("close"));
@@ -351,7 +398,7 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
         socket::run(ws, host, from, state).await;
     });
 
-    let mut res = Response::new(Full::default());
+    let mut res = Response::new(full(Bytes::new()));
     *res.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
     let h = res.headers_mut();
     h.insert("upgrade", HeaderValue::from_static("websocket"));

@@ -46,12 +46,14 @@ mod sfu;
 mod session;
 mod settings;
 pub mod spam;
+mod storage;
 mod system_messages;
 mod threads;
 pub mod socket;
 mod time;
 mod typing;
 mod unread;
+mod uploads;
 mod version;
 mod voice;
 

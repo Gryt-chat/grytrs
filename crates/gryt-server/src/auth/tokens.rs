@@ -74,17 +74,44 @@ pub fn verify_file_token(token: &str, secret: &str, now: i64) -> Option<TokenPay
     (c.get("scope").and_then(Value::as_str) == Some("file")).then(|| TokenPayload::from_claims(&c))?
 }
 
+fn hmac(key: &[u8], msg: &str) -> Vec<u8> {
+    use hmac::{Hmac, Mac};
+    let mut m = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key length");
+    m.update(msg.as_bytes());
+    m.finalize().into_bytes().to_vec()
+}
+
+/// `deriveKey`: either version counter moving changes the key, which kills every URL signed with it.
+fn url_key(secret: &str, host: &str, server_user_id: &str, token_version: i64, user_token_version: i64, until: i64) -> Vec<u8> {
+    let root = hmac(secret.as_bytes(), "gryt-file-url-secret");
+    hmac(&root, &["file-url-key", "v1", host, server_user_id, &token_version.to_string(), &user_token_version.to_string(), &until.to_string()].join("\n"))
+}
+
 /// Signs file URLs, so no token rides in one. Its own root, so it's never a JWT signature.
 pub fn file_url_key(p: &TokenPayload, secret: &str, now_ms: i64) -> serde_json::Value {
-    use hmac::{Hmac, Mac};
-    let hmac = |key: &[u8], msg: &str| {
-        let mut m = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key length");
-        m.update(msg.as_bytes());
-        m.finalize().into_bytes()
-    };
-    let root = hmac(secret.as_bytes(), "gryt-file-url-secret");
     let until = now_ms.div_euclid(1000) + FILE_TOKEN_SECS;
-    let input = ["file-url-key", "v1", &p.server_host, &p.server_user_id, &p.token_version.to_string(), &p.user_token_version.unwrap_or(0).to_string(), &until.to_string()].join("\n");
-    let key = jws::b64url(&hmac(&root, &input));
+    let key = jws::b64url(&url_key(secret, &p.server_host, &p.server_user_id, p.token_version, p.user_token_version.unwrap_or(0), until));
     serde_json::json!({ "key": key, "user": p.server_user_id, "until": until, "now": now_ms })
+}
+
+/// A file URL's signed parameters: who, the key's end, the URL's end and the signature.
+pub struct SignedUrl {
+    pub user: String,
+    pub until: i64,
+    pub expires: i64,
+    pub sig: String,
+}
+
+/// `checkSignedFileUrl`: made with this member's current key, for this file, and not expired.
+/// The URL may run ten minutes ahead, with a minute's slack for the client's clock.
+pub fn check_signed_file_url(secret: &str, s: &SignedUrl, file_id: &str, thumb: bool, host: &str, token_version: i64, user_token_version: i64, now_ms: i64) -> bool {
+    let now = now_ms.div_euclid(1000);
+    if s.expires < now || s.until < now || s.expires > now + 600 + 60 {
+        return false;
+    }
+    let key = url_key(secret, host, &s.user, token_version, user_token_version, s.until);
+    let message = ["file-url", file_id, if thumb { "thumb" } else { "full" }, &s.expires.to_string()].join("\n");
+    let expected = jws::b64url(&hmac(&key, &message));
+    // Length first, then every byte, so the comparison takes the same time wherever it differs.
+    expected.len() == s.sig.len() && expected.bytes().zip(s.sig.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }
