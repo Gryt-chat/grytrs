@@ -42,6 +42,7 @@ pub mod mls_wire;
 pub mod mentions;
 mod rate;
 mod reports;
+mod rest;
 mod roles_admin;
 mod search;
 mod send;

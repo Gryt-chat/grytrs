@@ -255,6 +255,9 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
     if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
         return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
     }
+    if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() {
+        return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
+    }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
     if get && path.trim_end_matches('/').eq_ignore_ascii_case("/info") {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
@@ -263,7 +266,7 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
 }
 
 /// `%XX` decoding, as Express decodes a route parameter.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -292,17 +295,19 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     let host = header(&req, "host").map(String::from);
     // Express matches without case or a trailing slash.
     let path = req.uri().path().trim_end_matches('/').to_ascii_lowercase();
-    let mut res = match (req.method(), path.as_str()) {
-        (&Method::OPTIONS, _) => {
-            let mut r = Response::new(full(Bytes::new()));
-            *r.status_mut() = StatusCode::NO_CONTENT;
-            r
-        }
-        (&Method::GET | &Method::HEAD, "/health") => health(state),
-        (&Method::GET | &Method::HEAD, "/info") => info(state, header(&req, "authorization"), host.as_deref()),
-        (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown")),
-        (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown")),
-        _ => cannot(req.method(), req.uri().path()),
+    let raw = req.uri().path();
+    let auth = header(&req, "authorization");
+    let at = host.as_deref().unwrap_or("unknown");
+    let mounted_rest = |at: &str| mounted(raw, at).map(String::from);
+    let options = req.method() == Method::OPTIONS;
+    let mut res = if options {
+        route_table(&req, state, &path, host.as_deref())
+    } else if let Some(rest) = mounted_rest("/api/members") {
+        crate::rest::members(state, auth, at, req.method(), &rest)
+    } else if let Some(rest) = mounted_rest("/api/messages") {
+        crate::rest::messages(state, auth, at, req.method(), &rest, req.uri().query())
+    } else {
+        route_table(&req, state, &path, host.as_deref())
     };
     cors::apply(res.headers_mut(), origin.as_deref(), &cfg.cors_origins, host.as_deref());
     if path == "/info" {
@@ -311,8 +316,23 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
     res
 }
 
+fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Option<&str>) -> Res {
+    match (req.method(), path) {
+        (&Method::OPTIONS, _) => {
+            let mut r = Response::new(full(Bytes::new()));
+            *r.status_mut() = StatusCode::NO_CONTENT;
+            r
+        }
+        (&Method::GET | &Method::HEAD, "/health") => health(state),
+        (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
+        (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
+        (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(req, "authorization"), host.unwrap_or("unknown")),
+        _ => cannot(req.method(), req.uri().path()),
+    }
+}
+
 /// Express's own 404, from `finalhandler`: "Cannot GET /path" as a small HTML page.
-fn cannot(method: &Method, path: &str) -> Res {
+pub(crate) fn cannot(method: &Method, path: &str) -> Res {
     let b = path.as_bytes();
     let mut url = String::new();
     for (i, &c) in b.iter().enumerate() {
