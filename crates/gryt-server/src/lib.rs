@@ -38,6 +38,7 @@ mod search;
 mod send;
 mod sfu;
 mod session;
+mod settings;
 pub mod spam;
 mod threads;
 pub mod socket;
