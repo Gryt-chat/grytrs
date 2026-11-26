@@ -90,3 +90,19 @@ pub(crate) fn time_out_spammer(state: &State, db: &Connection, sid: &str, verdic
     eprintln!("Spam filter timeout user={sid} minutes={minutes} strike={} score={}", prior + 1, rounded(verdict.score));
     Ok(until)
 }
+
+/// `textMuteFor` and `textMuteError`: named, with the expiry, so the composer can say when it lifts.
+pub(crate) fn text_mute_error(user: &crate::db::members::User, now: i64) -> Option<Value> {
+    if !user.moderation(now).0 {
+        return None;
+    }
+    let until = user.server_mute_expires_at.as_deref().map(crate::time::reiso);
+    let message = until.as_ref().map_or("You are muted on this server.".to_string(), |u| format!("You are muted on this server until {u}."));
+    Some(json!({ "error": "muted", "expiresAt": until, "message": message }))
+}
+
+/// `spamRefusal`.
+pub(crate) fn spam_refusal(until: i64) -> Value {
+    let iso = crate::time::iso(until);
+    json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" })
+}
