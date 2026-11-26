@@ -28,6 +28,7 @@ pub mod mentions;
 mod reports;
 mod search;
 mod send;
+mod sfu;
 mod session;
 pub mod spam;
 mod threads;
