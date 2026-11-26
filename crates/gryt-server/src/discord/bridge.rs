@@ -27,6 +27,24 @@ struct Running {
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+/// Member list requests waiting for their last chunk, by nonce.
+static WAITING: Mutex<Vec<(String, tokio::sync::oneshot::Sender<()>)>> = Mutex::new(Vec::new());
+
+/// `guild.members.fetch({ withPresences: true })`: every member, through the gateway. False
+/// when the bot isn't connected or Discord didn't finish within two minutes.
+pub(crate) async fn fetch_members(guild_id: &str) -> bool {
+    let nonce = crate::db::members::random_uuid().replace('-', "")[..16].to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    {
+        let running = RUNNING.lock().unwrap();
+        let Some(gw) = running.as_ref().and_then(|r| r._gateway.as_ref()) else { return false };
+        WAITING.lock().unwrap().push((nonce.clone(), tx));
+        gw.send(serde_json::json!({ "op": 8, "d": { "guild_id": guild_id, "query": "", "limit": 0, "presences": true, "nonce": nonce } }));
+    }
+    let done = matches!(tokio::time::timeout(Duration::from_secs(120), rx).await, Ok(Ok(())));
+    WAITING.lock().unwrap().retain(|(n, _)| *n != nonce);
+    done
+}
 
 /// A guild the running bot is in, from its cache.
 pub(crate) fn cached_guild(id: &str) -> Option<Guild> {
@@ -169,6 +187,20 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 }
             }
             "GUILD_CREATE" => settle(&state, &rest, &cache).await,
+            // As discord.js reads it: a chunk under 1000 members is the last one.
+            "GUILD_MEMBERS_CHUNK" if d["members"].as_array().map_or(0, Vec::len) < 1000 || d["chunk_index"].as_i64().unwrap_or(0) + 1 >= d["chunk_count"].as_i64().unwrap_or(1) => {
+                let nonce = d["nonce"].as_str().unwrap_or_default();
+                let mut waiting = WAITING.lock().unwrap();
+                if let Some(i) = waiting.iter().position(|(n, _)| n == nonce) {
+                    let _ = waiting.remove(i).1.send(());
+                }
+            }
+            "PRESENCE_UPDATE" | "GUILD_MEMBER_ADD" | "GUILD_MEMBER_REMOVE" | "GUILD_MEMBER_UPDATE" => {
+                let linked = state.db.as_ref().and_then(|db| super::db::get(&db.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
+                if linked.is_some() && linked.as_deref() == d["guild_id"].as_str() {
+                    super::presence::nudge(&state);
+                }
+            }
             "INTERACTION_CREATE" => {
                 let (state, rest) = (state.clone(), rest.clone());
                 tokio::spawn(async move { super::commands::interaction(&state, &rest, &d).await });

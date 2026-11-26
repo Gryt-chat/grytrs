@@ -235,7 +235,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    Discord's API and gateway, the guild cache, the login, the app claim, keeping one
    guild, and `GET`, `PUT` and `DELETE /api/discord/bridge` with `/settings`. Slash
    commands are in: `/link` with `POST /api/discord/link` and the copied roles, and
-   `/forget-me`. Live sync, sending to Discord and the copy are next. One
+   `/forget-me`. The people, channels, preview and sync routes are in, with
+   `/api/discord/people` and the member list over the gateway. Live sync, sending
+   to Discord and the copy are next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
