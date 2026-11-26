@@ -13,6 +13,7 @@ use rusqlite::types::Value;
 
 use crate::reencode::{MAX_QUARANTINE_BYTES, Use, output_keys, use_of_key};
 use crate::storage::Store;
+use crate::video::{self, Fail, Tools};
 use crate::{db, jail, legacy};
 
 pub struct Config {
@@ -75,6 +76,8 @@ pub struct Worker {
     coloured: AtomicUsize,
     rethumbed: AtomicUsize,
     image_jail_works: AtomicBool,
+    ffmpeg_jail_works: AtomicBool,
+    tools: Tools,
     /// The backfills select on what's missing, so a file whose object is gone would match forever.
     unreadable: Mutex<HashSet<String>>,
 }
@@ -94,6 +97,7 @@ fn opt(v: Option<Value>) -> Value {
 impl Worker {
     pub fn new(cfg: Config, store: Store) -> rusqlite::Result<Arc<Worker>> {
         let db = Mutex::new(db::open(&cfg.data_dir)?);
+        let production = cfg.production;
         Ok(Arc::new(Worker {
             cfg,
             db,
@@ -104,6 +108,8 @@ impl Worker {
             coloured: AtomicUsize::new(0),
             rethumbed: AtomicUsize::new(0),
             image_jail_works: AtomicBool::new(false),
+            ffmpeg_jail_works: AtomicBool::new(false),
+            tools: video::find_tools(production),
             unreadable: Mutex::new(HashSet::new()),
         }))
     }
@@ -186,17 +192,86 @@ impl Worker {
         Ok(())
     }
 
-    /// Video is the next slice. Until then a poster job ends as it would with no ffmpeg, and a
-    /// quarantined video fails, which the server never sends without `video-v1`.
+    /// A banner, avatar or chat video is written out again or not at all, and the original goes
+    /// once the row has moved. Anything else gets a poster, or finishes without one.
     fn video_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
-        if matches!(use_of_key(&job.raw_s3_key), Some(Use::Banner | Use::Avatar | Use::Upload)) {
-            return Err(if job.raw_bytes > MAX_QUARANTINE_BYTES as i64 { "Video is too large to process" } else { "This worker can't transcode video yet" }.into());
+        let (file_id, raw_key) = (job.file_id.as_str(), job.raw_s3_key.as_str());
+        let (folder, cap, mode) = match use_of_key(raw_key) {
+            Some(Use::Banner) => ("banners", MAX_QUARANTINE_BYTES, None),
+            Some(Use::Avatar) => ("avatars", MAX_QUARANTINE_BYTES, None),
+            // A remux comes out about the size it went in, so both caps follow the server's upload limit.
+            Some(Use::Upload) => ("uploads", MAX_QUARANTINE_BYTES.max(usize::try_from(self.db(db::upload_max_bytes)?).unwrap_or(0).saturating_add(16 * 1024 * 1024)), Some(self.db(|d| Ok(db::chat_video_mode(d)))?)),
+            _ => return self.poster_job(job_id, job),
+        };
+        if job.raw_bytes > cap as i64 {
+            return Err("Video is too large to process".into());
         }
-        let reason = poster_missing(self.cfg.production);
-        self.db(|d| db::set_job_status(d, job_id, "done", Some(Some(&reason))))?;
+        let dir = jail::TempDir::new(if mode.is_some() { "gryt-chat-video-" } else { "gryt-video-" }).map_err(|e| e.to_string())?;
+        let input = dir.0.join("input");
+        self.store.copy_to(raw_key, &input)?;
+        let out = match mode {
+            Some(m) => video::transcode_chat_video(&input, &self.tools, m, cap),
+            None => video::transcode_video(&input, folder == "banners", &self.tools),
+        }
+        .map_err(|f| f.reason)?;
+        let (key, thumb_key) = (format!("{folder}/{file_id}.mp4"), format!("thumbnails/{file_id}.jpg"));
+        self.store.put(&key, &out.video, "video/mp4")?;
+        self.store.put(&thumb_key, &out.poster, "image/jpeg")?;
+        let updates = [("s3_key", s(&key)), ("mime", s("video/mp4")), ("size", n(out.video.len() as i64)), ("width", n(out.width)), ("height", n(out.height)), ("thumbnail_key", s(&thumb_key))];
+        self.db(|d| db::update_file(d, file_id, &updates))?;
+        self.db(|d| db::set_job_status(d, job_id, "done", None))?;
+        if let Err(e) = self.store.delete(raw_key) {
+            eprintln!("[ImageWorker] Could not delete {raw_key} {e}");
+        }
         self.processed.fetch_add(1, Ordering::Relaxed);
-        eprintln!("[ImageWorker] Job {job_id} done (file={}, poster=no, {reason})", job.file_id);
+        eprintln!("[ImageWorker] Job {job_id} done (file={file_id}, {folder} video, {}x{}, {} bytes)", out.width, out.height, out.video.len());
         Ok(())
+    }
+
+    /// A refused file is an error on the job. A worker without ffmpeg finishes it with no poster,
+    /// which is what a video had before.
+    fn poster_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
+        let poster = self.poster(&job.file_id, &job.raw_s3_key)?;
+        let (thumb, reason) = match poster {
+            Ok(t) => (Some(t), None),
+            Err(Fail { refused, reason }) => (None, Some((refused, reason))),
+        };
+        if let Some(t) = &thumb {
+            self.db(|d| db::update_file(d, &job.file_id, &[("thumbnail_key", s(t))]))?;
+        }
+        match reason {
+            Some((true, reason)) => {
+                self.errors.fetch_add(1, Ordering::Relaxed);
+                eprintln!("[ImageWorker] Job {job_id} refused (file={}): {reason}", job.file_id);
+                self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&reason))))
+            }
+            reason => {
+                let reason = reason.map(|r| r.1);
+                self.db(|d| db::set_job_status(d, job_id, "done", Some(reason.as_deref())))?;
+                self.processed.fetch_add(1, Ordering::Relaxed);
+                eprintln!("[ImageWorker] Job {job_id} done (file={}, poster={})", job.file_id, thumb.map_or_else(|| format!("no, {}", reason.unwrap_or_default()), |_| "yes".into()));
+                Ok(())
+            }
+        }
+    }
+
+    /// `processUploadedVideo`: Err is a storage or temp-file failure, Ok(Err) a missing tool or a refusal.
+    fn poster(&self, file_id: &str, raw_key: &str) -> Result<Result<String, Fail>, String> {
+        // Checked before the copy: without the tools there is nothing to fetch it for.
+        if let Err(reason) = video::frame_command(&self.tools, &[], 1 << 30, 15_000) {
+            return Ok(Err(Fail { refused: false, reason }));
+        }
+        let dir = jail::TempDir::new("gryt-poster-").map_err(|e| e.to_string())?;
+        let input = dir.0.join("input");
+        self.store.copy_to(raw_key, &input)?;
+        let frame = match video::grab_frame(&input, &self.tools) {
+            Ok(f) => f,
+            Err(f) => return Ok(Err(f)),
+        };
+        let poster = video::poster_from_frame(&frame)?;
+        let key = format!("thumbnails/{file_id}.jpg");
+        self.store.put(&key, &poster, "image/jpeg")?;
+        Ok(Ok(key))
     }
 
     pub fn tick(self: &Arc<Self>) {
@@ -284,8 +359,23 @@ impl Worker {
         }
     }
 
-    /// Set only once the jail has re-encoded a test picture: a socket that exists says nothing.
     pub fn check_jails(&self) {
+        self.check_image_jail();
+        if let Some((Some(client), socket)) = &self.tools.jail {
+            let argv = ["run", socket, "536870912", "10000", "--", "-version"].map(String::from);
+            let r = jail::run(client, &argv, Path::new("/dev/null"), Duration::from_secs(15), 64 * 1024 * 1024).ok();
+            let works = r.as_ref().is_some_and(|r| r.code == Some(0));
+            self.ffmpeg_jail_works.store(works, Ordering::Relaxed);
+            if works {
+                eprintln!("[ImageWorker] ffmpeg jail: a test run went through");
+            } else {
+                eprintln!("[ImageWorker] ffmpeg jail failed a test run, so videos get no poster or transcode: {}", r.map_or("no answer".into(), |r| r.stderr.trim().to_string()));
+            }
+        }
+    }
+
+    /// Set only once the jail has re-encoded a test picture: a socket that exists says nothing.
+    fn check_image_jail(&self) {
         let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
         let mut sample = Vec::new();
         let _ = image::RgbImage::from_pixel(8, 8, image::Rgb([0x88, 0x88, 0x88])).write_to(&mut std::io::Cursor::new(&mut sample), image::ImageFormat::Png);
@@ -312,7 +402,11 @@ impl Worker {
             "rethumbed": self.rethumbed.load(Ordering::Relaxed),
             "errors": self.errors.load(Ordering::Relaxed),
             "inFlight": self.in_flight.load(Ordering::Relaxed),
-            "capabilities": if clears { vec!["quarantine-v1"] } else { vec![] },
+            "capabilities": match (clears, self.ffmpeg_jail_works.load(Ordering::Relaxed)) {
+                (false, _) => vec![],
+                (true, false) => vec!["quarantine-v1"],
+                (true, true) => vec!["quarantine-v1", "video-v1", "chatvideo-v1"],
+            },
         })
         .to_string()
     }
@@ -352,25 +446,4 @@ impl Worker {
         let body = self.health(&path);
         let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     }
-}
-
-/// `frameCommand`'s reasons for having no poster, in its order.
-fn poster_missing(production: bool) -> String {
-    let jail = std::env::var("FFJAIL_SOCKET").ok().filter(|s| !s.is_empty());
-    if jail.is_none() && production && std::env::var("GRYT_ALLOW_HOST_FFMPEG").as_deref() != Ok("1") {
-        return "no ffmpeg jail, and GRYT_ALLOW_HOST_FFMPEG=1 isn't set".into();
-    }
-    if let Some(socket) = jail {
-        if jail::find_executable("ffjail").is_none() {
-            return "ffjail is not installed".into();
-        }
-        if !Path::new(&socket).exists() {
-            return "the ffmpeg jail isn't running".into();
-        }
-    } else if jail::find_executable("ffmpeg").is_none() {
-        return "ffmpeg is not installed".into();
-    } else if cfg!(target_os = "linux") && jail::find_executable("prlimit").is_none() {
-        return "prlimit is not installed, so ffmpeg would have no memory cap".into();
-    }
-    "this worker can't make video posters yet".into()
 }

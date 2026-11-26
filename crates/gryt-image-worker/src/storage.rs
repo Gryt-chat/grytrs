@@ -42,6 +42,13 @@ impl Store {
         Ok(b)
     }
 
+    /// A copy at `dest`, which must not exist yet.
+    pub fn copy_to(&self, key: &str, dest: &Path) -> Result<(), String> {
+        let mut from = std::fs::File::open(self.path(key)?).map_err(|_| format!("Object not found: {key}"))?;
+        let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(dest).map_err(|e| e.to_string())?;
+        std::io::copy(&mut from, &mut to).map(|_| ()).map_err(|e| e.to_string())
+    }
+
     pub fn put(&self, key: &str, body: &[u8], mime: &str) -> Result<(), String> {
         let p = self.path(key)?;
         if let Some(dir) = p.parent() {
