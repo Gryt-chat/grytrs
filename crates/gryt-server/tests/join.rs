@@ -35,6 +35,7 @@ async fn open(url: &str) -> Ws {
     assert!(next(&mut ws).await.starts_with("0{"));
     ws.send(Message::text("40")).await.unwrap();
     assert!(next(&mut ws).await.starts_with("40{\"sid\""));
+    assert!(next(&mut ws).await.starts_with("42[\"server:info\""));
     ws
 }
 
@@ -129,4 +130,43 @@ async fn an_account_only_server_refuses_a_local_key() {
     let (mut ws, _, _) = serve(&[], Some(&dir)).await;
     let (_, data) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
     assert_eq!(data, json!({ "error": "identity_tier_refused", "tier": "local", "message": "This server requires a Gryt account to join." }));
+}
+
+#[tokio::test]
+async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
+    let dir = scratch();
+    let (mut ws, addr, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SERVER_VERSION", "9.9.9")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    let _setup = next(&mut ws).await;
+    let token = joined["accessToken"].as_str().unwrap().to_string();
+
+    let (event, info) = emit(&mut ws, "server:info", json!(null)).await;
+    assert_eq!((event.as_str(), info["version"].clone(), info["members"].clone()), ("server:info", json!("9.9.9"), json!("1")));
+    let keys: Vec<&str> = info.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["name", "description", "members", "version", "identityTiers", "joinPolicy", "encryptedDirectMessages", "mls"]);
+
+    let mut other = open(&url).await;
+    let (event, key) = emit(&mut other, "session:restore", json!({ "accessToken": token })).await;
+    assert_eq!(event, "file:key");
+    assert_eq!(key["user"], joined["fileKey"]["user"]);
+    let restored: Value = serde_json::from_str(next(&mut other).await.strip_prefix("42").unwrap()).unwrap();
+    assert_eq!(restored[1]["version"], "9.9.9");
+
+    let get = |auth: Option<String>| {
+        let addr = addr.clone();
+        async move {
+            let mut s = tokio::net::TcpStream::connect(&addr).await.unwrap();
+            let auth = auth.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+            tokio::io::AsyncWriteExt::write_all(&mut s, format!("GET /info HTTP/1.1\r\nHost: {addr}\r\n{auth}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+            let mut out = String::new();
+            tokio::io::AsyncReadExt::read_to_string(&mut s, &mut out).await.unwrap();
+            serde_json::from_str::<Value>(out.split("\r\n\r\n").nth(1).unwrap()).unwrap()
+        }
+    };
+    let public = get(None).await;
+    assert_eq!((public["members"].clone(), public.get("version")), (json!("1"), None));
+    assert_eq!(get(Some(token.clone())).await["version"], "9.9.9");
+    gryt_server::db::open(&dir).unwrap().execute_batch("UPDATE server_config SET discoverable = 0, display_name = 'Hytta'").unwrap();
+    assert_eq!(get(None).await, json!({ "error": "not_found" }));
+    assert_eq!(get(Some(token)).await["name"], "Hytta");
 }

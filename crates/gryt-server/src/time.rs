@@ -1,9 +1,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
 /// `new Date().toISOString()`, milliseconds and all.
 pub fn iso_now() -> String {
-    let ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    iso(ms)
+    iso(now_ms())
 }
 
 pub fn iso(ms: i64) -> String {

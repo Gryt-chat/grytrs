@@ -3,16 +3,30 @@
 use serde_json::Value;
 
 use crate::http::State;
-use crate::join;
+use crate::{join, session};
 use crate::socket::{Conn, Handler};
 
 impl Handler for State {
+    async fn connected(&self, conn: &Conn, auth: Option<Value>) {
+        session::send_info(self, conn);
+        if let Some(token) = session::token_of(auth.as_ref()) {
+            session::restore(self, conn, token);
+        }
+    }
+
     async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
         match name {
             "server:join" => join::join(self, conn, &payload),
             "server:verify" => join::verify(self, conn, &payload),
             "token:refresh" => join::refresh(self, conn, &payload),
+            "server:info" => session::send_info(self, conn),
+            "session:restore" => {
+                let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
+                if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {
+                    session::restore(self, conn, token);
+                }
+            }
             // socket.io drops an event nobody listens for, and so do we.
             _ => {}
         }

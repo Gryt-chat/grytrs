@@ -21,6 +21,8 @@ pub struct ServerConfig {
     pub default_role_account: String,
     pub default_role_local: String,
     pub is_configured: bool,
+    pub discoverable: bool,
+    pub link_history_enabled: bool,
 }
 
 /// `String(v || "").trim().toLowerCase()`, then `^[a-z0-9][a-z0-9_-]{0,31}$` or `member`.
@@ -54,6 +56,9 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         default_role_account: normalize_role_id(Some(text("default_role_account")?.as_deref().unwrap_or(FALLBACK_ROLE_ID))),
         default_role_local: normalize_role_id(Some(text("default_role_local")?.as_deref().unwrap_or(FALLBACK_ROLE_ID))),
         is_configured: r.get::<_, Option<i64>>("is_configured")? == Some(1),
+        // `!== 0`, so NULL reads as on.
+        discoverable: r.get::<_, Option<i64>>("discoverable")? != Some(0),
+        link_history_enabled: r.get::<_, Option<i64>>("link_history")? != Some(0),
     })
 }
 
@@ -137,6 +142,10 @@ pub fn random_uuid() -> String {
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
+pub fn registered_user_count(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("SELECT COUNT(*) FROM users WHERE is_active = 1", [], |r| r.get(0))
 }
 
 /// The stored nickname wins on a rejoin: a client with none sends "Unknown".

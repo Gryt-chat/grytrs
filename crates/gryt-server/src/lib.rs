@@ -9,6 +9,7 @@ mod events;
 mod http;
 mod js;
 mod join;
+mod session;
 pub mod socket;
 mod time;
 

@@ -82,16 +82,24 @@ pub struct Conn {
     pub id: String,
     /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.
     pub host: Option<String>,
-    out: mpsc::UnboundedSender<String>,
+    out: mpsc::UnboundedSender<Option<String>>,
 }
 
 impl Conn {
     pub fn emit(&self, event: &str, data: Value) {
-        let _ = self.out.send(format!("42{}", json!([event, data])));
+        let _ = self.out.send(Some(format!("42{}", json!([event, data]))));
+    }
+
+    /// `socket.disconnect(true)`: tells the client, then closes the connection.
+    pub fn disconnect(&self) {
+        let _ = self.out.send(Some("41".into()));
+        let _ = self.out.send(None);
     }
 }
 
 pub trait Handler: Send + Sync + 'static {
+    /// After `40`, with the `auth` the client sent in it.
+    fn connected(&self, conn: &Conn, auth: Option<Value>) -> impl Future<Output = ()> + Send;
     /// Awaited before the next frame is read, so one socket's events run in order.
     fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) -> impl Future<Output = ()> + Send;
     fn disconnected(&self, conn: &Conn);
@@ -120,6 +128,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
         tokio::select! {
             _ = &mut connect_deadline, if conn.is_none() => break,
             Some(frame) = outbox.recv() => {
+                let Some(frame) = frame else { break };
                 if ws.send(Message::text(frame)).await.is_err() { break }
             }
             _ = pong_wait => break,
@@ -138,10 +147,11 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                         pong_due = None;
                         next_ping.reset();
                     }
-                    Some(Inbound::Connect(_auth)) if conn.is_none() => {
+                    Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        conn = Some(Conn { id, host: host.clone(), out: out.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), out: out.clone() });
+                        handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, .. }) if conn.is_some() => {
                         handler.event(conn.as_ref().expect("checked"), &name, args).await;

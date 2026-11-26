@@ -100,11 +100,11 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>) -> Res {
             r
         }
         (&Method::GET | &Method::HEAD, "/health") => health(state),
-        (&Method::GET | &Method::HEAD, "/info") => info(cfg),
+        (&Method::GET | &Method::HEAD, "/info") => info(state, header(&req, "authorization"), host.as_deref()),
         _ => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
     };
     cors::apply(res.headers_mut(), origin.as_deref(), &cfg.cors_origins, host.as_deref());
-    if path == "/info" && res.status() == StatusCode::OK {
+    if path == "/info" {
         res.headers_mut().insert("access-control-allow-origin", HeaderValue::from_static("*"));
     }
     res
@@ -150,20 +150,48 @@ fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
 }
 
 /// The TS server's answer when it can't read its config, which is all there is before slice 2.
-fn info(cfg: &Config) -> Res {
-    json(
-        StatusCode::OK,
-        &json!({
-            "serverId": cfg.instance_id,
-            "name": cfg.server_name.as_deref().unwrap_or("Unknown Server"),
-            "description": cfg.description.as_deref().unwrap_or("A Gryt server"),
-            "members": "0",
-            "lanOpen": false,
-            "identityTiers": cfg.identity_tiers,
-            "joinPolicy": "invite",
-            "linkHistory": !cfg.uploads_disabled,
-        }),
-    )
+/// `^Bearer\s+(.+)$` without case, trimmed.
+fn bearer(header: Option<&str>) -> Option<&str> {
+    let h = header?;
+    let rest = h.get(..6).filter(|p| p.eq_ignore_ascii_case("bearer")).map(|_| &h[6..])?;
+    let token = crate::js::trim(rest);
+    (token.len() < rest.len() && rest.starts_with(|c: char| crate::js::trim(c.encode_utf8(&mut [0; 4])).is_empty()) && !token.is_empty())
+        .then_some(token)
+}
+
+/// Open to anybody, for the add-server flow, so it falls back to the stricter
+/// answer when the config can't be read.
+fn info(state: &State, auth: Option<&str>, host: Option<&str>) -> Res {
+    let cfg = &state.cfg;
+    let db = state.db.as_ref().map(|d| d.lock().unwrap());
+    let row = db.as_ref().and_then(|db| db::members::server_config(db).ok().flatten());
+    let now = time::now_ms() / 1000;
+    let member = row.as_ref().is_some_and(|row| {
+        bearer(auth)
+            .and_then(|t| crate::auth::tokens::verify_access_token(t, &cfg.jwt_secret, now, true))
+            .is_some_and(|p| p.server_host == host.unwrap_or("unknown") && p.token_version == row.token_version)
+    });
+    if row.as_ref().is_some_and(|r| !r.discoverable) && !member {
+        return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" }));
+    }
+    let pick = |db_value: Option<&String>, env: &Option<String>, default: &str| {
+        db_value.filter(|v| !v.is_empty()).or(env.as_ref()).map_or(default.to_string(), Clone::clone)
+    };
+    let count = db.as_ref().and_then(|db| db::members::registered_user_count(db).ok()).unwrap_or(0);
+    let mut body = json!({
+        "serverId": cfg.instance_id,
+        "name": pick(row.as_ref().and_then(|r| r.display_name.as_ref()), &cfg.server_name, "Unknown Server"),
+        "description": pick(row.as_ref().and_then(|r| r.description.as_ref()), &cfg.description, "A Gryt server"),
+        "members": count.to_string(),
+    });
+    if member {
+        body["version"] = cfg.server_version.clone().into();
+    }
+    body["lanOpen"] = row.as_ref().is_some_and(|r| r.lan_open).into();
+    body["identityTiers"] = json!(cfg.identity_tiers);
+    body["joinPolicy"] = row.as_ref().map_or("invite", |r| r.join_policy).into();
+    body["linkHistory"] = (!cfg.uploads_disabled && row.as_ref().is_none_or(|r| r.link_history_enabled)).into();
+    json(StatusCode::OK, &body)
 }
 
 /// engine.io's own error answers: JSON for a plain request, a raw 400 for an upgrade.

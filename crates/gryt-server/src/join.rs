@@ -51,9 +51,7 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
     conn.emit("server:challenge", json!({ "nonce": nonce, "serverHost": host, "identityTiers": state.cfg.identity_tiers }));
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
+use crate::time::now_ms;
 
 fn refuse(conn: &Conn, data: Value) {
     conn.emit("server:error", data);
