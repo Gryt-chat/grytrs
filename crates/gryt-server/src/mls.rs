@@ -364,7 +364,18 @@ pub(crate) fn devices(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
             return Ok(());
         }
         let Some(members) = dm_of(db, conn, ack, p.get("conversationId"), &me)? else { return Ok(()) };
-        let list: Vec<Value> = list_devices(db, &members)?.into_iter().map(|d| json!({ "serverUserId": d.server_user_id, "deviceId": d.device_id })).collect();
+        let keys = crate::push::dm_preview_keys(db, &members)?;
+        let list: Vec<Value> = list_devices(db, &members)?
+            .into_iter()
+            .map(|d| {
+                let mut v = json!({ "serverUserId": d.server_user_id, "deviceId": d.device_id });
+                if let Some((key, sig)) = keys.get(&d.device_id) {
+                    v["dmPreviewKey"] = key.clone().into();
+                    v["dmPreviewSig"] = sig.clone().into();
+                }
+                v
+            })
+            .collect();
         reply(conn, ack, json!({ "ok": true, "devices": list }));
         Ok(())
     });
@@ -798,8 +809,14 @@ fn write_placeholder(state: &State, db: &Connection, me: &str, members: &[String
     Ok(())
 }
 
+/// `sealedPreviews`: up to 64 `{ deviceId, blob }`; a malformed one is dropped and that phone gets the fixed text.
+fn sealed_previews(raw: Option<&Value>) -> Option<std::collections::HashMap<String, String>> {
+    let shaped = |v: &Value, min: usize, max: usize| v.as_str().filter(|s| (min..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')).map(String::from);
+    let list = raw?.as_array()?;
+    Some(list.iter().take(64).filter_map(|e| Some((shaped(e.get("deviceId")?, 1, 64)?, shaped(e.get("blob")?, 40, 2048)?))).collect())
+}
+
 /// An application message (PrivateMessage) or a proposal (PublicMessage).
-/// shortcut: no push notification until push is ported.
 pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
     let timed_out = std::cell::Cell::new(false);
     run(state, conn, ack, "Could not send", |db| {
@@ -910,7 +927,8 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
                     let to: Vec<String> = members.iter().filter(|m| **m != me && !blockers.contains(*m)).cloned().collect();
                     let nickname = crate::db::members::user_by_server_id(db, &me).ok().flatten().map(|u| u.nickname);
                     let preview = || crate::push::message_preview(state, db, nickname.as_deref(), None, "New direct message", &conversation_id, None);
-                    crate::push::notify(state, db, &to, &crate::push::Push { kind: "dm", conversation_id: &conversation_id, accept: &|_| true, preview: Some(&preview), even_if_present: false });
+                    let sealed = sealed_previews(p.get("previews"));
+                    crate::push::notify(state, db, &to, &crate::push::Push { kind: "dm", conversation_id: &conversation_id, accept: &|_| true, preview: Some(&preview), even_if_present: false, sealed_for: sealed.as_ref() });
                 }
                 Err(e) => eprintln!("mls push failed {conversation_id} {e}"),
             }
