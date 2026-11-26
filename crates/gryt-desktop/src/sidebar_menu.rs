@@ -340,6 +340,7 @@ pub fn level_menu(view: &Shared, host: String, scope: np::Scope, icon: Option<&'
             let (host, scope) = (host.clone(), scope.clone());
             rows.push(radio_row(("notify-choice", n), label, own == level, move |_| {
                 crate::notify_prefs::prefs().set_level(&host, &scope, level);
+                crate::notify_prefs::save();
             }, cx));
         }
         if overruled {

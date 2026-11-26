@@ -12,8 +12,22 @@ static PREFS: Mutex<Prefs> = Mutex::new(Prefs { global: Level::All, servers: std
 /// Which row's select is open, keyed by host and scope.
 static OPEN: Mutex<Option<String>> = Mutex::new(None);
 
+const KEY: &str = "gryt_notification_prefs";
+static LOADED: std::sync::Once = std::sync::Once::new();
+
 pub fn prefs() -> MutexGuard<'static, Prefs> {
+    LOADED.call_once(|| {
+        if let Some(raw) = crate::local_store::get_item(KEY) {
+            *PREFS.lock().expect("notification prefs") = np::parse_stored(&raw);
+        }
+    });
     PREFS.lock().expect("notification prefs")
+}
+
+/// `persist`, after every change.
+pub fn save() {
+    let json = np::stored_json(&prefs());
+    crate::local_store::set_item(KEY, json);
 }
 
 /// `getPlacement`: the channel's folder off the sidebar, and its default.
@@ -30,36 +44,38 @@ pub fn muted(st: &Shared, channel_id: &str) -> bool {
     prefs().is_muted(&st.host, Some(&placement(st, channel_id)))
 }
 
-/// `getHideMuted`, by host. In memory, like the levels.
-static HIDE_MUTED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+/// `getHideMuted` and `getSuppressEveryone`, by host, under Gryt's keys. Read once a key, since rows ask every frame.
+static FLAGS: Mutex<std::collections::BTreeMap<String, bool>> = Mutex::new(std::collections::BTreeMap::new());
+
+fn flag(prefix: &str, host: &str) -> bool {
+    let key = format!("{prefix}{host}");
+    *FLAGS.lock().expect("flags").entry(key.clone()).or_insert_with(|| crate::local_store::get_item(&key).as_deref() == Some("1"))
+}
+
+fn set_flag(prefix: &str, host: &str, on: bool) {
+    let key = format!("{prefix}{host}");
+    if on {
+        crate::local_store::set_item(&key, "1".into());
+    } else {
+        crate::local_store::remove_item(&key);
+    }
+    FLAGS.lock().expect("flags").insert(key, on);
+}
 
 pub fn hide_muted(host: &str) -> bool {
-    HIDE_MUTED.lock().expect("hide muted").contains(host)
+    flag("gryt_sidebar_hide_muted:", host)
 }
 
 pub fn set_hide_muted(host: &str, on: bool) {
-    let mut held = HIDE_MUTED.lock().expect("hide muted");
-    if on {
-        held.insert(host.to_string());
-    } else {
-        held.remove(host);
-    }
+    set_flag("gryt_sidebar_hide_muted:", host, on);
 }
 
-/// `getSuppressEveryone`, by host. In memory, like the levels.
-static SUPPRESS_EVERYONE: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
-
 pub fn suppress_everyone(host: &str) -> bool {
-    SUPPRESS_EVERYONE.lock().expect("suppress everyone").contains(host)
+    flag("gryt_suppress_everyone:", host)
 }
 
 pub fn set_suppress_everyone(host: &str, on: bool) {
-    let mut held = SUPPRESS_EVERYONE.lock().expect("suppress everyone");
-    if on {
-        held.insert(host.to_string());
-    } else {
-        held.remove(host);
-    }
+    set_flag("gryt_suppress_everyone:", host, on);
 }
 
 /// `hiding` in `ChannelList`. Never hidden: the channel on screen, the call you're in,
@@ -112,6 +128,7 @@ fn small_select(id: String, level: Option<Level>, host: String, scope: Scope, cx
             std::rc::Rc::new(move |_, on| *OPEN.lock().expect("open select") = on.then(|| key.clone())),
             std::rc::Rc::new(move |_, picked| {
                 prefs().set_level(&host, &scope, picked.as_deref().and_then(Level::parse));
+                save();
                 *OPEN.lock().expect("open select") = None;
             }),
             cx,
@@ -155,6 +172,7 @@ pub fn page(view: &Shared, group: impl Fn(&'static str, &'static str) -> gpui::D
             gpui::MouseButton::Left,
             cx.listener(move |_, _, _, cx| {
                 prefs().global = level;
+                save();
                 cx.notify();
             }),
         )
