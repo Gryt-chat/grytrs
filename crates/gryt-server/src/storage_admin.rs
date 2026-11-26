@@ -169,7 +169,7 @@ pub(crate) fn resend_with_file(state: &State, db: &Connection, file_id: &str) ->
     Ok(())
 }
 
-fn plan_storage_bytes() -> Value {
+pub(crate) fn plan_storage_bytes() -> Value {
     let n = std::env::var("GRYT_PLAN_STORAGE_BYTES").map_or(f64::NAN, |v| crate::polls::js_number(&Value::String(v)));
     if n.is_finite() && n > 0.0 { json!(n.floor() as i64) } else { Value::Null }
 }
