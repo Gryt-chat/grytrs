@@ -70,6 +70,9 @@ impl Handler for State {
             "reports:list" => crate::reports::list(self, conn, &payload),
             "reports:resolve" => crate::reports::resolve(self, conn, &payload),
             "reports:resolve_user" => crate::reports::resolve_user(self, conn, &payload),
+            "call:ring" => crate::calls::ring(self, conn, &payload),
+            "call:decline" => crate::calls::decline(self, conn, &payload),
+            "call:cancel" => crate::calls::cancel(self, conn, &payload),
             "chat:search" => crate::search::search_messages(self, conn, &payload),
             "chat:typing" => crate::typing::typing(self, conn, &payload),
             "chat:stop_typing" => crate::typing::stop_typing(self, conn, &payload),
@@ -97,9 +100,12 @@ impl Handler for State {
     fn disconnected(&self, conn: &Conn) {
         self.sockets.lock().unwrap().remove(&conn.id);
         let gone = self.clients.lock().unwrap().remove(&conn.id);
-        if gone.is_some_and(|c| c.server_user_id.is_some_and(|s| !s.starts_with("temp_"))) {
-            crate::members::announce(self);
+        let Some(sid) = gone.and_then(|c| c.server_user_id).filter(|s| !s.starts_with("temp_")) else { return };
+        // Only on their last socket: closing the laptop with the phone open isn't giving up on a call.
+        if !self.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(sid.as_str())) {
+            crate::calls::caller_gone(self, &sid);
         }
+        crate::members::announce(self);
     }
 }
 

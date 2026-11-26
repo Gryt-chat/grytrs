@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod card;
+mod calls;
 mod chat;
 pub mod config;
 mod cors;
