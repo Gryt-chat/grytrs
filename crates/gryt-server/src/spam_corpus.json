@@ -1,0 +1,1370 @@
+{
+ "helpers": [
+  {
+   "text": "FREE  n i t r o!!!",
+   "norm": "frenitro",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "freee nitro",
+   "norm": "frenitro",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "Ｆｕｌｌｗｉｄｔｈ ＡＢＣ",
+   "norm": "fulwidthabc",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "ㅤhiddenㅤfill",
+   "norm": "hidenfil",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "ok",
+   "norm": "ok",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "Ünïcödé ß İ ﬁ",
+   "norm": "ünïcödéßifi",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "😀😀😀 hey",
+   "norm": "😀hey",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "áb",
+   "norm": "áb",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "",
+   "norm": "",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "see https://x.test and www.y.test and gryt://z and HTTPS://W.TEST/a(b)",
+   "norm": "sehtpsxtestandwytestandgrytzandhtpswtestab",
+   "links": {
+    "links": 4,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "discord.gg/abc t.me/x https://discord.com/invite/q /invite/abc-1 /invite?a=1&code=z",
+   "norm": "discordgabctmexhtpsdiscordcominviteqinviteabc1invitea=1code=z",
+   "links": {
+    "links": 5,
+    "invites": 5
+   },
+   "wall": 0
+  },
+  {
+   "text": "nohttps://x.test xwww.y.test",
+   "norm": "nohtpsxtestxwytest",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "norm": "a",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 1
+  },
+  {
+   "text": "abababababababababababababababababababab",
+   "norm": "abababababababababababababababababababab",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "norm": "😀",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 1
+  },
+  {
+   "text": "x x x x x x x x x x x x x x x x x x x x x x x x x x x x x y",
+   "norm": "xy",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 1
+  },
+  {
+   "text": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+   "norm": "",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 2
+  },
+  {
+   "text": "the quick brown fox jumps over the lazy dog again",
+   "norm": "thequickbrownfoxjumpsoverthelazydogagain",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  },
+  {
+   "text": "   spaced﻿out",
+   "norm": "spacedout",
+   "links": {
+    "links": 0,
+    "invites": 0
+   },
+   "wall": 0
+  }
+ ],
+ "runs": [
+  {
+   "name": "repeat",
+   "sender": {
+    "id": "a",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651205000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651210000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651215000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651220000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 3.4003617940376207,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 3.4003617940376207
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 6.703921888423547,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 6.703921888423547
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 9.913436039639898,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 9.913436039639898
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 13.031581553131085,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 13.031581553131085
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fuzzy cross-channel",
+   "sender": {
+    "id": "b",
+    "memberSince": 1795650900000
+   },
+   "sensitivity": "high",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "join my server for free stuff",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651202000,
+     {
+      "kind": "channel",
+      "conversationId": "random",
+      "text": "join my server for free stuff!!",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651204000,
+     {
+      "kind": "channel",
+      "conversationId": "other",
+      "text": "JOIN my server for free stuf",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 6.6,
+     "weight": 1.5,
+     "signals": []
+    },
+    {
+     "spam": true,
+     "score": 9.638011698440739,
+     "threshold": 6.6,
+     "weight": 1.5,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 3.4597990712351363
+      },
+      {
+       "name": "cross_channel",
+       "points": 2.9655420610586885
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 6.6,
+     "weight": 1.5,
+     "signals": []
+    }
+   ]
+  },
+  {
+   "name": "links and invites",
+   "sender": {
+    "id": "c",
+    "memberSince": null
+   },
+   "sensitivity": "low",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "https://a.test https://b.test https://c.test https://d.test",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651201000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "discord.gg/x discord.gg/y",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651202000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "t.me/z",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651203000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "https://e.test",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 2.5,
+     "threshold": 15,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "links",
+       "points": 2.5
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 11.456803178631603,
+     "threshold": 15,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "links",
+       "points": 7.456803178631604
+      },
+      {
+       "name": "invites",
+       "points": 4
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 17.838980662274835,
+     "threshold": 15,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "links",
+       "points": 9.885057271734459
+      },
+      {
+       "name": "invites",
+       "points": 7.953923390540378
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 15,
+     "weight": 1,
+     "signals": []
+    }
+   ]
+  },
+  {
+   "name": "mentions",
+   "sender": {
+    "id": "d",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "hey",
+      "userMentions": 4,
+      "massMentions": 1,
+      "roleMentions": 2,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651200500,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "hey all",
+      "userMentions": 0,
+      "massMentions": 2,
+      "roleMentions": 0,
+      "mayMentionEveryone": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651200900,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "yo",
+      "userMentions": 8,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": true,
+     "score": 10.5,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "mentions",
+       "points": 10.5
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 8.986153059162142,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "mentions",
+       "points": 8.986153059162142
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "walls and files",
+   "sender": {
+    "id": "e",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651201000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "x",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 9
+     }
+    ],
+    [
+     1795651202000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 3
+     }
+    ],
+    [
+     1795651203000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "y",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 3
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 6,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "wall",
+       "points": 6
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 5.965442542905284,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "wall",
+       "points": 5.965442542905284
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 8.931084122117376,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "wall",
+       "points": 8.931084122117376
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 10.225177812266287,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "attachments",
+       "points": 1.3455329495421378
+      },
+      {
+       "name": "wall",
+       "points": 8.879644862724149
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dm fanout",
+   "sender": {
+    "id": "f",
+    "memberSince": 1795650900000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_0",
+      "recipients": [
+       "u0"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651203000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_1",
+      "recipients": [
+       "u1"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651206000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_2",
+      "recipients": [
+       "u2"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651209000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_3",
+      "recipients": [
+       "u3"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651212000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_4",
+      "recipients": [
+       "u4"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651215000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_5",
+      "recipients": [
+       "u5"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651218000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_6",
+      "recipients": [
+       "u6"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651221000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_7",
+      "recipients": [
+       "u7"
+      ],
+      "size": 120,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651230000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_g",
+      "recipients": [
+       "u1",
+       "u2",
+       "u3",
+       "u4"
+      ],
+      "size": 120,
+      "newConversation": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 6.711218482621254,
+     "threshold": 10,
+     "weight": 2,
+     "signals": [
+      {
+       "name": "dm_new_conversations",
+       "points": 1.917490995034644
+      },
+      {
+       "name": "dm_same_size",
+       "points": 1.438118246275983
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 13.519803114507255,
+     "threshold": 10,
+     "weight": 2,
+     "signals": [
+      {
+       "name": "dm_new_conversations",
+       "points": 3.8628008898592157
+      },
+      {
+       "name": "dm_same_size",
+       "points": 2.8971006673944117
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 2,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 2.754034721772174,
+     "threshold": 10,
+     "weight": 2,
+     "signals": [
+      {
+       "name": "dm_same_size",
+       "points": 1.377017360886087
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "slow and ok",
+   "sender": {
+    "id": "g",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "high",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "same text here",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651400000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "same text here",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651600000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "same text here",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651800000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "same text here",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 1.1024309186580141,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 1.1024309186580141
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 1.4496748987760577,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 1.4496748987760577
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 1.5590498987760577,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 1.5590498987760577
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "repeat at high",
+   "sender": {
+    "id": "i",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "high",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651205000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651210000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "buy cheap followers now",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 3.4003617940376207,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 3.4003617940376207
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 6.703921888423547,
+     "threshold": 6.6,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 6.703921888423547
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dm day-old member",
+   "sender": {
+    "id": "j",
+    "memberSince": 1795640400000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_0",
+      "recipients": [
+       "u0"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651202000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_1",
+      "recipients": [
+       "u1"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651204000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_2",
+      "recipients": [
+       "u2"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651206000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_3",
+      "recipients": [
+       "u3"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651208000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_4",
+      "recipients": [
+       "u4"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651210000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_5",
+      "recipients": [
+       "u5"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ],
+    [
+     1795651212000,
+     {
+      "kind": "dm",
+      "conversationId": "dm_6",
+      "recipients": [
+       "u6"
+      ],
+      "size": 80,
+      "newConversation": true,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 4.254350611270451,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": [
+      {
+       "name": "dm_new_conversations",
+       "points": 1.9448459937236349
+      },
+      {
+       "name": "dm_same_size",
+       "points": 1.4586344952927262
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 8.549226227975003,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": [
+      {
+       "name": "dm_new_conversations",
+       "points": 3.9082177042171438
+      },
+      {
+       "name": "dm_same_size",
+       "points": 2.9311632781628587
+      }
+     ]
+    },
+    {
+     "spam": true,
+     "score": 14.279408621972983,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": [
+      {
+       "name": "dm_fanout",
+       "points": 1.1640860256785224
+      },
+      {
+       "name": "dm_new_conversations",
+       "points": 5.862537641085636
+      },
+      {
+       "name": "dm_same_size",
+       "points": 4.396903230814228
+      }
+     ]
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1.25,
+     "signals": []
+    }
+   ]
+  },
+  {
+   "name": "history window",
+   "sender": {
+    "id": "h",
+    "memberSince": 1793059200000
+   },
+   "sensitivity": "normal",
+   "sends": [
+    [
+     1795651200000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "hello there friend",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795652160000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "hello there friend",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ],
+    [
+     1795652161000,
+     {
+      "kind": "channel",
+      "conversationId": "general",
+      "text": "hello there friend",
+      "userMentions": 0,
+      "massMentions": 0,
+      "roleMentions": 0,
+      "mayMentionEveryone": false,
+      "attachments": 0
+     }
+    ]
+   ],
+   "verdicts": [
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 0,
+     "threshold": 10,
+     "weight": 1,
+     "signals": []
+    },
+    {
+     "spam": false,
+     "score": 3.4798414833614153,
+     "threshold": 10,
+     "weight": 1,
+     "signals": [
+      {
+       "name": "duplicate",
+       "points": 3.4798414833614153
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

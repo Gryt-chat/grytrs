@@ -17,6 +17,12 @@ pub fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
+/// `\s` in a JS regex.
+pub fn is_space(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+        || ('\u{2000}'..='\u{200a}').contains(&c)
+}
+
 /// `.length`, which counts UTF-16 code units.
 pub fn len(s: &str) -> usize {
     s.encode_utf16().count()

@@ -22,11 +22,7 @@ pub struct Canonical {
 
 pub const CHANNEL_LABEL: &str = "#channel";
 
-/// JS `\s`.
-fn js_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
-        || ('\u{2000}'..='\u{200a}').contains(&c)
-}
+use crate::js::is_space as js_space;
 
 fn role_id_ok(id: &str) -> bool {
     let b = id.as_bytes();
