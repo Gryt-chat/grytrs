@@ -24,6 +24,7 @@ mod keys;
 mod members;
 mod moderation;
 pub mod mentions;
+mod reports;
 mod search;
 mod send;
 mod session;

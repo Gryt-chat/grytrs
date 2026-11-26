@@ -131,6 +131,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `presence:activity` (with the rich card and its link checks),
    `profile:update` and `avatar:updated` match TS, and so does
    `session:revoke_others` (without taking dropped sockets out of voice yet).
+   Reports match TS: `chat:report` (MLS copies too), `user:report`, the
+   queue and both resolve events, with the kick and ban they can end in
+   (`moderation::evict`, `moderation::ban`). GRYT-2300 to 2302 are TS bugs
+   copied as they are.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
