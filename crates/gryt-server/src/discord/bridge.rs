@@ -22,6 +22,7 @@ pub(crate) fn invite_url(application_id: &str) -> String {
 
 struct Running {
     _gateway: Option<Gateway>,
+    rest: Rest,
     cache: Arc<Mutex<Cache>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -44,6 +45,11 @@ pub(crate) async fn fetch_members(guild_id: &str) -> bool {
     let done = matches!(tokio::time::timeout(Duration::from_secs(120), rx).await, Ok(Ok(())));
     WAITING.lock().unwrap().retain(|(n, _)| *n != nonce);
     done
+}
+
+/// `bridgeClient()`: the running bot's REST client and cache.
+pub(crate) fn client() -> Option<(Rest, Arc<Mutex<Cache>>)> {
+    RUNNING.lock().unwrap().as_ref().map(|r| (r.rest.clone(), r.cache.clone()))
 }
 
 /// A guild the running bot is in, from its cache.
@@ -252,8 +258,9 @@ pub(crate) fn start(state: &Arc<State>) {
     let Some(config) = super::db::get(&db.lock().unwrap()).ok().flatten() else { return };
     set_status(state, "connecting", None);
     let cache = Arc::new(Mutex::new(Cache::default()));
+    let rest = Rest::new(&config.bot_token);
     let task = tokio::spawn(run(state.clone(), config.bot_token, cache.clone()));
-    *RUNNING.lock().unwrap() = Some(Running { _gateway: None, cache, task });
+    *RUNNING.lock().unwrap() = Some(Running { _gateway: None, rest, cache, task });
 }
 
 pub(crate) fn stop() {

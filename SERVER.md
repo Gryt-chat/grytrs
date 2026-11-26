@@ -243,8 +243,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `/api/discord/people` and the member list over the gateway. New Discord messages
    come across live (`live.rs`, with files from Discord's CDN), and so does the channel
    layout. GRYT-2321 and GRYT-2322 are TS bugs copied as they are. Edits, pins,
-   deletes, reactions and profile changes follow too. Sending to Discord and the copy
-   are next. One
+   deletes, reactions and profile changes follow too. Gryt's messages, edits, deletes,
+   pins and reactions go to Discord (`outbound.rs`), with GRYT-2329 and GRYT-2330 copied;
+   the avatar route its webhook pictures point at is GRYT-2331. The copy is next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
