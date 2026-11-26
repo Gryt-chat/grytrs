@@ -145,6 +145,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
         if let Err(e) = seeded {
             eprintln!("Failed to create the server config: {e}");
         }
+        crate::mdns::start(c, &db.lock().unwrap());
     }
     crate::sfu::start(&cfg);
     crate::media::start(&cfg);

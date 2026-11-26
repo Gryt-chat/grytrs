@@ -1,5 +1,4 @@
 //! Server settings: `settings/serverSettings.ts` and its two handlers in `admin.ts`.
-//! shortcut: no mDNS re-sync until mDNS is ported.
 
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value, json};
@@ -229,6 +228,9 @@ pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) 
     }
     if let Some(m) = plan_mode {
         meta.insert("planMode".into(), m.into());
+    }
+    if flag("discoverable").is_some() {
+        crate::mdns::sync(db);
     }
     audit(db, actor, "settings_update", None, Some(Value::Object(meta)));
     Ok(())
