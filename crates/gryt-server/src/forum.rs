@@ -40,15 +40,7 @@ pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
         }
         let now = crate::time::now_ms();
         let roots: Vec<_> = crate::chat::enrich_senders(&db, roots)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
-        let mut nicknames: Vec<(String, Option<String>)> = Vec::new();
-        let mut nickname = |id: &str| -> Option<String> {
-            if let Some((_, n)) = nicknames.iter().find(|(k, _)| k == id) {
-                return n.clone();
-            }
-            let n = members::user_by_server_id(&db, id).ok().flatten().map(|u| u.nickname);
-            nicknames.push((id.into(), n.clone()));
-            n
-        };
+        let mut nickname = crate::chat::nickname_lookup(&db);
         let mut topics = Vec::new();
         for t in &threads {
             let root = roots.iter().find(|r| r["message_id"] == t.root_message_id.as_str());
