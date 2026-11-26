@@ -2,6 +2,7 @@
 //! `gateway` for the event stream, in place of discord.js.
 
 pub(crate) mod adapter;
+pub(crate) mod avatar;
 pub(crate) mod bridge;
 pub(crate) mod cache;
 pub(crate) mod commands;
