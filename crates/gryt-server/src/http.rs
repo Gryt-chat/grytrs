@@ -150,6 +150,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::media::start(&cfg);
     crate::upload_post::start();
     crate::link_preview::start();
+    crate::emoji_queue::start(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
         let (stream, peer) = match listener.accept().await {

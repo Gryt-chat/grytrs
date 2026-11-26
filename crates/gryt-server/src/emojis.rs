@@ -1,6 +1,6 @@
 //! `routes/emojis.ts`: the server's custom emoji. The list and each picture are open to anyone;
-//! adding, renaming and deleting take `manage_emojis`. shortcut: an emoji is processed only
-//! through the image worker, and staging and the two imports aren't ported yet.
+//! adding, staging, renaming and deleting take `manage_emojis`. shortcut: an emoji is processed
+//! only through the image worker, and the two imports aren't ported yet.
 
 use bytes::Bytes;
 use hyper::body::Incoming;
@@ -105,8 +105,88 @@ fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
-/// `POST /api/emojis`: one `file` or many `files`, zips unpacked, each one processed and stored.
-async fn upload(state: &State, req: Request<Incoming>) -> Res {
+/// `POST /api/emojis/stage`: the same files as an upload, queued for `emoji_queue` to process.
+async fn stage_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
+    let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+    if let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis") {
+        return res;
+    }
+    let (entries, _) = match collect(form, max, true) {
+        Ok(v) => v,
+        Err(res) => return res,
+    };
+    // The last of each name wins, and takes the place it was last seen in.
+    let mut deduped: Vec<(Vec<u8>, String, String)> = Vec::new();
+    for e in entries {
+        deduped.retain(|d| d.2 != e.2);
+        deduped.push(e);
+    }
+    let mut jobs = Vec::new();
+    for (data, mime, name) in deduped {
+        if !valid_name(&name) {
+            jobs.push(json!({ "ok": false, "name": name, "error": "invalid_name", "message": "Invalid emoji name." }));
+            continue;
+        }
+        let id = crate::db::members::random_uuid();
+        let key = format!("emoji_raw/{id}");
+        let to = crate::storage::path(&state.cfg.data_dir, &key);
+        let wrote = std::fs::create_dir_all(to.parent().expect("a key has a folder")).and_then(|()| std::fs::write(&to, &data)).and_then(|()| {
+            let mut meta = to.clone().into_os_string();
+            meta.push(".meta");
+            std::fs::write(meta, json!({ "contentType": mime }).to_string())
+        });
+        let now = crate::time::iso_now();
+        let inserted = wrote.map_err(|e| e.to_string()).and_then(|()| {
+            db.lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO emoji_jobs (job_id, name, status, raw_s3_key, raw_content_type, raw_bytes, uploaded_by_server_user_id, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
+                    rusqlite::params![id, name, key, mime, data.len() as i64, p.server_user_id, now, now],
+                )
+                .map_err(|e| e.to_string())
+        });
+        match inserted {
+            Ok(_) => jobs.push(json!({ "ok": true, "job_id": id, "name": name, "status": "queued" })),
+            Err(e) => {
+                eprintln!("[EmojiStage] Failed to stage emoji: {name} {e}");
+                jobs.push(json!({ "ok": false, "name": name, "error": "stage_failed", "message": "Failed to stage emoji." }));
+            }
+        }
+    }
+    crate::emoji_queue::announce(state);
+    json(StatusCode::ACCEPTED, &json!({ "jobs": jobs }))
+}
+
+/// `GET /api/emojis/queue`: the newest jobs, for whoever manages emoji.
+fn queue(state: &State, auth: Option<&str>, host: &str, query: Option<&str>) -> Res {
+    let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+    let db = db.lock().unwrap();
+    let p = match crate::api::bearer(state, &db, auth, host) {
+        Ok(p) => p,
+        Err(res) => return res,
+    };
+    if let Err(res) = crate::api::may(&db, &p, "manage_emojis") {
+        return res;
+    }
+    let q = crate::uploads::query(query);
+    let limit = match q.get("limit") {
+        Some(Some(v)) => crate::polls::js_number(&Value::String(v.clone())),
+        _ => 150.0,
+    };
+    let limit = if limit.is_finite() { limit } else { 150.0 };
+    match crate::emoji_queue::jobs(&db, limit) {
+        Ok(jobs) => {
+            let mut res = json(StatusCode::OK, &json!({ "jobs": jobs }));
+            res.headers_mut().insert("cache-control", HeaderValue::from_static("no-store"));
+            res.headers_mut().insert("pragma", HeaderValue::from_static("no-cache"));
+            res
+        }
+        Err(e) => failed(e),
+    }
+}
+
+/// `POST /api/emojis` and `/stage`: one `file` or many `files`, zips unpacked.
+async fn upload(state: &State, req: Request<Incoming>, stage: bool) -> Res {
     let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).map(String::from);
     let (auth, host) = (header("authorization"), header("host").unwrap_or("unknown".into()));
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
@@ -127,28 +207,25 @@ async fn upload(state: &State, req: Request<Incoming>) -> Res {
         Ok(f) => f,
         Err(res) => return res,
     };
-    let res = store_all(state, &p, &form, max).await;
+    let res = if stage { stage_all(state, &p, &form, max).await } else { store_all(state, &p, &form, max).await };
     form.discard().await;
     res
 }
 
-async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
-    if let Some(db) = &state.db
-        && let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis")
-    {
-        return res;
-    }
+/// What upload and staging both take from the form: each picture's bytes, type and name.
+/// Err is the refusal, or the batch flag when there's nothing to refuse.
+fn collect(form: &crate::upload_post::Form, max: i64, staging: bool) -> Result<(Vec<(Vec<u8>, String, String)>, bool), Res> {
     let files: Vec<&crate::upload_post::Upload> = form.files.iter().filter(|f| f.field == "file").chain(form.files.iter().filter(|f| f.field == "files")).collect();
     let batch = form.files.iter().any(|f| f.field == "files");
     if files.is_empty() {
-        return error(StatusCode::BAD_REQUEST, "file_required", "At least one image file is required.");
+        return Err(error(StatusCode::BAD_REQUEST, "file_required", "At least one image file is required."));
     }
     let mut names: Vec<String> = Vec::new();
     if let Some(raw) = form.text("names") {
         match serde_json::from_str::<Value>(raw) {
             Ok(Value::Array(list)) => names = list.iter().map(|n| n.as_str().map(|s| crate::js::trim(s).to_string()).unwrap_or_default()).collect(),
             Ok(_) => {}
-            Err(_) => return error(StatusCode::BAD_REQUEST, "invalid_names", "names must be a JSON array of strings."),
+            Err(_) => return Err(error(StatusCode::BAD_REQUEST, "invalid_names", "names must be a JSON array of strings.")),
         }
     } else if let Some(n) = form.text("name") {
         names = vec![crate::js::trim(n).to_string()];
@@ -176,7 +253,7 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
                 }
             }
         } else if f.mime.starts_with("image/") {
-            if f.size as i64 > max {
+            if f.size as i64 > max || (staging && f.size == 0) {
                 index += 1;
                 continue;
             }
@@ -190,8 +267,21 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
         }
     }
     if entries.is_empty() {
-        return error(StatusCode::BAD_REQUEST, "no_valid_files", "No valid image files found.");
+        return Err(error(StatusCode::BAD_REQUEST, "no_valid_files", "No valid image files found."));
     }
+    Ok((entries, batch))
+}
+
+async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &crate::upload_post::Form, max: i64) -> Res {
+    if let Some(db) = &state.db
+        && let Err(res) = crate::api::may(&db.lock().unwrap(), p, "manage_emojis")
+    {
+        return res;
+    }
+    let (entries, batch) = match collect(form, max, false) {
+        Ok(v) => v,
+        Err(res) => return res,
+    };
     let mut results: Vec<Value> = Vec::new();
     for (data, mime, name) in entries {
         if !valid_name(&name) {
@@ -246,8 +336,13 @@ async fn store_all(state: &State, p: &crate::auth::tokens::TokenPayload, form: &
 
 /// `/api/emojis`, in the order Express matches its routes.
 pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> Res {
-    if req.method() == Method::POST && matches!(rest, "" | "/") {
-        return upload(state, req).await;
+    let trimmed = rest.trim_end_matches('/').to_ascii_lowercase();
+    if req.method() == Method::POST && matches!(trimmed.as_str(), "" | "/stage") {
+        return upload(state, req, trimmed == "/stage").await;
+    }
+    if matches!(*req.method(), Method::GET | Method::HEAD) && trimmed == "/queue" {
+        let header = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
+        return queue(state, header("authorization"), header("host").unwrap_or("unknown"), req.uri().query());
     }
     let (parts, body) = req.into_parts();
     let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok()).map(String::from);
