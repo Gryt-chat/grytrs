@@ -1,0 +1,195 @@
+//! What discord.js keeps in `client.guilds.cache`, from the gateway's events: each guild with
+//! its channels, threads, roles, members, presences and voice states, keyed by id.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+
+#[derive(Default, Clone)]
+pub(crate) struct Guild {
+    /// The guild object itself, without the lists below.
+    pub(crate) info: Map<String, Value>,
+    pub(crate) channels: BTreeMap<String, Value>,
+    pub(crate) threads: BTreeMap<String, Value>,
+    pub(crate) roles: BTreeMap<String, Value>,
+    pub(crate) members: BTreeMap<String, Value>,
+    pub(crate) presences: BTreeMap<String, Value>,
+    pub(crate) voice_states: BTreeMap<String, Value>,
+    pub(crate) emojis: Vec<Value>,
+    /// Guilds come in order; discord.js's cache is a Map, so they're listed in that order.
+    order: u64,
+}
+
+impl Guild {
+    pub(crate) fn id(&self) -> &str {
+        self.info.get("id").and_then(Value::as_str).unwrap_or_default()
+    }
+
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.info.get("name").and_then(Value::as_str)
+    }
+
+    pub(crate) fn member_count(&self) -> Option<i64> {
+        self.info.get("member_count").and_then(Value::as_i64)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Cache {
+    pub(crate) user: Option<Value>,
+    guilds: BTreeMap<String, Guild>,
+    next: u64,
+}
+
+fn by_id(list: Option<&Value>, key: impl Fn(&Value) -> Option<String>) -> BTreeMap<String, Value> {
+    list.and_then(Value::as_array).into_iter().flatten().filter_map(|v| key(v).map(|k| (k, v.clone()))).collect()
+}
+
+fn id(v: &Value) -> Option<String> {
+    v.get("id").and_then(Value::as_str).map(String::from)
+}
+
+fn user_id(v: &Value) -> Option<String> {
+    v.get("user").and_then(|u| u.get("id")).and_then(Value::as_str).or_else(|| v.get("user_id").and_then(Value::as_str)).map(String::from)
+}
+
+fn guild_mut<'a>(guilds: &'a mut BTreeMap<String, Guild>, gid: Option<&str>) -> Option<&'a mut Guild> {
+    guilds.get_mut(gid?)
+}
+
+impl Cache {
+    /// In the order they arrived, as `guilds.cache.values()` gives them.
+    pub(crate) fn guilds(&self) -> Vec<&Guild> {
+        let mut g: Vec<&Guild> = self.guilds.values().collect();
+        g.sort_by_key(|g| g.order);
+        g
+    }
+
+    pub(crate) fn guild(&self, id: &str) -> Option<&Guild> {
+        self.guilds.get(id)
+    }
+
+    /// One gateway dispatch. Answers what it replaced, for the events that hand discord.js a `before`.
+    pub(crate) fn apply(&mut self, t: &str, d: &Value) -> Option<Value> {
+        let gid = d.get("guild_id").and_then(Value::as_str).map(String::from);
+        match t {
+            "READY" => self.user = d.get("user").cloned(),
+            "USER_UPDATE" => return self.user.replace(d.clone()),
+            "GUILD_CREATE" if d.get("unavailable") != Some(&Value::Bool(true)) => {
+                let mut info = d.as_object().cloned().unwrap_or_default();
+                for k in ["channels", "threads", "roles", "members", "presences", "voice_states", "emojis"] {
+                    info.remove(k);
+                }
+                let order = self.guilds.get(&id(d).unwrap_or_default()).map_or_else(|| self.next, |g| g.order);
+                self.next += 1;
+                let g = Guild {
+                    info,
+                    channels: by_id(d.get("channels"), id),
+                    threads: by_id(d.get("threads"), id),
+                    roles: by_id(d.get("roles"), id),
+                    members: by_id(d.get("members"), user_id),
+                    presences: by_id(d.get("presences"), user_id),
+                    voice_states: by_id(d.get("voice_states"), user_id),
+                    emojis: d.get("emojis").and_then(Value::as_array).cloned().unwrap_or_default(),
+                    order,
+                };
+                self.guilds.insert(g.id().to_string(), g);
+            }
+            "GUILD_UPDATE" => {
+                if let Some(g) = id(d).and_then(|i| self.guilds.get_mut(&i)) {
+                    let before = Value::Object(g.info.clone());
+                    for (k, v) in d.as_object().into_iter().flatten() {
+                        if !matches!(k.as_str(), "channels" | "roles" | "emojis" | "members") {
+                            g.info.insert(k.clone(), v.clone());
+                        }
+                    }
+                    return Some(before);
+                }
+            }
+            "GUILD_DELETE" => return self.guilds.remove(&id(d).unwrap_or_default()).map(|g| Value::Object(g.info)),
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.channels.insert(id(d)?, d.clone())),
+            "CHANNEL_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.channels.remove(&id(d)?)),
+            "THREAD_CREATE" | "THREAD_UPDATE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.threads.insert(id(d)?, d.clone())),
+            "THREAD_DELETE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.threads.remove(&id(d)?)),
+            "THREAD_LIST_SYNC" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    g.threads.extend(by_id(d.get("threads"), id));
+                }
+            }
+            "GUILD_MEMBER_ADD" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    let n = g.member_count().unwrap_or(0) + 1;
+                    g.info.insert("member_count".into(), n.into());
+                    return g.members.insert(user_id(d)?, d.clone());
+                }
+            }
+            "GUILD_MEMBER_UPDATE" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    let key = user_id(d)?;
+                    let mut merged = g.members.get(&key).cloned().unwrap_or_else(|| Value::Object(Map::new()));
+                    for (k, v) in d.as_object().into_iter().flatten() {
+                        merged[k] = v.clone();
+                    }
+                    return g.members.insert(key, merged);
+                }
+            }
+            "GUILD_MEMBER_REMOVE" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    let n = (g.member_count().unwrap_or(1) - 1).max(0);
+                    g.info.insert("member_count".into(), n.into());
+                    return g.members.remove(&user_id(d)?);
+                }
+            }
+            "GUILD_MEMBERS_CHUNK" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    g.members.extend(by_id(d.get("members"), user_id));
+                    g.presences.extend(by_id(d.get("presences"), user_id));
+                }
+            }
+            "PRESENCE_UPDATE" => return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.presences.insert(user_id(d)?, d.clone())),
+            "VOICE_STATE_UPDATE" => {
+                let g = guild_mut(&mut self.guilds, gid.as_deref())?;
+                let key = user_id(d)?;
+                return if d.get("channel_id").is_none_or(Value::is_null) { g.voice_states.remove(&key) } else { g.voice_states.insert(key, d.clone()) };
+            }
+            "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
+                let role = d.get("role")?;
+                return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.roles.insert(id(role)?, role.clone()));
+            }
+            "GUILD_ROLE_DELETE" => {
+                let role = d.get("role_id").and_then(Value::as_str)?.to_string();
+                return guild_mut(&mut self.guilds, gid.as_deref()).and_then(|g| g.roles.remove(&role));
+            }
+            "GUILD_EMOJIS_UPDATE" => {
+                if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
+                    let before = std::mem::replace(&mut g.emojis, d.get("emojis").and_then(Value::as_array).cloned().unwrap_or_default());
+                    return Some(Value::Array(before));
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn follows_the_events() {
+        let mut c = super::Cache::default();
+        c.apply("GUILD_CREATE", &json!({ "id": "9", "name": "B", "member_count": 1, "channels": [{ "id": "1", "type": 0 }], "members": [{ "user": { "id": "u" } }] }));
+        c.apply("GUILD_CREATE", &json!({ "id": "3", "name": "A", "member_count": 0 }));
+        c.apply("GUILD_MEMBER_ADD", &json!({ "guild_id": "9", "user": { "id": "v" } }));
+        let before = c.apply("CHANNEL_UPDATE", &json!({ "id": "1", "guild_id": "9", "type": 5 }));
+        assert_eq!(before.unwrap()["type"], 0);
+        c.apply("VOICE_STATE_UPDATE", &json!({ "guild_id": "9", "user_id": "u", "channel_id": "2" }));
+        c.apply("VOICE_STATE_UPDATE", &json!({ "guild_id": "9", "user_id": "u", "channel_id": null }));
+        let g = c.guild("9").unwrap();
+        assert_eq!((g.member_count(), g.members.len(), g.voice_states.len()), (Some(2), 2, 0));
+        assert_eq!(c.guilds().iter().map(|g| g.id()).collect::<Vec<_>>(), ["9", "3"]);
+        c.apply("GUILD_DELETE", &json!({ "id": "9" }));
+        assert!(c.guild("9").is_none());
+    }
+}

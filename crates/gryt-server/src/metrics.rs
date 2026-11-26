@@ -31,6 +31,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/oembed/"), ("GET", "/api/media/metadata/"),
     ("POST", "/api/webhooks/:webhookId/:token"), ("GET", "/api/webhooks/"), ("POST", "/api/webhooks/"), ("GET", "/api/webhooks/:webhookId"), ("PATCH", "/api/webhooks/:webhookId"), ("DELETE", "/api/webhooks/:webhookId"),
     ("GET", "/api/imports/discord/folders"), ("GET", "/api/imports/discord/"), ("GET", "/api/imports/discord/:importId"), ("POST", "/api/imports/discord/"),
+    ("GET", "/api/discord/bridge/"), ("PUT", "/api/discord/bridge/"), ("PUT", "/api/discord/bridge/settings"), ("DELETE", "/api/discord/bridge/"),
     ("PUT", "/api/link-history/:transfer/:n"), ("GET", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer"),
 ];
 
