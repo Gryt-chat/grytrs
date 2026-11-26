@@ -31,6 +31,7 @@ mod http;
 mod invites;
 mod js;
 mod link_history;
+pub mod mdns;
 mod link_preview;
 mod json_body;
 mod page_metadata;
