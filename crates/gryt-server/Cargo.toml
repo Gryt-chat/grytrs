@@ -10,7 +10,7 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs", "io-util"] }
 # The client half, TLS included, is gryt-core's, so registering with the SFU builds nothing new.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "connect", "rustls-tls-webpki-roots"] }
 # The few outbound GETs `fetch` makes in TS (GitHub releases, SFU health and metrics), over the
