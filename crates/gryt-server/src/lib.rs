@@ -25,6 +25,7 @@ mod events;
 mod http;
 mod invites;
 mod js;
+mod link_history;
 mod link_preview;
 mod json_body;
 mod page_metadata;

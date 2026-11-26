@@ -150,6 +150,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::media::start(&cfg);
     crate::upload_post::start();
     crate::link_preview::start();
+    crate::link_history::clear_on_start(&cfg);
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
@@ -190,7 +191,7 @@ pub(crate) fn json(status: StatusCode, body: &Value) -> Res {
 }
 
 /// Express's weak ETag on every `res.send`: the length in hex and a cut SHA-1.
-fn etag(body: &[u8]) -> String {
+pub(crate) fn etag(body: &[u8]) -> String {
     use base64::Engine;
     use sha1::Digest;
     let hash = base64::engine::general_purpose::STANDARD.encode(sha1::Sha1::digest(body));
@@ -254,6 +255,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         let range = header(&req, "range").map(String::from);
         let head = req.method() == Method::HEAD;
         let mut res = crate::uploads::read(state.clone(), percent_decode(id), req.uri().query().map(String::from), host.clone().unwrap_or("unknown".into()), range, head).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if req.method() != Method::OPTIONS
+        && let Some(rest) = mounted(req.uri().path(), "/api/link-history").map(String::from)
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::link_history::route(state, req, &rest).await;
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
@@ -355,6 +365,9 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
     if mounted(path, "/api/media/metadata").is_some() || mounted(path, "/api/oembed").is_some() {
         return crate::api::limited(state, &ip(), "http:outbound", &crate::api::OUTBOUND);
+    }
+    if mounted(path, "/api/link-history").is_some() {
+        return crate::api::limited(state, &ip(), "http:link-history", &crate::api::LINK_HISTORY);
     }
     if mounted(path, "/api/server").is_some() {
         return crate::api::limited(state, &ip(), "http:server", &crate::api::UPLOAD);

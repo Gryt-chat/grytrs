@@ -216,7 +216,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    outbound limit only when it fetches, and the picture and icon served from
    here behind signed links. Pages in charsets other than UTF-8 and
    Windows-1252 read as UTF-8 for now. `GET /api/oembed` is in (`oembed.rs`): the known
-   endpoints, discovery from the page's head, and both endpoints checked. One
+   endpoints, discovery from the page's head, and both endpoints checked. Link
+   history for a device being linked is in (`link_history.rs`), with
+   body-parser's raw reader beside the JSON one. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
