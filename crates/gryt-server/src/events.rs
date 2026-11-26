@@ -8,6 +8,7 @@ use crate::socket::{Conn, Handler};
 
 impl Handler for State {
     async fn connected(&self, conn: &Conn, auth: Option<Value>) {
+        crate::metrics::socket_opened();
         self.sockets.lock().unwrap().insert(conn.id.clone(), conn.clone());
         session::send_info(self, conn);
         if let Some(token) = session::token_of(auth.as_ref()) {
@@ -187,6 +188,7 @@ impl Handler for State {
     }
 
     fn disconnected(&self, conn: &Conn) {
+        crate::metrics::socket_closed();
         self.sockets.lock().unwrap().remove(&conn.id);
         let gone = self.clients.lock().unwrap().get(&conn.id).cloned();
         let Some(c) = gone else {
