@@ -911,6 +911,10 @@ here, ahead of everything else, against the TSX.
       idle as `Share your screen`. Live, it's green and opens a `You're
       sharing` menu with a numbered row, its ✕, and `Stop sharing`. Starting
       and stopping send `voice:screen:state`, checked against the dev server.
+      The rail's capsule has a share button as well, with the window count:
+      off, it brings the call back and opens the picker; live, it stops
+      every window, as `MiniControls` does. Drawn and checked in the tree;
+      not pressed, since the picker captures the screen.
       A watched share's tile is Gryt's now: `StreamQualityPill` top left,
       the ✕ chip top right, the title with the screen mark bottom left, and
       `ShareTileBar`'s hover bar with `Stop watching` and fullscreen. A click
@@ -1056,6 +1060,14 @@ here, ahead of everything else, against the TSX.
       following is off. Checked between two port windows: the second got
       the first's framing. Vision finding a real face wasn't seen, since
       no camera here had a picture.
+      The rail's capsule has the camera too, as `MiniControls` does, where
+      the call's channel allows `share_video` or the camera is on: on, it
+      turns off; off, it brings the call back and presses the bar's button
+      there. The preview has Keep my face centered between the quality and
+      the mirror, as `CameraPreview` does. Checked: the capsule drew mute,
+      deafen, camera, share and leave in Gryt's order with the call off
+      screen. Not pressed, since that opens the camera; the preview's new
+      switch wasn't seen for the same reason.
 - [x] `MicMenu`, `HeadsetMenu`, and `SplitControl` on the call bar. The mic
       and the headset each sit in a pill with an arrow on their left, as
       `@gryt/ui`'s `CallControls` draws them. The arrow opens the menu 12px

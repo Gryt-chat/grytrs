@@ -1256,6 +1256,12 @@ impl Shared {
         let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.open.as_deref());
         gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
     }
+
+    /// `canIn(currentChannelConnected, …)`: the same question about the channel the call is in.
+    pub fn may_in_call(&self, permission: &str) -> bool {
+        let channel = self.channels.iter().find(|c| Some(c.id.as_str()) == self.in_voice.as_deref());
+        gryt_core::permissions::can_in(channel.map(|c| &c.answers), |p| self.can(p), permission)
+    }
 }
 
 impl Shared {
@@ -11328,6 +11334,7 @@ fn server_rail(
     capsule_face: Option<gpui::AnyElement>,
     muted: bool,
     deafened: bool,
+    media: (bool, bool),
     me_name: &str,
     me_worn: Option<&str>,
     discovery_button: gpui::AnyElement,
@@ -11477,7 +11484,7 @@ fn server_rail(
                 .children((in_call).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
                     rows.extend(capsule_face);
-                    rows.extend(voice_rail_controls(in_call, muted, deafened, cx));
+                    rows.extend(voice_rail_controls(in_call, muted, deafened, media, cx));
                     call_capsule::capsule(live_call, rows)
                 }))
                 // The settings-and-account menu's trigger: your own 40px `Avatar` in an xsmall
@@ -11512,11 +11519,12 @@ fn server_rail(
 }
 
 /// `MiniControls direction="column"`: mute and deafen, always there, because
-/// they are how you stop talking in a hurry.
+/// they are how you stop talking in a hurry. The camera and the share follow where the room allows them.
 fn voice_rail_controls(
     in_call: bool,
     muted: bool,
     deafened: bool,
+    (camera_allowed, share_allowed): (bool, bool),
     cx: &mut Context<Client>,
 ) -> Vec<gpui::AnyElement> {
     // Nothing at all when there is no call: `MiniControls` is inside an
@@ -11571,7 +11579,21 @@ fn voice_rail_controls(
             }),
         )
         .into_any_element(),
-        ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
+    ]
+    .into_iter()
+    .chain({
+        #[cfg(target_os = "macos")]
+        {
+            camera_ui::rail_button(camera_allowed, cx)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = camera_allowed;
+            None
+        }
+    })
+    .chain(share_ui::rail_button(share_allowed, cx))
+    .chain([ui::icon_button("rail-leave", ui::Tone::Danger, ui::Size::XSmall)
             .aria_label("Leave voice channel")
             .child(icons::icon(icons::PHONE_DISCONNECT_FILL, 16.0, t::DANGER_11))
             .on_mouse_down(
@@ -11581,8 +11603,8 @@ fn voice_rail_controls(
                     cx.notify();
                 }),
             )
-            .into_any_element(),
-    ]
+            .into_any_element()])
+    .collect()
 }
 
 /// Redraws when `WAKE` moves. Motion asks the display for its next frame in
@@ -11793,11 +11815,13 @@ impl Render for Client {
             && view.open == view.in_voice
             && view.voice_stop != gryt_core::voice_grip::Stop::Hidden;
         let call = self.call_server().0;
-        let (rail_call, rail_live, rail_face, rail_muted, rail_deafened) = if Arc::ptr_eq(&call, &self.shared) {
-            (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted, view.deafened)
+        let (rail_call, rail_live, rail_face, rail_muted, rail_deafened, rail_media) = if Arc::ptr_eq(&call, &self.shared) {
+            let media = (view.may_in_call("share_video"), view.may_in_call("share_screen"));
+            (view.in_voice.is_some() && !call_on_screen, view.call_since.is_some(), call_capsule::face(&view, cx), view.muted, view.deafened, media)
         } else {
             let st = call.lock().expect("ui state");
-            (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened)
+            let media = (st.may_in_call("share_video"), st.may_in_call("share_screen"));
+            (true, st.call_since.is_some(), call_capsule::face(&st, cx), st.muted, st.deafened, media)
         };
         // `dmSpaceOpen`: the button goes primary and no server is the selected one.
         let dms_open = view.panel == Panel::Messages;
@@ -11810,6 +11834,7 @@ impl Render for Client {
             rail_face,
             rail_muted,
             rail_deafened,
+            rail_media,
             &view
                 .members
                 .iter()

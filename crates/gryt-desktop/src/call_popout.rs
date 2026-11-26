@@ -128,7 +128,7 @@ impl Render for Popout {
             let call = c.call_server().0;
             let view = crate::shown(call.lock().expect("ui state").clone());
             let body = crate::voice_view::popout_panel(&view, w - 2.0, (h - BAR - 2.0).max(0.0), cx);
-            let controls = crate::call_capsule::capsule_row(view.call_since.is_some(), crate::voice_rail_controls(true, view.muted, view.deafened, cx));
+            let controls = crate::call_capsule::capsule_row(view.call_since.is_some(), crate::voice_rail_controls(true, view.muted, view.deafened, (view.may_in_call("share_video"), view.may_in_call("share_screen")), cx));
             (body, controls)
         });
         // The call ended: it goes home with it.
