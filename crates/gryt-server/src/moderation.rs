@@ -19,10 +19,10 @@ fn rounded(n: f64) -> f64 {
 
 /// The member's sockets learn the mute and its end, and the SFU drops their audio. The row is
 /// written first, or a reconnect clears it.
-pub(crate) fn announce_mute(state: &State, server_user_id: &str, until_ms: Option<i64>, spam: bool) {
-    let muted = until_ms.is_some();
+pub(crate) fn announce_mute(state: &State, server_user_id: &str, muted: bool, until_ms: Option<i64>, spam: bool) {
     let mut clients = state.clients.lock().unwrap();
-    let sockets: Vec<crate::socket::Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    let mut sockets: Vec<crate::socket::Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    sockets.sort_by_key(|c| c.seq);
     let mut payload = json!({ "muted": muted, "expiresAt": until_ms.map(crate::time::iso) });
     if spam {
         payload["reason"] = "spam".into();
@@ -31,14 +31,19 @@ pub(crate) fn announce_mute(state: &State, server_user_id: &str, until_ms: Optio
         let Some(c) = clients.get_mut(&conn.id).filter(|c| c.server_user_id.as_deref() == Some(server_user_id)) else { continue };
         c.is_server_muted = muted;
         conn.emit("server:muted", payload.clone());
-        // `pushSfuAudioState`.
-        if let Some(sfu) = state.sfu.get().filter(|_| c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty()) {
-            sfu.audio_state(&crate::voice::sfu_room_id(state, &c.voice.voice_channel_id), server_user_id, c.voice.is_muted || c.is_server_muted, c.voice.is_deafened || c.is_server_deafened);
-        }
+        push_audio(state, c);
     }
     drop(clients);
-    if let Some(until) = until_ms {
+    if let Some(until) = until_ms.filter(|_| muted) {
         schedule_lift(state, server_user_id, until);
+    }
+}
+
+/// `pushSfuAudioState`.
+pub(crate) fn push_audio(state: &State, c: &crate::http::Client) {
+    let (Some(sfu), Some(sid)) = (state.sfu.get(), c.server_user_id.as_deref()) else { return };
+    if c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty() {
+        sfu.audio_state(&crate::voice::sfu_room_id(state, &c.voice.voice_channel_id), sid, c.voice.is_muted || c.is_server_muted, c.voice.is_deafened || c.is_server_deafened);
     }
 }
 
@@ -56,7 +61,7 @@ fn schedule_lift(state: &State, server_user_id: &str, until_ms: i64) {
         if user.moderation(crate::time::now_ms()).0 {
             return;
         }
-        announce_mute(&state, &sid, None, false);
+        announce_mute(&state, &sid, false, None, false);
         crate::members::announce(&state);
     });
 }
@@ -72,7 +77,7 @@ pub(crate) fn time_out_spammer(state: &State, db: &Connection, sid: &str, verdic
     let minutes = timeout_minutes(prior);
     let until = now + minutes * 60_000;
     db.execute("UPDATE users SET is_server_muted = ?, server_mute_expires_at = ? WHERE server_user_id = ?", params![1, crate::time::iso(until), sid])?;
-    announce_mute(state, sid, Some(until), true);
+    announce_mute(state, sid, true, Some(until), true);
 
     let mut signals = Map::new();
     for (name, points) in &verdict.signals {
