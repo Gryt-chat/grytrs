@@ -203,7 +203,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `GET /icon` and `DELETE /api/server/icon` are in (`server_icon.rs`); uploading an
    icon waits for the SVG sanitiser and the resize.
    Webhook management is in (`webhooks.rs`), on body-parser's JSON reader
-   (`json_body.rs`). Posting through a webhook is next. One
+   (`json_body.rs`). So is posting through a webhook, with zod's verdicts on the
+   message schema (`webhook_schema.rs`, held to a corpus from the TS schema),
+   cards, the fallback text and the per-webhook limit. Pictures in a webhook
+   message aren't fetched yet. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
