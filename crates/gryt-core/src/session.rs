@@ -142,6 +142,8 @@ pub enum Event {
     DirectLeft(String),
     /// `server:roles`: who holds which role, for the whole server.
     MemberRoles(Vec<crate::protocol::MemberRoles>),
+    /// `server:settings`, the answer to asking and to every save.
+    ServerSettings(Box<crate::server_overview::Settings>),
     /// `server:bans`: every ban on this server.
     Bans(Vec<crate::protocol::Ban>),
     /// `server:unban:success`. Carries nothing worth keeping: it says the
@@ -449,6 +451,10 @@ pub enum Command {
     LeaveGroup { conversation_id: String },
     /// `server:roles:list`: who holds which role, for the whole server.
     ListMemberRoles,
+    /// `server:settings:get`, asked when the Overview tab opens.
+    GetServerSettings,
+    /// `server:settings:update` with only the fields that changed.
+    UpdateServerSettings(serde_json::Map<String, Value>),
     ListBans,
     ListBots,
     ListInvites,
@@ -1301,6 +1307,8 @@ impl Session {
                     "registrationId": registration_id,
                 }),
             ),
+            Command::GetServerSettings => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::SERVER_SETTINGS_GET, &[]))),
+            Command::UpdateServerSettings(patch) => self.emit(events::SERVER_SETTINGS_UPDATE, Value::Object(patch)),
             Command::ListBans => {
                 self.emit(events::SERVER_BANS_LIST, json!({ "accessToken": self.access_token }))
             }
@@ -1930,6 +1938,10 @@ impl Session {
                     allow_dms: first.get("allow_dms").and_then(|v| v.as_bool()),
                 })]
             }
+            events::SERVER_SETTINGS => match crate::server_overview::Settings::from_value(&first) {
+                Some(settings) => vec![Action::Event(Event::ServerSettings(Box::new(settings)))],
+                None => Vec::new(),
+            },
             events::SERVER_ROLES => {
                 let list = first
                     .get("roles")
@@ -2705,6 +2717,22 @@ mod tests {
         let sent: serde_json::Value = serde_json::from_str(frame.strip_prefix("42").unwrap()).unwrap();
         assert_eq!(sent, serde_json::json!(["contact:reachable", { "accessToken": "at", "ids": ["a", "b"] }]));
         assert_eq!(events(&s.on_frame(r#"42["contact:reachable",{"ids":["b"]}]"#)), vec![Event::Reachable(vec!["b".into()])]);
+    }
+
+    #[test]
+    fn server_settings_are_asked_bare_and_saved_with_the_token() {
+        let mut s = session();
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(ask)) = s.apply(Command::GetServerSettings) else { panic!("a frame") };
+        assert_eq!(ask, r#"42["server:settings:get"]"#);
+        let patch = crate::server_overview::patch("lanOpen", true);
+        let Some(Action::Send(save)) = s.apply(Command::UpdateServerSettings(patch)) else { panic!("a frame") };
+        let save: Value = serde_json::from_str(&save[2..]).unwrap();
+        assert_eq!(save, json!(["server:settings:update", { "accessToken": "at", "lanOpen": true }]));
+        let out = s.on_frame(r#"42["server:settings",{"serverId":"s","isOwner":true,"isConfigured":true,"displayName":"Home","description":"","iconUrl":null,"lanOpen":true}]"#);
+        let [Event::ServerSettings(got)] = &events(&out)[..] else { panic!("one event") };
+        assert!(got.lan_open);
+        assert!(events(&s.on_frame(r#"42["server:settings",{"displayName":"Home"}]"#)).is_empty());
     }
 
     #[test]

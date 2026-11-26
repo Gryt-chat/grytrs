@@ -5,6 +5,8 @@
 //! differs from what the server last said. A switch that the server refuses
 //! flips back.
 
+use serde_json::{json, Map, Value};
+
 /// `MAX_ICON_SIZE_BYTES`.
 pub const MAX_ICON_BYTES: u64 = 25 * 1024 * 1024;
 
@@ -305,9 +307,268 @@ pub fn video_switch(media_video: bool, setting: bool) -> bool {
     media_video && setting
 }
 
+// ── Reading and saving ──────────────────────────────────────────────────────
+
+pub const SAVED: &str = "Settings saved";
+pub const SAVE_FAILED: &str = "Failed to save settings.";
+pub const NOT_CONNECTED: &str = "Not connected to the server.";
+pub const NOT_SIGNED_IN: &str = "You're not signed in to this server. Leave it and join again.";
+pub const OWNER_ONLY: &str = "Only the server owner can change settings.";
+
+/// `server:settings`, normalised the way the tab reads it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Settings {
+    pub display_name: String,
+    pub description: String,
+    pub avatar_max_bytes: Option<u64>,
+    pub upload_max_bytes: Option<u64>,
+    pub emoji_max_bytes: Option<u64>,
+    pub profanity: Profanity,
+    pub censor: CensorStyle,
+    pub system_channel: Option<String>,
+    pub lan_open: bool,
+    pub join: JoinPolicy,
+    pub discoverable: bool,
+    pub spam_filter: bool,
+    pub sensitivity: Sensitivity,
+    pub video_profiles: bool,
+    /// Absent from a server that predates the setting.
+    pub external_emojis: Option<bool>,
+    /// `(checked, video)`.
+    pub media: Option<(bool, bool)>,
+}
+
+impl Settings {
+    /// `isServerSettingsPayload`: anything short of it is ignored, not read as defaults.
+    pub fn from_value(v: &Value) -> Option<Settings> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str);
+        let flag = |k: &str| v.get(k).and_then(Value::as_bool);
+        text("serverId")?;
+        flag("isOwner")?;
+        flag("isConfigured")?;
+        v.get("iconUrl")?;
+        let bytes = |k: &str| v.get(k).and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0).map(|n| n as u64);
+        Some(Settings {
+            display_name: text("displayName")?.to_string(),
+            description: text("description")?.to_string(),
+            avatar_max_bytes: bytes("avatarMaxBytes"),
+            upload_max_bytes: bytes("uploadMaxBytes"),
+            emoji_max_bytes: bytes("emojiMaxBytes"),
+            profanity: text("profanityMode").map(Profanity::parse).unwrap_or_default(),
+            censor: text("profanityCensorStyle").map(CensorStyle::parse).unwrap_or_default(),
+            system_channel: text("systemChannelId").map(str::to_string),
+            lan_open: flag("lanOpen") == Some(true),
+            join: text("joinPolicy").map(JoinPolicy::parse).unwrap_or_default(),
+            discoverable: flag("discoverable") != Some(false),
+            spam_filter: flag("spamFilter") != Some(false),
+            sensitivity: text("spamSensitivity").map(Sensitivity::parse).unwrap_or_default(),
+            video_profiles: flag("videoProfiles") != Some(false),
+            external_emojis: flag("externalEmojis"),
+            media: v.get("media").filter(|m| m.is_object()).map(|m| {
+                let on = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
+                (on("checked"), on("video"))
+            }),
+        })
+    }
+
+    /// `lastSettingsRef`, keyed as `server:settings:update` names each field.
+    pub fn wire(&self) -> Map<String, Value> {
+        let v = json!({
+            "displayName": self.display_name,
+            "description": self.description,
+            "avatarMaxBytes": self.avatar_max_bytes,
+            "uploadMaxBytes": self.upload_max_bytes,
+            "emojiMaxBytes": self.emoji_max_bytes,
+            "profanityMode": self.profanity.as_str(),
+            "profanityCensorStyle": self.censor.as_str(),
+            "systemChannelId": self.system_channel,
+            "lanOpen": self.lan_open,
+            "joinPolicy": self.join.as_str(),
+            "discoverable": self.discoverable,
+            "spamFilter": self.spam_filter,
+            "spamSensitivity": self.sensitivity.as_str(),
+            "videoProfiles": self.video_profiles,
+            "externalEmojis": self.external_emojis == Some(true),
+        });
+        match v {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        }
+    }
+}
+
+/// One field of `server:settings:update`.
+pub fn patch(key: &str, value: impl Into<Value>) -> Map<String, Value> {
+    Map::from_iter([(key.to_string(), value.into())])
+}
+
+/// `pendingSaveCountRef` and `lastSettingsRef`: what the server last said, and how many saves
+/// it has yet to answer.
+#[derive(Debug, Clone, Default)]
+pub struct Saves {
+    pending: u32,
+    last: Option<Map<String, Value>>,
+}
+
+impl Saves {
+    /// `saveIfChanged`: before the first answer everything counts as changed.
+    pub fn changed(&self, patch: &Map<String, Value>) -> bool {
+        match &self.last {
+            None => true,
+            Some(last) => patch.iter().any(|(k, v)| last.get(k) != Some(v)),
+        }
+    }
+
+    /// The emit went out. The patch counts as said, so blurring again sends nothing.
+    pub fn sent(&mut self, patch: &Map<String, Value>) {
+        if let Some(last) = &mut self.last {
+            last.extend(patch.clone());
+        }
+        self.pending += 1;
+    }
+
+    pub fn saving(&self) -> bool {
+        self.pending > 0
+    }
+
+    /// Whether the server has answered once. Until then the tab asks again after three seconds.
+    pub fn answered_once(&self) -> bool {
+        self.last.is_some()
+    }
+
+    /// `onSettings`. True where it answers a save: the toast says so, and the text fields keep
+    /// what was typed rather than jumping back mid-edit.
+    pub fn answered(&mut self, s: &Settings) -> bool {
+        let was_saving = self.pending > 0;
+        self.pending = self.pending.saturating_sub(1);
+        self.last = Some(s.wire());
+        was_saving
+    }
+
+    /// `onError`. True where it ends saves in flight, and the tab then asks for the settings
+    /// again, which puts back whatever was refused.
+    pub fn refused(&mut self, error: Option<&str>) -> bool {
+        let ours = matches!(error, Some("settings_update_failed" | "forbidden" | "token_invalid"));
+        if !ours || self.pending == 0 {
+            return false;
+        }
+        self.pending = 0;
+        true
+    }
+}
+
+/// `emitSettingsUpdate`'s guards, in its order. `None` sends.
+pub fn refusal(connected: bool, signed_in: bool, can_edit: bool) -> Option<&'static str> {
+    if !connected {
+        Some(NOT_CONNECTED)
+    } else if !signed_in {
+        Some(NOT_SIGNED_IN)
+    } else if !can_edit {
+        Some(OWNER_ONLY)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn payload() -> Value {
+        json!({
+            "serverId": "s", "isOwner": true, "isConfigured": true,
+            "displayName": "Home", "description": "Hi", "iconUrl": null,
+            "avatarMaxBytes": 5242880, "uploadMaxBytes": 26214400, "emojiMaxBytes": 1048576,
+            "profanityMode": "flag", "profanityCensorStyle": "hearts", "systemChannelId": "c1",
+            "lanOpen": true, "joinPolicy": "request", "discoverable": false, "spamFilter": false,
+            "spamSensitivity": "high", "videoProfiles": true, "externalEmojis": false,
+            "media": { "checked": true, "video": false },
+        })
+    }
+
+    #[test]
+    fn settings_read_every_field_the_tab_shows() {
+        let s = Settings::from_value(&payload()).unwrap();
+        assert_eq!(s.display_name, "Home");
+        assert_eq!(s.avatar_max_bytes, Some(5 * 1024 * 1024));
+        assert_eq!(s.profanity, Profanity::Flag);
+        assert_eq!(s.censor, CensorStyle::Hearts);
+        assert_eq!(s.system_channel.as_deref(), Some("c1"));
+        assert!(s.lan_open && !s.discoverable && !s.spam_filter);
+        assert_eq!(s.join, JoinPolicy::Request);
+        assert_eq!(s.sensitivity, Sensitivity::High);
+        assert_eq!(s.external_emojis, Some(false));
+        assert_eq!(s.media, Some((true, false)));
+    }
+
+    #[test]
+    fn a_missing_switch_reads_the_way_the_server_defaults_it() {
+        let mut p = payload();
+        for k in ["lanOpen", "discoverable", "spamFilter", "videoProfiles", "externalEmojis", "media", "systemChannelId"] {
+            p.as_object_mut().unwrap().remove(k);
+        }
+        let s = Settings::from_value(&p).unwrap();
+        assert!(!s.lan_open && s.discoverable && s.spam_filter && s.video_profiles);
+        assert_eq!(s.external_emojis, None);
+        assert_eq!(s.media, None);
+        assert_eq!(s.system_channel, None);
+    }
+
+    #[test]
+    fn a_payload_short_of_the_shape_is_ignored() {
+        for k in ["serverId", "isOwner", "isConfigured", "displayName", "description", "iconUrl"] {
+            let mut p = payload();
+            p.as_object_mut().unwrap().remove(k);
+            assert!(Settings::from_value(&p).is_none(), "{k}");
+        }
+    }
+
+    #[test]
+    fn only_a_change_from_what_the_server_said_is_sent() {
+        let mut saves = Saves::default();
+        // Before any answer, everything is a change.
+        assert!(saves.changed(&patch("lanOpen", true)));
+        assert!(!saves.answered(&Settings::from_value(&payload()).unwrap()));
+        assert!(!saves.changed(&patch("lanOpen", true)));
+        assert!(saves.changed(&patch("lanOpen", false)));
+        assert!(!saves.changed(&patch("avatarMaxBytes", 5u64 * 1024 * 1024)));
+        assert!(saves.changed(&patch("avatarMaxBytes", Value::Null)));
+        assert!(!saves.changed(&patch("systemChannelId", "c1")));
+        assert!(saves.changed(&patch("systemChannelId", Value::Null)));
+    }
+
+    #[test]
+    fn a_sent_save_counts_as_said_until_the_answer() {
+        let mut saves = Saves::default();
+        let s = Settings::from_value(&payload()).unwrap();
+        saves.answered(&s);
+        let p = patch("displayName", "New");
+        saves.sent(&p);
+        assert!(saves.saving());
+        // Blurring again before the answer sends nothing more.
+        assert!(!saves.changed(&p));
+        assert!(saves.answered(&s));
+        assert!(!saves.saving());
+    }
+
+    #[test]
+    fn only_a_settings_refusal_ends_the_saves_in_flight() {
+        let mut saves = Saves::default();
+        assert!(!saves.refused(Some("settings_update_failed")), "nothing was out");
+        saves.sent(&patch("lanOpen", true));
+        assert!(!saves.refused(Some("rate_limited")));
+        assert!(saves.saving());
+        assert!(saves.refused(Some("forbidden")));
+        assert!(!saves.saving());
+    }
+
+    #[test]
+    fn the_guards_answer_in_the_order_the_tab_checks_them() {
+        assert_eq!(refusal(false, false, false), Some(NOT_CONNECTED));
+        assert_eq!(refusal(true, false, false), Some(NOT_SIGNED_IN));
+        assert_eq!(refusal(true, true, false), Some(OWNER_ONLY));
+        assert_eq!(refusal(true, true, true), None);
+    }
 
     #[test]
     fn an_unrecognised_join_policy_leaves_the_server_harder_to_get_into() {
