@@ -16,6 +16,7 @@ mod friends;
 mod details;
 mod events;
 mod http;
+mod invites;
 mod js;
 pub mod permissions;
 mod polls;
