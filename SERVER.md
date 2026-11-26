@@ -160,6 +160,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    capabilities after a role or permission edit comes with slice 8.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits.
-9. Everything else, area by area: MLS and DMs, link history, push, Discord
+9. Everything else, area by area. MLS has begun: socket.io binary packets,
+   `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
+   directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
+   `mls:keypackages:claim`). Groups, commits, sends, the log and Welcomes are
+   next. Then the rest of DMs, link history, push, Discord
    import, bots and webhooks, the admin commands, and carrying a linked
    identity over on join.
