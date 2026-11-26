@@ -3,6 +3,7 @@
 mod address;
 mod admin;
 pub mod auth;
+mod bots;
 pub mod card;
 mod calls;
 mod chat;

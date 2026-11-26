@@ -314,6 +314,12 @@ mod tests {
 /// `broadcastServerUiUpdate`: every caller can move somebody's standing, so the cached
 /// permissions are read again first. shortcut: sent at once, where TS's awaits send them later.
 pub(crate) fn broadcast_ui_update(state: &State) {
+    broadcast_ui_update_then(state, || {});
+}
+
+/// `between` runs after every socket has its info and before the details, which is where a
+/// handler's own reply lands in TS.
+pub(crate) fn broadcast_ui_update_then(state: &State, between: impl FnOnce()) {
     if let Some(db) = &state.db {
         let db = db.lock().unwrap();
         for c in state.clients.lock().unwrap().values_mut() {
@@ -323,10 +329,13 @@ pub(crate) fn broadcast_ui_update(state: &State) {
     }
     let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
     sockets.sort_by_key(|c| c.seq);
-    for s in sockets {
-        crate::session::send_info(state, &s);
+    for s in &sockets {
+        crate::session::send_info(state, s);
+    }
+    between();
+    for s in &sockets {
         if state.clients.lock().unwrap().get(&s.id).is_some_and(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) {
-            send_details(state, &s);
+            send_details(state, s);
         }
     }
     crate::members::sync_all_clients(state);
