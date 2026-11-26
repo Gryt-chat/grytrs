@@ -6,6 +6,7 @@ pub mod auth;
 mod bots;
 pub mod card;
 mod calls;
+mod channels_admin;
 mod chat;
 pub mod config;
 mod cors;

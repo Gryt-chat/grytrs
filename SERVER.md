@@ -176,7 +176,11 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    and written as `serverSettings.ts` does; mDNS, plan dates and the worker's
    media flags wait for their own slices. The version check, diagnostics and
    `voice:latency:report` are in (`version.rs`, `diagnostics.rs`), with a small
-   HTTP GET of our own (`fetch.rs`) over the rustls already in the tree.
+   HTTP GET of our own (`fetch.rs`) over the rustls already in the tree. Channel
+   admin has begun (`channels_admin.rs`): channels and the sidebar (list,
+   upsert, delete, reorder), with a channel leaving a folder keeping its scope
+   and whoever can no longer see a voice channel taken out of it. Templates and
+   the scope editors come next.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
