@@ -235,8 +235,7 @@ pub(crate) fn nickname_lookup(db: &Connection) -> impl FnMut(&str) -> Option<Str
     }
 }
 
-/// `chat:fetch`. shortcut: no rate limit until slice 8. No voice-room gate either: TS's never
-/// fires (GRYT-2304). TS also caches a page for 30 s; this reads it each time.
+/// `chat:fetch`. No voice-room gate: TS's never fires (GRYT-2304). TS also caches a page for 30 s; this reads it each time.
 pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let sid = client.as_ref().and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
@@ -246,6 +245,9 @@ pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
         let identified = client.as_ref().and_then(|c| c.server_user_id.as_deref()).is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"));
         return refuse_read(conn, identified, "chat:error");
     };
+    if let Some(r) = crate::rate::limited(state, conn, "chat:fetch", &crate::rate::FETCH) {
+        return conn.emit("chat:error", r);
+    }
     let Some(conversation_id) = payload.get("conversationId").and_then(Value::as_str) else {
         return conn.emit("chat:error", "Invalid fetch payload".into());
     };

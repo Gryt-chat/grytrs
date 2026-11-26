@@ -208,10 +208,9 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: DM, mention and thread push wait for push, and the rate limit for
-/// slice 8 (SERVER.md).
+/// `chat:send`. shortcut: DM, mention and thread push wait for push (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
-    let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
+    let nonce = nonce_of(payload);
     let refuse = |e: Value| match &nonce {
         Some(n) => conn.emit_args("chat:error", vec![e, json!({ "nonce": n })]),
         None => conn.emit("chat:error", e),
@@ -230,6 +229,11 @@ pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     if timed_out.get() {
         crate::members::announce(state);
     }
+}
+
+/// The send's nonce, when it's one TS would name back.
+pub(crate) fn nonce_of(payload: &Value) -> Option<String> {
+    payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from)
 }
 
 fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value), timed_out: &std::cell::Cell<bool>) -> rusqlite::Result<()> {

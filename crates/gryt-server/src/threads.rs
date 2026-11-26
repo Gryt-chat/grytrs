@@ -104,6 +104,9 @@ pub(crate) fn fetch(state: &State, conn: &Conn, p: &Value) {
         let identified = client.as_ref().and_then(|c| c.server_user_id.as_deref()).is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"));
         return crate::chat::refuse_read(conn, identified, "thread:error");
     };
+    if let Some(r) = crate::rate::limited(state, conn, "chat:fetch", &crate::rate::FETCH) {
+        return conn.emit("thread:error", r);
+    }
     let (Some(conversation_id), Some(thread_id)) = (p.get("conversationId").and_then(Value::as_str), p.get("threadId").and_then(Value::as_str)) else {
         return conn.emit("thread:error", "Invalid fetch payload".into());
     };
