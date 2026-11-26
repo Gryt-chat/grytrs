@@ -123,6 +123,12 @@ impl Cache {
                     return g.members.insert(user_id(d)?, d.clone());
                 }
             }
+            // An interaction carries the member as they are now, and discord.js caches it.
+            "INTERACTION_CREATE" if d.get("member").is_some_and(Value::is_object) => {
+                let mut member = d["member"].clone();
+                member["guild_id"] = gid.into();
+                self.apply("GUILD_MEMBER_UPDATE", &member);
+            }
             "GUILD_MEMBER_UPDATE" => {
                 if let Some(g) = guild_mut(&mut self.guilds, gid.as_deref()) {
                     let key = user_id(d)?;

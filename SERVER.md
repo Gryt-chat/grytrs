@@ -234,7 +234,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    Latin text only. The Discord bridge has begun (`discord/`): a client of our own for
    Discord's API and gateway, the guild cache, the login, the app claim, keeping one
    guild, and `GET`, `PUT` and `DELETE /api/discord/bridge` with `/settings`. Slash
-   commands, live sync, sending to Discord and the copy are next. One
+   commands are in: `/link` with `POST /api/discord/link` and the copied roles, and
+   `/forget-me`. Live sync, sending to Discord and the copy are next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
