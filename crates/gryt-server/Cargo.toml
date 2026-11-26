@@ -43,6 +43,11 @@ openmls_rust_crypto = "0.6"
 # WHATWG URL parsing for status-card links, as `new URL` reads them. Already built for gpui.
 url = "2.5"
 
+# The mDNS socket: reuse of port 5353 and the multicast options. Already in the tree through tokio.
+socket2 = { version = "0.6", features = ["all"] }
+# Interface addresses and the host name for the mDNS records.
+libc = "0.2"
+
 # Our own crate: the DM and person key binding checks the client already makes, as @gryt/crypto.
 gryt-core = { path = "../gryt-core" }
 
