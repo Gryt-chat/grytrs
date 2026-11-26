@@ -2408,6 +2408,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "icu_normalizer",
+ "openmls",
+ "openmls_rust_crypto",
  "p256",
  "rand_core 0.6.4",
  "regex",

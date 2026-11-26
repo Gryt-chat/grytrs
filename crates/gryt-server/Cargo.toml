@@ -29,6 +29,9 @@ sha1 = "0.11"
 # The spam filter folds text as TS does: NFKC and Unicode classes. Both already built for gpui.
 regex = "1.13"
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Decoding MLS for the delivery service, with gryt-core's OpenMLS. Nothing new in the tree.
+openmls = "0.9.2"
+openmls_rust_crypto = "0.6"
 # WHATWG URL parsing for status-card links, as `new URL` reads them. Already built for gpui.
 url = "2.5"
 
