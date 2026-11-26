@@ -25,7 +25,7 @@ pub(crate) fn members(state: &State, auth: Option<&str>, host: &str, method: &Me
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
     let db = db.lock().unwrap();
     if let Err(res) = crate::api::bearer(state, &db, auth, host) {
-        return res;
+        return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/members"));
     }
     if !matches!(*method, Method::GET | Method::HEAD) || !matches!(rest, "" | "/") {
         return crate::http::cannot(method, &format!("/api/members{rest}"));
@@ -53,7 +53,7 @@ pub(crate) fn messages(state: &State, auth: Option<&str>, host: &str, method: &M
     let db = db.lock().unwrap();
     let p = match crate::api::bearer(state, &db, auth, host) {
         Ok(p) => p,
-        Err(res) => return res,
+        Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/messages")),
     };
     let id = rest.strip_prefix('/').map(|r| r.strip_suffix('/').unwrap_or(r)).filter(|id| !id.is_empty() && !id.contains('/'));
     let (true, Some(id)) = (matches!(*method, Method::GET | Method::HEAD), id) else { return crate::http::cannot(method, &format!("/api/messages{rest}")) };

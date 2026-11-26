@@ -153,6 +153,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::emoji_queue::start(&cfg);
     crate::mls_retention::start(&cfg);
     crate::management::start(&cfg);
+    crate::metrics::start();
     crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
@@ -232,7 +233,13 @@ fn conditional(method: &Method, none_match: Option<&str>, modified_since: bool, 
 }
 
 async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
-    with_validators(req, |req| route_inner(req, state, peer)).await
+    let (method, path, began) = (req.method().clone(), req.uri().path().to_string(), std::time::Instant::now());
+    let res = with_validators(req, |req| route_inner(req, state, peer)).await;
+    let how = res.extensions().get::<crate::metrics::Counted>();
+    if method != Method::OPTIONS && !matches!(how, Some(crate::metrics::Counted::Not)) {
+        crate::metrics::observe(&method, crate::metrics::label(&method, &path, how), res.status(), began.elapsed());
+    }
+    res
 }
 
 /// Express's freshness check around a handler: its 2xx JSON becomes a 304 when the tags match.
@@ -375,6 +382,18 @@ pub(crate) fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
 
 /// The limits Express puts in front of the routers, in its order.
 fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> Option<Res> {
+    let path = req.uri().path();
+    let mount = ["/api/uploads/files", "/api/uploads", "/api/messages", "/api/members", "/api/imports/discord", "/api/media/metadata", "/api/oembed", "/api/emojis", "/api/link-history", "/api/server"]
+        .into_iter()
+        .find(|m| mounted(path, m).is_some());
+    let res = limit_by_mount(req, state, peer)?;
+    Some(match mount {
+        Some(m) => crate::metrics::mark(res, crate::metrics::Counted::Within(m)),
+        None => res,
+    })
+}
+
+fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> Option<Res> {
     let path = req.uri().path();
     let ip = || request_ip(req, state, peer);
     if mounted(path, "/api/uploads/files").is_some()

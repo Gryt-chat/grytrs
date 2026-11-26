@@ -43,6 +43,7 @@ mod join_requests;
 mod keys;
 mod management;
 mod media;
+mod metrics;
 mod media_metadata;
 mod members;
 mod moderation;

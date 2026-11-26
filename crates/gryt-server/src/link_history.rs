@@ -114,21 +114,22 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     let (parts, body) = req.into_parts();
     let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
     let host = header("host").unwrap_or("unknown").to_string();
+    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/link-history"));
     let owner = {
         let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
         let db = db.lock().unwrap();
         let p = match crate::api::bearer(state, &db, header("authorization"), &host) {
             Ok(p) => p,
-            Err(res) => return res,
+            Err(res) => return guard(res),
         };
         if p.server_user_id.is_empty() {
-            return json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" }));
+            return guard(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
         }
         if crate::storage::disabled() {
-            return json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "s3_disabled", "message": "File uploads are turned off on this server. Let whoever runs it know if you need them." }));
+            return guard(json(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "s3_disabled", "message": "File uploads are turned off on this server. Let whoever runs it know if you need them." })));
         }
         if crate::db::members::server_config(&db).ok().flatten().is_some_and(|c| !c.link_history_enabled) {
-            return json(StatusCode::FORBIDDEN, &json!({ "error": "link_history_off" }));
+            return guard(json(StatusCode::FORBIDDEN, &json!({ "error": "link_history_off" })));
         }
         p.server_user_id
     };

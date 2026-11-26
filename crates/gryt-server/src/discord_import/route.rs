@@ -16,25 +16,26 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
     let payload = if !matches!(parts.method, Method::GET | Method::HEAD) {
         match crate::json_body::read(&parts.headers, body, 2 * 1024 * 1024).await {
             Ok(v) => v,
-            Err(res) => return res,
+            Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Not),
         }
     } else {
         Value::Null
     };
     let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
     let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+    let guard = |r: Res| crate::metrics::mark(r, crate::metrics::Counted::Within("/api/imports/discord"));
     let owner = {
         let db = db.lock().unwrap();
         let p = match crate::api::bearer(state, &db, header("authorization"), header("host").unwrap_or("unknown")) {
             Ok(p) => p,
-            Err(res) => return res,
+            Err(res) => return guard(res),
         };
         if p.server_user_id.is_empty() {
-            return json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" }));
+            return guard(json(StatusCode::UNAUTHORIZED, &json!({ "error": "auth_required" })));
         }
         // The owner only, never a permission: an import writes as other people.
         if !crate::permissions::effective_standing(&db, &p.server_user_id, Some(&p.gryt_user_id)).is_owner {
-            return json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." }));
+            return guard(json(StatusCode::FORBIDDEN, &json!({ "error": "forbidden", "message": "Only the server's owner can import from Discord." })));
         }
         p.server_user_id
     };
