@@ -2440,8 +2440,10 @@ dependencies = [
  "hyper-util",
  "rand_core 0.6.4",
  "regex",
+ "ring",
  "serde_json",
  "sha2 0.10.9",
+ "socket2",
  "tokio",
  "tokio-tungstenite",
 ]
