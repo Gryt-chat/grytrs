@@ -85,11 +85,13 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
    `server:info`, `/info` and `session:restore` are done, and match TS
-   byte for byte on a shared database.
+   byte for byte on a shared database. `server:identify` uses the TS key
+   file, so a client's pin holds on either server. Rotating the key is an
+   admin command and comes in slice 9.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
 8. Roles, permissions, moderation, invites and the join policy, plus the
    HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord
-   import, bots and webhooks, and carrying a linked identity over on join.
+   import, bots and webhooks, the admin commands, and carrying a linked identity over on join.

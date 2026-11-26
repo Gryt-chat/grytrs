@@ -22,6 +22,11 @@ pub fn b64url(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Lenient, as jose's decoder is.
+pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    LOOSE.decode(s).ok()
+}
+
 fn object(part: &str) -> Option<Claims> {
     match serde_json::from_slice(&LOOSE.decode(part).ok()?).ok()? {
         Value::Object(m) => Some(m),

@@ -1,6 +1,6 @@
 //! Routes each socket event to its handler, as `server/src/socket/index.ts` does.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::http::State;
 use crate::{join, session};
@@ -21,6 +21,7 @@ impl Handler for State {
             "server:verify" => join::verify(self, conn, &payload),
             "token:refresh" => join::refresh(self, conn, &payload),
             "server:info" => session::send_info(self, conn),
+            "server:identify" => identify(self, conn, &payload),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {
@@ -34,5 +35,25 @@ impl Handler for State {
 
     fn disconnected(&self, conn: &Conn) {
         self.clients.lock().unwrap().remove(&conn.id);
+    }
+}
+
+const MAX_CLIENT_NONCE_LEN: usize = 256;
+
+/// Not part of the join: a client reconnecting on a saved token never joins.
+fn identify(state: &State, conn: &Conn, payload: &Value) {
+    let nonce = payload.get("clientNonce").and_then(Value::as_str).unwrap_or("");
+    if nonce.is_empty() || crate::js::len(nonce) > MAX_CLIENT_NONCE_LEN {
+        return conn.emit("server:identity", json!({ "error": "invalid_nonce" }));
+    }
+    match state.server_key() {
+        Ok(k) => conn.emit("server:identity", json!({
+            "proof": k.proof(nonce, state.cfg.external_host.as_deref(), crate::time::now_ms() / 1000),
+            "vouches": k.vouches,
+        })),
+        Err(e) => {
+            eprintln!("Failed to sign server identity proof: {e}");
+            conn.emit("server:identity", json!({ "error": "identity_unavailable" }));
+        }
     }
 }
