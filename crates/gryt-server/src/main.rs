@@ -17,7 +17,18 @@ async fn main() -> std::io::Result<()> {
     let r = tokio::select! {
         r = serve(listener, cfg, db) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
+        _ = terminated() => Ok(()),
     };
     gryt_server::mdns::stop().await;
     r
+}
+
+/// SIGTERM, as TS handles it beside SIGINT. shortcut: Windows has no SIGTERM, so only ctrl_c ends it there.
+async fn terminated() {
+    #[cfg(unix)]
+    if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        s.recv().await;
+        return;
+    }
+    std::future::pending::<()>().await
 }
