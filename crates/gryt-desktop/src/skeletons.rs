@@ -47,6 +47,23 @@ pub fn bar(variant: Variant, width: f32, height: Option<f32>) -> AnyElement {
         .into_any_element()
 }
 
+/// `.chat-attachment-image-wrapper[data-sized]`: the stored size capped either way, at 480 and
+/// at 620 from a 1500px window.
+pub fn picture_size(width: Option<u32>, height: Option<u32>, cap: f32) -> Option<(f32, f32)> {
+    let (w, h) = (width? as f32, height? as f32);
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let shown = w.min(cap).min(cap * w / h);
+    Some((shown, shown * h / w))
+}
+
+/// The wrapper before its picture is here, or when it never comes. `data-unsized` is 4:3 at 320.
+pub fn picture(width: Option<u32>, height: Option<u32>, cap: f32) -> AnyElement {
+    let (w, h) = picture_size(width, height, cap).unwrap_or((320.0, 240.0));
+    div().flex_none().w(px(w)).h(px(h)).rounded(px(t::radius_md())).bg(rgba(WASH)).into_any_element()
+}
+
 /// `ChannelSkeleton`: four rows, their names alternating 80 and 120 wide so
 /// the column does not read as a table.
 pub fn channels() -> AnyElement {
@@ -199,4 +216,19 @@ pub fn voice_view() -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picture_size;
+
+    #[test]
+    fn a_picture_is_capped_either_way_and_keeps_its_shape() {
+        assert_eq!(picture_size(Some(600), Some(300), 480.0), Some((480.0, 240.0)));
+        assert_eq!(picture_size(Some(1000), Some(500), 620.0), Some((620.0, 310.0)));
+        assert_eq!(picture_size(Some(100), Some(1000), 480.0), Some((48.0, 480.0)));
+        assert_eq!(picture_size(Some(300), Some(200), 480.0), Some((300.0, 200.0)));
+        assert_eq!(picture_size(None, Some(5), 480.0), None);
+        assert_eq!(picture_size(Some(0), Some(5), 480.0), None);
+    }
 }

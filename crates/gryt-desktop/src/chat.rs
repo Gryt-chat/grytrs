@@ -437,6 +437,7 @@ fn grid_tile(
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url));
     let (gallery, at) = gallery_at(gallery, &file.file_id);
+    let cap = image_cap(view);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     div()
@@ -586,7 +587,12 @@ pub fn gallery_at(gallery: &[String], file_id: &str) -> (Vec<String>, usize) {
     }
 }
 
-/// `.chat-attachment-image-wrapper`: one picture, capped at 480 either way and
+/// A picture's cap either way: 480, or 620 from a 1500px window.
+fn image_cap(view: &Shared) -> f32 {
+    if view.window_width() >= 1500 { 620.0 } else { 480.0 }
+}
+
+/// `.chat-attachment-image-wrapper`: one picture, capped either way and
 /// rounded to `--gryt-radius-md`.
 fn single_image(
     ix: usize,
@@ -600,6 +606,7 @@ fn single_image(
         .file_url(&file.file_id, file.has_thumbnail)
         .and_then(|url| images::cache().get(&url))?;
     let (gallery, at) = gallery_at(gallery, &file.file_id);
+    let cap = image_cap(view);
     let menu_file = file.file_id.clone();
     let menu_message = message.to_string();
     Some(
@@ -608,12 +615,10 @@ fn single_image(
             .relative()
             .cursor_pointer()
             .child(crate::probe::probe(format!("thumb:{}", file.file_id)))
-            .child(
-                img(image)
-                    .max_w(px(480.0))
-                    .max_h(px(480.0))
-                    .rounded(px(t::radius_md())),
-            )
+            .child(match crate::skeletons::picture_size(file.width, file.height, cap) {
+                Some((w, h)) => img(image).w(px(w)).h(px(h)).rounded(px(t::radius_md())),
+                None => img(image).max_w(px(cap)).max_h(px(cap)).rounded(px(t::radius_md())),
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -685,9 +690,8 @@ fn attachment_elements(
             if let Some(el) = single_image(ix, pictures[0], &gallery, message, view, cx) {
                 out.push(el);
             } else {
-                // Nothing decodable: a card says what it is rather than
-                // leaving a hole. See findings/avif-avatars.md.
-                out.push(file_card(ix, 0, pictures[0], view, cx));
+                // Gryt keeps the box while the picture loads and when it never does.
+                out.push(crate::skeletons::picture(pictures[0].width, pictures[0].height, image_cap(view)));
             }
         }
         _ => {
