@@ -95,7 +95,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    either side seeding the default channels, except for five flags Rust
    reports as off until it handles them: polls (slice 5), the Discord
    bridge (9) and folder scope edits (8). Every domain event passes the
-   plan-mode gate first, as in TS.
+   plan-mode gate first, as in TS. `members:list` and `server:clients` go
+   out after a join, a restore and a disconnect, deduped like TS but without
+   its 100 and 200 ms debounce, and `members:fetch` matches TS row for row.
+   Held voice and presence activity come with voice and presence.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.

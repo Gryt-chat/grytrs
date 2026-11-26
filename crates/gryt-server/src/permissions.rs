@@ -247,6 +247,17 @@ pub fn visible_sidebar_items(items: &[SidebarItem], visible: &HashSet<&str>, kee
     kept.iter().filter(|it| it.kind != "folder" || filled.contains(it.item_id.as_str())).cloned().collect()
 }
 
+/// `scopedChannelIds`: channels some scope narrows. None when unreadable, which callers treat as all of them.
+pub fn scoped_channel_ids(db: &Connection) -> Option<HashSet<String>> {
+    let rules = Rules::read(db).ok()?;
+    Some(rules.scope_by_channel.into_iter().filter(|(_, s)| s.is_some()).map(|(id, _)| id).collect())
+}
+
+/// `visibleChannelIds`: the channels this member may read. Fails shut, to none.
+pub fn visible_channel_ids(db: &Connection, server_user_id: Option<&str>, gryt_user_id: Option<&str>) -> HashSet<String> {
+    channel_permissions_by_channel(db, server_user_id, gryt_user_id).into_iter().filter(|(_, l)| l.contains(&"read_messages")).map(|(id, _)| id).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};

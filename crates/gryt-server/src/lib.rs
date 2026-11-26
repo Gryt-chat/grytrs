@@ -11,6 +11,7 @@ mod http;
 mod js;
 pub mod permissions;
 mod join;
+mod members;
 mod session;
 pub mod socket;
 mod time;
