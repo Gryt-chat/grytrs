@@ -92,6 +92,8 @@ pub(crate) struct Client {
     /// A random palette name per connection, as TS gives one.
     pub color: &'static str,
     pub voice: Voice,
+    /// `latencyStats`, from `voice:latency:report`.
+    pub latency: Option<Value>,
     /// Held on the connection, not stored: it stops being true when the app closes.
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
@@ -120,6 +122,7 @@ pub(crate) struct Voice {
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
     let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), add_asks: Mutex::default(), this: Default::default() });
     let _ = cfg.this.set(Arc::downgrade(&cfg));
+    crate::diagnostics::mark_start();
     if let Some(db) = &cfg.db {
         let c = &cfg.cfg;
         let seeded = crate::db::members::seed_server_config(&db.lock().unwrap(), crate::time::now_ms(), c.display_name.as_deref(), c.description.as_deref(), c.discoverable);
