@@ -64,9 +64,94 @@ pub fn parse_int(s: &str) -> Option<i64> {
     digits[..end].parse::<i64>().ok().map(|n| sign * n)
 }
 
+/// Length of the longest StrDecimalLiteral at the start of `s`, sign and `Infinity` included.
+fn decimal_prefix(s: &str) -> usize {
+    let b = s.as_bytes();
+    let start = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    if s[start..].starts_with("Infinity") {
+        return start + 8;
+    }
+    let digits = |mut j: usize| {
+        while b.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        j
+    };
+    let int_end = digits(start);
+    let mut end = int_end;
+    if b.get(end) == Some(&b'.') {
+        end = digits(end + 1);
+    }
+    if int_end == start && end <= start + 1 {
+        return 0;
+    }
+    if matches!(b.get(end), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(b.get(end + 1), Some(b'+' | b'-')));
+        let exp_end = digits(end + 1 + sign);
+        if exp_end > end + 1 + sign {
+            end = exp_end;
+        }
+    }
+    end
+}
+
+fn decimal(s: &str) -> f64 {
+    match s.trim_start_matches(['+', '-']) {
+        "Infinity" if s.starts_with('-') => f64::NEG_INFINITY,
+        "Infinity" => f64::INFINITY,
+        _ => s.parse().unwrap_or(f64::NAN),
+    }
+}
+
+/// `Number(s)` for a string: decimal, `Infinity`, or unsigned `0x`/`0o`/`0b`.
+pub fn number(s: &str) -> f64 {
+    let t = trim(s);
+    if t.is_empty() {
+        return 0.0;
+    }
+    let radix = match t.get(..2) {
+        Some("0x" | "0X") => 16,
+        Some("0o" | "0O") => 8,
+        Some("0b" | "0B") => 2,
+        _ => return if decimal_prefix(t) == t.len() { decimal(t) } else { f64::NAN },
+    };
+    let digits = &t[2..];
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return f64::NAN;
+    }
+    digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap()))
+}
+
+/// `parseFloat(s)`.
+pub fn parse_float(s: &str) -> f64 {
+    let t = s.trim_start_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}');
+    match decimal_prefix(t) {
+        0 => f64::NAN,
+        n => decimal(&t[..n]),
+    }
+}
+
+/// `Math.round`: halves go up, below zero too.
+pub fn round(x: f64) -> f64 {
+    let r = x.floor();
+    if x - r >= 0.5 { r + 1.0 } else { r }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_read_like_js() {
+        let n = ["0x10", "0b11", "0o7", " 1e2 ", ".5", "5.", "+5", ""].map(number);
+        assert_eq!(n, [16.0, 3.0, 7.0, 100.0, 0.5, 5.0, 5.0, 0.0]);
+        assert!(["-0x10", "1e", "1_0", "inf", ".", "0x"].map(number).iter().all(|v| v.is_nan()));
+        assert_eq!(number("-Infinity"), f64::NEG_INFINITY);
+        let f = ["  7", "8abc", "3e", "2e+1x", "6.7.8", "Infinityx", "-.5", "5."].map(parse_float);
+        assert_eq!(f, [7.0, 8.0, 3.0, 20.0, 6.7, f64::INFINITY, -0.5, 5.0]);
+        assert!(["x1", ".e1", "", "-"].map(parse_float).iter().all(|v| v.is_nan()));
+        assert_eq!([2.5, -2.5, 0.49999999999999994, 1.49999].map(round), [3.0, -2.0, 0.0, 1.0]);
+    }
 
     #[test]
     fn trim_and_length_count_like_js() {
