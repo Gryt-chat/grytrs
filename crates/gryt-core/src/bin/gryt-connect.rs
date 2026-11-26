@@ -195,6 +195,7 @@ async fn main() {
     let want_pins = args.pins;
     let pins_channel = args.channel.clone();
     let result = transport::run(&args.host, args.secure, &mut session, &mut commands, |s, event| match event {
+        Event::InfoUpdated => true,
         Event::Ready => {
             let info = s.info().expect("ready implies info");
             println!("ready    {} ({})", info.name, info.server_id);
@@ -332,6 +333,10 @@ async fn main() {
         }
         Event::ServerSettings(s) => {
             println!("settings {}", s.display_name);
+            true
+        }
+        Event::MemberRoleUpdated(one) => {
+            println!("roles    {} now {:?}", one.server_user_id, one.held());
             true
         }
         Event::Clients(clients) => {
