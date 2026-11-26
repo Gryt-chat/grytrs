@@ -3,6 +3,8 @@
 
 mod content;
 mod folder;
+mod rows;
+mod store;
 
 use serde_json::Value;
 
