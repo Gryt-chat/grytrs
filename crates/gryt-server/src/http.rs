@@ -35,6 +35,11 @@ pub(crate) struct State {
     pub challenges: Challenges,
     /// `clientsInfo`: who each socket has proved it is, by socket id.
     pub clients: Mutex<HashMap<String, Client>>,
+    /// Every open socket, for broadcasts. Lock order: db, then clients, then sockets.
+    pub sockets: Mutex<HashMap<String, socket::Conn>>,
+    /// What each broadcast last sent, so an unchanged list isn't sent again.
+    pub last_clients: Mutex<String>,
+    pub last_members: Mutex<String>,
     /// Loaded on first use and kept; a failure isn't kept, so the next call tries again.
     server_key: Mutex<Option<Arc<ServerKey>>>,
 }
@@ -59,6 +64,10 @@ pub(crate) struct Client {
     /// Mute and deafen belong to the user, so join and restore copy them from the row.
     pub is_server_muted: bool,
     pub is_server_deafened: bool,
+    /// `refreshClientPermissions`: who may receive what. Delivery only; nothing authorises on it.
+    pub permissions: Option<Vec<crate::permissions::Permission>>,
+    /// A random palette name per connection, as TS gives one.
+    pub color: &'static str,
     pub voice: Voice,
 }
 
@@ -83,7 +92,7 @@ pub(crate) struct Voice {
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), server_key: Mutex::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default() });
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,

@@ -8,6 +8,7 @@ use crate::socket::{Conn, Handler};
 
 impl Handler for State {
     async fn connected(&self, conn: &Conn, auth: Option<Value>) {
+        self.sockets.lock().unwrap().insert(conn.id.clone(), conn.clone());
         session::send_info(self, conn);
         if let Some(token) = session::token_of(auth.as_ref()) {
             session::restore(self, conn, token);
@@ -27,6 +28,7 @@ impl Handler for State {
             "server:info" => session::send_info(self, conn),
             "server:identify" => identify(self, conn, &payload),
             "server:details" => crate::details::send_details(self, conn),
+            "members:fetch" => crate::members::fetch(self, conn),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {
@@ -39,7 +41,11 @@ impl Handler for State {
     }
 
     fn disconnected(&self, conn: &Conn) {
-        self.clients.lock().unwrap().remove(&conn.id);
+        self.sockets.lock().unwrap().remove(&conn.id);
+        let gone = self.clients.lock().unwrap().remove(&conn.id);
+        if gone.is_some_and(|c| c.server_user_id.is_some_and(|s| !s.starts_with("temp_"))) {
+            crate::members::announce(self);
+        }
     }
 }
 

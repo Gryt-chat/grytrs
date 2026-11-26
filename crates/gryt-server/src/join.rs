@@ -145,12 +145,19 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
         let db = db.lock().unwrap();
         admit(state, conn, &db, &proved, nickname, now).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
-    if admitted.is_err() {
-        refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." }));
+    match admitted {
+        Ok(false) => {}
+        Ok(true) => {
+            // As TS does: details, the info again now it's a member, then everyone else hears.
+            crate::details::send_details(state, conn);
+            crate::session::send_info(state, conn);
+            crate::members::announce(state);
+        }
+        Err(()) => refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." })),
     }
 }
 
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, now: i64) -> rusqlite::Result<()> {
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, now: i64) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -158,13 +165,13 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     // or signing up and linking back would shed every ban.
     if members::is_banned(db, gryt_user_id, now)? {
         refused();
-        return Ok(());
+        return Ok(false);
     }
     if let Some(prior) = &proved.prior_sub
         && members::is_banned(db, prior, now)?
     {
         refused();
-        return Ok(());
+        return Ok(false);
     }
     // shortcut: the carry-over isn't ported, so a link answers as the TS server
     // does when that fails: a new member. Comes with the identity work in slice 9.
@@ -179,7 +186,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         claimed_owner = Some(owner);
         if !claiming && cfg.as_ref().map_or("invite", |c| c.join_policy) != "open" {
             refuse(conn, json!({ "error": "invite_required", "message": "Invite required to join this server.", "canReapply": true }));
-            return Ok(());
+            return Ok(false);
         }
     }
     let cfg = match cfg {
@@ -217,6 +224,8 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
             is_server_muted: muted,
             is_server_deafened: deafened,
             seq: conn.seq,
+            permissions: Some(crate::permissions::effective_standing(db, &user.server_user_id, Some(&user.gryt_user_id)).permissions),
+            color: crate::members::random_color(),
             ..Client::default()
         },
     );
@@ -254,7 +263,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         }));
     }
     // shortcut: server details, the member list and the join message come with slices 4 and 5.
-    Ok(())
+    Ok(true)
 }
 
 /// First-time joiners land on their tier's default; existing members keep what they have.

@@ -77,9 +77,10 @@ pub fn open_packet(sid: &str) -> String {
     format!("0{v}")
 }
 
-/// One connected socket, as a handler sees it.
 static NEXT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// One connected socket, as a handler sees it. A clone writes to the same socket.
+#[derive(Clone)]
 pub struct Conn {
     pub id: String,
     /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.

@@ -30,6 +30,8 @@ pub struct Config {
     pub uploads_disabled: bool,
     pub production: bool,
     pub jwt_secret: String,
+    /// `process.env.JWT_SECRET || ""`, which member fingerprints are keyed on, placeholder or not.
+    pub member_secret: String,
     /// Trailing slashes stripped. The first owns the unqualified namespace, so add at the end.
     pub trusted_cert_issuers: Vec<String>,
     pub service: Service,
@@ -99,6 +101,7 @@ impl Config {
                 .iter()
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
             production,
+            member_secret: get("JWT_SECRET").unwrap_or("").to_string(),
             jwt_secret: get("JWT_SECRET").unwrap_or(DEFAULT_JWT_SECRET).to_string(),
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
