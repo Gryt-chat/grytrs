@@ -1,6 +1,6 @@
 //! The picture routes in `routes/uploads.ts`: avatar, banner, group picture and webhook avatar.
-//! shortcut: only the image worker's path is in. With no worker, or for an SVG, the picture is
-//! refused until those are ported (GRYT-2313).
+//! shortcut: a raster picture goes through the image worker only. With no worker it is refused
+//! until that is ported (GRYT-2313).
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -133,6 +133,35 @@ pub(crate) fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes
     Ok(id)
 }
 
+/// SVG never reaches the worker: stored as the sanitised vector, with no thumbnail.
+fn store_svg(state: &State, db: &Connection, purpose: Purpose, sid: &str, path: &std::path::Path, name: &str) -> Res {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+    };
+    let (svg, width, height) = match crate::svg_sanitize::sanitize(&bytes) {
+        crate::svg_sanitize::Svg::Clean { svg, width, height } => (svg, width, height),
+        crate::svg_sanitize::Svg::Refused(reason) => return error(StatusCode::BAD_REQUEST, "invalid_file", &reason),
+        crate::svg_sanitize::Svg::Broken(m) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m),
+    };
+    let id = crate::db::members::random_uuid();
+    let key = format!("avatars/{id}.svg");
+    if let Err(e) = crate::upload_post::put_bytes(&state.cfg.data_dir, &key, svg.as_bytes(), "image/svg+xml") {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string());
+    }
+    let stored = db
+        .execute(
+            "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, 'image/svg+xml', ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
+            rusqlite::params![id, key, svg.len() as i64, width, height, Some(name).filter(|n| !n.is_empty()), sid, crate::time::iso_now()],
+        )
+        .and_then(|_| if purpose == Purpose::Avatar { db.execute("UPDATE users SET avatar_file_id = ? WHERE server_user_id = ?", [&id, sid]) } else { Ok(0) });
+    if let Err(e) = stored {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string());
+    }
+    // TS answers 200 and `fileId` here, where a raster avatar gets 201 and `avatarFileId`. GRYT-2365.
+    json(StatusCode::OK, &json!({ "fileId": id, "processing": false }))
+}
+
 /// `storeAvatarImage`, after the form is read.
 fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_post::Upload) -> Res {
     let crate::upload_post::Upload { path, size, mime, name, .. } = file;
@@ -161,7 +190,7 @@ fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_p
         if purpose == Purpose::Banner {
             return error(StatusCode::BAD_REQUEST, "invalid_file", "A banner can't be an SVG.");
         }
-        return error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't take an SVG yet.");
+        return store_svg(state, &db, purpose, sid, path, name);
     }
     if !video && !crate::upload_post::worker_clears() {
         return error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.");

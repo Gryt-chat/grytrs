@@ -1,0 +1,2105 @@
+[
+{
+"name": "plain",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgeD0iMSIgeT0iMSIgd2lkdGg9IjgiIGhlaWdodD0iOCIgZmlsbD0icmVkIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill=\"red\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "plain-nl",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+CiAgPGNpcmNsZSBjeD0iNSIgY3k9IjUiIHI9IjQiLz4KPC9zdmc+Cg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">\n  <circle cx=\"5\" cy=\"5\" r=\"4\"></circle>\n</svg>\n",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "prolog",
+"input": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgd2lkdGg9IjEiIGhlaWdodD0iMSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "prolog-standalone",
+"input": "PD94bWwgdmVyc2lvbj0iMS4wIiBzdGFuZGFsb25lPSJubyI/PjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0IHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "doctype",
+"input": "PCFET0NUWVBFIHN2ZyBQVUJMSUMgIi0vL1czQy8vRFREIFNWRyAxLjEvL0VOIiAiaHR0cDovL3d3dy53My5vcmcvR3JhcGhpY3MvU1ZHLzEuMS9EVEQvc3ZnMTEuZHRkIj4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgd2lkdGg9IjEiIGhlaWdodD0iMSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "doctype-entity",
+"input": "PCFET0NUWVBFIHN2ZyBbPCFFTlRJVFkgeCAiPHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PiI+XT48c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEwIDEwIj48dGV4dD4meDs8L3RleHQ+PC9zdmc+",
+"out": {
+"threw": "about:blank:1:10: text data outside of root node."
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "billion-laughs",
+"input": "PCFET0NUWVBFIHN2ZyBbPCFFTlRJVFkgYSAiYWFhYWFhYWFhYSI+PCFFTlRJVFkgYiAiJmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7JmE7Ij48IUVOVElUWSBjICImYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsmYjsiPl0+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JmM7PC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:2: text data outside of root node."
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "comment",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PCEtLSBoaSAtLT48cmVjdCB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "comment-markup",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PCEtLSA8aW1nIHNyYz14IG9uZXJyb3I9YWxlcnQoMSk+IC0tPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "leading-comment",
+"input": "PCEtLSBtYWRlIGJ5IHRvb2wgLS0+CjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "script",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (script), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "script-xlink",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMSAxIj48c2NyaXB0IHhsaW5rOmhyZWY9Imh0dHBzOi8vZXZpbC94LmpzIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (script, xlink:href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "onload",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiIG9ubG9hZD0iYWxlcnQoMSkiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (onload), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "onclick-rect",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgb25jbGljaz0iYWxlcnQoMSkiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (onclick), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "ONLOAD-upper",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiIE9OTE9BRD0iYWxlcnQoMSkiLz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (onload), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "a-href-js",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGEgaHJlZj0iamF2YXNjcmlwdDphbGVydCgxKSI+PHJlY3QvPjwvYT48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (a, href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "a-plain",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGE+PHJlY3QvPjwvYT48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (a), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "xlink-href-js",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMSAxIj48YSB4bGluazpocmVmPSJqYXZhc2NyaXB0OmFsZXJ0KDEpIj48cmVjdC8+PC9hPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (a, xlink:href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "use-external",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHVzZSBocmVmPSJodHRwczovL2V2aWwveC5zdmcjYSIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (use, href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "use-local",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRlZnM+PHJlY3QgaWQ9InIiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L2RlZnM+PHVzZSBocmVmPSIjciIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (use, href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "image-data",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGltYWdlIGhyZWY9ImRhdGE6aW1hZ2UvcG5nO2Jhc2U2NCxBQUFBIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (image, href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "image-http",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGltYWdlIGhyZWY9Imh0dHBzOi8vZXZpbC94LnBuZyIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (image, href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "foreignObject",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZvcmVpZ25PYmplY3Qgd2lkdGg9IjEiIGhlaWdodD0iMSI+PGRpdiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94aHRtbCI+eDwvZGl2PjwvZm9yZWlnbk9iamVjdD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (foreignObject), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "foreignobject-lower",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZvcmVpZ25vYmplY3Q+PHA+eDwvcD48L2ZvcmVpZ25vYmplY3Q+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (foreignObject), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "html-inside",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHA+aGVsbG88L3A+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (P), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "div-inside",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRpdj5oZWxsbzwvZGl2Pjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (DIV), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "font-plain",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZvbnQgaG9yaXotYWR2LXg9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (horiz-adv-x), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "font-color",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZvbnQgY29sb3I9InJlZCIvPjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:72: documents may contain only one root."
+},
+"rust": "That SVG contains things that can run code or call out to other sites (FONT), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+},
+{
+"name": "style-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPi5he2ZpbGw6cmVkfTwvc3R5bGU+PHJlY3QgY2xhc3M9ImEiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>.a{fill:red}</style><rect class=\"a\" width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-url",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPi5he2ZpbGw6dXJsKGh0dHBzOi8vZXZpbC94KX08L3N0eWxlPjxyZWN0IGNsYXNzPSJhIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>.a{fill:url(https://evil/x)}</style><rect class=\"a\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-import",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPkBpbXBvcnQgdXJsKGh0dHBzOi8vZXZpbC94LmNzcyk7PC9zdHlsZT48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>@import url(https://evil/x.css);</style><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-attr-url",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgc3R5bGU9ImZpbGw6dXJsKGphdmFzY3JpcHQ6YWxlcnQoMSkpIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect style=\"fill:url(javascript:alert(1))\" width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-markup",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPiZsdDsvc3R5bGUmZ3Q7Jmx0O2ltZyBzcmM9eCBvbmVycm9yPWFsZXJ0KDEpJmd0Ozwvc3R5bGU+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>&lt;/style&gt;&lt;img src=x onerror=alert(1)&gt;</style><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-cdata",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPjwhW0NEQVRBWyAuYSB7IGZpbGw6IHJlZCB9IF1dPjwvc3R5bGU+PHJlY3QgY2xhc3M9ImEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style> .a { fill: red } </style><rect class=\"a\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-cdata-lt",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPjwhW0NEQVRBWyBhIDwgYiBdXT48L3N0eWxlPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style> a &lt; b </style></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "cdata-text",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+PCFbQ0RBVEFbIDEgPCAyICYgMyBdXT48L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text> 1 &lt; 2 &amp; 3 </text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-url",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9InJlZCIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IGZpbGw9InVybCgjZykiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"red\"></stop></linearGradient></defs><rect fill=\"url(#g)\" width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-url-ext",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0idXJsKGh0dHBzOi8vZXZpbC94I2EpIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"url(https://evil/x#a)\" width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-js",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iamF2YXNjcmlwdDphbGVydCgxKSIgd2lkdGg9IjEiIGhlaWdodD0iMSIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (fill), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "fill-data",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iZGF0YTp0ZXh0L2h0bWwseCIgd2lkdGg9IjEiIGhlaWdodD0iMSIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (fill), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "filter-url",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZpbHRlciBpZD0iZiI+PGZlR2F1c3NpYW5CbHVyIHN0ZERldmlhdGlvbj0iMSIvPjwvZmlsdGVyPjxyZWN0IGZpbHRlcj0idXJsKCNmKSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><filter id=\"f\"><feGaussianBlur stdDeviation=\"1\"></feGaussianBlur></filter><rect filter=\"url(#f)\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "feImage",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZpbHRlciBpZD0iZiI+PGZlSW1hZ2UgaHJlZj0iaHR0cHM6Ly9ldmlsL3giLz48L2ZpbHRlcj48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "feImage-nohref",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZpbHRlciBpZD0iZiI+PGZlSW1hZ2UvPjwvZmlsdGVyPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><filter id=\"f\"><feImage></feImage></filter></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "animate-href",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGUgYXR0cmlidXRlTmFtZT0iaHJlZiIgdG89ImphdmFzY3JpcHQ6YWxlcnQoMSkiLz48L3JlY3Q+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (animate, to, attributeName), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "set-href",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGE+PHNldCBhdHRyaWJ1dGVOYW1lPSJocmVmIiB0bz0iamF2YXNjcmlwdDphbGVydCgxKSIvPjxyZWN0Lz48L2E+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (a, set, to), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "animateTransform",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgd2lkdGg9IjEiIGhlaWdodD0iMSI+PGFuaW1hdGVUcmFuc2Zvcm0gYXR0cmlidXRlTmFtZT0idHJhbnNmb3JtIiB0eXBlPSJyb3RhdGUiIGZyb209IjAiIHRvPSIzNjAiIGR1cj0iMXMiLz48L3JlY3Q+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (to, from), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "animatemotion-href",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVNb3Rpb24gYXR0cmlidXRlTmFtZT0ieGhyZWYiLz48L3JlY3Q+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (attributeName), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "entities-basic",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSAmYW1wOyBiICZsdDsgYyAmZ3Q7IGQgJnF1b3Q7ICZhcG9zOzwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>a &amp; b &lt; c &gt; d \" '</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "entities-numeric",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiM2MDtzY3JpcHQmIzYyOyAmI3gyNjsgJiMxNjA7PC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:93: undefined entity."
+}
+},
+{
+"name": "entity-nbsp",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSZuYnNwO2I8L3RleHQ+PC9zdmc+",
+"out": {
+"threw": "about:blank:1:73: undefined entity."
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "entity-copy",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JmNvcHk7PC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>©</text></svg>",
+"width": 10,
+"height": 10
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "attr-entities",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQgZm9udC1mYW1pbHk9ImEgJmFtcDsgYiAmcXVvdDtjJnF1b3Q7ICZsdDt4Jmd0OyI+dDwvdGV4dD48L3N2Zz4=",
+"out": {
+"threw": "about:blank:1:104: disallowed character."
+}
+},
+{
+"name": "attr-newline",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHBhdGggZD0iTTAgMApMMSAxCVoiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M0 0\nL1 1\tZ\"></path></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "attr-trim",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgd2lkdGg9IiAxICIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "attr-single-quote",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9JzAgMCAxIDEnPjxyZWN0IGZpbGw9J3JlZCcvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect fill=\"red\"></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "attr-comment-close",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9Ii0tJmd0OyIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (class), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "attr-style-close",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9IiZsdDsvc3R5bGUmZ3Q7Ii8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (class), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "namespaced-svg-prefix",
+"input": "PHN2ZzpzdmcgeG1sbnM6c3ZnPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEgMSI+PHN2ZzpyZWN0Lz48L3N2Zzpzdmc+",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "no-xmlns",
+"input": "PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg viewBox=\"0 0 1 1\"><rect></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "xmlns-extra",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOmlua3NjYXBlPSJodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy9uYW1lc3BhY2VzL2lua3NjYXBlIiB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xmlns:inkscape), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "inkscape-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOmlua3NjYXBlPSJodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy9uYW1lc3BhY2VzL2lua3NjYXBlIiB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdCBpbmtzY2FwZTpsYWJlbD0ieCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xmlns:inkscape, inkscape:label), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "sodipodi-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnNvZGlwb2RpPSJodHRwOi8vc29kaXBvZGkuc291cmNlZm9yZ2UubmV0L0RURC9zb2RpcG9kaS0wLmR0ZCIgdmlld0JveD0iMCAwIDEgMSI+PHNvZGlwb2RpOm5hbWVkdmlldy8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xmlns:sodipodi, sodipodi:namedview), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "xml-space",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI+IGEgPC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text xml:space=\"preserve\"> a </text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "xmlns-after",
+"input": "PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><rect></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "xlink-declared",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 1 1\"><rect></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "xlink-title",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdCB4bGluazp0aXRsZT0idCIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 1 1\"><rect xlink:title=\"t\"></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "data-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZGF0YS1mb289IjEiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect data-foo=\"1\" width=\"1\" height=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "aria-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgYXJpYS1sYWJlbD0ieCIgcm9sZT0iaW1nIiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (role), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "id-clobber",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9ImNvb2tpZSIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (id), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "id-body",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9ImJvZHkiLz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (id), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "id-normal",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9InIxIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect id=\"r1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "name-submit",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgbmFtZT0ic3VibWl0Ii8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (name), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "id-tostring",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9InRvU3RyaW5nIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (id), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "id-action",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9ImFjdGlvbiIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (id), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "case-tags",
+"input": "PFNWRyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxSRUNUIFdJRFRIPSIxIi8+PExpbmVhckdyYWRpZW50Lz48L1NWRz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\"></rect><linearGradient></linearGradient></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "viewbox-lower",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdib3g9IjAgMCAxIDEiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "lineargradient-lower",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGxpbmVhcmdyYWRpZW50IGlkPSJnIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><linearGradient id=\"g\"></linearGradient></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "camel-attrs",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGxpbmVhckdyYWRpZW50IGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiBncmFkaWVudFRyYW5zZm9ybT0icm90YXRlKDEpIi8+PHBhdGggcGF0aExlbmd0aD0iMSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><linearGradient gradientUnits=\"userSpaceOnUse\" gradientTransform=\"rotate(1)\"></linearGradient><path pathLength=\"1\"></path></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "clippath",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGNsaXBQYXRoIGlkPSJjIj48cmVjdC8+PC9jbGlwUGF0aD48ZyBjbGlwLXBhdGg9InVybCgjYykiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><clipPath id=\"c\"><rect></rect></clipPath><g clip-path=\"url(#c)\"></g></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "mask",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG1hc2sgaWQ9Im0iIG1hc2tVbml0cz0idXNlclNwYWNlT25Vc2UiPjxyZWN0Lz48L21hc2s+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><mask id=\"m\" maskUnits=\"userSpaceOnUse\"><rect></rect></mask></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "textPath",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHBhdGggaWQ9InAiIGQ9Ik0wIDAiLz48dGV4dD48dGV4dFBhdGggaHJlZj0iI3AiPng8L3RleHRQYXRoPjwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (href), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "title-desc",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRpdGxlPkxvZ288L3RpdGxlPjxkZXNjPkFuIG93bDwvZGVzYz48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><title>Logo</title><desc>An owl</desc><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "desc-markup",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRlc2M+Jmx0O2ImZ3Q7eCZsdDsvYiZndDs8L2Rlc2M+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><desc>&lt;b&gt;x&lt;/b&gt;</desc></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "title-markup",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRpdGxlPiZsdDtpbWcgc3JjPXgmZ3Q7PC90aXRsZT48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><title>&lt;img src=x&gt;</title></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "metadata",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG1ldGFkYXRhPjxyZGY6UkRGIHhtbG5zOnJkZj0iaHR0cDovL3d3dy53My5vcmcvMTk5OS8wMi8yMi1yZGYtc3ludGF4LW5zIyIvPjwvbWV0YWRhdGE+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (rdf:rdf, xmlns:rdf), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "metadata-empty",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG1ldGFkYXRhLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><metadata></metadata></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "pi-inner",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PD9mb28gYmFyPz48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "dims-width-height",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIxNiI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"16\"><rect></rect></svg>",
+"width": 24,
+"height": 16
+}
+},
+{
+"name": "dims-units",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNHB4IiBoZWlnaHQ9IjE2cHgiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24px\" height=\"16px\"><rect></rect></svg>",
+"width": 24,
+"height": 16
+}
+},
+{
+"name": "dims-none",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+}
+},
+{
+"name": "dims-bad-viewbox",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCBhIGIiIHdpZHRoPSIzIiBoZWlnaHQ9IjQiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 a b\" width=\"3\" height=\"4\"><rect></rect></svg>",
+"width": 3,
+"height": 4
+}
+},
+{
+"name": "dims-zero",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAwIDEwIj48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+}
+},
+{
+"name": "dims-commas",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAsMCwxMi42LDcuNCIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0,0,12.6,7.4\"></svg>",
+"width": 13,
+"height": 7
+}
+},
+{
+"name": "dims-percent",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiLz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" height=\"100%\"></svg>",
+"width": 100,
+"height": 100
+}
+},
+{
+"name": "dims-exp",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxZTIgMi41ZTEiLz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1e2 2.5e1\"></svg>",
+"width": 100,
+"height": 25
+}
+},
+{
+"name": "dims-half",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyLjUgMy41Ii8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2.5 3.5\"></svg>",
+"width": 3,
+"height": 4
+}
+},
+{
+"name": "dims-neg-round",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSItMC40IiBoZWlnaHQ9IjIiLz4=",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+}
+},
+{
+"name": "dims-hex",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAweDEwIDEwIi8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 0x10 10\"></svg>",
+"width": 16,
+"height": 10
+}
+},
+{
+"name": "dims-inf",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSJJbmZpbml0eSIgaGVpZ2h0PSIyIi8+",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+}
+},
+{
+"name": "dims-leading-space",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIgIDciIGhlaWdodD0iOGFiYyIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"7\" height=\"8abc\"></svg>",
+"width": 7,
+"height": 8
+}
+},
+{
+"name": "nested-svg",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIj48cmVjdC8+PC9zdmc+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><svg viewBox=\"0 0 1 1\"><rect></rect></svg></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "two-roots",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxjaXJjbGUvPjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:84: documents may contain only one root."
+}
+},
+{
+"name": "text-before",
+"input": "aGVsbG8gPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:7: text data outside of root node."
+}
+},
+{
+"name": "text-after",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPiBieWU=",
+"out": {
+"threw": "about:blank:1:83: text data outside of root node."
+}
+},
+{
+"name": "bom",
+"input": "77u/PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "﻿<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "leading-ws",
+"input": "CgogIDxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "\n\n  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "crlf",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+DQo8cmVjdC8+DQo8L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">\n<rect></rect>\n</svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "not-svg",
+"input": "PGh0bWw+PGJvZHk+aGk8L2JvZHk+PC9odG1sPg==",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "svg-word-only",
+"input": "dGhpcyBpcyBub3QgYW4gc3ZnIDxzdmdmb28+",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "empty",
+"input": "",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "unclosed",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0Pg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect></rect></svg>",
+"width": 1,
+"height": 1
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "mismatched",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxnPjwvcmVjdD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><g></g></svg>",
+"width": 1,
+"height": 1
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "unquoted-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPTEvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1/\"></rect></svg>",
+"width": 1,
+"height": 1
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "dup-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IHdpZHRoPSIxIiB3aWR0aD0iMiIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\"></rect></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "lt-in-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiPjxyZWN0IGNsYXNzPSJhPGIiLz48L3N2Zz4=",
+"out": {
+"threw": "about:blank:1:73: disallowed character."
+}
+},
+{
+"name": "gt-in-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9ImE+YiIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect class=\"a>b\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "gt-text",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSA+IGI8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>a &gt; b</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "unicode",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+w6bDuMOlIPCfpokgwqBuYnNwPC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:78: undefined entity."
+}
+},
+{
+"name": "unicode-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQgZm9udC1mYW1pbHk9IsOmwqDDuCI+eDwvdGV4dD48L3N2Zz4=",
+"out": {
+"threw": "about:blank:1:86: undefined entity."
+}
+},
+{
+"name": "control-char",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YQFiPC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"threw": "about:blank:1:68: disallowed character."
+}
+},
+{
+"name": "mathml",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG1hdGg+PG1pPng8L21pPjwvbWF0aD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (math), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "iframe",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGlmcmFtZSBzcmM9Imh0dHBzOi8vZXZpbCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (iframe, src), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "embed",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGVtYmVkIHNyYz0ieCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (EMBED, src), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "switch",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN3aXRjaD48cmVjdCBzeXN0ZW1MYW5ndWFnZT0iZW4iLz48L3N3aXRjaD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><switch><rect systemLanguage=\"en\"></rect></switch></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "tref",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRyZWYvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><tref></tref></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "handler-ns",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgeG1sOm9ubG9hZD0ieCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xml:onload), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "formaction",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZm9ybWFjdGlvbj0ieCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (formaction), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "ping",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgcGluZz0ieCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (ping), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "src-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgc3JjPSJ4Ii8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (src), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "template-expr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+e3tjb25zdHJ1Y3Rvci5jb25zdHJ1Y3RvcigiYWxlcnQoMSkiKSgpfX08L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>{{constructor.constructor(\"alert(1)\")()}}</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "values-js",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGUgYXR0cmlidXRlTmFtZT0iZmlsbCIgdmFsdWVzPSJyZWQ7amF2YXNjcmlwdDphbGVydCgxKSIvPjwvcmVjdD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (animate), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "animatecolor",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVDb2xvciBhdHRyaWJ1dGVOYW1lPSJmaWxsIiBmcm9tPSJyZWQiIHRvPSJibHVlIiBkdXI9IjFzIi8+PC9yZWN0Pjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (to, from), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "begin-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVUcmFuc2Zvcm0gYXR0cmlidXRlTmFtZT0idHJhbnNmb3JtIiBiZWdpbj0iY2xpY2siIHR5cGU9InNjYWxlIi8+PC9yZWN0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect><animateTransform attributeName=\"transform\" begin=\"click\" type=\"scale\"></animateTransform></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "empty-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9IiIgd2lkdGg9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect class=\"\" width=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "mailto-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9Im1haWx0bzp4Ii8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect class=\"mailto:x\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "colon-attr-val",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgdHJhbnNmb3JtPSJhOmIiLz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (transform), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "vbscript",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0idmJzY3JpcHQ6eCIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (fill), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "fill-ws-js",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iIGphdmEJc2NyaXB0OmFsZXJ0KDEpIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (fill), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "keypoints",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVNb3Rpb24ga2V5UG9pbnRzPSIwOzEiIHBhdGg9Ik0wIDAiLz48L3JlY3Q+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect><animateMotion keyPoints=\"0;1\" path=\"M0 0\"></animateMotion></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "deep-ok-100",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PGc+PHJlY3QvPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L2c+PC9nPjwvZz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><rect></rect></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "invalid-utf8",
+"input": "PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIj48dGV4dD7//jwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg viewBox=\"0 0 1 1\"><text>��</text></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "utf16",
+"input": "//48AHMAdgBnACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdwAzAC4AbwByAGcALwAyADAAMAAwAC8AcwB2AGcAIgAgAHYAaQBlAHcAQgBvAHgAPQAiADAAIAAwACAAMQAwACAAMQAwACIAPgA8AHIAZQBjAHQALwA+ADwALwBzAHYAZwA+AA==",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "noscript-svg",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG5vc2NyaXB0PjxyZWN0Lz48L25vc2NyaXB0Pjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (noscript), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "svg-in-style-text",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPnN2Z3t9PC9zdHlsZT48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>svg{}</style></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "title-with-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRpdGxlPjxyZWN0Lz48L3RpdGxlPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (RECT), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "style-with-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN0eWxlPjxyZWN0Lz48L3N0eWxlPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style><rect></rect></style></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "text-lt-entity",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+Jmx0O3NjcmlwdCZndDthbGVydCgxKSZsdDsvc2NyaXB0Jmd0OzwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>&lt;script&gt;alert(1)&lt;/script&gt;</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "inkscape-real",
+"input": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjwhLS0gQ3JlYXRlZCB3aXRoIElua3NjYXBlIChodHRwOi8vd3d3Lmlua3NjYXBlLm9yZy8pIC0tPgoKPHN2ZwogICB3aWR0aD0iMjEwbW0iCiAgIGhlaWdodD0iMjk3bW0iCiAgIHZpZXdCb3g9IjAgMCAyMTAgMjk3IgogICB2ZXJzaW9uPSIxLjEiCiAgIGlkPSJzdmcxIgogICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgIHhtbG5zOnN2Zz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPgogIDxkZWZzCiAgICAgaWQ9ImRlZnMxIiAvPgogIDxnCiAgICAgaWQ9ImxheWVyMSI+CiAgICA8cmVjdAogICAgICAgc3R5bGU9ImZpbGw6I2ZmMDAwMDtzdHJva2Utd2lkdGg6MC4yNjQ1ODMiCiAgICAgICBpZD0icmVjdDEiCiAgICAgICB3aWR0aD0iNTAiCiAgICAgICBoZWlnaHQ9IjQwIgogICAgICAgeD0iMjAiCiAgICAgICB5PSIzMCIgLz4KICA8L2c+Cjwvc3ZnPgo=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xmlns:svg), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "figma-real",
+"input": "PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEyIDJMMiA3TDEyIDEyTDIyIDdMMTIgMloiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=",
+"out": {
+"valid": true,
+"svg": "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\">\n<path d=\"M12 2L2 7L12 12L22 7L12 2Z\" stroke=\"black\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path>\n</svg>\n",
+"width": 24,
+"height": 24
+}
+},
+{
+"name": "illustrator-real",
+"input": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCEtLSBHZW5lcmF0b3I6IEFkb2JlIElsbHVzdHJhdG9yIDI3LjAuMCwgU1ZHIEV4cG9ydCBQbHVnLUluIC4gU1ZHIFZlcnNpb246IDYuMDAgQnVpbGQgMCkgIC0tPgo8c3ZnIHZlcnNpb249IjEuMSIgaWQ9IkxheWVyXzEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHg9IjBweCIgeT0iMHB4IgoJIHZpZXdCb3g9IjAgMCAxMDAgMTAwIiBzdHlsZT0iZW5hYmxlLWJhY2tncm91bmQ6bmV3IDAgMCAxMDAgMTAwOyIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI+CjxzdHlsZSB0eXBlPSJ0ZXh0L2NzcyI+Cgkuc3Qwe2ZpbGw6IzZCNEZCQjt9Cjwvc3R5bGU+CjxjaXJjbGUgY2xhc3M9InN0MCIgY3g9IjUwIiBjeT0iNTAiIHI9IjQwIi8+Cjwvc3ZnPgo=",
+"out": {
+"valid": true,
+"svg": "<svg version=\"1.1\" id=\"Layer_1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" x=\"0px\" y=\"0px\" viewBox=\"0 0 100 100\" style=\"enable-background:new 0 0 100 100;\" xml:space=\"preserve\">\n<style type=\"text/css\">\n\t.st0{fill:#6B4FBB;}\n</style>\n<circle class=\"st0\" cx=\"50\" cy=\"50\" r=\"40\"></circle>\n</svg>\n",
+"width": 100,
+"height": 100
+}
+},
+{
+"name": "bom-prolog",
+"input": "77u/PD94bWwgdmVyc2lvbj0iMS4wIj8+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "trailing-comment",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPjwhLS0gZW5kIC0tPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "trailing-ws",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPgoK",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>\n\n",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "cdata-after-root",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPjwhW0NEQVRBW3hdXT4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "doctype-after-root",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPjwhRE9DVFlQRSBzdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "doctype-inside",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PCFET0NUWVBFIHN2Zz48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "xlink-title-undeclared",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgeGxpbms6dGl0bGU9InQiLz48L3N2Zz4=",
+"out": {
+"threw": "about:blank:1:82: unbound namespace prefix: \"xlink\"."
+}
+},
+{
+"name": "script-before-svg",
+"input": "PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0PjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-before-svg",
+"input": "PHN0eWxlPmF7fTwvc3R5bGU+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "rect-before-svg",
+"input": "PHJlY3QvPjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAgMTAiPjxyZWN0Lz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (RECT), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "svg-in-desc",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRlc2M+PHN2ZyB2aWV3Qm94PSIwIDAgMSAxIi8+PC9kZXNjPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><desc><svg viewBox=\"0 0 1 1\"></svg></desc></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "b-in-desc",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGRlc2M+PGI+eDwvYj48L2Rlc2M+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (B), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "self-closing-root",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEiLz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "only-comment-inside",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PCEtLSAtLT48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (#comment), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "only-comment-doc",
+"input": "PCEtLSA8c3ZnPiAtLT4=",
+"out": {
+"valid": false,
+"reason": "Nothing was left of that SVG after removing unsafe content."
+}
+},
+{
+"name": "only-ws-and-comment",
+"input": "ICA8IS0tIDxzdmc+IC0tPiAg",
+"out": {
+"valid": false,
+"reason": "Nothing was left of that SVG after removing unsafe content."
+}
+},
+{
+"name": "value-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgdmFsdWU9IiB4ICIvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (value), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "attributename-upper",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVUcmFuc2Zvcm0gYXR0cmlidXRlTmFtZT0iSFJFRiIvPjwvcmVjdD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect><animateTransform attributeName=\"HREF\"></animateTransform></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "attributename-xhref",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Q+PGFuaW1hdGVUcmFuc2Zvcm0gYXR0cmlidXRlTmFtZT0ieGxpbms6aHJlZiIvPjwvcmVjdD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (attributeName), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "cr-only",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+DTxyZWN0Lz4NPC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">\n<rect></rect>\n</svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "crlf-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHBhdGggZD0iTTAgMA0KTDEgMSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M0 0\nL1 1\"></path></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "leading-crlf",
+"input": "DQo8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDEwIDEwIj48cmVjdC8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "\r\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "leading-tab-comment",
+"input": "CTwhLS0geCAtLT4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "\t<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "id-empty",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgaWQ9IiIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect id=\"\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "attr-tab-inner",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgY2xhc3M9ImEJYiIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect class=\"a\tb\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "dup-case",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgV0lEVEg9IjEiIHdpZHRoPSIyIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "xml-id",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgeG1sOmlkPSJhIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect xml:id=\"a\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "xml-lang",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgeG1sOmxhbmc9ImVuIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (xml:lang), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "version-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZlcnNpb249IjEuMSIgYmFzZVByb2ZpbGU9ImZ1bGwiIHZpZXdCb3g9IjAgMCAxIDEiLz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (baseProfile), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "nul-char",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YQBiPC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>a�b</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "c1-numeric",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiMxMjg7PC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>€</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "c1-raw",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+woU8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text></text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "numeric-zero",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiMwOzwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>�</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "numeric-surrogate",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiN4RDgwMDs8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>�</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "numeric-big",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiN4MTEwMDAwOzwvdGV4dD48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>�</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "numeric-astral",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JiN4MUY5ODk7PC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>🦉</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "amp-no-semi",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+JmFtcCBiPC90ZXh0Pjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>&amp; b</text></svg>",
+"width": 10,
+"height": 10
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "stray-amp",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSAmIGI8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>a &amp; b</text></svg>",
+"width": 10,
+"height": 10
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "lt-text-stray",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQ+YSA8IGI8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text>a &lt; b</text></svg>",
+"width": 10,
+"height": 10
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "data-dot",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZGF0YS1hLmI9IjEiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect data-a.b=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "data-upper",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgREFUQS1YPSIxIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect data-x=\"1\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "aria-only",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgYXJpYS1oaWRkZW49InRydWUiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect aria-hidden=\"true\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "for-attr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZm9yPSJ4Ii8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (for), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "patchsrc",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgcGF0Y2hzcmM9IngiLz48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (patchsrc), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "on-in-data",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZGF0YS1vbmNsaWNrPSJhbGVydCgxKSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect data-onclick=\"alert(1)\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "style-attr-expr",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgc3R5bGU9IndpZHRoOiBleHByZXNzaW9uKGFsZXJ0KDEpKSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect style=\"width: expression(alert(1))\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-https",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iaHR0cHM6Ly94Ii8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"https://x\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-hash",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iI2ZmZiIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"#fff\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-colon-later",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0icmVkO3g6eSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"red;x:y\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "kelvin",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0i4oSqYXZhc2NyaXB0OngiLz48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"Kavascript:x\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "fill-num-colon",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3QgZmlsbD0iMToyIi8+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect fill=\"1:2\"></rect></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "many-attrs-removed",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHJlY3Qgb25jbGljaz0iYSIgb25sb2FkPSJiIiBvbmVycm9yPSJjIiBvbmZvY3VzPSJkIi8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (onfocus, onerror, onload), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "mixed-removed",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHNjcmlwdC8+PGEvPjx1c2UvPjxpbWFnZS8+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (script, a, use), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "nested-removed",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGE+PHNjcmlwdC8+PHJlY3Qgb25jbGljaz0ieCIvPjwvYT48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (a, script, onclick), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "switch-foreign",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHN3aXRjaD48Zm9yZWlnbk9iamVjdD48cD54PC9wPjwvZm9yZWlnbk9iamVjdD48cmVjdC8+PC9zd2l0Y2g+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (foreignObject), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "unknown-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGJsYWgvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (blah), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "unknown-el-hoist",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGJsYWg+PHJlY3Qgb25jbGljaz0ieCIvPjwvYmxhaD48L3N2Zz4=",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (blah, onclick), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "animate-el",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGFuaW1hdGUvPjwvc3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (animate), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+}
+},
+{
+"name": "filter-all",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGZpbHRlciBpZD0iZiI+PGZlRmxvb2QgZmxvb2QtY29sb3I9InJlZCIvPjxmZUNvbXBvc2l0ZSBpbjI9IlNvdXJjZUdyYXBoaWMiIG9wZXJhdG9yPSJpbiIvPjxmZU1lcmdlPjxmZU1lcmdlTm9kZSBpbj0iU291cmNlR3JhcGhpYyIvPjwvZmVNZXJnZT48ZmVUdXJidWxlbmNlIGJhc2VGcmVxdWVuY3k9IjAuMSIgbnVtT2N0YXZlcz0iMiIvPjxmZURpc3BsYWNlbWVudE1hcCBzY2FsZT0iMiIgeENoYW5uZWxTZWxlY3Rvcj0iUiIvPjwvZmlsdGVyPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><filter id=\"f\"><feFlood flood-color=\"red\"></feFlood><feComposite in2=\"SourceGraphic\" operator=\"in\"></feComposite><feMerge><feMergeNode in=\"SourceGraphic\"></feMergeNode></feMerge><feTurbulence baseFrequency=\"0.1\" numOctaves=\"2\"></feTurbulence><feDisplacementMap scale=\"2\" xChannelSelector=\"R\"></feDisplacementMap></filter></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "marker",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PG1hcmtlciBpZD0ibSIgbWFya2VyV2lkdGg9IjEiIG1hcmtlckhlaWdodD0iMSIgcmVmWD0iMCIgcmVmWT0iMCIgb3JpZW50PSJhdXRvIj48cGF0aCBkPSJNMCAwIi8+PC9tYXJrZXI+PHBhdGggbWFya2VyLWVuZD0idXJsKCNtKSIvPjwvc3ZnPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><marker id=\"m\" markerWidth=\"1\" markerHeight=\"1\" refX=\"0\" refY=\"0\" orient=\"auto\"><path d=\"M0 0\"></path></marker><path marker-end=\"url(#m)\"></path></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "pattern",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHBhdHRlcm4gaWQ9InAiIHBhdHRlcm5Vbml0cz0idXNlclNwYWNlT25Vc2UiIHdpZHRoPSIxIiBoZWlnaHQ9IjEiPjxyZWN0Lz48L3BhdHRlcm4+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><pattern id=\"p\" patternUnits=\"userSpaceOnUse\" width=\"1\" height=\"1\"><rect></rect></pattern></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "text-tspan",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PHRleHQgeD0iMCIgeT0iMSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxIj48dHNwYW4gZHg9IjEiPmE8L3RzcGFuPmI8L3RleHQ+PC9zdmc+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-size=\"1\"><tspan dx=\"1\">a</tspan>b</text></svg>",
+"width": 10,
+"height": 10
+}
+},
+{
+"name": "svg-upper-word",
+"input": "PFNWRz4=",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "svg-tab",
+"input": "PHN2Zwl2aWV3Qm94PSIwIDAgMSAxIj48L3N2Zz4=",
+"out": {
+"valid": true,
+"svg": "<svg viewBox=\"0 0 1 1\"></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "svg-nbsp-sep",
+"input": "PHN2Z8Kgdmlld0JveD0iMCAwIDEgMSI+PC9zdmc+",
+"out": {
+"valid": false,
+"reason": "That SVG contains things that can run code or call out to other sites (SVG VIEWBOX=\"0, 1\", 1), so it was not accepted. Export it again without scripting or interactivity, or upload a PNG."
+},
+"rust": "That SVG could not be read."
+},
+{
+"name": "long-s",
+"input": "PMW/dmcgdmlld0JveD0iMCAwIDEgMSI+PC/Fv3ZnPg==",
+"out": {
+"valid": false,
+"reason": "That file is not an SVG."
+}
+},
+{
+"name": "viewbox-nbsp",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjDigIMw4oCDMeKAgzEiLz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "viewbox-five",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxIDEgMSIgd2lkdGg9IjIiIGhlaWdodD0iMiIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1 1\" width=\"2\" height=\"2\"></svg>",
+"width": 2,
+"height": 2
+}
+},
+{
+"name": "viewbox-empty",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IiIgd2lkdGg9IjIiIGhlaWdodD0iMyIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"\" width=\"2\" height=\"3\"></svg>",
+"width": 2,
+"height": 3
+}
+},
+{
+"name": "width-plus",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIrNSIgaGVpZ2h0PSIuNWUxIi8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"+5\" height=\".5e1\"></svg>",
+"width": 5,
+"height": 5
+}
+},
+{
+"name": "width-dot",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1LiIgaGVpZ2h0PSI2LjcuOCIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"5.\" height=\"6.7.8\"></svg>",
+"width": 5,
+"height": 7
+}
+},
+{
+"name": "width-big",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxZTMwMCIgaGVpZ2h0PSIyIi8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1e300\" height=\"2\"></svg>",
+"width": 1e+300,
+"height": 2
+}
+},
+{
+"name": "viewbox-big",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxZTIwIDEiLz4=",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1e20 1\"></svg>",
+"width": 100000000000000000000,
+"height": 1
+}
+},
+{
+"name": "viewbox-binary",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAwYjExIDBvNyIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 0b11 0o7\"></svg>",
+"width": 3,
+"height": 7
+}
+},
+{
+"name": "viewbox-neg-hex",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAtMHgxMCA0IiB3aWR0aD0iMSIgaGVpZ2h0PSIxIi8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 -0x10 4\" width=\"1\" height=\"1\"></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "viewbox-dot",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAuNSA1LiIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 .5 5.\"></svg>",
+"width": 1,
+"height": 5
+}
+},
+{
+"name": "viewbox-inf",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCBJbmZpbml0eSAxIiB3aWR0aD0iOSIgaGVpZ2h0PSI5Ii8+",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 Infinity 1\" width=\"9\" height=\"9\"></svg>",
+"width": 9,
+"height": 9
+}
+},
+{
+"name": "dims-round-half",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIwLjUiIGhlaWdodD0iMS40OTk5OSIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0.5\" height=\"1.49999\"></svg>",
+"width": 1,
+"height": 1
+}
+},
+{
+"name": "width-infinity-prefix",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSJJbmZpbml0eXgiIGhlaWdodD0iMSIvPg==",
+"out": {
+"valid": false,
+"reason": "That SVG has no viewBox or size, so it cannot be displayed reliably."
+}
+},
+{
+"name": "width-e",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzZSIgaGVpZ2h0PSIyZSsxeCIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3e\" height=\"2e+1x\"></svg>",
+"width": 3,
+"height": 20
+}
+},
+{
+"name": "width-nl",
+"input": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIKMyIgaGVpZ2h0PSIJNCIvPg==",
+"out": {
+"valid": true,
+"svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3\" height=\"4\"></svg>",
+"width": 3,
+"height": 4
+}
+}
+]
