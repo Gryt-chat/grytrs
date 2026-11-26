@@ -92,18 +92,15 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    scopes, each checked against the TS services over a scripted database.
    TS caches the channel rules for 15 seconds and Rust reads them each time.
    `server:details` matches TS key for key on a shared database, from
-   either side seeding the default channels, except for five flags Rust
-   reports as off until it handles them: polls (slice 5), the Discord
-   bridge (9) and folder scope edits (8). Every domain event passes the
+   either side seeding the default channels, except for the three Discord
+   flags, off until the bridge handles them. Every domain event passes the
    plan-mode gate first, as in TS. `members:list` and `server:clients` go
    out after a join, a restore, a disconnect and a refresh that changes the
    socket's member record, deduped like TS but without
    its 100 and 200 ms debounce, and `members:fetch` matches TS row for row.
-   Held voice and presence activity come with voice and presence.
    `chat:fetch` matches TS on a shared database for latest, before, after
    and around pages, blocks, polls, attachments, threads and every refusal.
-   It reads each page fresh where TS caches one for 30 seconds, and the rate
-   limit waits for slice 8.
+   It reads each page fresh where TS caches one for 30 seconds.
 5. Writing: send, edit, delete, reactions, typing and read state.
    `chat:send` takes plain text in a channel, with a reply, and matches TS
    on a shared database: the live copy, the nonce echo for a resend, who
@@ -124,13 +121,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    and so does `chat:search` (messages and files, FTS snippets included).
    The `dm:` events (open, list, the four group ones, `dm:history:ask` with
    its ack) match TS; leaving a group last purges it as TS does. Friends,
-   blocks and contact settings match TS too, and friend requests send no push
-   until push is ported. `dm:key:publish`, `mls:person:publish` and the
+   blocks and contact settings match TS too. `dm:key:publish`, `mls:person:publish` and the
    three `device:approve:` events match TS; the binding checks are
    gryt-core's (`dm_binding`, `person_key`), the ones the client makes.
    `presence:activity` (with the rich card and its link checks),
    `profile:update` and `avatar:updated` match TS, and so does
-   `session:revoke_others` (without taking dropped sockets out of voice yet).
+   `session:revoke_others`.
    Reports match TS: `chat:report` (MLS copies too), `user:report`, the
    queue and both resolve events, with the kick and ban they can end in
    (`moderation::evict`, `moderation::ban`). GRYT-2300 to 2302 are TS bugs
@@ -171,8 +167,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    sync events settle it (recovery, the held call dropped, a stale member
    taken out after the grace), capabilities are pushed when a peer arrives,
    and `voice:disconnect:user`, kicks, bans, signing out elsewhere and a
-   block ending a one-to-one call all take people out of voice. Pushing
-   capabilities after a role or permission edit comes with slice 8.
+   block ending a one-to-one call all take people out of voice, and a role or
+   permission edit pushes capabilities again.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits. Moderation is in (`admin.rs`): kick,
    ban with the content purge and the invite revoke, unban, the ban list,
@@ -181,8 +177,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    too (`invites.rs`): listing, creating with a bound role, revoking, who came
    in on which, and spending one at join with its role on the first join. So
    are join requests (`join_requests.rs`) and LAN-open join, which reads the
-   client's address as TS does (`address.rs`, `GRYT_TRUSTED_PROXY_HOPS`). The
-   wrong-invite cooldowns wait for the rate limits. Roles are in
+   client's address as TS does (`address.rs`, `GRYT_TRUSTED_PROXY_HOPS`). Roles are in
    (`roles_admin.rs`): who holds which, the role editor, deleting with
    reassignment, and the joining defaults, each followed by the UI broadcast. The
    bot registry's admin side is in (`bots.rs`): list, decide, register with a

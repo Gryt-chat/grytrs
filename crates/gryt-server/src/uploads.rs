@@ -1,6 +1,6 @@
 //! Reading uploads: `GET /api/uploads/files/:fileId` from `routes/uploads.ts`, streamed from disk.
-//! shortcut: no HTTP rate limit until those are ported, and a small MIME table where TS has the
-//! `mime-types` database, so a type it doesn't list is named `.bin` in a download.
+//! shortcut: a small MIME table where TS has the `mime-types` database, so a type it doesn't
+//! list is named `.bin` in a download.
 
 use std::collections::HashMap;
 use std::sync::Arc;
