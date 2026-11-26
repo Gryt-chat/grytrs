@@ -1,0 +1,331 @@
+//! `internal/room`: which servers registered with which secret, their rooms, who's in each, and
+//! the server's own connection for `peer_joined` and `peer_left`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+use serde_json::json;
+
+use crate::conn::Conn;
+use crate::token::{self, Claims};
+
+struct Peer {
+    user_id: String,
+    conn: Conn,
+    claims: Claims,
+}
+
+struct Room {
+    server_id: String,
+    /// By client id, in join order.
+    peers: Vec<(String, Peer)>,
+    deafened: HashSet<String>,
+    hidden: HashMap<String, HashSet<String>>,
+    last_activity: Instant,
+}
+
+impl Room {
+    fn new(server_id: &str) -> Self {
+        Room { server_id: server_id.into(), peers: Vec::new(), deafened: HashSet::new(), hidden: HashMap::new(), last_activity: Instant::now() }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    rooms: HashMap<String, Room>,
+    server_rooms: HashMap<String, Vec<String>>,
+    servers: HashMap<String, String>,
+    server_conns: HashMap<String, Conn>,
+    alone_since: HashMap<String, Instant>,
+}
+
+pub struct Manager {
+    state: Mutex<State>,
+    require_client_token: bool,
+    allowlist: Option<String>,
+}
+
+/// `subtle.ConstantTimeCompare`.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// `allowed`: the allowlist file, one `server_id secret` a line.
+fn allowed(path: &str, server_id: &str, secret: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("the server allowlist can't be read: {e}"))?;
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() != 2 || fields[0] != server_id {
+            continue;
+        }
+        return if same(fields[1], secret) { Ok(()) } else { Err(format!("server {server_id} is listed with a different secret")) };
+    }
+    Err(format!("server {server_id} is not on this SFU's allowlist"))
+}
+
+/// `IsCallRoom`: a DM call's room, which ends when somebody sits in it alone.
+pub fn is_call_room(room_id: &str, server_id: &str) -> bool {
+    static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new("^dm_g?[0-9a-f]{32}$").expect("a fixed pattern"));
+    !server_id.is_empty() && room_id.strip_prefix(&format!("{server_id}_")).is_some_and(|c| CALL.is_match(c))
+}
+
+impl Manager {
+    pub fn new(require_client_token: bool, allowlist: Option<String>) -> Self {
+        Manager { state: Mutex::default(), require_client_token, allowlist }
+    }
+
+    fn notify(&self, server_id: &str, event: &str, room_id: &str, user_id: &str) {
+        let conn = self.state.lock().unwrap().server_conns.get(server_id).cloned();
+        if let Some(c) = conn {
+            c.send_json(event, &json!({ "room_id": room_id, "user_id": user_id }));
+        }
+    }
+
+    pub fn set_server_connection(&self, server_id: &str, conn: Conn) {
+        self.state.lock().unwrap().server_conns.insert(server_id.into(), conn);
+    }
+
+    pub fn total_peers(&self) -> usize {
+        self.state.lock().unwrap().rooms.values().map(|r| r.peers.len()).sum()
+    }
+
+    pub fn register_server(&self, server_id: &str, secret: &str, room_id: &str) -> Result<(), String> {
+        if secret.is_empty() {
+            return Err(format!("server {server_id} registered with an empty secret"));
+        }
+        if let Some(path) = &self.allowlist {
+            allowed(path, server_id, secret)?;
+        }
+        let mut s = self.state.lock().unwrap();
+        match s.servers.get(server_id) {
+            Some(existing) if existing != secret => {
+                return Err(format!("server {server_id} is already registered with a different secret; if its key changed, restart this SFU so it forgets the old one"));
+            }
+            Some(_) => {}
+            None => {
+                s.servers.insert(server_id.into(), secret.into());
+            }
+        }
+        if let Some(room) = s.rooms.get(room_id) {
+            return if room.server_id == server_id { Ok(()) } else { Err(format!("room {room_id} already exists for different server")) };
+        }
+        s.rooms.insert(room_id.into(), Room::new(server_id));
+        s.server_rooms.entry(server_id.into()).or_default().push(room_id.into());
+        Ok(())
+    }
+
+    /// `ValidateClientJoin`: a token signed with the server's secret, or, only when tokens
+    /// aren't required, the secret itself. Makes the room if the server hasn't yet.
+    pub fn validate_join(&self, room_id: &str, server_id: &str, password: &str, user_token: &str, user_id: &str, now_ms: i64) -> Result<Claims, String> {
+        let mut s = self.state.lock().unwrap();
+        let Some(secret) = s.servers.get(server_id).cloned() else { return Err(format!("server {server_id} not registered")) };
+        if secret.is_empty() {
+            return Err(format!("server {server_id} has an empty secret"));
+        }
+        let claims = if !user_token.is_empty() {
+            token::verify(&secret, user_token, room_id, user_id, now_ms).map_err(|e| format!("client token rejected: {e}"))?
+        } else if self.require_client_token {
+            return Err("a client token is required".into());
+        } else if secret == password {
+            Claims { capabilities: vec![token::CAP_SPEAK.into()] }
+        } else {
+            return Err("client presented neither a valid token nor a matching server password".into());
+        };
+        match s.rooms.get(room_id) {
+            Some(room) if room.server_id != server_id => return Err(format!("room {room_id} does not belong to server {server_id}")),
+            Some(_) => {}
+            None => {
+                s.rooms.insert(room_id.into(), Room::new(server_id));
+                s.server_rooms.entry(server_id.into()).or_default().push(room_id.into());
+            }
+        }
+        Ok(claims)
+    }
+
+    /// `AddPeerToRoom`: the same user joining again takes the place of their old connection.
+    pub fn add_peer(&self, room_id: &str, client_id: &str, user_id: &str, conn: Conn, claims: Claims) -> Result<(), String> {
+        let (server_id, evicted) = {
+            let mut s = self.state.lock().unwrap();
+            let Some(room) = s.rooms.get_mut(room_id) else { return Err(format!("room {room_id} does not exist")) };
+            let mut evicted = None;
+            if !user_id.is_empty()
+                && let Some(i) = room.peers.iter().position(|(c, p)| p.user_id == user_id && c != client_id)
+            {
+                let (_, old) = room.peers.remove(i);
+                room.deafened.remove(user_id);
+                evicted = Some(old.conn);
+            }
+            room.peers.push((client_id.into(), Peer { user_id: user_id.into(), conn, claims }));
+            room.last_activity = Instant::now();
+            (room.server_id.clone(), evicted)
+        };
+        if let Some(old) = evicted {
+            old.close();
+        }
+        if !user_id.is_empty() {
+            self.notify(&server_id, "peer_joined", room_id, user_id);
+        }
+        Ok(())
+    }
+
+    pub fn remove_peer(&self, room_id: &str, client_id: &str) {
+        let left = {
+            let mut s = self.state.lock().unwrap();
+            let Some(room) = s.rooms.get_mut(room_id) else { return };
+            let user = room.peers.iter().position(|(c, _)| c == client_id).map(|i| room.peers.remove(i).1.user_id);
+            if let Some(u) = user.as_ref().filter(|u| !u.is_empty()) {
+                room.deafened.remove(u);
+            }
+            room.last_activity = Instant::now();
+            user.filter(|u| !u.is_empty()).map(|u| (room.server_id.clone(), u))
+        };
+        if let Some((server_id, user_id)) = left {
+            self.notify(&server_id, "peer_left", room_id, &user_id);
+        }
+    }
+
+    pub fn credentials_ok(&self, server_id: &str, password: &str) -> bool {
+        self.state.lock().unwrap().servers.get(server_id).is_some_and(|p| p == password)
+    }
+
+    pub fn server_owns_room(&self, server_id: &str, password: &str, room_id: &str) -> bool {
+        let s = self.state.lock().unwrap();
+        let ok = s.servers.get(server_id).is_some_and(|p| !p.is_empty() && same(p, password));
+        ok && s.rooms.get(room_id).is_some_and(|r| r.server_id == server_id)
+    }
+
+    /// `DisconnectUser`: their connection is closed bare, and the handler's cleanup does the rest.
+    pub fn disconnect_user(&self, room_id: &str, user_id: &str) {
+        let conn = self.state.lock().unwrap().rooms.get(room_id).and_then(|r| r.peers.iter().find(|(_, p)| p.user_id == user_id).map(|(_, p)| p.conn.clone()));
+        if let Some(c) = conn {
+            c.close();
+        }
+    }
+
+    /// `GetRoomPeersForServer`, for `sync_response`: only rooms with somebody in them.
+    pub fn sync_rooms(&self, server_id: &str) -> serde_json::Value {
+        let s = self.state.lock().unwrap();
+        let rooms: Vec<_> = s
+            .server_rooms
+            .get(server_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| s.rooms.get(id).map(|r| (id, r)))
+            .filter(|(_, r)| !r.peers.is_empty())
+            .map(|(id, r)| json!({ "room_id": id, "user_ids": r.peers.iter().map(|(_, p)| p.user_id.clone()).collect::<Vec<_>>() }))
+            .collect();
+        json!({ "rooms": rooms })
+    }
+
+    pub fn set_deafened(&self, room_id: &str, user_id: &str, deafened: bool) {
+        if let Some(room) = self.state.lock().unwrap().rooms.get_mut(room_id) {
+            if deafened {
+                room.deafened.insert(user_id.into());
+            } else {
+                room.deafened.remove(user_id);
+            }
+        }
+    }
+
+    pub fn set_hidden(&self, room_id: &str, user_id: &str, hidden: Vec<String>) {
+        if let Some(room) = self.state.lock().unwrap().rooms.get_mut(room_id) {
+            if hidden.is_empty() {
+                room.hidden.remove(user_id);
+            } else {
+                room.hidden.insert(user_id.into(), hidden.into_iter().collect());
+            }
+        }
+    }
+
+    /// `livePeers.set`: every connection of that user in that room takes the new capabilities.
+    pub fn set_capabilities(&self, room_id: &str, user_id: &str, caps: Vec<String>) -> usize {
+        let mut s = self.state.lock().unwrap();
+        let Some(room) = s.rooms.get_mut(room_id) else { return 0 };
+        let mut n = 0;
+        for (_, p) in room.peers.iter_mut().filter(|(_, p)| p.user_id == user_id) {
+            p.claims = Claims { capabilities: caps.clone() };
+            n += 1;
+        }
+        n
+    }
+
+    /// `StillHere`: a DM call's alone timer starts over.
+    pub fn still_here(&self, room_id: &str) -> bool {
+        let mut s = self.state.lock().unwrap();
+        let is_call = s.rooms.get(room_id).is_some_and(|r| is_call_room(room_id, &r.server_id));
+        if is_call {
+            s.alone_since.insert(room_id.into(), Instant::now());
+        }
+        is_call
+    }
+
+    /// `EndAbandonedCalls`: a DM call with one person in it past `timeout` is hung up on.
+    pub fn end_abandoned_calls(&self, timeout: Duration) {
+        if timeout.is_zero() {
+            return;
+        }
+        let now = Instant::now();
+        let mut victims = Vec::new();
+        {
+            let mut s = self.state.lock().unwrap();
+            let mut seen = HashSet::new();
+            let calls: Vec<(String, Option<Conn>)> = s.rooms.iter().filter(|(id, r)| r.peers.len() == 1 && is_call_room(id, &r.server_id)).map(|(id, r)| (id.clone(), r.peers.first().map(|(_, p)| p.conn.clone()))).collect();
+            for (id, conn) in calls {
+                seen.insert(id.clone());
+                match s.alone_since.get(&id) {
+                    None => {
+                        s.alone_since.insert(id, now);
+                    }
+                    Some(since) if now.duration_since(*since) > timeout => victims.extend(conn),
+                    Some(_) => {}
+                }
+            }
+            s.alone_since.retain(|id, _| seen.contains(id));
+        }
+        for c in victims {
+            c.close();
+        }
+    }
+
+    /// `CleanupEmptyRooms`: rooms nobody has been in for `idle`.
+    pub fn cleanup_empty(&self, idle: Duration) {
+        let mut s = self.state.lock().unwrap();
+        let gone: Vec<(String, String)> = s.rooms.iter().filter(|(_, r)| r.peers.is_empty() && r.last_activity.elapsed() > idle).map(|(id, r)| (id.clone(), r.server_id.clone())).collect();
+        for (id, server) in gone {
+            s.rooms.remove(&id);
+            if let Some(list) = s.server_rooms.get_mut(&server) {
+                list.retain(|r| *r != id);
+                if list.is_empty() {
+                    s.server_rooms.remove(&server);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn call_rooms_are_dm_calls() {
+        let id = "a".repeat(32);
+        assert!(super::is_call_room(&format!("srv_dm_{id}"), "srv") && super::is_call_room(&format!("srv_dm_g{id}"), "srv"));
+        assert!(!super::is_call_room("srv_voice", "srv") && !super::is_call_room(&format!("dm_{id}"), "srv") && !super::is_call_room(&format!("srv_dm_{id}"), ""));
+    }
+
+    #[test]
+    fn joins_are_checked_as_go_checks_them() {
+        let m = super::Manager::new(true, None);
+        assert_eq!(m.register_server("s", "", "r"), Err("server s registered with an empty secret".into()));
+        m.register_server("s", "secret", "r").unwrap();
+        assert!(m.register_server("s", "other", "r").unwrap_err().contains("different secret"));
+        assert_eq!(m.validate_join("r", "s", "secret", "", "u", 0), Err("a client token is required".into()));
+        let t = crate::token::sign_v2("secret", "u", "r", "n", 10_000, &["speak"]);
+        assert!(m.validate_join("r", "s", "", &t, "u", 0).unwrap().can("speak"));
+        assert_eq!(m.validate_join("r", "x", "", &t, "u", 0), Err("server x not registered".into()));
+        let open = super::Manager::new(false, None);
+        open.register_server("s", "secret", "r").unwrap();
+        assert!(open.validate_join("r2", "s", "secret", "", "u", 0).is_ok());
+    }
+}

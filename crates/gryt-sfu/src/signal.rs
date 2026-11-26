@@ -1,0 +1,186 @@
+//! `internal/websocket/handler.go` and `handler_join.go`, without WebRTC: a Gryt server's control
+//! connection, and a client's join and its messages. shortcut: `offer`, `answer`, `candidate`,
+//! layers, video demand and virtual voice wait for the transports (SFU.md).
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::config::Config;
+use crate::conn::{self, Conn, Ended, Read, Reader};
+use crate::rooms::Manager;
+
+pub struct Sfu {
+    pub cfg: Config,
+    pub rooms: Manager,
+}
+
+fn client_id() -> String {
+    let mut b = [0u8; 16];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// `{"event","data"}`, with `data` itself JSON in a string.
+fn envelope(raw: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let event = v.get("event").and_then(Value::as_str).unwrap_or_default().to_string();
+    let data = v.get("data").and_then(Value::as_str).unwrap_or_default().to_string();
+    Some((event, data))
+}
+
+/// `json.Unmarshal` into one of `pkg/types`' structs: null is the zero struct, and a field
+/// of the wrong type, or anything but an object, is an error.
+fn decode(data: &str, strings: &[&str]) -> Option<Value> {
+    match serde_json::from_str::<Value>(data).ok()? {
+        Value::Null => Some(json!({})),
+        Value::Object(o) => strings.iter().all(|k| o.get(*k).is_none_or(|v| v.is_string() || v.is_null())).then_some(Value::Object(o)),
+        _ => None,
+    }
+}
+
+fn field<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// One upgraded connection, routed by path as `HandleWebSocket` routes it.
+pub async fn connection(sfu: Arc<Sfu>, ws: conn::Stream, server: bool) {
+    let (c, mut reader, writer) = conn::open(ws, client_id(), sfu.cfg.ping_interval, sfu.cfg.pong_timeout);
+    let ended = if server { control(&sfu, &c, &mut reader).await } else { client(&sfu, &c, &mut reader).await };
+    conn::finish(&c, &reader, &ended);
+    drop(c);
+    let _ = writer.await;
+    drop(reader);
+}
+
+async fn control(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
+    loop {
+        let raw = match reader.next().await {
+            Read::Text(t) => t,
+            Read::Binary(_) => continue,
+            Read::Closed | Read::Failed => return Ended::Error,
+            Read::TimedOut => return Ended::Unresponsive,
+        };
+        let Some((event, data)) = envelope(&raw) else { continue };
+        let parsed = decode(&data, &["server_id", "server_password", "room_id", "user_id"]);
+        let d = parsed.clone().unwrap_or(Value::Null);
+        let (server_id, password, room_id, user_id) = (field(&d, "server_id"), field(&d, "server_password"), field(&d, "room_id"), field(&d, "user_id"));
+        match event.as_str() {
+            "server_register" => {
+                if parsed.is_none() {
+                    c.send("room_error", "Invalid registration data".into());
+                    continue;
+                }
+                match sfu.rooms.register_server(server_id, password, room_id) {
+                    Ok(()) => {
+                        sfu.rooms.set_server_connection(server_id, c.clone());
+                        c.send("room_joined", "Server registered successfully".into());
+                    }
+                    Err(e) => c.send("room_error", format!("Registration failed: {e}")),
+                }
+            }
+            "disconnect_user" if sfu.rooms.credentials_ok(server_id, password) => sfu.rooms.disconnect_user(room_id, user_id),
+            "user_audio_control" if sfu.rooms.credentials_ok(server_id, password) => sfu.rooms.set_deafened(room_id, user_id, d["is_deafened"] == true),
+            "user_hidden_peers" if sfu.rooms.credentials_ok(server_id, password) => {
+                let hidden = d["hidden"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+                sfu.rooms.set_hidden(room_id, user_id, hidden);
+            }
+            "user_capabilities" if sfu.rooms.server_owns_room(server_id, password, room_id) => {
+                let caps = d["capabilities"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+                sfu.rooms.set_capabilities(room_id, user_id, caps);
+            }
+            "sync_request" if sfu.rooms.credentials_ok(server_id, password) => c.send_json("sync_response", &sfu.rooms.sync_rooms(server_id)),
+            _ => {}
+        }
+    }
+}
+
+async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
+    let raw = match reader.next().await {
+        Read::Text(t) => t,
+        Read::Binary(b) => String::from_utf8_lossy(&b).into_owned(),
+        Read::TimedOut => return Ended::Unresponsive,
+        Read::Closed | Read::Failed => return Ended::Error,
+    };
+    let Some((event, data)) = envelope(&raw) else { return Ended::Error };
+    if event != "client_join" {
+        c.send("room_error", "Expected client_join event".into());
+        return Ended::Error;
+    }
+    let Some(join) = decode(&data, &["room_id", "server_id", "server_password", "user_token", "user_id"]) else {
+        c.send("room_error", "Invalid join data".into());
+        return Ended::Error;
+    };
+    let (room_id, user_id) = (field(&join, "room_id").to_string(), field(&join, "user_id").to_string());
+    let claims = match sfu.rooms.validate_join(&room_id, field(&join, "server_id"), field(&join, "server_password"), field(&join, "user_token"), &user_id, now_ms()) {
+        Ok(c) => c,
+        Err(e) => {
+            c.send("room_error", format!("Join validation failed: {e}"));
+            return Ended::Error;
+        }
+    };
+    let max = sfu.cfg.max_peers;
+    let current = sfu.rooms.total_peers();
+    if max > 0 && current >= max {
+        c.send("room_error", format!("Sorry, there are no seats left in this voice server ({current}/{max}). Try again later."));
+        return Ended::Full;
+    }
+    if let Err(e) = sfu.rooms.add_peer(&room_id, &c.id, &user_id, c.clone(), claims) {
+        eprintln!("❌ Error adding peer {} to room {room_id}: {e}", c.id);
+        c.send("room_error", "Failed to join room".into());
+        return Ended::Error;
+    }
+    let mut joined = serde_json::Map::new();
+    joined.insert("message".into(), "Successfully joined room".into());
+    joined.insert("call_alone_timeout_seconds".into(), sfu.cfg.call_alone_timeout.as_secs().into());
+    if sfu.cfg.max_ingest_kbps != 0 {
+        joined.insert("max_ingest_kbps".into(), sfu.cfg.max_ingest_kbps.into());
+    }
+    c.send_json("room_joined", &Value::Object(joined));
+    let mut last_still_here: Option<std::time::Instant> = None;
+    let ended = loop {
+        let raw = match reader.next().await {
+            Read::Text(t) => t,
+            Read::Binary(_) => continue,
+            Read::Closed => break Ended::Normal,
+            Read::Failed => break Ended::Error,
+            Read::TimedOut => break Ended::Unresponsive,
+        };
+        let Some((event, _)) = envelope(&raw) else { continue };
+        // At most once a second: far below what a person presses, far above what a loop costs.
+        if event == "still_here" && last_still_here.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(1)) {
+            last_still_here = Some(std::time::Instant::now());
+            sfu.rooms.still_here(&room_id);
+        }
+    };
+    sfu.rooms.remove_peer(&room_id, &c.id);
+    ended
+}
+
+/// The periodic sweeps from `cmd/sfu/main.go`.
+pub fn start_sweeps(sfu: &Arc<Sfu>) {
+    let s = sfu.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval_at(tokio::time::Instant::now() + std::time::Duration::from_secs(300), std::time::Duration::from_secs(300));
+        loop {
+            t.tick().await;
+            s.rooms.cleanup_empty(std::time::Duration::from_secs(30 * 60));
+        }
+    });
+    let timeout = sfu.cfg.call_alone_timeout;
+    if timeout.is_zero() {
+        return eprintln!("📴 Abandoned-call sweep off (SFU_CALL_ALONE_TIMEOUT=0)");
+    }
+    let s = sfu.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval_at(tokio::time::Instant::now() + std::time::Duration::from_secs(15), std::time::Duration::from_secs(15));
+        loop {
+            t.tick().await;
+            s.rooms.end_abandoned_calls(timeout);
+        }
+    });
+}

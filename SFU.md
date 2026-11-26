@@ -27,7 +27,7 @@ and the relayed packets compared.
 2. Signalling: the control WebSocket (`server_register`, `sync_request`, `disconnect_user`,
    `user_audio_control`, `user_hidden_peers`, `user_capabilities`, keep-alives) and the client
    WebSocket (`client_join` → `room_joined`, `peer_joined` and `peer_left`, `still_here`,
-   the alone-in-a-call timer).
+   the alone-in-a-call timer). **Done**, apart from virtual voice, which comes with audio.
 3. The UDP audio relay: tickets, sealing, rate limits and `audio_senders`.
 4. Video on the own transport: pieces, demand, layers and `video_senders`.
 5. Metrics and the rest of `cmd/sfu`.
