@@ -163,18 +163,24 @@ fn files_of(b: &Bot, m: &Message) -> Result<Vec<(Vec<u8>, String)>, String> {
     Ok(out)
 }
 
+/// Keyed by the bot token, so a link can't be made up and a new token retires the old ones.
+pub(crate) fn sign(bot_token: &str, server_user_id: &str, file_id: &str) -> String {
+    use hmac::Mac;
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(bot_token.as_bytes()).expect("any key length");
+    mac.update(format!("discord-avatar:{server_user_id}:{file_id}").as_bytes());
+    let sig = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, mac.finalize().into_bytes());
+    sig[..32].to_string()
+}
+
 /// `discordAvatarLink`: a member's picture as Discord can load it, or none without a public https address.
 pub(crate) fn avatar_link(state: &State, bot_token: &str, server_user_id: &str, file_id: Option<&str>) -> Option<String> {
-    use hmac::Mac;
     let raw = crate::js::trim(state.cfg.external_host.as_deref()?);
     let file_id = file_id.filter(|f| !f.is_empty() && !raw.is_empty() && !bot_token.is_empty())?;
     let has_scheme = raw.find("://").is_some_and(|i| i > 0 && raw[..i].bytes().all(|b| b.is_ascii_alphabetic()));
     let u = url::Url::parse(&if has_scheme { raw.to_string() } else { format!("https://{raw}") }).ok().filter(|u| u.scheme() == "https")?;
-    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(bot_token.as_bytes()).expect("any key length");
-    mac.update(format!("discord-avatar:{server_user_id}:{file_id}").as_bytes());
-    let sig = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, mac.finalize().into_bytes());
+    let sig = sign(bot_token, server_user_id, file_id);
     let enc = crate::emoji_imports::encode_component;
-    Some(format!("{}/api/discord/avatar/{}/{}/{}.png", u.origin().ascii_serialization(), enc(server_user_id), enc(file_id), &sig[..32]))
+    Some(format!("{}/api/discord/avatar/{}/{}/{}.png", u.origin().ascii_serialization(), enc(server_user_id), enc(file_id), sig))
 }
 
 fn spawn<F: std::future::Future<Output = Result<(), String>> + Send + 'static>(what: &'static str, f: F) {
