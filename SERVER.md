@@ -189,6 +189,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    and written as `serverSettings.ts` does, with the worker's media flags. The
    management API is in (`management.rs`): its own listener when `GRYT_ADMIN_TOKEN`
    is set, settings with the host-only plan fields and dates, usage and health.
+   Metrics are in (`metrics.rs`): the `gryt_` series labelled with Express's route
+   patterns, on their own `METRICS_PORT`, without prom-client's Node.js defaults.
    mDNS waits for its own slice. The version check, diagnostics and
    `voice:latency:report` are in (`version.rs`, `diagnostics.rs`), with a small
    HTTP GET of our own (`fetch.rs`) over the rustls already in the tree. Channel

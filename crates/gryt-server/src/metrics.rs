@@ -1,0 +1,200 @@
+//! `metrics.ts`: the `gryt_` series and their own listener on `METRICS_PORT`. shortcut: prom-client's
+//! process and Node.js defaults aren't written; a handler's error that reaches Express's error
+//! handler gets the route's own path there, and is labelled with the full one here.
+
+use std::convert::Infallible;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
+
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, StatusCode};
+use hyper_util::rt::TokioIo;
+
+const BUCKETS: [(f64, &str); 10] = [(0.005, "0.005"), (0.01, "0.01"), (0.025, "0.025"), (0.05, "0.05"), (0.1, "0.1"), (0.25, "0.25"), (0.5, "0.5"), (1.0, "1"), (2.5, "2.5"), (5.0, "5")];
+
+/// Express's routes in registration order, mounts included, for `req.baseUrl + req.route.path`;
+/// a router's own `/` keeps its slash.
+const ROUTES: &[(&str, &str)] = &[
+    ("GET", "/health"), ("GET", "/info"), ("GET", "/icon"),
+    ("POST", "/api/server/icon"), ("DELETE", "/api/server/icon"),
+    ("GET", "/api/messages/:conversationId"),
+    ("POST", "/api/uploads/"), ("POST", "/api/uploads/avatar"), ("POST", "/api/uploads/banner"), ("DELETE", "/api/uploads/banner"),
+    ("POST", "/api/uploads/group-icon"), ("POST", "/api/uploads/webhook-avatar"), ("DELETE", "/api/uploads/avatar"), ("GET", "/api/uploads/files/:fileId"),
+    ("GET", "/api/members/"),
+    ("GET", "/api/emojis/queue"), ("POST", "/api/emojis/stage"),
+    ("GET", "/api/emojis/bttv/file/:emoteId"), ("GET", "/api/emojis/bttv/emote/:emoteId"), ("GET", "/api/emojis/bttv/user/:userId"), ("GET", "/api/emojis/bttv/twitch/:login"), ("POST", "/api/emojis/bttv/import"),
+    ("GET", "/api/emojis/emojigg/user/:username"), ("GET", "/api/emojis/emojigg/pack/:slug"), ("GET", "/api/emojis/emojigg/emoji/:slug"), ("GET", "/api/emojis/emojigg/file"),
+    ("GET", "/api/emojis/"), ("POST", "/api/emojis/"), ("GET", "/api/emojis/img/:name"), ("PATCH", "/api/emojis/:name"), ("DELETE", "/api/emojis/all"), ("DELETE", "/api/emojis/:name"),
+    ("GET", "/api/link-preview/"), ("GET", "/api/link-preview/image/:id"),
+    ("GET", "/api/oembed/"), ("GET", "/api/media/metadata/"),
+    ("POST", "/api/webhooks/:webhookId/:token"), ("GET", "/api/webhooks/"), ("POST", "/api/webhooks/"), ("GET", "/api/webhooks/:webhookId"), ("PATCH", "/api/webhooks/:webhookId"), ("DELETE", "/api/webhooks/:webhookId"),
+    ("GET", "/api/imports/discord/folders"), ("GET", "/api/imports/discord/"), ("GET", "/api/imports/discord/:importId"), ("POST", "/api/imports/discord/"),
+    ("PUT", "/api/link-history/:transfer/:n"), ("GET", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer/:n"), ("DELETE", "/api/link-history/:transfer"),
+];
+
+/// How a response is counted when the route table alone would get it wrong.
+#[derive(Clone)]
+pub(crate) enum Counted {
+    /// Answered before the metrics middleware ran: a preflight, or the app's JSON parser refusing.
+    Not,
+    /// Refused by a mount's own middleware, which leaves `req.path` relative to the mount.
+    Within(&'static str),
+}
+
+pub(crate) fn mark(mut res: crate::http::Res, how: Counted) -> crate::http::Res {
+    res.extensions_mut().insert(how);
+    res
+}
+
+/// path-to-regexp 0.1: a parameter is one segment, the case is ignored, a trailing slash is fine.
+fn matches(pattern: &str, path: &str) -> bool {
+    let pattern = pattern.strip_suffix('/').filter(|p| !p.is_empty()).unwrap_or(pattern);
+    let path = path.strip_suffix('/').filter(|p| !p.is_empty()).unwrap_or(path);
+    let (mut p, mut s) = (pattern.split('/'), path.split('/'));
+    loop {
+        match (p.next(), s.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if a.starts_with(':') => {
+                if b.is_empty() {
+                    return false;
+                }
+            }
+            (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => {}
+            _ => return false,
+        }
+    }
+}
+
+/// The route label TS would give.
+pub(crate) fn label(method: &Method, path: &str, how: Option<&Counted>) -> String {
+    if let Some(Counted::Within(mount)) = how {
+        let rest = &path[mount.len().min(path.len())..];
+        return if rest.is_empty() { "/".into() } else { rest.to_string() };
+    }
+    let m = if *method == Method::HEAD { "GET" } else { method.as_str() };
+    ROUTES.iter().find(|(rm, p)| *rm == m && matches(p, path)).map_or_else(|| path.to_string(), |(_, p)| (*p).to_string())
+}
+
+struct Series {
+    requests: Vec<((String, String, u16), u64)>,
+    durations: Vec<((String, String), [u64; 10], u64, f64)>,
+}
+
+static SERIES: Mutex<Series> = Mutex::new(Series { requests: Vec::new(), durations: Vec::new() });
+static SOCKETS: AtomicI64 = AtomicI64::new(0);
+
+pub(crate) fn socket_opened() {
+    SOCKETS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn socket_closed() {
+    SOCKETS.fetch_sub(1, Ordering::Relaxed);
+}
+
+pub(crate) fn observe(method: &Method, route: String, status: StatusCode, took: Duration) {
+    let secs = took.as_secs_f64();
+    let mut s = SERIES.lock().unwrap();
+    let key = (method.to_string(), route, status.as_u16());
+    match s.requests.iter_mut().find(|(k, _)| *k == key) {
+        Some((_, n)) => *n += 1,
+        None => s.requests.push((key.clone(), 1)),
+    }
+    let key = (key.0, key.1);
+    let i = match s.durations.iter().position(|(k, ..)| *k == key) {
+        Some(i) => i,
+        None => {
+            s.durations.push((key, [0; 10], 0, 0.0));
+            s.durations.len() - 1
+        }
+    };
+    let d = &mut s.durations[i];
+    for (b, (le, _)) in d.1.iter_mut().zip(BUCKETS) {
+        if secs <= le {
+            *b += 1;
+        }
+    }
+    d.2 += 1;
+    d.3 += secs;
+}
+
+fn quoted(v: &str) -> String {
+    v.replace('\\', "\\\\").replace('\n', "\\n").replace('"', "\\\"")
+}
+
+/// The text prom-client's `register.metrics()` writes for these three.
+pub(crate) fn render() -> String {
+    let s = SERIES.lock().unwrap();
+    let mut out = String::from("# HELP gryt_http_requests_total Total HTTP requests\n# TYPE gryt_http_requests_total counter\n");
+    for ((m, r, st), n) in &s.requests {
+        out += &format!("gryt_http_requests_total{{method=\"{m}\",route=\"{}\",status=\"{st}\"}} {n}\n", quoted(r));
+    }
+    out += "\n# HELP gryt_http_request_duration_seconds HTTP request duration in seconds\n# TYPE gryt_http_request_duration_seconds histogram\n";
+    for ((m, r), buckets, count, sum) in &s.durations {
+        let labels = format!("method=\"{m}\",route=\"{}\"", quoted(r));
+        for (n, (_, le)) in buckets.iter().zip(BUCKETS) {
+            out += &format!("gryt_http_request_duration_seconds_bucket{{le=\"{le}\",{labels}}} {n}\n");
+        }
+        out += &format!("gryt_http_request_duration_seconds_bucket{{le=\"+Inf\",{labels}}} {count}\n");
+        out += &format!("gryt_http_request_duration_seconds_sum{{{labels}}} {}\n", crate::moderation::js_number(*sum));
+        out += &format!("gryt_http_request_duration_seconds_count{{{labels}}} {count}\n");
+    }
+    out += &format!("\n# HELP gryt_socketio_connections_active Number of active Socket.IO connections\n# TYPE gryt_socketio_connections_active gauge\ngryt_socketio_connections_active {}\n", SOCKETS.load(Ordering::Relaxed));
+    out
+}
+
+/// Its own port, never the public one: publishing it puts the whole register on the internet.
+pub(crate) fn start() {
+    let port: u16 = match std::env::var("METRICS_PORT").ok().filter(|p| !p.is_empty()).map(|p| p.parse::<u16>()) {
+        None => 9091,
+        Some(Ok(p)) => p,
+        Some(Err(_)) => 0,
+    };
+    if port == 0 {
+        return eprintln!("METRICS_PORT=0, so metrics are recorded but not served anywhere");
+    }
+    tokio::spawn(async move {
+        let listener = match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+            Ok(l) => l,
+            Err(e) => {
+                let because = if e.kind() == std::io::ErrorKind::AddrInUse { format!("port {port} is already in use, most likely by another Gryt server on this host") } else { e.to_string() };
+                return eprintln!("Metrics are not being served: {because}. Set METRICS_PORT to a free port, or METRICS_PORT=0 to stop trying.");
+            }
+        };
+        eprintln!("Metrics on {port} (container-only; do not publish this port)");
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let svc = service_fn(|req: hyper::Request<hyper::body::Incoming>| async move {
+                    let path = req.uri().path();
+                    let at = path.strip_suffix('/').filter(|p| !p.is_empty()).unwrap_or(path);
+                    if matches!(*req.method(), Method::GET | Method::HEAD) && at.eq_ignore_ascii_case("/metrics") {
+                        let mut res = hyper::Response::new(crate::http::full(render()));
+                        res.headers_mut().insert("content-type", hyper::header::HeaderValue::from_static("text/plain; version=0.0.4; charset=utf-8"));
+                        return Ok::<_, Infallible>(res);
+                    }
+                    Ok(crate::http::cannot(req.method(), path))
+                });
+                let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), svc).await;
+            });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use hyper::Method;
+
+    #[test]
+    fn labels_are_expresss_routes() {
+        let l = |m: Method, p: &str| super::label(&m, p, None);
+        assert_eq!(l(Method::GET, "/api/emojis/img/nope"), "/api/emojis/img/:name");
+        assert_eq!(l(Method::DELETE, "/API/emojis/all/"), "/api/emojis/all");
+        assert_eq!(l(Method::HEAD, "/api/uploads/files/abc"), "/api/uploads/files/:fileId");
+        assert_eq!(l(Method::GET, "/api/messages/a/b"), "/api/messages/a/b");
+        assert_eq!(l(Method::GET, "/nope/x"), "/nope/x");
+        assert_eq!((l(Method::GET, "/api/emojis"), l(Method::POST, "/api/uploads/")), ("/api/emojis/".into(), "/api/uploads/".into()));
+        assert_eq!(super::label(&Method::GET, "/api/imports/discord/folders", Some(&super::Counted::Within("/api/imports/discord"))), "/folders");
+        assert_eq!(super::label(&Method::GET, "/api/members", Some(&super::Counted::Within("/api/members"))), "/");
+    }
+}
