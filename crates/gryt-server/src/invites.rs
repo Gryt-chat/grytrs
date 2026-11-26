@@ -82,7 +82,7 @@ pub(crate) fn consume(db: &Connection, code: &str, now: i64) -> rusqlite::Result
 }
 
 /// `INVITE_ROLE_REFUSAL_TEXT`.
-fn refusal_text(reason: &str) -> &'static str {
+pub(crate) fn refusal_text(reason: &str) -> &'static str {
     match reason {
         "unknown_role" => "no such role",
         "owner_role" => "the owner role is never granted by invite",
@@ -111,6 +111,11 @@ fn always_true(role: Option<&RoleDefinition>) -> Result<&RoleDefinition, &'stati
         return Err("not_grantable");
     }
     Ok(role)
+}
+
+/// `mayBindRoleToInvite`: strictly below the actor, or it's a promotion two steps removed.
+pub(crate) fn may_bind(role: Option<&RoleDefinition>, actor_rank: i64) -> Result<(), &'static str> {
+    always_true(role).and_then(|r| if r.rank >= actor_rank { Err("rank_not_below_actor") } else { Ok(()) })
 }
 
 /// `applyInviteRole`: on a refusal it writes an audit row and carries on.
@@ -243,13 +248,12 @@ pub(crate) fn create(state: &State, conn: &Conn, p: &Value) {
                 return Ok(());
             }
             let def = crate::db::roles::role_definition(&db, &wants)?;
-            let verdict = always_true(def.as_ref()).and_then(|r| if r.rank >= st.rank { Err("rank_not_below_actor") } else { Ok(r) });
-            match verdict {
-                Err(reason) => {
+            match (may_bind(def.as_ref(), st.rank), def) {
+                (Err(reason), _) => {
                     fail(conn, "role_not_bindable", &format!("Cannot bind that role: {}.", refusal_text(reason)));
                     return Ok(());
                 }
-                Ok(r) => role = Some((r.role_id.clone(), r.rank)),
+                (Ok(()), r) => role = r.map(|r| (r.role_id, r.rank)),
             }
         }
         // `String(note)` on anything truthy.

@@ -167,7 +167,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    in on which, and spending one at join with its role on the first join. So
    are join requests (`join_requests.rs`) and LAN-open join, which reads the
    client's address as TS does (`address.rs`, `GRYT_TRUSTED_PROXY_HOPS`). The
-   wrong-invite cooldowns wait for the rate limits.
+   wrong-invite cooldowns wait for the rate limits. Roles are in
+   (`roles_admin.rs`): who holds which, the role editor, deleting with
+   reassignment, and the joining defaults, each followed by the UI broadcast.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
