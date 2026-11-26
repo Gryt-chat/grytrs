@@ -2396,6 +2396,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-image-worker"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libwebp-sys",
+ "moxcms",
+]
+
+[[package]]
 name = "gryt-reports"
 version = "0.1.0"
 dependencies = [
@@ -3006,6 +3015,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
+ "rgb",
  "tiff",
  "zune-core",
  "zune-jpeg",
@@ -3488,6 +3498,17 @@ dependencies = [
  "cc",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "libwebp-sys"
+version = "0.14.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b3a87b44e34d17161e4f17d92a463d596cb13825dcd1758ed18fd3a721e189c"
+dependencies = [
+ "cc",
+ "glob",
+ "pkg-config",
 ]
 
 [[package]]
