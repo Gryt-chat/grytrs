@@ -482,6 +482,55 @@ fn stop_in(m: &mut Manager, id: &str) {
     changed(m);
 }
 
+fn running(id: &str) -> bool {
+    with(|m| m.instances.get(id).is_some_and(|i| matches!(i.status, Status::Running | Status::Starting)))
+}
+
+fn adopt(id: &str, config: Option<Config>) -> Option<Config> {
+    with(|m| {
+        if let (Some(i), Some(c)) = (m.instances.get_mut(id), config.clone()) {
+            i.config = c;
+        }
+        changed(m);
+    });
+    config
+}
+
+/// `updateServerPortsFor`: the error is the card's alert text.
+pub fn update_ports(id: &str, server: i64, sfu: i64, media: i64) -> Result<(), String> {
+    if running(id) {
+        return Err("Stop the server before changing its ports".into());
+    }
+    match ec::update_ports(&root(), id, server, sfu, media)? {
+        Some(c) => adopt(id, Some(c)).map(|_| ()).ok_or_else(|| gryt_core::hosted_servers::PORTS_GONE.into()),
+        None => Err(gryt_core::hosted_servers::PORTS_GONE.into()),
+    }
+}
+
+/// `updateServerAdvertisedAddresses`.
+pub fn update_addresses(id: &str, addresses: &[String]) -> Result<(), String> {
+    if running(id) {
+        return Err("Stop the server before changing its advertised addresses".into());
+    }
+    ec::update_custom_advertised_addresses(&root(), id, addresses)?.map(|c| adopt(id, Some(c))).map(|_| ()).ok_or_else(|| "gone".into())
+}
+
+/// `deleteServer`: stops and waits, since SQLite holds its file open. The auto-start entry goes too.
+pub fn delete(id: &str) {
+    let known = with(|m| m.instances.contains_key(id));
+    if known {
+        stop(id);
+        std::thread::sleep(Duration::from_millis(500));
+        with(|m| m.instances.remove(id));
+    }
+    set_auto_start(id, false);
+    ec::delete_server_files(&root(), id);
+    with(|m| {
+        m.logs.retain(|l| l.server_id.as_deref() != Some(id));
+        changed(m);
+    });
+}
+
 pub fn stop(id: &str) {
     with(|m| stop_in(m, id));
 }
@@ -562,6 +611,10 @@ pub fn debug(rest: &str) -> serde_json::Value {
         }
         ["pane", id, what, value @ ..] => {
             crate::my_servers::debug(id, what, value.first().copied().unwrap_or(""));
+            json!({ "ok": true })
+        }
+        ["delete", id] => {
+            delete(id);
             json!({ "ok": true })
         }
         ["autostart", id, on] => {

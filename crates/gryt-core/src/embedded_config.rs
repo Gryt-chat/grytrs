@@ -298,6 +298,71 @@ pub fn load_config(root: &Path, id: &str) -> Option<Config> {
     })
 }
 
+/// `validateCustomAddress`.
+fn is_custom_address(v: &str) -> bool {
+    is_dialable_ipv4(v) || is_hostname(v)
+}
+
+pub const ADDRESS_ERROR: &str = "Use IPv4 addresses or fully qualified hostnames without ports, and an address other machines can reach \u{2014} not 0.0.0.0 or a loopback address";
+
+/// `updateCustomAdvertisedAddresses`.
+pub fn update_custom_advertised_addresses(root: &Path, id: &str, addresses: &[String]) -> Result<Option<Config>, String> {
+    let path = config_path(root, id);
+    let Ok(raw) = std::fs::read_to_string(&path) else { return Ok(None) };
+    let custom = dedupe(addresses.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()));
+    if custom.iter().any(|a| !is_custom_address(a)) {
+        return Err(ADDRESS_ERROR.into());
+    }
+    let sfu_port = port_in(&parse_env(&raw), "SFU_PORT").unwrap_or(5005);
+    let raw = set_env_value(&raw, "EMBEDDED_SERVER_CUSTOM_ADDRESSES", &custom.join(","));
+    std::fs::write(&path, with_advertised_addresses(&raw, sfu_port, &advertised_addresses())).map_err(|e| e.to_string())?;
+    Ok(load_config(root, id))
+}
+
+/// `updateServerPorts`. Refused while running by the caller, since the process holds the old ones.
+pub fn update_ports(root: &Path, id: &str, server: i64, sfu: i64, media: i64) -> Result<Option<Config>, String> {
+    let path = config_path(root, id);
+    let Some(current) = path.exists().then(|| load_config(root, id)).flatten() else { return Ok(None) };
+    if [server, sfu, media].iter().any(|p| !(1..=65535).contains(p)) {
+        return Err("Ports must be whole numbers between 1 and 65535".into());
+    }
+    if server == sfu {
+        return Err("The server and voice signalling cannot share a TCP port".into());
+    }
+    let (server, sfu, media) = (server as u16, sfu as u16, media as u16);
+    if server != current.server_port && !port_is_free(server) {
+        return Err(format!("TCP {server} is already in use"));
+    }
+    if sfu != current.sfu_port && !port_is_free(sfu) {
+        return Err(format!("TCP {sfu} is already in use"));
+    }
+    if media != current.media_port && !udp_port_is_free(media) {
+        return Err(format!("UDP {media} is already in use"));
+    }
+    let mut raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    for (key, value) in [
+        ("PORT", server.to_string()),
+        ("EXTERNAL_HOST", format!("http://127.0.0.1:{server}")),
+        ("SFU_PORT", sfu.to_string()),
+        ("SFU_WS_HOST", format!("ws://127.0.0.1:{sfu}")),
+        ("ICE_UDP_MUX_PORT", media.to_string()),
+    ] {
+        raw = set_env_value(&raw, key, &value);
+    }
+    std::fs::write(&path, with_advertised_addresses(&raw, sfu, &advertised_addresses())).map_err(|e| e.to_string())?;
+    Ok(load_config(root, id))
+}
+
+/// `deleteServerFiles`: the messages, members, uploads and identity key, with no second copy.
+/// Only a folder with a `config.env` in it, since the id arrives from the UI.
+pub fn delete_server_files(root: &Path, id: &str) {
+    let dir = server_dir(root, id);
+    if id.is_empty() || id.contains(['/', '\\']) || id == ".." || id == "." || !dir.join("config.env").exists() {
+        return;
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 pub fn list_server_configs(root: &Path) -> Vec<Config> {
     list_server_ids(root).iter().filter_map(|id| load_config(root, id)).collect()
 }
@@ -520,6 +585,31 @@ mod tests {
         assert_eq!(out["ICE_ADVERTISE_IP"], "10.0.0.2,203.0.113.9");
         let none = parse_env(&with_advertised_addresses("EMBEDDED_SERVER_CUSTOM_ADDRESSES=0.0.0.0\n", 5005, &[]));
         assert_eq!((none["SFU_PUBLIC_HOST"].as_str(), none["ICE_ADVERTISE_IP"].as_str()), ("127.0.0.1:5005", ""));
+    }
+
+    #[test]
+    fn ports_addresses_and_delete_edit_one_folder() {
+        let root = std::env::temp_dir().join(format!("gryt-embedded-{}", random_hex(4)));
+        let c = generate_config(&root, "Edit Me", false, None).unwrap();
+        let other = generate_config(&root, "Keep Me", false, None).unwrap();
+        let err = |r: Result<Option<Config>, String>| r.unwrap_err();
+        assert_eq!(err(update_ports(&root, &c.id, 0, 5005, 3478)), "Ports must be whole numbers between 1 and 65535");
+        assert_eq!(err(update_ports(&root, &c.id, 6000, 6000, 3478)), "The server and voice signalling cannot share a TCP port");
+        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["0.0.0.0".into()])), ADDRESS_ERROR);
+        assert_eq!(err(update_custom_advertised_addresses(&root, &c.id, &["voice.example.com:5005".into()])), ADDRESS_ERROR);
+        let free = find_friendly_port_from(40000, &[]).unwrap();
+        let moved = update_ports(&root, &c.id, free as i64, c.sfu_port as i64, c.media_port as i64).unwrap().unwrap();
+        assert_eq!(moved.server_port, free);
+        assert_eq!(parse_env(&std::fs::read_to_string(&c.config_path).unwrap())["EXTERNAL_HOST"], format!("http://127.0.0.1:{free}"));
+        let said = update_custom_advertised_addresses(&root, &c.id, &[" voice.example.com ".into(), "voice.example.com".into(), "203.0.113.9".into()]).unwrap().unwrap();
+        assert_eq!(said.custom_advertised_addresses, ["voice.example.com", "203.0.113.9"]);
+        delete_server_files(&root, "..");
+        delete_server_files(&root, "");
+        assert_eq!(list_server_ids(&root).len(), 2);
+        delete_server_files(&root, &c.id);
+        assert_eq!(list_server_ids(&root), [other.id.clone()]);
+        assert!(!c.config_path.exists() && other.config_path.exists());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
