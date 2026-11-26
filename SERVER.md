@@ -78,8 +78,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    verdict on every one. It refuses one token TS accepts (GRYT-2291), and
    the CA's JWKS isn't fetched yet (GRYT-2290). Socket events reach a
    handler now, and `server:join` hands out the challenge.
-   `db/members.rs` has the rows a join touches: config, users, roles,
-   bans and refresh tokens. `server:verify` and `token:refresh` come next.
+   `db/members.rs` has the rows a join touches. Done: a node client joined
+   the TS server and refreshed on this one against the same `gryt.db`, and
+   back again. Until slice 8, anyone new needs an open server or to be first,
+   and until slice 9 every bot is refused and a link joins as a new member.
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
 5. Writing: send, edit, delete, reactions, typing and read state.
@@ -88,4 +90,4 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 8. Roles, permissions, moderation, invites and the join policy, plus the
    HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord
-   import, bots and webhooks.
+   import, bots and webhooks, and carrying a linked identity over on join.

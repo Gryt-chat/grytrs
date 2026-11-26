@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,12 +32,22 @@ pub(crate) struct State {
     pub db: Option<Mutex<rusqlite::Connection>>,
     probed: Mutex<(Option<Instant>, bool)>,
     pub challenges: Challenges,
+    /// `clientsInfo`: who each socket has proved it is, by socket id.
+    pub clients: Mutex<HashMap<String, Client>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Client {
+    pub gryt_user_id: Option<String>,
+    pub server_user_id: Option<String>,
+    pub nickname: Option<String>,
+    pub access_token: Option<String>,
 }
 
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default() });
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,

@@ -1,10 +1,16 @@
-//! `server:join`, the first half of `server/src/socket/handlers/join.ts`.
+//! `server:join`, `server:verify` and `token:refresh`, from `server/src/socket/handlers/join.ts`
+//! and `joinHelpers.ts`.
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::auth::identity::BotDeclaration;
+use crate::auth::identity::*;
+use crate::auth::tokens::{self, TokenPayload};
+use crate::card;
 use crate::config::Service;
-use crate::http::State;
+use crate::db::members;
+use crate::http::{Client, State};
+use crate::time::iso;
 use crate::js;
 use crate::socket::Conn;
 
@@ -43,4 +49,316 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
     });
     let nonce = state.challenges.create(&conn.id, host, nickname, invite, bot);
     conn.emit("server:challenge", json!({ "nonce": nonce, "serverHost": host, "identityTiers": state.cfg.identity_tiers }));
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+fn refuse(conn: &Conn, data: Value) {
+    conn.emit("server:error", data);
+}
+
+struct Proved {
+    cert: VerifiedCertificate,
+    prior_sub: Option<String>,
+}
+
+fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, now: i64) -> Result<Proved, IdentityError> {
+    let verifier = Verifier { trusted_issuers: state.cfg.trusted_cert_issuers.clone(), ca_keys: bundled_ca_keys() };
+    let cert = verifier.verify_certificate(cert, now / 1000)?;
+    let sub = verify_assertion(assertion, &cert.jwk, &ch.server_host, &ch.nonce, now)?;
+    if sub != cert.sub {
+        return Err(IdentityError {
+            reason: FailureReason::Unknown,
+            message: "Assertion subject does not match certificate subject".into(),
+            skew_ms: None,
+        });
+    }
+    // Only an account may claim a prior identity, or two keys would shed a ban.
+    let prior_sub = match p.get("link") {
+        l if !js::truthy(l) || cert.tier != Tier::Account => None,
+        Some(Value::String(link)) => Some(verify_identity_link(link, &ch.server_host, &ch.nonce, &cert.sub, now / 1000)?),
+        _ => {
+            return Err(IdentityError {
+                reason: FailureReason::AssertionRejected,
+                message: "Identity link is not a well-formed JWT".into(),
+                skew_ms: None,
+            });
+        }
+    };
+    Ok(Proved { cert, prior_sub })
+}
+
+/// The second half of the join: the certificate and the assertion, then admission.
+pub fn verify(state: &State, conn: &Conn, p: &Value) {
+    let Some(ch) = state.challenges.consume(&conn.id) else {
+        return refuse(conn, json!({ "error": "challenge_expired", "message": "Challenge expired or not found. Please try joining again.", "canReapply": true }));
+    };
+    let text = |k: &str| p.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    let Some(cert) = text("certificate") else {
+        return refuse(conn, json!({ "error": "auth_required", "message": "Identity certificate is required. Please sign in.", "canReapply": true }));
+    };
+    let Some(assertion) = text("assertion") else {
+        return refuse(conn, json!({ "error": "auth_required", "message": "Signed assertion is required.", "canReapply": true }));
+    };
+    let now = now_ms();
+    let proved = match prove(state, p, cert, assertion, &ch, now) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("Identity verification failed for {}: {}", conn.id, e.message);
+            let message = if e.reason == FailureReason::NonceMismatch {
+                "This join attempt expired before it completed. Try again."
+            } else {
+                "The server could not verify your identity."
+            };
+            let mut data = json!({ "error": "identity_verification_failed", "reason": e.reason.as_str() });
+            if let Some(skew) = e.skew_ms {
+                data["skewMs"] = skew.into();
+            }
+            data["message"] = message.into();
+            data["canReapply"] = true.into();
+            return refuse(conn, data);
+        }
+    };
+    let gryt_user_id = proved.cert.gryt_user_id.clone();
+    // A socket proving somebody else stops being who it was, even if refused below.
+    if let Some(c) = state.clients.lock().unwrap().get_mut(&conn.id)
+        && c.gryt_user_id.as_ref().is_some_and(|g| *g != gryt_user_id)
+    {
+        *c = Client::default();
+    }
+    if proved.cert.tier == Tier::Bot {
+        // shortcut: no bot registry yet, so every bot gets the answer for an unknown one; slice 9.
+        return refuse(conn, json!({ "error": "bot_join_disabled", "message": "This server does not accept bots that have not been set up by an admin.", "canReapply": false }));
+    }
+    if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
+        return refuse(conn, json!({ "error": "identity_tier_refused", "tier": proved.cert.tier.as_str(), "message": "This server requires a Gryt account to join." }));
+    }
+    let nickname = [Some(ch.nickname.as_str()), proved.cert.preferred_username.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|n| !n.is_empty())
+        .map_or("User", js::trim);
+    if looks_like_a_bot_name(nickname) {
+        return refuse(conn, json!({ "error": "nickname_reserved", "message": "Names that start with \"bot\" are reserved. Pick another.", "canReapply": true }));
+    }
+    let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
+        let db = db.lock().unwrap();
+        admit(state, conn, &db, &proved, nickname, now).map_err(|e| eprintln!("server:verify failed: {e}"))
+    });
+    if admitted.is_err() {
+        refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." }));
+    }
+}
+
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, now: i64) -> rusqlite::Result<()> {
+    let gryt_user_id = proved.cert.gryt_user_id.as_str();
+    let cfg = members::server_config(db).ok().flatten();
+    let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
+    // Ahead of any invite, so a banned user doesn't burn one. The prior identity too,
+    // or signing up and linking back would shed every ban.
+    if members::is_banned(db, gryt_user_id, now)? {
+        refused();
+        return Ok(());
+    }
+    if let Some(prior) = &proved.prior_sub
+        && members::is_banned(db, prior, now)?
+    {
+        refused();
+        return Ok(());
+    }
+    // shortcut: the carry-over isn't ported, so a link answers as the TS server
+    // does when that fails: a new member. Comes with the identity work in slice 9.
+    let identity_claim = proved.prior_sub.as_ref().map(|_| "failed");
+    let active = members::user_by_gryt_id(db, gryt_user_id)?.is_some_and(|u| u.is_active);
+    let mut claimed_owner: Option<Option<String>> = None;
+    if !active {
+        // shortcut: no invites, join requests or LAN-open yet, so anyone new needs
+        // an open server or to be first; slice 8 brings the rest.
+        let owner = members::claim_server_owner(db, gryt_user_id, now)?;
+        let claiming = owner.as_deref() == Some(gryt_user_id);
+        claimed_owner = Some(owner);
+        if !claiming && cfg.as_ref().map_or("invite", |c| c.join_policy) != "open" {
+            refuse(conn, json!({ "error": "invite_required", "message": "Invite required to join this server.", "canReapply": true }));
+            return Ok(());
+        }
+    }
+    let cfg = match cfg {
+        Some(c) => c,
+        None => members::create_server_config_if_not_exists(db, now)?,
+    };
+    let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), None, now)?;
+    let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
+    let is_owner = owner.as_deref() == Some(gryt_user_id);
+    let setup_required = is_owner && !cfg.is_configured;
+    if let Err(e) = ensure_role(db, &user, &cfg, is_owner, now) {
+        eprintln!("Failed to ensure role row: {e}");
+    }
+    let host = conn.host.as_deref().filter(|h| !h.is_empty()).unwrap_or("unknown");
+    let payload = TokenPayload {
+        gryt_user_id: user.gryt_user_id.clone(),
+        server_user_id: user.server_user_id.clone(),
+        nickname: user.nickname.clone(),
+        server_host: host.into(),
+        token_version: cfg.token_version,
+        user_token_version: Some(user.token_version),
+    };
+    let secret = &state.cfg.jwt_secret;
+    let access = tokens::access_token(&payload, secret, now / 1000);
+    let file = tokens::file_token(&payload, secret, now / 1000);
+    let refresh = members::create_refresh_token(db, &user.gryt_user_id, &user.server_user_id, state.cfg.refresh_token_ttl_days, now)?;
+    state.clients.lock().unwrap().insert(
+        conn.id.clone(),
+        Client {
+            gryt_user_id: Some(user.gryt_user_id.clone()),
+            server_user_id: Some(user.server_user_id.clone()),
+            nickname: Some(user.nickname.clone()),
+            access_token: Some(access.clone()),
+        },
+    );
+    if let Some(key) = &proved.cert.account_key {
+        members::set_user_account_key(db, &user.server_user_id, key)?;
+    }
+    let mut joined = json!({
+        "accessToken": access,
+        "fileToken": file,
+        "fileKey": tokens::file_url_key(&payload, secret, now),
+        "refreshToken": refresh,
+        "nickname": user.nickname,
+        "avatarFileId": user.avatar_file_id,
+        "avatarWorn": user.avatar_worn,
+    });
+    let card = card::fields(user.card_style.as_deref(), user.bio.as_deref(), user.pronouns.as_deref(), user.status_line.as_deref());
+    joined.as_object_mut().unwrap().extend(card.as_object().unwrap().clone());
+    joined["isOwner"] = is_owner.into();
+    joined["setupRequired"] = setup_required.into();
+    if let Some(claim) = identity_claim {
+        joined["identityClaim"] = claim.into();
+    }
+    conn.emit("server:joined", joined);
+    if setup_required {
+        let c = &state.cfg;
+        let or = |a: &Option<String>, b: &Option<String>, d: &str| a.clone().filter(|s| !s.is_empty()).or(b.clone()).unwrap_or(d.into());
+        conn.emit("server:setup_required", json!({
+            "serverId": c.server_id,
+            "settings": {
+                "displayName": or(&cfg.display_name, &c.server_name, "Unknown Server"),
+                "description": or(&cfg.description, &c.description, "A Gryt server"),
+                "iconUrl": cfg.icon_url.clone().filter(|s| !s.is_empty()),
+                "isConfigured": cfg.is_configured,
+            },
+        }));
+    }
+    // shortcut: server details, the member list and the join message come with slices 4 and 5.
+    Ok(())
+}
+
+/// First-time joiners land on their tier's default; existing members keep what they have.
+fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfig, is_owner: bool, now: i64) -> rusqlite::Result<()> {
+    let roles = members::member_roles(db, &user.server_user_id)?;
+    let join_role = if tier_of(&user.gryt_user_id) == Tier::Local { &cfg.default_role_local } else { &cfg.default_role_account };
+    if roles.is_empty() {
+        members::set_member_roles(db, &user.server_user_id, &[if is_owner { "owner" } else { join_role }], now)?;
+    } else if is_owner && !roles.iter().any(|r| r == "owner") {
+        members::add_member_role(db, &user.server_user_id, "owner", now)?;
+    }
+    // shortcut: auto roles come with the rest of roles in slice 8.
+    Ok(())
+}
+
+fn token_error(conn: &Conn, data: Value) {
+    conn.emit("token:error", data);
+}
+
+/// `token:refresh`, from a refresh token or a still-valid access token. Both
+/// re-read the member, so a ban or a kick ends the session at the next refresh.
+pub fn refresh(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = state.db.as_ref() else { return token_error(conn, "Failed to refresh token".into()) };
+    let db = db.lock().unwrap();
+    if let Err(e) = refresh_with(state, conn, &db, p, now_ms()) {
+        eprintln!("token:refresh failed: {e}");
+        token_error(conn, "Failed to refresh token".into());
+    }
+}
+
+fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64) -> rusqlite::Result<()> {
+    let token_version = members::server_config(db)?.map_or(0, |c| c.token_version);
+    let host = conn.host.as_deref();
+    let renewed = if js::truthy(p.get("refreshToken")) {
+        let record = match p["refreshToken"].as_str() {
+            Some(id) => members::refresh_token(db, id)?,
+            None => None,
+        };
+        let Some(record) = record.filter(|r| !r.revoked) else {
+            token_error(conn, json!({ "error": "refresh_token_invalid", "message": "Refresh token is invalid or revoked. Please rejoin." }));
+            return Ok(());
+        };
+        // Both sides are toISOString text, so comparing them compares the times.
+        if !record.expires_at.is_empty() && record.expires_at < iso(now) {
+            token_error(conn, json!({ "error": "refresh_token_expired", "message": "Refresh token expired. Please rejoin." }));
+            return Ok(());
+        }
+        let user = match members::check_session(db, &record.gryt_user_id, &record.server_user_id, now)? {
+            Ok(u) => u,
+            Err((error, message)) => {
+                token_error(conn, json!({ "error": error, "message": message }));
+                return Ok(());
+            }
+        };
+        TokenPayload {
+            gryt_user_id: record.gryt_user_id,
+            server_user_id: record.server_user_id,
+            nickname: user.nickname,
+            server_host: host.filter(|h| !h.is_empty()).unwrap_or("unknown").into(),
+            token_version,
+            user_token_version: Some(user.token_version),
+        }
+    } else if js::truthy(p.get("accessToken")) {
+        let decoded = p["accessToken"].as_str().and_then(|t| tokens::verify_access_token(t, &state.cfg.jwt_secret, now / 1000, false));
+        let Some(decoded) = decoded else {
+            token_error(conn, "Invalid access token".into());
+            return Ok(());
+        };
+        if Some(decoded.server_host.as_str()) != host {
+            token_error(conn, "Invalid access token for this server".into());
+            return Ok(());
+        }
+        if decoded.token_version != token_version {
+            conn.emit("token:revoked", json!({ "reason": "token_version_mismatch", "message": "Session stale. Please rejoin." }));
+            return Ok(());
+        }
+        let user = match members::check_session(db, &decoded.gryt_user_id, &decoded.server_user_id, now)? {
+            Ok(u) => u,
+            Err((error, message)) => {
+                token_error(conn, json!({ "error": error, "message": message }));
+                return Ok(());
+            }
+        };
+        // Without this, a client refreshing in time would renew forever.
+        if decoded.user_token_version.unwrap_or(0) != user.token_version {
+            conn.emit("token:revoked", json!({ "reason": "user_token_version_mismatch", "message": "Your session was ended. Please sign in again." }));
+            return Ok(());
+        }
+        TokenPayload { token_version, user_token_version: Some(user.token_version), ..decoded }
+    } else {
+        token_error(conn, "Invalid refresh payload".into());
+        return Ok(());
+    };
+    let secret = &state.cfg.jwt_secret;
+    let access = tokens::access_token(&renewed, secret, now / 1000);
+    let mut clients = state.clients.lock().unwrap();
+    let c = clients.entry(conn.id.clone()).or_default();
+    c.access_token = Some(access.clone());
+    c.gryt_user_id = Some(renewed.gryt_user_id.clone());
+    c.server_user_id = Some(renewed.server_user_id.clone());
+    c.nickname = Some(renewed.nickname.clone());
+    drop(clients);
+    // shortcut: the member-list rebroadcast a changed name needs comes with slice 4.
+    conn.emit("token:refreshed", json!({
+        "accessToken": access,
+        "fileToken": tokens::file_token(&renewed, secret, now / 1000),
+        "fileKey": tokens::file_url_key(&renewed, secret, now),
+    }));
+    Ok(())
 }
