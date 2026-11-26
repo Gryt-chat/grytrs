@@ -264,3 +264,36 @@ mod tests {
         assert!(super::inline_safe(Some("image/png; charset=x")) && !super::inline_safe(Some("text/html")) && !super::inline_safe(None));
     }
 }
+
+fn with_db(state: &State, f: impl FnOnce(&rusqlite::Connection) -> Result<Response<Body>, Response<Body>>) -> Response<Body> {
+    let Some(db) = &state.db else { return crate::http::json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": "Internal Server Error" })) };
+    f(&db.lock().unwrap()).unwrap_or_else(|res| res)
+}
+
+fn failed(e: rusqlite::Error) -> Response<Body> {
+    eprintln!("{e}");
+    crate::http::json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error", "message": e.to_string() }))
+}
+
+/// Same permission as setting one, or "reset to default" walks around the gate. The old file stays.
+pub(crate) fn delete_avatar(state: &State, auth: Option<&str>, host: &str) -> Response<Body> {
+    with_db(state, |db| {
+        let p = crate::api::bearer(state, db, auth, host)?;
+        crate::api::may(db, &p, "change_avatar")?;
+        db.execute("UPDATE users SET avatar_file_id = ? WHERE server_user_id = ?", rusqlite::params![None::<String>, p.server_user_id]).map_err(failed)?;
+        Ok(crate::http::json(StatusCode::OK, &json!({ "ok": true })))
+    })
+}
+
+/// Ungated, unlike the avatar: losing the upload permission mustn't strand a banner.
+pub(crate) fn delete_banner(state: &State, auth: Option<&str>, host: &str) -> Response<Body> {
+    with_db(state, |db| {
+        let p = crate::api::bearer(state, db, auth, host)?;
+        let previous = crate::db::members::user_by_server_id(db, &p.server_user_id).map_err(failed)?.and_then(|u| u.banner_file_id);
+        db.execute("UPDATE users SET banner_file_id = ? WHERE server_user_id = ?", rusqlite::params![None::<String>, p.server_user_id]).map_err(failed)?;
+        if let Some(prev) = previous {
+            crate::media::delete_unreferenced(db, &state.cfg.data_dir, &[prev]).map_err(failed)?;
+        }
+        Ok(crate::http::json(StatusCode::OK, &json!({ "ok": true })))
+    })
+}
