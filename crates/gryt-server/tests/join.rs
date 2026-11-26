@@ -193,3 +193,26 @@ async fn identify_proves_one_key_across_restarts() {
     let again = pins.evaluate("chat.test", data["proof"].as_str(), "b", &[], now).unwrap();
     assert!(matches!(again, Decision::Trusted { moved_from: None, .. }), "{again:?}");
 }
+
+#[tokio::test]
+async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
+    let dir = scratch();
+    let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SFU_PUBLIC_HOST", "ws://sfu.test")], Some(&dir)).await;
+    let (_, _) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    let _setup = next(&mut ws).await;
+    let (event, d) = emit(&mut ws, "server:details", json!(null)).await;
+    assert_eq!(event, "server:details");
+    let ids: Vec<&str> = d["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["general", "random", "voice"]);
+    assert_eq!(d["sidebar_items"][0], json!({ "id": "sb_ch_general", "kind": "channel", "position": 10, "channelId": "general" }));
+    assert_eq!((&d["server_info"]["role"], &d["server_info"]["is_owner"], &d["sfu_host"]), (&json!("owner"), &json!(true), &json!("ws://sfu.test")));
+    let clients: Vec<&Value> = d["clients"].as_object().unwrap().values().collect();
+    assert_eq!((clients.len(), &clients[0]["nickname"], clients[0].get("accessToken")), (1, &json!("Kari"), None));
+
+    let mut other = open(&url).await;
+    assert_eq!(emit(&mut other, "server:details", json!(null)).await.1["error"], "join_required");
+    gryt_server::db::open(&dir).unwrap().execute("UPDATE server_config SET plan_mode = 'paused'", []).unwrap();
+    let (event, data) = emit(&mut other, "server:join", json!({ "nickname": "Nils" })).await;
+    assert_eq!((event.as_str(), &data["error"], &data["event"]), ("server:plan_mode", &json!("paused"), &json!("server:join")));
+    assert_eq!(emit(&mut ws, "server:details", json!(null)).await.0, "server:details");
+}
