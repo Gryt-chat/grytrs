@@ -25,3 +25,43 @@ pub fn server_to_manage(tab: &str) -> Option<&str> {
     let id = parts.next().filter(|id| !id.is_empty())?;
     (destination == MY_SERVERS).then_some(id)
 }
+
+/// `AddNewServer`'s steps, `STEP_TITLE` and `stepDescription`, on a build with a server bundled.
+pub const CHOOSE_TITLE: &str = "Add a server";
+pub const CHOOSE_DESCRIPTION: &str = "Start one of your own, or join somebody else's.";
+pub const CREATE_TITLE: &str = "Create a server";
+pub const CREATE_DESCRIPTION: &str = "Run it yourself, or let us run it for you.";
+pub const HOST_TITLE: &str = "Create your server";
+pub const HOST_DESCRIPTION: &str = "It runs on this machine, and your friends connect to you.";
+pub const DOOR_JOIN: (&str, &str) = ("Join", "You have an invite");
+pub const DOOR_CREATE: (&str, &str) = ("Create", "Start your own");
+pub const COMMUNITY_CHIP: &str = "Come say hi in our community server \u{1f44b}";
+pub const ON_THIS_COMPUTER: (&str, &str) = ("On this computer", "Free. Online while this computer is on.");
+pub const GRYT_CLOUD: (&str, &str) = ("Gryt Cloud", "Coming soon. Always online.");
+pub const CLOUD_URL: &str = "https://gryt.chat/cloud";
+pub const MANAGE_IN_SETTINGS: &str = "Manage in settings";
+
+/// "Already running one." or "Already running 3.", before Manage in settings.
+pub fn already_running(n: usize) -> String {
+    if n == 1 { "Already running one.".into() } else { format!("Already running {n}.") }
+}
+
+/// `CreateServerPanel`.
+pub const DEFAULT_NAME: &str = "My Server";
+pub const NAME_MAX: usize = 64;
+pub const PORT_LABEL: &str = "Port";
+pub const PORT_AVAILABLE: &str = "Available";
+pub const PORT_TAKEN: &str = "Something else is using this port";
+pub const PORT_INVALID: &str = "Must be a number between 1 and 65535";
+pub const PORT_CHECKING: &str = "Checking\u{2026}";
+pub const PORT_DEBOUNCE_MS: u64 = 400;
+pub const LAN_CHECKBOX: &str = "Let others on my network find it";
+pub const CREATE_FAILED: &str = "Could not create the server. The startup log has the details.";
+pub const DISMISS: &str = "Dismiss";
+pub const CREATE: &str = "Create";
+pub const CREATING: &str = "Creating\u{2026}";
+
+/// What the port field holds: digits only, five at most, as the field's filter and `maxLength` keep it.
+pub fn port_field(typed: &str) -> String {
+    typed.chars().filter(char::is_ascii_digit).take(5).collect()
+}

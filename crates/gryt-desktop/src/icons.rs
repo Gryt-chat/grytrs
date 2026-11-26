@@ -25,6 +25,9 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/arrow-circle-up-fill.svg", include_bytes!("../assets/icons/arrow-circle-up-fill.svg")),
     ("icons/arrow-down-bold.svg", include_bytes!("../assets/icons/arrow-down-bold.svg")),
     ("icons/arrow-square-out-fill.svg", include_bytes!("../assets/icons/arrow-square-out-fill.svg")),
+    ("icons/arrow-square-out-bold.svg", include_bytes!("../assets/icons/arrow-square-out-bold.svg")),
+    ("icons/cloud-fill.svg", include_bytes!("../assets/icons/cloud-fill.svg")),
+    ("icons/sparkle-fill.svg", include_bytes!("../assets/icons/sparkle-fill.svg")),
     ("icons/arrow-up-bold.svg", include_bytes!("../assets/icons/arrow-up-bold.svg")),
     ("icons/arrows-clockwise-bold.svg", include_bytes!("../assets/icons/arrows-clockwise-bold.svg")),
     ("icons/arrows-clockwise-fill.svg", include_bytes!("../assets/icons/arrows-clockwise-fill.svg")),
@@ -241,6 +244,9 @@ pub const CARET_UP_DOWN: &str = "icons/caret-up-down.svg";
 pub const CARET_DOWN_FILL: &str = "icons/caret-down-fill.svg";
 pub const CARET_LEFT_BOLD: &str = "icons/caret-left-bold.svg";
 pub const CARET_RIGHT_BOLD: &str = "icons/caret-right-bold.svg";
+pub const ARROW_SQUARE_OUT_BOLD: &str = "icons/arrow-square-out-bold.svg";
+pub const CLOUD_FILL: &str = "icons/cloud-fill.svg";
+pub const SPARKLE_FILL: &str = "icons/sparkle-fill.svg";
 pub const CARET_RIGHT_FILL: &str = "icons/caret-right-fill.svg";
 pub const CARET_UP_FILL: &str = "icons/caret-up-fill.svg";
 pub const ARROW_RIGHT_BOLD: &str = "icons/arrow-right-bold.svg";
