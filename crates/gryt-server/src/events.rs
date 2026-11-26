@@ -64,6 +64,7 @@ impl Handler for State {
             "presence:activity" => crate::presence::activity(self, conn, &payload),
             "profile:update" => crate::presence::profile_update(self, conn, &payload),
             "avatar:updated" => crate::presence::avatar_updated(self, conn),
+            "session:revoke_others" => session::revoke_others(self, conn, &payload),
             "chat:search" => crate::search::search_messages(self, conn, &payload),
             "chat:typing" => crate::typing::typing(self, conn, &payload),
             "chat:stop_typing" => crate::typing::stop_typing(self, conn, &payload),

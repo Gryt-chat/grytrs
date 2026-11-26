@@ -106,3 +106,58 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
 pub fn token_of(v: Option<&Value>) -> Option<&str> {
     v?.get("accessToken")?.as_str().filter(|t| !t.is_empty())
 }
+
+/// `session:revoke_others`: sign out of this server everywhere but here. The bump invalidates
+/// this socket's token too, so a new one goes out before the others are dropped.
+/// shortcut: a dropped socket isn't taken out of voice until voice signalling is ported.
+pub(crate) fn revoke_others(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let now = now_ms();
+        let Some(auth) = crate::send::require_auth(&db, state, conn, p, now)? else { return Ok(()) };
+        let gryt = auth.gryt_user_id.clone();
+        db.execute("UPDATE users SET token_version = token_version + 1 WHERE gryt_user_id = ?", [&gryt])?;
+        db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [&gryt])?;
+        let Some(user) = members::user_by_server_id(&db, &auth.server_user_id)? else {
+            conn.emit("server:error", json!({ "error": "membership_required", "message": "Could not find your membership on this server." }));
+            return Ok(());
+        };
+        let token_version = members::server_config(&db)?.map_or(0, |c| c.token_version);
+        let renewed = TokenPayload {
+            gryt_user_id: gryt.clone(),
+            server_user_id: auth.server_user_id.clone(),
+            nickname: user.nickname.clone(),
+            server_host: conn.host.clone().filter(|h| !h.is_empty()).unwrap_or("unknown".into()),
+            token_version,
+            user_token_version: Some(user.token_version),
+        };
+        let secret = &state.cfg.jwt_secret;
+        let access = tokens::access_token(&renewed, secret, now / 1000);
+        let refresh = members::create_refresh_token(&db, &gryt, &auth.server_user_id, state.cfg.refresh_token_ttl_days, now)?;
+        drop(db);
+        if let Some(c) = state.clients.lock().unwrap().get_mut(&conn.id) {
+            c.access_token = Some(access.clone());
+        }
+        conn.emit("token:refreshed", json!({
+            "accessToken": access, "fileToken": tokens::file_token(&renewed, secret, now / 1000),
+            "fileKey": tokens::file_url_key(&renewed, secret, now), "refreshToken": refresh,
+        }));
+        let others: Vec<Conn> = {
+            let clients = state.clients.lock().unwrap();
+            let mut s: Vec<Conn> = state.sockets.lock().unwrap().values().filter(|c| c.id != conn.id && clients.get(&c.id).and_then(|c| c.gryt_user_id.as_deref()) == Some(gryt.as_str())).cloned().collect();
+            s.sort_by_key(|c| c.seq);
+            s
+        };
+        for c in &others {
+            c.emit("token:revoked", json!({ "reason": "signed_out_elsewhere", "message": "You signed out of this device from somewhere else." }));
+            c.disconnect();
+        }
+        conn.emit("session:revoked_others", json!({ "sessions": others.len() }));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("session:revoke_others failed {e}");
+        conn.emit("server:error", json!({ "error": "revoke_failed", "message": "Could not sign out your other devices." }));
+    }
+}
