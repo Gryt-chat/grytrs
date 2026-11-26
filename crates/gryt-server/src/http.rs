@@ -16,6 +16,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
+use crate::auth::identity::Challenges;
 use crate::db::{self, WriteProbe};
 use crate::{Config, cors, socket, time};
 
@@ -24,17 +25,18 @@ type Res = Response<Full<Bytes>>;
 /// /health is public and polled, so the write probe runs at most this often.
 const WRITE_PROBE_INTERVAL: Duration = Duration::from_secs(30);
 
-struct State {
-    cfg: Config,
+pub(crate) struct State {
+    pub cfg: Config,
     /// None when it failed to open: the TS server still listens then, and says so on /health.
-    db: Option<Mutex<rusqlite::Connection>>,
+    pub db: Option<Mutex<rusqlite::Connection>>,
     probed: Mutex<(Option<Instant>, bool)>,
+    pub challenges: Challenges,
 }
 
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)) });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default() });
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,
@@ -71,10 +73,10 @@ fn json(status: StatusCode, body: &Value) -> Res {
     res
 }
 
-fn handle(mut req: Request<Incoming>, state: &State) -> Res {
+fn handle(mut req: Request<Incoming>, state: &Arc<State>) -> Res {
     let cfg = &state.cfg;
     if req.uri().path().starts_with("/socket.io/") {
-        return socket_io(&mut req, cfg);
+        return socket_io(&mut req, state.clone());
     }
     let origin = header(&req, "origin").map(String::from);
     let host = header(&req, "host").map(String::from);
@@ -166,7 +168,8 @@ fn engine_error(upgrade: bool, code: u8, message: &str) -> Res {
     json(status, &json!({ "code": code, "message": message }))
 }
 
-fn socket_io(req: &mut Request<Incoming>, cfg: &Config) -> Res {
+fn socket_io(req: &mut Request<Incoming>, state: Arc<State>) -> Res {
+    let cfg = &state.cfg;
     let upgrade = header(req, "upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
     let query: Vec<(&str, &str)> = req
         .uri()
@@ -204,13 +207,14 @@ fn socket_io(req: &mut Request<Incoming>, cfg: &Config) -> Res {
         return engine_error(true, 3, "Bad request");
     };
     let accept = derive_accept_key(key.as_bytes());
+    let host = header(req, "host").map(String::from);
 
     let on_upgrade = hyper::upgrade::on(req);
     tokio::spawn(async move {
         let Ok(upgraded) = on_upgrade.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(socket::MAX_PAYLOAD)).max_frame_size(Some(socket::MAX_PAYLOAD));
         let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;
-        socket::run(ws).await;
+        socket::run(ws, host, state).await;
     });
 
     let mut res = Response::new(Full::default());

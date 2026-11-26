@@ -8,6 +8,15 @@ const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
+/// `GRYT_SERVER_ENABLED`, or the older `GRYT_AUTH_MODE`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Service {
+    InService,
+    Closed,
+    /// Neither answer is safe for a typo, so joins stop and say which line is wrong.
+    Misconfigured { var: &'static str, value: String },
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub host: String,
@@ -23,6 +32,7 @@ pub struct Config {
     pub jwt_secret: String,
     /// Trailing slashes stripped. The first owns the unqualified namespace, so add at the end.
     pub trusted_cert_issuers: Vec<String>,
+    pub service: Service,
 }
 
 impl Config {
@@ -60,6 +70,7 @@ impl Config {
             jwt_secret: get("JWT_SECRET").unwrap_or(DEFAULT_JWT_SECRET).to_string(),
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
+            service: service(env),
         }
     }
 
@@ -68,6 +79,21 @@ impl Config {
         (self.production && self.jwt_secret == DEFAULT_JWT_SECRET).then_some(
             "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
         )
+    }
+}
+
+/// `??`, not `||`: an empty `GRYT_SERVER_ENABLED` still shadows `GRYT_AUTH_MODE`.
+fn service(env: &HashMap<String, String>) -> Service {
+    let (var, raw) = match (env.get("GRYT_SERVER_ENABLED"), env.get("GRYT_AUTH_MODE")) {
+        (Some(v), _) => ("GRYT_SERVER_ENABLED", v),
+        (None, Some(v)) => ("GRYT_AUTH_MODE", v),
+        (None, None) => return Service::InService,
+    };
+    let value = crate::js::trim(raw).to_lowercase();
+    match value.as_str() {
+        "" | "true" | "on" | "yes" | "1" | "enabled" | "required" => Service::InService,
+        "false" | "off" | "no" | "0" | "disabled" => Service::Closed,
+        _ => Service::Misconfigured { var, value },
     }
 }
 
@@ -130,6 +156,15 @@ mod tests {
         assert!(cfg(&[]).startup_error().is_none());
         assert!(cfg(&[("NODE_ENV", "production")]).startup_error().is_some());
         assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "s")]).startup_error().is_none());
+    }
+
+    #[test]
+    fn the_new_service_name_wins_even_when_empty() {
+        assert_eq!(cfg(&[]).service, Service::InService);
+        assert_eq!(cfg(&[("GRYT_AUTH_MODE", " Disabled ")]).service, Service::Closed);
+        assert_eq!(cfg(&[("GRYT_SERVER_ENABLED", ""), ("GRYT_AUTH_MODE", "off")]).service, Service::InService);
+        let bad = Service::Misconfigured { var: "GRYT_SERVER_ENABLED", value: "nope".into() };
+        assert_eq!(cfg(&[("GRYT_SERVER_ENABLED", "NOPE")]).service, bad);
     }
 
     #[test]

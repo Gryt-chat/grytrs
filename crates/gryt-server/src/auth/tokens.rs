@@ -49,16 +49,6 @@ impl TokenPayload {
     }
 }
 
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
-
 pub fn access_token(p: &TokenPayload, secret: &str, now: i64) -> String {
     jws::sign_hs256(&p.to_claims(), secret, now, ACCESS_TOKEN_SECS)
 }
@@ -66,7 +56,7 @@ pub fn access_token(p: &TokenPayload, secret: &str, now: i64) -> String {
 /// A file token shares the secret, so any `scope` is refused here, not only `file`.
 pub fn verify_access_token(token: &str, secret: &str, now: i64, ignore_expiration: bool) -> Option<TokenPayload> {
     let c = jws::verify_hs256(token, secret, now, ignore_expiration)?;
-    if truthy(c.get("scope")) {
+    if crate::js::truthy(c.get("scope")) {
         return None;
     }
     TokenPayload::from_claims(&c)
