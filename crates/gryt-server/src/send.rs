@@ -207,7 +207,7 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: polls are refused until their PR; DM push waits for push; the profanity
+/// `chat:send`. shortcut: DM, mention and thread push wait for push; the profanity
 /// filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
@@ -260,7 +260,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         let Some(id) = &message_id else { return Ok(false) };
         let Some(written) = msgs::message_by_id(db, conversation_id, id)? else { return Ok(false) };
         let sender = members::user_by_server_id(db, sid)?;
-        let mut again = with_sender(written, sender.as_ref());
+        let again = crate::chat::poll_for_viewer(with_sender(written, sender.as_ref()), Some(sid), crate::time::now_ms());
+        let mut again = crate::chat::enrich_attachments(db, vec![again])?.pop().unwrap_or_default();
         again.insert("nonce".into(), nonce.into());
         conn.emit("chat:new", Value::Object(again));
         Ok(true)
@@ -278,7 +279,6 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         refuse(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
         return Ok(());
     }
-    let not_yet = |what: &str| json!({ "error": "not_supported", "message": format!("{what} can't be sent to this server yet.") });
     let mut thread_id = None;
     if let Some(t) = payload.get("threadId").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         if is_dm {
@@ -305,11 +305,31 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let sealed_raw = payload.get("sealed").and_then(Value::as_str);
     let sealed = sealed_raw.filter(|s| !s.is_empty());
     let attachments = payload.get("attachments").and_then(Value::as_array);
-    if payload.get("poll").is_some_and(|p| !p.is_null()) {
-        refuse(not_yet("Polls"));
+    let mut poll = match payload.get("poll").filter(|p| !p.is_null()).map(|p| crate::polls::parse(p, now)) {
+        Some(Err(code)) => {
+            refuse(json!({ "error": code, "message": crate::polls::refusal(code) }));
+            return Ok(());
+        }
+        Some(Ok(p)) => Some(p),
+        None => None,
+    };
+    // The question is the message: text beside it would show only to old clients.
+    if poll.is_some() && (!text.is_empty() || sealed.is_some() || is_dm || thread_id.is_some()) {
+        refuse(json!({ "error": "poll_not_allowed_here", "message": "Polls go in a channel, on their own." }));
         return Ok(());
     }
-    if text.is_empty() && sealed.is_none() && attachments.is_none_or(|a| a.is_empty()) {
+    if let Some(p) = &mut poll
+        && let Some(roles) = p["allowed_roles"].as_array().cloned()
+    {
+        let known: Vec<String> = crate::db::roles::list_role_definitions(db)?.into_iter().map(|r| r.role_id).collect();
+        let kept: Vec<Value> = roles.into_iter().filter(|r| r.as_str().is_some_and(|r| known.iter().any(|k| k == r))).collect();
+        if kept.is_empty() {
+            refuse(json!({ "error": "poll_roles", "message": crate::polls::refusal("poll_roles") }));
+            return Ok(());
+        }
+        p["allowed_roles"] = Value::Array(kept);
+    }
+    if text.is_empty() && sealed.is_none() && poll.is_none() && attachments.is_none_or(|a| a.is_empty()) {
         refuse("Message is empty".into());
         return Ok(());
     }
@@ -382,7 +402,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let rights = if text.is_empty() { None } else { Some(mention_rights(db, conversation_id, sid, gryt, is_dm, text)?) };
     let canonical = rights.as_ref().map(|r| crate::mentions::canonicalize(text, r));
     let typed = text;
-    let text = canonical.as_ref().map_or(text, |c| c.text.as_str());
+    let fallback = poll.as_ref().map(crate::polls::fallback_text);
+    let text = fallback.as_deref().or(canonical.as_ref().map(|c| c.text.as_str())).unwrap_or(text);
 
     // Read before the insert: an empty one-to-one is in nobody's list but its opener's.
     let was_empty = is_dm && crate::dm::is_empty(db, conversation_id)?;
@@ -398,7 +419,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     } else {
         let (users, mass, roles, allowed) = attempted_mentions(db, typed, rights.as_ref())?;
         crate::spam::Send::Channel {
-            conversation_id: conversation_id.into(), text: typed.into(), user_mentions: users, mass_mentions: mass, role_mentions: roles,
+            conversation_id: conversation_id.into(), text: if poll.is_some() { text.into() } else { typed.into() }, user_mentions: users, mass_mentions: mass, role_mentions: roles,
             may_mention_everyone: allowed, attachments: files.len() as f64,
         }
     };
@@ -411,8 +432,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);
     let inserted = db.execute(
-        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
-        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), sealed_raw, (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, created_at],
+        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?)",
+        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), sealed_raw, (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, poll.as_ref().map(Value::to_string), created_at],
     );
     if let Err(e) = inserted {
         // The same send twice at once: the other one wrote it a moment ago.
@@ -439,11 +460,16 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         ("reactions", Value::Null),
         ("reply_to_message_id", json!(reply_to)),
         ("thread_id", json!(thread_id)),
-        ("created_at", json!(created_at)),
     ] {
         created.insert(k.into(), v);
     }
-    let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![with_sender(created, Some(&user))])?.pop().unwrap_or_default());
+    if let Some(p) = &poll {
+        created.insert("poll".into(), p.clone());
+    }
+    created.insert("created_at".into(), json!(created_at));
+    // No viewer on the live copy, so nobody's own picks ride on it.
+    let live = crate::chat::poll_for_viewer(with_sender(created, Some(&user)), None, now);
+    let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![live])?.pop().unwrap_or_default());
     // The root's "N replies" and the thread's sort ride on this. GRYT-981.
     let thread_update = match &thread_id {
         Some(t) => msgs::bump_thread(db, t, &created_at)?.map(|b| -> rusqlite::Result<Value> {

@@ -130,7 +130,7 @@ fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<V
 }
 
 /// `pollForViewer` and `publicPoll`: totals, voters unless anonymous, and only the viewer's own picks.
-fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64) -> Message {
+pub(crate) fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64) -> Message {
     let Some(p) = m.get("poll").and_then(Value::as_object).filter(|p| p.contains_key("votes") && p.get("options").is_some_and(Value::is_array)).cloned() else {
         return m;
     };

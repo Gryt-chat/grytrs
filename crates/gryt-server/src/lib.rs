@@ -13,6 +13,7 @@ mod events;
 mod http;
 mod js;
 pub mod permissions;
+mod polls;
 mod join;
 mod members;
 mod moderation;
