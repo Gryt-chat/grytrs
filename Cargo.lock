@@ -2396,6 +2396,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-reports"
+version = "0.1.0"
+
+[[package]]
 name = "gryt-server"
 version = "0.1.0"
 dependencies = [
