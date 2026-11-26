@@ -246,3 +246,15 @@ pub fn refresh_token(db: &Connection, token_id: &str) -> rusqlite::Result<Option
     })
     .optional()
 }
+
+/// `checkSessionAllowed`: not banned, and still an active member. The error is the
+/// code and message the client is sent.
+pub fn check_session(db: &Connection, gryt_user_id: &str, server_user_id: &str, now_ms: i64) -> rusqlite::Result<Result<User, (&'static str, &'static str)>> {
+    if is_banned(db, gryt_user_id, now_ms)? {
+        return Ok(Err(("banned", "You are banned from this server.")));
+    }
+    Ok(match user_by_server_id(db, server_user_id)? {
+        Some(u) if u.is_active => Ok(u),
+        _ => Err(("membership_required", "You are no longer a member of this server. Please rejoin.")),
+    })
+}

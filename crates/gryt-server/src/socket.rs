@@ -94,6 +94,7 @@ impl Conn {
 pub trait Handler: Send + Sync + 'static {
     /// Awaited before the next frame is read, so one socket's events run in order.
     fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) -> impl Future<Output = ()> + Send;
+    fn disconnected(&self, conn: &Conn);
 }
 
 /// One engine session, from the open packet until either side goes away.
@@ -152,6 +153,9 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                 }
             }
         }
+    }
+    if let Some(conn) = &conn {
+        handler.disconnected(conn);
     }
     let _ = ws.close(None).await;
 }

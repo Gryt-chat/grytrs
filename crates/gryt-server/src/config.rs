@@ -34,6 +34,8 @@ pub struct Config {
     pub trusted_cert_issuers: Vec<String>,
     pub service: Service,
     pub refresh_token_ttl_days: i64,
+    /// `getServerIdFromEnv`: the raw `PORT`, not the parsed one.
+    pub server_id: String,
 }
 
 impl Config {
@@ -73,6 +75,7 @@ impl Config {
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
             service: service(env),
             // `parseInt(x || "7", 10) || 7`: "3d" is 3, and 0 or junk is 7.
+            server_id: server_id(env),
             refresh_token_ttl_days: get("REFRESH_TOKEN_TTL_DAYS").and_then(crate::js::parse_int).filter(|d| *d != 0).unwrap_or(7),
         }
     }
@@ -83,6 +86,25 @@ impl Config {
             "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
         )
     }
+}
+
+fn server_id(env: &HashMap<String, String>) -> String {
+    let name = env.get("SERVER_NAME").filter(|v| !v.is_empty()).map_or("unknown_server", String::as_str);
+    // `.replace(/\s+/g, "_")`: each run of whitespace becomes one underscore.
+    let mut out = String::new();
+    let mut in_space = false;
+    for c in name.chars() {
+        let space = crate::js::trim(c.encode_utf8(&mut [0; 4])).is_empty();
+        if !space {
+            out.push(c);
+        } else if !in_space {
+            out.push('_');
+        }
+        in_space = space;
+    }
+    let port = env.get("PORT").map_or("5000", String::as_str);
+    let instance = env.get("SERVER_INSTANCE_ID").filter(|v| !v.is_empty()).map_or("default", String::as_str);
+    format!("{}_{port}_{instance}", out.to_lowercase())
 }
 
 /// `??`, not `||`: an empty `GRYT_SERVER_ENABLED` still shadows `GRYT_AUTH_MODE`.
@@ -168,6 +190,12 @@ mod tests {
         assert_eq!(cfg(&[("GRYT_SERVER_ENABLED", ""), ("GRYT_AUTH_MODE", "off")]).service, Service::InService);
         let bad = Service::Misconfigured { var: "GRYT_SERVER_ENABLED", value: "nope".into() };
         assert_eq!(cfg(&[("GRYT_SERVER_ENABLED", "NOPE")]).service, bad);
+    }
+
+    #[test]
+    fn server_id_is_name_port_and_instance() {
+        assert_eq!(cfg(&[]).server_id, "unknown_server_5000_default");
+        assert_eq!(cfg(&[("SERVER_NAME", " My  Server\t"), ("PORT", "05001"), ("SERVER_INSTANCE_ID", "b")]).server_id, "_my_server__05001_b");
     }
 
     #[test]
