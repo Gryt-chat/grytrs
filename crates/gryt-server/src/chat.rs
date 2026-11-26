@@ -172,7 +172,7 @@ fn poll_for_viewer(mut m: Message, viewer: Option<&str>, now_ms: i64) -> Message
 
 /// `enrichAttachments`: each file's shape, and a message whose files are all gone and that
 /// says nothing is deleted on the way out, as TS does.
-fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
+pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
     let ids: Vec<String> = messages.iter().flat_map(|m| m.get("attachments").and_then(Value::as_array).into_iter().flatten()).filter_map(|v| v.as_str().map(String::from)).collect();
     if ids.is_empty() {
         return Ok(messages);
