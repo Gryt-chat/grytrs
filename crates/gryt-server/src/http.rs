@@ -259,7 +259,11 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
-    if get && path.trim_end_matches('/').eq_ignore_ascii_case("/info") {
+    if mounted(path, "/api/server").is_some() {
+        return crate::api::limited(state, &ip(), "http:server", &crate::api::UPLOAD);
+    }
+    let trimmed = path.trim_end_matches('/');
+    if get && (trimmed.eq_ignore_ascii_case("/info") || trimmed.eq_ignore_ascii_case("/icon")) {
         return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
     }
     None
@@ -325,6 +329,8 @@ fn route_table(req: &Request<Incoming>, state: &Arc<State>, path: &str, host: Op
         }
         (&Method::GET | &Method::HEAD, "/health") => health(state),
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(req, "authorization"), host),
+        (&Method::GET | &Method::HEAD, "/icon") => crate::server_icon::get(state, header(req, "if-none-match")),
+        (&Method::DELETE, "/api/server/icon") => crate::server_icon::delete(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(req, "authorization"), host.unwrap_or("unknown")),
         (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(req, "authorization"), host.unwrap_or("unknown")),
         _ => cannot(req.method(), req.uri().path()),

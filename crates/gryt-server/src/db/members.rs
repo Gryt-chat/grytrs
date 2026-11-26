@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::time::iso;
 
-const SERVER_CONFIG_ID: &str = "config";
+pub const SERVER_CONFIG_ID: &str = "config";
 pub const FALLBACK_ROLE_ID: &str = "member";
 
 /// What a join needs from the row; the rest comes with the slices that use it.
