@@ -2398,6 +2398,15 @@ dependencies = [
 [[package]]
 name = "gryt-reports"
 version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rusqlite",
+ "tokio",
+ "url",
+]
 
 [[package]]
 name = "gryt-server"
