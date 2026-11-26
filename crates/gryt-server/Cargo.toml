@@ -50,8 +50,8 @@ socket2 = { version = "0.6", features = ["all"] }
 # Interface addresses and the host name for the mDNS records.
 libc = "0.2"
 
-# The 128px PNG of a member's picture for Discord. Same crate as gryt-desktop, with the formats an upload can be.
-image = { version = "0.25.10", default-features = false, features = ["avif-native", "jpeg", "png", "webp", "gif"] }
+# The 128px PNG of a member's picture for Discord, and `validateImage`. Same crate as gryt-desktop, with the formats an upload can be.
+image = { version = "0.25.10", default-features = false, features = ["avif-native", "jpeg", "png", "webp", "gif", "tiff"] }
 
 # Our own crate: the DM and person key binding checks the client already makes, as @gryt/crypto.
 gryt-core = { path = "../gryt-core" }

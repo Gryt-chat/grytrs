@@ -354,10 +354,12 @@ fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) 
     })
 }
 
+const IMAGE_VALIDATION_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
-/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: an image the server would
-/// decode itself is refused until that is ported, and a video's size is the claim.
+/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: a video's size is
+/// the client's claim, not read from its headers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
@@ -369,15 +371,29 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     if s.svg {
         return store_svg(state, db, path, s.name.as_deref(), uploader, id);
     }
+    let (mut width, mut height) = (None, None);
     if s.image && !quarantined {
-        return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.".into())));
+        if size > IMAGE_VALIDATION_MAX_BYTES {
+            return Ok(Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("Images are capped at {}MB so they can be checked before they are stored.", IMAGE_VALIDATION_MAX_BYTES >> 20))));
+        }
+        let checked = match std::fs::read(path) {
+            Ok(b) => crate::image_check::validate(&b, true),
+            Err(e) => return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string()))),
+        };
+        let checked = match checked {
+            Ok(c) => c,
+            Err(reason) => return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", reason.into()))),
+        };
+        (width, height) = match claimed {
+            (Some(w), Some(h)) => (Some(w), Some(h)),
+            _ => (Some(checked.width as i64), Some(checked.height as i64)),
+        };
     }
     let key = if quarantined { format!("quarantine/{}", s.key) } else { s.key.clone() };
     if let Err(e) = put(&state.cfg.data_dir, &key, path, &s.mime) {
         eprintln!("[uploads] could not store {id}: {e}");
         return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string())));
     }
-    let (mut width, mut height) = (None, None);
     if s.video {
         let (w, h) = claimed;
         let fits = |n: Option<i64>| n.is_some_and(|n| n <= VIDEO_MAX_SIDE);
