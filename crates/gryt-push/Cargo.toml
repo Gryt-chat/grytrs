@@ -24,3 +24,8 @@ base64 = "0.22"
 sha2 = "0.10"
 ring = "0.17"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+# The FCM call, over gryt-server's HTTP/1.1 client and the same rustls.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+url = "2.5"
