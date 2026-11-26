@@ -210,7 +210,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    redirect checked, gzip and deflate only) and `webhook_media.rs`. With no
    image worker they're refused as unreadable for now.
    `GET /api/media/metadata` is in (`media_metadata.rs`): a picture's type and
-   size off its header, through the same fetch, cached an hour. One
+   size off its header, through the same fetch, cached an hour.
+   Link previews are in (`link_preview.rs`, `page_metadata.rs`): TS's regex
+   parser held to a corpus, the MakerWorld resolver, the cache that charges the
+   outbound limit only when it fetches, and the picture and icon served from
+   here behind signed links. Pages in charsets other than UTF-8 and
+   Windows-1252 read as UTF-8 for now. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines

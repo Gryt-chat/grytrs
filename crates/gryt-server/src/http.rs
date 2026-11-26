@@ -149,6 +149,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::sfu::start(&cfg);
     crate::media::start(&cfg);
     crate::upload_post::start();
+    crate::link_preview::start();
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
@@ -262,6 +263,23 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
         let mut res = crate::webhooks::route(state, req, &rest).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if matches!(*req.method(), Method::GET | Method::HEAD)
+        && let Some(rest) = mounted(req.uri().path(), "/api/link-preview").map(|r| r.trim_end_matches('/').to_string())
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let at = host.clone().unwrap_or("unknown".into());
+        let image = rest.get(..7).filter(|p| p.eq_ignore_ascii_case("/image/")).map(|_| &rest[7..]).filter(|id| !id.is_empty() && !id.contains('/'));
+        let mut res = if rest.is_empty() {
+            crate::link_preview::get(state, header(&req, "authorization"), &at, req.uri().query(), &request_ip(&req, state, peer)).await
+        } else if let Some(id) = image {
+            crate::link_preview::image(state, &percent_decode(id), &at, req.uri().query()).await
+        } else {
+            cannot(req.method(), req.uri().path())
+        };
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }

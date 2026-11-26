@@ -63,14 +63,14 @@ pub(crate) fn header_size(b: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// `fetchRemoteImageMetadata`: cached an hour; anything that goes wrong is the empty answer.
-async fn metadata(url: &str) -> Value {
+pub(crate) async fn metadata(url: &str) -> Value {
     if let Some((_, v, _)) = CACHE.lock().unwrap().iter().find(|(u, _, at)| u == url && at.elapsed() < TTL) {
         return v.clone();
     }
     let empty = json!({ "url": url, "mime": null, "width": null, "height": null });
     let fetched = tokio::time::timeout(Duration::from_secs(6), crate::safe_fetch::get(url, "image/*", crate::safe_fetch::Limit::Cut(READ_MAX))).await;
     let Ok(Ok(reply)) = fetched else { return empty };
-    let mime = reply.content_type.unwrap_or_default().to_lowercase();
+    let mime = reply.header("content-type").unwrap_or_default().to_lowercase();
     if !(200..300).contains(&reply.status) || !mime.starts_with("image/") {
         return empty;
     }
