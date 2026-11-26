@@ -561,7 +561,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         pushed("dm", (|| {
             let blockers = msgs::blockers_of_sender(db, sid)?;
             let others: Vec<String> = dm_members.iter().filter(|m| *m != sid && !blockers.contains(*m)).cloned().collect();
-            crate::push::notify(state, db, &others, &crate::push::Push { kind: "dm", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
+            crate::push::notify(state, db, &others, &crate::push::Push { kind: "dm", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false, sealed_for: None });
             Ok(())
         })());
     }
@@ -581,8 +581,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
                     }
                     if kind == "user" || kind == "role" { woken.push(who) } else { crowd.push(who) }
                 }
-                crate::push::notify(state, db, &woken, &crate::push::Push { kind: "mention", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
-                crate::push::notify(state, db, &crowd, &crate::push::Push { kind: "mention", conversation_id, accept: &|d| d.everyone, preview: Some(&preview), even_if_present: false });
+                crate::push::notify(state, db, &woken, &crate::push::Push { kind: "mention", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false, sealed_for: None });
+                crate::push::notify(state, db, &crowd, &crate::push::Push { kind: "mention", conversation_id, accept: &|d| d.everyone, preview: Some(&preview), even_if_present: false, sealed_for: None });
                 Ok(())
             })()),
             Ok(_) => {}
@@ -599,7 +599,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
                     loud.push(who);
                 }
             }
-            crate::push::notify(state, db, &loud, &crate::push::Push { kind: "message", conversation_id, accept: &|d| d.loud.contains(conversation_id), preview: Some(&preview), even_if_present: false });
+            crate::push::notify(state, db, &loud, &crate::push::Push { kind: "message", conversation_id, accept: &|d| d.loud.contains(conversation_id), preview: Some(&preview), even_if_present: false, sealed_for: None });
             Ok(())
         })());
     }
@@ -614,7 +614,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
                     told.push(who);
                 }
             }
-            crate::push::notify(state, db, &told, &crate::push::Push { kind: "message", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
+            crate::push::notify(state, db, &told, &crate::push::Push { kind: "message", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false, sealed_for: None });
             Ok(())
         })());
     }
