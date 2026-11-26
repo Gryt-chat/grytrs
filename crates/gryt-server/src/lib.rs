@@ -9,6 +9,7 @@ mod calls;
 mod channels_admin;
 mod chat;
 pub mod config;
+mod cooldown;
 mod cors;
 pub mod db;
 mod dm;

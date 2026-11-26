@@ -21,7 +21,11 @@ fn error(conn: &Conn, error: &str, message: &str) {
 /// Hands out the challenge. Nothing here is trusted: it's bound to the nonce so
 /// it can't change before `server:verify`, and checked again there.
 pub fn join(state: &State, conn: &Conn, p: &Value) {
-    // shortcut: no per-address rate limit yet; it comes with the others in slice 8.
+    // By address alone: a fresh identity costs nothing to make.
+    let v = crate::rate::check_as(state, "server:join", None, Some(&conn.ip), &crate::rate::JOIN);
+    if !v.allowed {
+        return conn.emit("server:error", crate::rate::refusal(&v));
+    }
     match &state.cfg.service {
         Service::InService => {}
         Service::Misconfigured { var, value } => return error(conn, "auth_misconfigured", &format!("Unsupported {var} \"{value}\".")),
@@ -182,9 +186,39 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let active = members::user_by_gryt_id(db, gryt_user_id)?.is_some_and(|u| u.is_active);
     let mut claimed_owner: Option<Option<String>> = None;
     let mut used_invite = None;
-    // shortcut: no wrong-invite cooldowns or arrival limit until the rate limits are ported.
+    let key = format!("{}::{gryt_user_id}", conn.ip);
+    let cooldowns = &state.invite_cooldowns;
+    let too_many = |wait: Option<i64>| {
+        let mut r = json!({ "error": "invite_rate_limited", "message": "Too many incorrect invite attempts. Please wait." });
+        if let Some(w) = wait {
+            r["retryAfterMs"] = w.into();
+        }
+        r["canReapply"] = true.into();
+        refuse(conn, r);
+    };
+    if !active && let Some(wait) = cooldowns.lock().unwrap().locked(&key, &conn.ip, now) {
+        too_many(Some(wait));
+        return Ok(false);
+    }
     if !active && !invite.is_empty() {
+        // Before spending a use, and keyed on the code so it holds across every machine with the link.
+        let arrivals = crate::rate::check_as(state, "invite:arrivals", Some(invite), None, &crate::rate::invite_arrivals());
+        if !arrivals.allowed {
+            eprintln!("An invite hit its hourly arrival limit");
+            let mut r = json!({ "error": "invite_rate_limited", "message": "This invite has been used too many times recently. Try again later." });
+            if let Some(w) = arrivals.retry_after_ms {
+                r["retryAfterMs"] = w.into();
+            }
+            r["canReapply"] = true.into();
+            refuse(conn, r);
+            return Ok(false);
+        }
         if let Err(reason) = crate::invites::consume(db, invite, now)? {
+            let (locked, wait) = cooldowns.lock().unwrap().failed(&key, &conn.ip, now);
+            if locked {
+                too_many(Some(wait).filter(|w| *w != 0));
+                return Ok(false);
+            }
             let message = match reason {
                 "expired" => "That invite code has expired.",
                 "revoked" => "That invite code has been revoked.",
@@ -196,19 +230,32 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         }
         // Kept as typed, so another case spends a use but grants no role, as in TS (GRYT-2306).
         used_invite = Some(invite);
+        cooldowns.lock().unwrap().clear(&key, &conn.ip);
     } else if !active {
         let lan = cfg.as_ref().is_some_and(|c| c.lan_open) && crate::address::is_private(&conn.ip);
         if lan && !conn.own_address && !WARNED_LAN_PROXY.swap(true, std::sync::atomic::Ordering::Relaxed) {
             eprintln!("\"Allow anyone on LAN to join\" is on, but this request came through a proxy and GRYT_TRUSTED_PROXY_HOPS is 0, so {} is the proxy's address. The invite requirement still applies. Set GRYT_TRUSTED_PROXY_HOPS to the number of proxies in front of this server.", conn.ip);
         }
-        if !(lan && conn.own_address) {
+        if lan && conn.own_address {
+            cooldowns.lock().unwrap().clear(&key, &conn.ip);
+        } else {
             // Ahead of the policy: the first person in arrives without an invite.
             let owner = members::claim_server_owner(db, gryt_user_id, now)?;
             let claiming = owner.as_deref() == Some(gryt_user_id);
             claimed_owner = Some(owner);
             let policy = cfg.as_ref().map_or("invite", |c| c.join_policy);
-            // shortcut: no per-address limit on asking until the rate limits are ported.
             if !claiming && policy == "request" {
+                // Per address: the row is keyed on identity, and a fresh one costs nothing.
+                let asks = crate::rate::check_as(state, "join:requests", None, Some(&conn.ip), &crate::rate::JOIN_REQUEST);
+                if !asks.allowed {
+                    let mut r = json!({ "error": "rate_limited", "message": "Too many requests to join. Please wait." });
+                    if let Some(w) = asks.retry_after_ms {
+                        r["retryAfterMs"] = w.into();
+                    }
+                    r["canReapply"] = true.into();
+                    refuse(conn, r);
+                    return Ok(false);
+                }
                 // A denial hears what a pending ask hears, or it confirms a moderator looked.
                 if crate::join_requests::ask(db, gryt_user_id, nickname, note, now)?.status != "approved" {
                     refuse(conn, json!({ "error": "approval_pending", "message": "This server admits people by request. Yours is with the moderators.", "canReapply": true }));
@@ -219,6 +266,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
                 refuse(conn, json!({ "error": "invite_required", "message": "Invite required to join this server.", "canReapply": true }));
                 return Ok(false);
             }
+            cooldowns.lock().unwrap().clear(&key, &conn.ip);
         }
     }
     let cfg = match cfg {

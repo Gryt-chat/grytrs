@@ -62,6 +62,8 @@ const MLS_READ: Rule = rule(120, 60_000, 0.2, 20.0, 500);
 const ROOM_REQUEST: Rule = rule(10, 60_000, 1.0, 8.0, 5_000);
 const CHANNEL_JOINED: Rule = rule(10, 60_000, 0.5, 6.0, 3_000);
 const DOCTOR: Rule = rule(3, 60_000, 2.0, 6.0, 10_000);
+pub(crate) const JOIN: Rule = banned(rule(20, 60_000, 0.5, 10.0, 5_000), 60_000);
+pub(crate) const JOIN_REQUEST: Rule = banned(rule(10, 3_600_000, 1.0, 10.0, 60_000), 600_000);
 pub(crate) const ACTIVITY: Rule = banned(rule(10, 10_000, 1.0, 10.0, 2_000), 30_000);
 
 /// How a refusal goes back.
@@ -209,16 +211,27 @@ impl Limiter {
 }
 
 /// `checkRateLimit`: never off in production, whatever the flag says.
-fn check(state: &State, conn: &Conn, event: &str, rule: &Rule) -> Verdict {
+pub(crate) fn check_as(state: &State, key: &str, user: Option<&str>, ip: Option<&str>, rule: &Rule) -> Verdict {
     if state.cfg.rate_limits_off && !state.cfg.production {
         return Verdict { allowed: true, retry_after_ms: None };
     }
+    state.limiter.lock().unwrap().check(key, user, ip, rule, crate::time::now_ms())
+}
+
+/// Keyed on the socket's member and address, as nearly every handler calls it.
+fn check(state: &State, conn: &Conn, key: &str, rule: &Rule) -> Verdict {
     let user = state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
-    state.limiter.lock().unwrap().check(event, user.as_deref(), Some(&conn.ip), rule, crate::time::now_ms())
+    check_as(state, key, user.as_deref(), Some(&conn.ip), rule)
+}
+
+/// `inviteArrivalRule`: per invite code, since once a link is public the code is all that's left to limit.
+pub(crate) fn invite_arrivals() -> Rule {
+    let limit = std::env::var("GRYT_INVITE_MAX_JOINS_PER_HOUR").ok().and_then(|v| crate::js::parse_int(&v)).filter(|n| *n > 0).unwrap_or(60);
+    rule(limit as usize, 3_600_000, 0.0, 0.0, 0)
 }
 
 /// `{ error: "rate_limited", retryAfterMs, message }`, the shape most refusals take.
-fn refusal(v: &Verdict) -> Value {
+pub(crate) fn refusal(v: &Verdict) -> Value {
     let ms = v.retry_after_ms.unwrap_or(0);
     let mut data = json!({ "error": "rate_limited" });
     if let Some(ms) = v.retry_after_ms {
