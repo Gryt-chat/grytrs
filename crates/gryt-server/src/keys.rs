@@ -1,6 +1,6 @@
 //! Key bindings and device approval: `socket/handlers/dmKeys.ts`, `mlsPersonKey.ts` and
 //! `services/personKeyBinding.ts`. The binding checks are gryt-core's, which the client makes too.
-//! shortcut: the approval ask sends no push yet.
+//! 
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -259,6 +259,12 @@ pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
     for c in crate::dm::sockets_of(state, &sid).into_iter().filter(|c| c.id != conn.id) {
         c.emit("device:approve:asked", json!({ "askId": conn.id, "ticket": ticket }));
     }
+    let Some(db) = &state.db else { return };
+    let db = db.lock().unwrap();
+    let conversation = format!("device:{sid}");
+    let preview = || crate::push::message_preview(state, &db, Some("New device"), None, "Wants to open your messages. Tap to check it's you.", &conversation, None);
+    let push = crate::push::Push { kind: "approve", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: true };
+    crate::push::notify(state, &db, std::slice::from_ref(&sid), &push);
 }
 
 /// The asks still waiting, for a device that wasn't connected when they were made.

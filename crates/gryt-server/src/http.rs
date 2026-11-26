@@ -42,6 +42,8 @@ pub(crate) struct State {
     pub last_members: Mutex<String>,
     pub limiter: Mutex<crate::rate::Limiter>,
     pub invite_cooldowns: Mutex<crate::cooldown::Cooldowns>,
+    /// When each phone last heard about each conversation, for the push quiet window.
+    pub push_sent: Mutex<HashMap<String, i64>>,
     /// Loaded on first use and kept; a failure isn't kept, so the next call tries again.
     server_key: Mutex<Option<Arc<ServerKey>>>,
     pub spam: Mutex<crate::spam::Filter>,
@@ -96,6 +98,8 @@ pub(crate) struct Client {
     pub voice: Voice,
     /// `latencyStats`, from `voice:latency:report`.
     pub latency: Option<Value>,
+    /// `appInBackground`, from `push:presence`: a phone in a pocket gets pushed.
+    pub app_in_background: bool,
     /// Held on the connection, not stored: it stops being true when the app closes.
     pub activity: Option<String>,
     pub rich_activity: Option<Value>,
@@ -122,7 +126,7 @@ pub(crate) struct Voice {
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), add_asks: Mutex::default(), this: Default::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), limiter: Mutex::default(), invite_cooldowns: Mutex::default(), push_sent: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), stash: Mutex::default(), grace: Mutex::default(), caps_sent: Mutex::default(), add_asks: Mutex::default(), this: Default::default() });
     let _ = cfg.this.set(Arc::downgrade(&cfg));
     crate::diagnostics::mark_start();
     if cfg.cfg.rate_limits_off {

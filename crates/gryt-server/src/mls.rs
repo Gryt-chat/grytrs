@@ -903,11 +903,20 @@ pub(crate) fn send(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
         let entry = Entry { group_id: group.group_id.clone(), seq, kind: parsed.kind.into(), epoch: parsed.epoch as i64, sender: me.clone(), device, data: message, created_at: at.clone() };
         fan_out(state, db, &members, &entry, &conversation_id)?;
         // A reaction, edit or delete says false, or old apps show a line for each one.
-        if application
-            && p.get("placeholder") != Some(&Value::Bool(false))
-            && let Err(e) = write_placeholder(state, db, &me, &members, &conversation_id, seq, &at)
-        {
-            eprintln!("mls placeholder failed {conversation_id} {e}");
+        if application && p.get("placeholder") != Some(&Value::Bool(false)) {
+            // Who and which server, never what: the server can't read an MLS message.
+            match crate::db::messages::blockers_of_sender(db, &me) {
+                Ok(blockers) => {
+                    let to: Vec<String> = members.iter().filter(|m| **m != me && !blockers.contains(*m)).cloned().collect();
+                    let nickname = crate::db::members::user_by_server_id(db, &me).ok().flatten().map(|u| u.nickname);
+                    let preview = || crate::push::message_preview(state, db, nickname.as_deref(), None, "New direct message", &conversation_id, None);
+                    crate::push::notify(state, db, &to, &crate::push::Push { kind: "dm", conversation_id: &conversation_id, accept: &|_| true, preview: Some(&preview), even_if_present: false });
+                }
+                Err(e) => eprintln!("mls push failed {conversation_id} {e}"),
+            }
+            if let Err(e) = write_placeholder(state, db, &me, &members, &conversation_id, seq, &at) {
+                eprintln!("mls placeholder failed {conversation_id} {e}");
+            }
         }
         reply(conn, ack, json!({ "ok": true, "seq": seq }));
         Ok(())
