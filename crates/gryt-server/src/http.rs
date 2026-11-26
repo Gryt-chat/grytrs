@@ -265,6 +265,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    if matches!(*req.method(), Method::GET | Method::HEAD)
+        && mounted(req.uri().path(), "/api/media/metadata").is_some_and(|rest| rest.is_empty() || rest == "/")
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::media_metadata::get(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown"), req.uri().query()).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     let upload = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/uploads")).flatten().map(|rest| rest.trim_end_matches('/').to_ascii_lowercase());
     if let Some(rest) = upload {
         use crate::upload_media::Purpose;
@@ -317,6 +326,9 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
+    if mounted(path, "/api/media/metadata").is_some() || mounted(path, "/api/oembed").is_some() {
+        return crate::api::limited(state, &ip(), "http:outbound", &crate::api::OUTBOUND);
+    }
     if mounted(path, "/api/server").is_some() {
         return crate::api::limited(state, &ip(), "http:server", &crate::api::UPLOAD);
     }

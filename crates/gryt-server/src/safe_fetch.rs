@@ -22,7 +22,15 @@ pub(crate) enum Failure {
 
 pub(crate) struct Reply {
     pub status: u16,
+    pub content_type: Option<String>,
     pub body: Vec<u8>,
+}
+
+/// How a 2xx body is held to a size: refused past it, or read that far and kept.
+#[derive(Clone, Copy)]
+pub(crate) enum Limit {
+    Refuse(usize),
+    Cut(usize),
 }
 
 fn literal(host: &str) -> Option<&str> {
@@ -90,7 +98,7 @@ async fn read_head<S: AsyncRead + Unpin>(s: &mut S, buf: &mut Vec<u8>) -> Result
 
 /// The body as sent, up to `cap` bytes. The request asked for `connection: close`, so the
 /// close is the end whatever the framing; then it's unchunked or cut to `content-length`.
-async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize) -> Result<Vec<u8>, Failure> {
+async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize, cut: bool) -> Result<Vec<u8>, Failure> {
     let header = |k: &str| head.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).filter(|_| !chunked);
@@ -100,6 +108,9 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
             break;
         }
         if buf.len() > cap {
+            if cut {
+                break;
+            }
             return Err(Failure::TooLarge);
         }
         match s.read(&mut chunk).await {
@@ -125,7 +136,11 @@ async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Hea
         if size == 0 {
             return Ok(out);
         }
-        out.extend_from_slice(rest.get(..size).ok_or_else(|| Failure::Failed("short chunk".into()))?);
+        match rest.get(..size) {
+            Some(data) => out.extend_from_slice(data),
+            None if cut => return Ok([out, rest.to_vec()].concat()),
+            None => return Err(Failure::Failed("short chunk".into())),
+        }
         rest = rest.get(size + 2..).unwrap_or(&[]);
     }
 }
@@ -140,7 +155,7 @@ fn codings(coding: Option<&str>) -> Result<Vec<String>, Failure> {
     }
 }
 
-fn decode(body: Vec<u8>, codings: &[String], max: usize) -> Result<Vec<u8>, Failure> {
+fn decode(body: Vec<u8>, codings: &[String], max: usize, cut: bool) -> Result<Vec<u8>, Failure> {
     let mut data = body;
     for c in codings.iter().rev() {
         let mut out = Vec::new();
@@ -151,13 +166,22 @@ fn decode(body: Vec<u8>, codings: &[String], max: usize) -> Result<Vec<u8>, Fail
             "deflate" => flate2::read::DeflateDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
             _ => continue,
         };
-        read.map_err(|e| Failure::Failed(e.to_string()))?;
+        // A body cut short ends mid-stream; what decoded before that is kept.
+        if let Err(e) = read
+            && !cut
+        {
+            return Err(Failure::Failed(e.to_string()));
+        }
         data = out;
     }
     Ok(data)
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, max: usize) -> Result<(Head, Vec<u8>), Failure> {
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, limit: Limit) -> Result<(Head, Vec<u8>), Failure> {
+    let (max, cut) = match limit {
+        Limit::Refuse(n) => (n, false),
+        Limit::Cut(n) => (n, true),
+    };
     s.write_all(request.as_bytes()).await.map_err(|e| Failure::Failed(e.to_string()))?;
     let mut buf = Vec::new();
     let head = read_head(&mut s, &mut buf).await?;
@@ -168,21 +192,21 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, ma
     if redirect || !(200..300).contains(&head.status) {
         return Ok((head, Vec::new()));
     }
-    if declared.is_some_and(|n| n > max) {
+    if !cut && declared.is_some_and(|n| n > max) {
         return Err(Failure::TooLarge);
     }
     // Compressed bytes are fewer than what they decode to, so this cap can't cut a body short.
-    let raw = read_body(&mut s, buf, &head, max + HEAD_MAX).await?;
-    let body = decode(raw, &codings, max)?;
-    if body.len() > max {
+    let raw = read_body(&mut s, buf, &head, if cut { max } else { max + HEAD_MAX }, cut).await?;
+    let body = decode(raw, &codings, max, cut)?;
+    if !cut && body.len() > max {
         return Err(Failure::TooLarge);
     }
     Ok((head, body))
 }
 
 /// `fetchFollowingSafely`: up to five redirects, each one checked before it's followed.
-/// `max` bounds the decoded body of a 2xx; a `Content-Length` over it is refused unread.
-pub(crate) async fn get(start: &str, accept: &str, max: usize) -> Result<Reply, Failure> {
+/// A `Content-Length` over a refusing limit is refused unread.
+pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply, Failure> {
     let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
     for _ in 0..=MAX_REDIRECTS {
         let addr = resolve(&current).await?;
@@ -203,9 +227,9 @@ pub(crate) async fn get(start: &str, accept: &str, max: usize) -> Result<Reply, 
                 .with_no_client_auth();
             let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_string()).map_err(|e| Failure::Failed(e.to_string()))?;
             let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await.map_err(|e| Failure::Failed(e.to_string()))?;
-            exchange(tls, &request, max).await?
+            exchange(tls, &request, limit).await?
         } else {
-            exchange(tcp, &request, max).await?
+            exchange(tcp, &request, limit).await?
         };
         if (300..400).contains(&head.status)
             && let Some(location) = head.headers.iter().find(|(k, _)| k == "location").map(|(_, v)| v.clone())
@@ -213,7 +237,8 @@ pub(crate) async fn get(start: &str, accept: &str, max: usize) -> Result<Reply, 
             current = current.join(&location).map_err(|_| Failure::Blocked)?;
             continue;
         }
-        return Ok(Reply { status: head.status, body });
+        let content_type = head.headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.clone());
+        return Ok(Reply { status: head.status, content_type, body });
     }
     Err(Failure::Blocked)
 }
