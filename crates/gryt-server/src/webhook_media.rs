@@ -1,7 +1,7 @@
 //! `services/webhookMedia.ts`: a webhook message's pictures are fetched once through the guarded
 //! fetch and stored, and the cards keep file ids in place of URLs. A picture that fails is left
-//! out with a warning; the message still posts. shortcut: with no image worker to check them,
-//! pictures are refused as unreadable until the server can decode them (GRYT-2313).
+//! out with a warning; the message still posts. shortcut: with no image worker, a webhook avatar
+//! is refused until the server can re-encode pictures (GRYT-2367).
 
 use std::time::{Duration, Instant};
 
@@ -102,7 +102,7 @@ fn remember(db: &Connection, webhook: &str, key: &str, file: &str) -> rusqlite::
 }
 
 /// `storeWebhookImage`: stored as sent, and written out again in the worker's jail.
-fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str) -> Result<(String, bool), String> {
+fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], format: &str, (width, height): (Option<i64>, Option<i64>)) -> Result<(String, bool), String> {
     let sha = hex(&sha2::Sha256::digest(bytes));
     if let Some(id) = known(db, webhook, &sha).map_err(|e| e.to_string())? {
         return Ok((id, false));
@@ -124,8 +124,8 @@ fn store_image(state: &State, db: &Connection, webhook: &str, bytes: &[u8], form
     let now = crate::time::iso_now();
     let insert = || -> rusqlite::Result<()> {
         db.execute(
-            "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL, ?, ?)",
-            rusqlite::params![id, key, mime, bytes.len() as i64, format!("webhook.{format}"), format!("webhook:{webhook}"), now],
+            "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
+            rusqlite::params![id, key, mime, bytes.len() as i64, width, height, format!("webhook.{format}"), format!("webhook:{webhook}"), now],
         )?;
         if let Err(e) = db.execute(
             "INSERT INTO image_jobs (job_id, file_id, status, raw_s3_key, raw_content_type, raw_bytes, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
@@ -212,14 +212,21 @@ pub(crate) async fn resolve(state: &State, webhook: &str, body: &Map<String, Val
         }
         budget -= bytes.len();
         // The worker decodes it where there is one; a picture it refuses is never served.
-        if !crate::upload_post::worker_clears() {
-            e.code = Some("invalid_image");
-            continue;
-        }
+        let size = if crate::upload_post::worker_clears() {
+            (None, None)
+        } else {
+            match crate::image_check::validate(&bytes, true) {
+                Ok(c) => (Some(c.width as i64), Some(c.height as i64)),
+                Err(_) => {
+                    e.code = Some("invalid_image");
+                    continue;
+                }
+            }
+        };
         let Some(db) = &state.db else { continue };
         let db = db.lock().unwrap();
         if e.picture {
-            match store_image(state, &db, webhook, &bytes, format) {
+            match store_image(state, &db, webhook, &bytes, format, size) {
                 Ok((id, quarantined)) => {
                     if quarantined {
                         settle.push(id.clone());
