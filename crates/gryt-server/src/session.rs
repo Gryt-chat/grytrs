@@ -109,7 +109,6 @@ pub fn token_of(v: Option<&Value>) -> Option<&str> {
 
 /// `session:revoke_others`: sign out of this server everywhere but here. The bump invalidates
 /// this socket's token too, so a new one goes out before the others are dropped.
-/// shortcut: a dropped socket isn't taken out of voice until voice signalling is ported.
 pub(crate) fn revoke_others(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -150,6 +149,7 @@ pub(crate) fn revoke_others(state: &State, conn: &Conn, p: &Value) {
             s
         };
         for c in &others {
+            crate::voice::remove_from_voice(state, &c.id);
             c.emit("token:revoked", json!({ "reason": "signed_out_elsewhere", "message": "You signed out of this device from somewhere else." }));
             c.disconnect();
         }

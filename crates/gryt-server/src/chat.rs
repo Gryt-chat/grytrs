@@ -222,9 +222,6 @@ pub(crate) fn enrich_attachments(db: &Connection, messages: Vec<Message>) -> rus
     Ok(out)
 }
 
-/// `chat:fetch`. shortcut: no rate limit until slice 8, and no voice-room gate until voice
-/// signalling, which is what TS does with no SFU connected. TS also caches a page for 30 s;
-/// this reads it each time.
 /// `nicknameLookup`: each sender read once per reply, a failed read as no nickname.
 pub(crate) fn nickname_lookup(db: &Connection) -> impl FnMut(&str) -> Option<String> + '_ {
     let mut seen: Vec<(String, Option<String>)> = Vec::new();
@@ -238,6 +235,8 @@ pub(crate) fn nickname_lookup(db: &Connection) -> impl FnMut(&str) -> Option<Str
     }
 }
 
+/// `chat:fetch`. shortcut: no rate limit until slice 8. No voice-room gate either: TS's never
+/// fires (GRYT-2304). TS also caches a page for 30 s; this reads it each time.
 pub(crate) fn fetch(state: &State, conn: &Conn, payload: &Value) {
     let client = state.clients.lock().unwrap().get(&conn.id).cloned();
     let sid = client.as_ref().and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));

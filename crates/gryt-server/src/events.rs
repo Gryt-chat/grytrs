@@ -81,6 +81,7 @@ impl Handler for State {
             "voice:doctor:request" => crate::voice::doctor(self, conn),
             "voice:room:request" => crate::voice::room_request(self, conn, &payload),
             "voice:channel:joined" => crate::voice::channel_joined(self, conn, &payload),
+            "voice:disconnect:user" => crate::voice::disconnect_member(self, conn, &payload),
             "voice:peer:connected" => crate::voice::peer_connected(self, &payload, true),
             "voice:peer:disconnected" => crate::voice::peer_connected(self, &payload, false),
             "chat:search" => crate::search::search_messages(self, conn, &payload),
@@ -109,14 +110,30 @@ impl Handler for State {
 
     fn disconnected(&self, conn: &Conn) {
         self.sockets.lock().unwrap().remove(&conn.id);
-        self.rooms.lock().unwrap().remove(&conn.id);
-        let gone = self.clients.lock().unwrap().remove(&conn.id);
-        let Some(sid) = gone.and_then(|c| c.server_user_id).filter(|s| !s.starts_with("temp_")) else { return };
+        let gone = self.clients.lock().unwrap().get(&conn.id).cloned();
+        let Some(c) = gone else {
+            self.rooms.lock().unwrap().remove(&conn.id);
+            return;
+        };
+        let sid = c.server_user_id.clone().filter(|s| !s.is_empty() && !s.starts_with("temp_"));
         // Only on their last socket: closing the laptop with the phone open isn't giving up on a call.
-        if !self.clients.lock().unwrap().values().any(|c| c.server_user_id.as_deref() == Some(sid.as_str())) {
-            crate::calls::caller_gone(self, &sid);
+        if let Some(sid) = &sid
+            && !self.clients.lock().unwrap().iter().any(|(id, o)| *id != conn.id && o.server_user_id.as_deref() == Some(sid.as_str()))
+        {
+            crate::calls::caller_gone(self, sid);
         }
-        crate::members::announce(self);
+        self.clients.lock().unwrap().remove(&conn.id);
+        if crate::voice::socket_gone(self, conn, &c) {
+            self.rooms.lock().unwrap().remove(&conn.id);
+            return;
+        }
+        if c.voice.has_joined_channel && !c.voice.voice_channel_id.is_empty() {
+            crate::voice::left_on_disconnect(self, conn, &c);
+        }
+        self.rooms.lock().unwrap().remove(&conn.id);
+        if sid.is_some() {
+            crate::members::announce(self);
+        }
     }
 }
 

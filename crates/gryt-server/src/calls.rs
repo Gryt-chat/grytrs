@@ -47,6 +47,13 @@ pub(crate) fn answered(state: &State, conversation_id: &str, by: &str) {
     }
 }
 
+/// `endRingsFor({ withdrawn })`: ended by the server, naming nobody, so a block reads as the caller giving up.
+pub(crate) fn withdrawn(state: &State, conversation_id: &str) {
+    if let Some(ring) = end_ring(state, conversation_id) {
+        withdraw(state, &ring, "cancelled", None);
+    }
+}
+
 /// `endRingsFor({ callerGone })`: only the rings they started, once their last socket is gone.
 pub(crate) fn caller_gone(state: &State, server_user_id: &str) {
     let mine: Vec<String> = state.rings.lock().unwrap().values().filter(|r| r.from == server_user_id).map(|r| r.conversation_id.clone()).collect();
