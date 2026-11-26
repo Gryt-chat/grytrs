@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -48,6 +48,8 @@ pub(crate) struct State {
     /// Device approvals still waiting, by account, then asking socket and its ticket.
     /// Calls ringing now, by conversation. In memory: a restart shouldn't ring about a call that ended.
     pub rings: Mutex<HashMap<String, crate::calls::Ring>>,
+    /// The control connection to the SFU, when one is configured.
+    pub sfu: OnceLock<Arc<crate::sfu::Sfu>>,
     pub approve_asks: Mutex<HashMap<String, Vec<(String, String)>>>,
     /// For work that outlives a handler, like lifting a timed mute.
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
@@ -104,8 +106,16 @@ pub(crate) struct Voice {
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), this: Default::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), this: Default::default() });
     let _ = cfg.this.set(Arc::downgrade(&cfg));
+    if let Some(db) = &cfg.db {
+        let c = &cfg.cfg;
+        let seeded = crate::db::members::seed_server_config(&db.lock().unwrap(), crate::time::now_ms(), c.display_name.as_deref(), c.description.as_deref(), c.discoverable);
+        if let Err(e) = seeded {
+            eprintln!("Failed to create the server config: {e}");
+        }
+    }
+    crate::sfu::start(&cfg);
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,

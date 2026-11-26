@@ -45,6 +45,13 @@ pub struct Config {
     pub external_host: Option<String>,
     /// `SFU_PUBLIC_HOST || SFU_WS_HOST`, split on commas. The first is the one clients use.
     pub sfu_hosts: Vec<String>,
+    /// Where this server registers its rooms; no SFU, no voice.
+    pub sfu_ws_host: Option<String>,
+    /// Seeds the config row on first run: `SERVER_DISPLAY_NAME || SERVER_NAME`.
+    pub display_name: Option<String>,
+    pub discoverable: bool,
+    /// The key SFU join tokens are signed with. Unset, one is generated and stored.
+    pub sfu_secret: Option<String>,
     /// Not trimmed, as TS doesn't trim them.
     pub stun_hosts: Vec<String>,
     pub voice_seat_limit: Option<i64>,
@@ -78,6 +85,10 @@ impl Config {
             host: get("HOST").unwrap_or("127.0.0.1").to_string(),
             external_host: get("EXTERNAL_HOST").map(String::from),
             sfu_hosts: get("SFU_PUBLIC_HOST").or(get("SFU_WS_HOST")).unwrap_or("").split(',').map(str::trim).filter(|h| !h.is_empty()).map(String::from).collect(),
+            sfu_ws_host: get("SFU_WS_HOST").map(String::from),
+            display_name: get("SERVER_DISPLAY_NAME").or(get("SERVER_NAME")).map(String::from),
+            discoverable: get("SERVER_DISCOVERABLE").is_none_or(|v| v.to_lowercase() != "false"),
+            sfu_secret: get("SERVER_PASSWORD").map(str::trim).filter(|s| !s.is_empty()).map(String::from),
             stun_hosts: if env.get("DISABLE_STUN").is_some_and(|v| v.to_lowercase() == "true") {
                 Vec::new()
             } else {
