@@ -28,7 +28,7 @@ pub(crate) fn verified(state: &State) -> Vec<Conn> {
     s
 }
 
-fn to_verified(state: &State, event: &str, data: Value) {
+pub(crate) fn to_verified(state: &State, event: &str, data: Value) {
     for c in verified(state) {
         c.emit(event, data.clone());
     }
