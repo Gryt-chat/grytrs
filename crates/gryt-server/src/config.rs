@@ -36,6 +36,9 @@ pub struct Config {
     pub refresh_token_ttl_days: i64,
     /// `getServerIdFromEnv`: the raw `PORT`, not the parsed one.
     pub server_id: String,
+    /// Told to members only: a build number lets anyone scan for a known hole.
+    pub server_version: String,
+    pub mls_retention_days: i64,
 }
 
 impl Config {
@@ -76,6 +79,15 @@ impl Config {
             service: service(env),
             // `parseInt(x || "7", 10) || 7`: "3d" is 3, and 0 or junk is 7.
             server_id: server_id(env),
+            server_version: get("SERVER_VERSION").unwrap_or("1.0.0").into(),
+            // Whole days from 1 to 30; anything else reads as 30.
+            mls_retention_days: env
+                .get("MLS_RETENTION_DAYS")
+                .map(|v| crate::js::trim(v))
+                .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|v| v.parse().ok())
+                .filter(|d| (1..=30).contains(d))
+                .unwrap_or(30),
             refresh_token_ttl_days: get("REFRESH_TOKEN_TTL_DAYS").and_then(crate::js::parse_int).filter(|d| *d != 0).unwrap_or(7),
         }
     }
