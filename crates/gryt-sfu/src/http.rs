@@ -148,15 +148,22 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         },
     };
     let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
-    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, udp });
+    let video = (udp.is_some() && cfg.video_transport).then(|| {
+        eprintln!("🎥 Video on the own transport (VIDEO_TRANSPORT)");
+        Arc::new(crate::hub::Hub::new(crate::hub::VIDEO))
+    });
+    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, video, udp });
     if let Some(u) = &sfu.udp {
         tokio::spawn(u.clone().serve());
-        let w = Arc::downgrade(&sfu);
-        let _ = sfu.audio.changed.set(Box::new(move |room| {
-            if let Some(s) = w.upgrade() {
-                crate::signal::send_senders(&s, "audio_senders", room, &s.audio.senders(room));
-            }
-        }));
+        let hubs = [Some((sfu.audio.clone(), "audio_senders")), sfu.video.clone().map(|v| (v, "video_senders"))];
+        for (hub, event) in hubs.into_iter().flatten() {
+            let (w, h) = (Arc::downgrade(&sfu), Arc::downgrade(&hub));
+            let _ = hub.changed.set(Box::new(move |room| {
+                if let (Some(s), Some(h)) = (w.upgrade(), h.upgrade()) {
+                    crate::signal::send_senders(&s, event, room, &h.senders(room));
+                }
+            }));
+        }
     }
     let cfg = &sfu.cfg;
     let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
