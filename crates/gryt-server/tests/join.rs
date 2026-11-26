@@ -109,8 +109,10 @@ async fn the_first_person_owns_the_server_and_the_next_needs_an_invite() {
     assert_eq!((joined["isOwner"].clone(), joined["setupRequired"].clone(), joined["nickname"].clone()), (json!(true), json!(true), json!("Kari")));
     let keys: Vec<&str> = joined.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["accessToken", "fileToken", "fileKey", "refreshToken", "nickname", "avatarFileId", "avatarWorn", "cardStyle", "bio", "pronouns", "statusLine", "isOwner", "setupRequired"]);
-    let after = until(&mut ws, "members:list").await;
-    assert_eq!(names(&after), ["server:setup_required", "server:details", "server:info", "server:clients", "members:list"]);
+    // A first join ends with its own line in the system channel, as in TS.
+    let after = until(&mut ws, "chat:new").await;
+    assert_eq!(names(&after), ["server:setup_required", "server:details", "server:info", "server:clients", "members:list", "chat:new"]);
+    assert_eq!(after[5].1["sender_server_id"], "system");
     let list = after[4].1.as_array().unwrap();
     assert_eq!((list.len(), &list[0]["nickname"], &list[0]["role"], &list[0]["status"]), (1, &json!("Kari"), &json!("owner"), &json!("online")));
     let access = gryt_server::auth::tokens::verify_access_token(joined["accessToken"].as_str().unwrap(), "s", now_s(), false);
@@ -156,7 +158,7 @@ async fn a_saved_token_restores_the_session_and_info_shows_the_version() {
     let dir = scratch();
     let (mut ws, addr, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SERVER_VERSION", "9.9.9")], Some(&dir)).await;
     let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
-    until(&mut ws, "members:list").await;
+    until(&mut ws, "chat:new").await;
     let token = joined["accessToken"].as_str().unwrap().to_string();
 
     let (event, info) = emit(&mut ws, "server:info", json!(null)).await;
@@ -222,7 +224,7 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     let dir = scratch();
     let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local"), ("SFU_PUBLIC_HOST", "ws://sfu.test")], Some(&dir)).await;
     let (_, _) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
-    until(&mut ws, "members:list").await;
+    until(&mut ws, "chat:new").await;
     let (event, d) = emit(&mut ws, "server:details", json!(null)).await;
     assert_eq!(event, "server:details");
     let ids: Vec<&str> = d["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
@@ -245,8 +247,9 @@ async fn history_pages_hide_nothing_they_should_show_and_prune_empty_messages() 
     let dir = scratch();
     let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
     join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
-    until(&mut ws, "members:list").await;
+    until(&mut ws, "chat:new").await;
     let db = gryt_server::db::open(&dir).unwrap();
+    db.execute("DELETE FROM messages WHERE sender_server_id = 'system'", []).unwrap();
     let me: String = db.query_row("SELECT server_user_id FROM users", [], |r| r.get(0)).unwrap();
     for (id, at, text, files) in [("a", "01", Some("hi"), None), ("b", "02", Some(" "), Some(r#"["gone"]"#)), ("c", "03", Some("there"), None)] {
         db.execute(
