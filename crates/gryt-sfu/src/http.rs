@@ -46,7 +46,7 @@ fn upgrade(sfu: Arc<Sfu>, mut req: Request<Incoming>, server: bool) -> Option<Re
 
 pub type Res = Response<Full<Bytes>>;
 
-fn text(status: StatusCode, content_type: &'static str, body: String) -> Res {
+pub(crate) fn text(status: StatusCode, content_type: &'static str, body: String) -> Res {
     let mut res = Response::new(Full::new(Bytes::from(body)));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
@@ -111,6 +111,58 @@ async fn control(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     }
 }
 
+/// `percent-decode`, then `path.Clean` keeping a trailing slash: what `ServeMux` matches and redirects on.
+fn mux_path(raw: &str) -> (String, String) {
+    let b = raw.as_bytes();
+    let mut dec = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| raw.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
+        dec.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    let p = String::from_utf8_lossy(&dec).into_owned();
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in p.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    let clean = format!("/{}", parts.join("/"));
+    let clean = if p.ends_with('/') && clean != "/" { clean + "/" } else { clean };
+    (p, clean)
+}
+
+/// The `SFU_METRICS_PORT` listener's mux: `/metrics` and Go's 404 and redirect for the rest.
+async fn metrics(req: Request<Incoming>) -> Res {
+    let (decoded, path) = mux_path(req.uri().path());
+    if path != decoded {
+        let to = match req.uri().query() {
+            Some(q) => format!("{path}?{q}"),
+            None => path,
+        };
+        let body = if matches!(*req.method(), hyper::Method::GET | hyper::Method::HEAD) { format!("<a href=\"{to}\">Temporary Redirect</a>.\n\n") } else { String::new() };
+        let mut res = text(StatusCode::TEMPORARY_REDIRECT, "text/html; charset=utf-8", body);
+        res.headers_mut().insert("location", HeaderValue::from_str(&to).unwrap_or_else(|_| HeaderValue::from_static("/")));
+        return res;
+    }
+    if path != "/metrics" {
+        let mut res = text(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "404 page not found\n".into());
+        res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+        return res;
+    }
+    use std::sync::atomic::Ordering::Relaxed;
+    crate::metrics::IN_FLIGHT.fetch_add(1, Relaxed);
+    let res = text(StatusCode::OK, "text/plain; version=0.0.4; charset=utf-8; escaping=underscores", crate::metrics::render());
+    crate::metrics::IN_FLIGHT.fetch_sub(1, Relaxed);
+    crate::metrics::SCRAPES.fetch_add(1, Relaxed);
+    res
+}
+
 async fn serve<F, Fut>(listener: tokio::net::TcpListener, handler: F)
 where
     F: Fn(Request<Incoming>) -> Fut + Clone + Send + 'static,
@@ -158,6 +210,8 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         let hubs = [Some((sfu.audio.clone(), "audio_senders")), sfu.video.clone().map(|v| (v, "video_senders"))];
         for (hub, event) in hubs.into_iter().flatten() {
             let (w, h) = (Arc::downgrade(&sfu), Arc::downgrade(&hub));
+            let ws = w.clone();
+            let _ = hub.server_of.set(Box::new(move |room| ws.upgrade().and_then(|s| s.rooms.server_of_room(room))));
             let _ = hub.changed.set(Box::new(move |room| {
                 if let (Some(s), Some(h)) = (w.upgrade(), h.upgrade()) {
                     crate::signal::send_senders(&s, event, room, &h.senders(room));
@@ -166,6 +220,20 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         }
     }
     let cfg = &sfu.cfg;
+    if cfg.metrics_port > 0 {
+        let host = if cfg.metrics_host.contains(':') { format!("[{}]", cfg.metrics_host) } else { cfg.metrics_host.clone() };
+        let shown = format!("{host}:{}", cfg.metrics_port);
+        let addr = if host.is_empty() { format!("0.0.0.0:{}", cfg.metrics_port) } else { shown.clone() };
+        tokio::spawn(async move {
+            eprintln!("📊 Metrics on {shown} (container-only; do not publish this port)");
+            match tokio::net::TcpListener::bind(&addr).await {
+                Ok(l) => serve(l, metrics).await,
+                Err(e) => eprintln!("❌ Metrics listener stopped: listen tcp {shown}: bind: {e}"),
+            }
+        });
+    } else {
+        eprintln!("📊 SFU_METRICS_PORT=0, so metrics are recorded but not served anywhere");
+    }
     let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
     let control_listener = tokio::net::TcpListener::bind(&control_addr).await.map_err(|e| {
         let hint = if cfg.control_host.is_empty() { "Set SFU_CONTROL_PORT to a free port".to_string() } else { "Set SFU_CONTROL_PORT to a free port, or SFU_CONTROL_HOST to an address this machine has".into() };

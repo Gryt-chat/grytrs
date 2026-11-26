@@ -4,6 +4,7 @@ pub mod config;
 pub mod conn;
 pub mod http;
 pub mod hub;
+pub mod metrics;
 pub mod readiness;
 pub mod rooms;
 pub mod seal;

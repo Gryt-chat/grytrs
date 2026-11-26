@@ -3,6 +3,7 @@
 //! layers, video demand and virtual voice wait for the transports (SFU.md).
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 
 use serde_json::{Value, json};
 
@@ -84,7 +85,12 @@ fn now_ms() -> i64 {
 /// One upgraded connection, routed by path as `HandleWebSocket` routes it.
 pub async fn connection(sfu: Arc<Sfu>, ws: conn::Stream, server: bool) {
     let (c, mut reader, writer) = conn::open(ws, client_id(), sfu.cfg.ping_interval, sfu.cfg.pong_timeout);
+    crate::metrics::WEBSOCKETS.fetch_add(1, Relaxed);
     let ended = if server { control(&sfu, &c, &mut reader).await } else { client(&sfu, &c, &mut reader).await };
+    if matches!(ended, Ended::Unresponsive) {
+        crate::metrics::PING_TIMEOUTS.fetch_add(1, Relaxed);
+    }
+    crate::metrics::WEBSOCKETS.fetch_sub(1, Relaxed);
     conn::finish(&c, &reader, &ended);
     drop(c);
     let _ = writer.await;
@@ -214,6 +220,16 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
 
 /// The periodic sweeps from `cmd/sfu/main.go`.
 pub fn start_sweeps(sfu: &Arc<Sfu>) {
+    let s = sfu.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval_at(tokio::time::Instant::now() + std::time::Duration::from_secs(15), std::time::Duration::from_secs(15));
+        loop {
+            t.tick().await;
+            let (rooms, peers) = s.rooms.stats();
+            crate::metrics::ROOMS.store(rooms as i64, Relaxed);
+            crate::metrics::PEERS.store(peers as i64, Relaxed);
+        }
+    });
     let s = sfu.clone();
     tokio::spawn(async move {
         let mut t = tokio::time::interval_at(tokio::time::Instant::now() + std::time::Duration::from_secs(300), std::time::Duration::from_secs(300));
