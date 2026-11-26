@@ -167,8 +167,74 @@ fn sockets(state: &State) -> Vec<Conn> {
     state.sockets.lock().unwrap().values().cloned().collect()
 }
 
+/// `broadcastCallParticipants`: a DM call's members, told only to the people in it, then to
+/// the rest of the conversation so its row can say a call is on. Only on a change.
+pub(crate) fn call_participants(state: &State) {
+    let mut clients: Vec<Client> = state.clients.lock().unwrap().values().cloned().collect();
+    clients.sort_by_key(|c| c.seq);
+    let mut by_room: Vec<(String, std::collections::BTreeSet<String>)> = Vec::new();
+    for c in &clients {
+        let room = &c.voice.voice_channel_id;
+        let Some(sid) = c.server_user_id.as_ref().filter(|s| !s.is_empty() && !s.starts_with("temp_")) else { continue };
+        if !room.starts_with("dm_") || !c.voice.has_joined_channel {
+            continue;
+        }
+        match by_room.iter_mut().find(|(r, _)| r == room) {
+            Some((_, m)) => {
+                m.insert(sid.clone());
+            }
+            None => by_room.push((room.clone(), [sid.clone()].into())),
+        }
+    }
+    let mut tell = Vec::new();
+    {
+        let mut seen = state.last_call_members.lock().unwrap();
+        for (room, members) in &by_room {
+            let ids: Vec<&String> = members.iter().collect();
+            let key = ids.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
+            if seen.get(room) == Some(&key) {
+                continue;
+            }
+            seen.insert(room.clone(), key);
+            let payload = json!({ "conversation_id": room, "server_user_ids": ids });
+            let name = format!("voice:{}:{room}", state.cfg.server_id);
+            let rooms = state.rooms.lock().unwrap();
+            let mut in_room: Vec<Conn> = sockets(state).into_iter().filter(|c| rooms.get(&c.id).is_some_and(|r| r.contains(&name))).collect();
+            drop(rooms);
+            in_room.sort_by_key(|c| c.seq);
+            for c in in_room {
+                c.emit("voice:call:members", payload.clone());
+            }
+            tell.push((room.clone(), members.iter().cloned().collect::<Vec<_>>()));
+        }
+        let ended: Vec<String> = seen.keys().filter(|r| !by_room.iter().any(|(b, _)| b == *r)).cloned().collect();
+        for room in ended {
+            seen.remove(&room);
+            tell.push((room, Vec::new()));
+        }
+    }
+    let Some(db) = &state.db else { return };
+    for (room, in_call) in tell {
+        let Ok(members) = crate::dm::member_ids(&db.lock().unwrap(), &room) else { continue };
+        let payload = json!({ "conversation_id": room, "server_user_ids": in_call });
+        let mut targets: Vec<Conn> = {
+            let clients = state.clients.lock().unwrap();
+            sockets(state)
+                .into_iter()
+                .filter(|c| clients.get(&c.id).and_then(|c| c.server_user_id.as_ref()).is_some_and(|s| !in_call.contains(s) && members.contains(s)))
+                .collect()
+        };
+        targets.sort_by_key(|c| c.seq);
+        for c in targets {
+            c.emit("voice:call:members", payload.clone());
+        }
+    }
+}
+
 /// `broadcastMemberList`. shortcut: sent at once where TS waits 200 ms to merge a burst; the dedupe still applies.
 pub(crate) fn broadcast_member_list(state: &State) {
+    // Ahead of the list: a call view that draws nobody for a moment reads as a failed call.
+    call_participants(state);
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
     let clients = state.clients.lock().unwrap();
@@ -254,7 +320,9 @@ pub(crate) fn fetch(state: &State, conn: &Conn) {
 }
 
 /// What TS does once a socket has joined or restored: everyone hears about it.
+/// The call members go first: TS sends the client list after its synchronous emits.
 pub(crate) fn announce(state: &State) {
+    call_participants(state);
     sync_all_clients(state);
     broadcast_member_list(state);
 }

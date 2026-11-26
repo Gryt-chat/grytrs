@@ -150,7 +150,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
    and mints v2 join tokens that match the SFU's pinned vectors. The
-   `voice:` handlers come next.
+   `voice:` handlers are in too (`voice.rs`): the room request and grant with
+   capabilities, joined and left with peer events and DM call members, stream,
+   mute state, camera, screen shares, framing, the doctor room, the device
+   switch, and answering a ring by joining. Still to come in 7c: the reconnect
+   stash and recovery grace, the SFU sync and peer events, capability pushes,
+   `voice:disconnect:user`, and voice cleanup on disconnect, kick and block.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord

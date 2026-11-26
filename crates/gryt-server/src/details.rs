@@ -45,7 +45,7 @@ pub(crate) fn public_client_list(clients: &HashMap<String, Client>, visible: Opt
 }
 
 /// `parseVideoCeiling`: "1080p60" or the like, else no ceiling.
-fn video_ceiling(raw: Option<&str>) -> Option<Value> {
+pub(crate) fn video_ceiling(raw: Option<&str>) -> Option<Value> {
     let s = crate::js::trim(raw?).to_lowercase();
     let (h, f) = s.split_once('p')?;
     let digits = |t: &str, r: std::ops::RangeInclusive<usize>| r.contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
