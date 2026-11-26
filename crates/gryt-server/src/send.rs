@@ -223,8 +223,8 @@ pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
         return refuse("Invalid payload".into());
     }
     let Some(db) = &state.db else { return refuse("Failed to send message".into()) };
-    let timed_out = std::cell::Cell::new(false);
-    let result = send_with(state, conn, &db.lock().unwrap(), payload, nonce.as_deref(), &refuse, &timed_out);
+    let (timed_out, promoted) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+    let result = send_with(state, conn, &db.lock().unwrap(), payload, nonce.as_deref(), &refuse, &timed_out, &promoted);
     if let Err(e) = result {
         eprintln!("chat:send failed: {e}");
         refuse("Message not persisted (temporary storage issue)".into());
@@ -233,6 +233,10 @@ pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     if timed_out.get() {
         crate::members::announce(state);
     }
+    // Their permissions ride on server details, so the tier they earned works now.
+    if promoted.get() {
+        crate::details::broadcast_ui_update(state);
+    }
 }
 
 /// The send's nonce, when it's one TS would name back.
@@ -240,7 +244,7 @@ pub(crate) fn nonce_of(payload: &Value) -> Option<String> {
     payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from)
 }
 
-fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value), timed_out: &std::cell::Cell<bool>) -> rusqlite::Result<()> {
+fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value), timed_out: &std::cell::Cell<bool>, promoted: &std::cell::Cell<bool>) -> rusqlite::Result<()> {
     let now = crate::time::now_ms();
     let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(()) };
     let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
@@ -609,6 +613,11 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             crate::push::notify(state, db, &told, &crate::push::Push { kind: "message", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
             Ok(())
         })());
+    }
+    // After the message is out, so a promotion can neither slow one down nor stop one.
+    if let Some(role) = crate::auto_roles::apply(db, sid, Some(gryt), crate::time::now_ms()) {
+        crate::roles_admin::to_verified(state, "server:role:updated", json!({ "serverId": state.cfg.server_id, "serverUserId": sid, "role": role }));
+        promoted.set(true);
     }
     Ok(())
 }
