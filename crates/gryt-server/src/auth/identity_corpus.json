@@ -1,0 +1,1204 @@
+{
+ "nowMs": 1795651200000,
+ "secret": "corpus-secret",
+ "caKey": {
+  "issuer": "http://127.0.0.1:61047",
+  "kty": "EC",
+  "crv": "P-256",
+  "x": "s35vZDCM_LJXRYsIvWoOv4qGKqNsxtdl1r8Gh8XNgdU",
+  "y": "kAGEJ_jDhn3ECD7dXXTVqwZAD8LnZOggbL0xCrnu3lg",
+  "kid": "corpus-ca",
+  "alg": "ES256",
+  "use": "sig"
+ },
+ "cases": [
+  {
+   "kind": "cert",
+   "name": "self_valid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "bot_valid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpib3QiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.TSnGzEUeNFVos2UTm6n08AezT4K6Xl5SnrhGHMf1TQtLkmfc-2nOOqndrovmQrQZvDRZoq3UBqKZMc1X6MDXtw",
+   "ok": {
+    "sub": "BOT_A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "BOT_A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "bot",
+    "issuer": "gryt:bot",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "expired_within_tolerance",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTExNDB9.8CNzjLZazskbKU2QcdvJ_ZA3wzi01lfbh-rf0nL82yGDPJzkkFr89Dmyu4m4b69RkvyEjXT5vXFSPWcHAlworQ",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "expired",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTEwNzl9.NQiGH-rg6kgupSMWh2AxHL4GE4kCdmNZ2tZ_46-4ShnGiIFqfLp3GSy5B-tNUYFgTC0__BwfsrvVLz9L9uUT6A",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "not_yet_valid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDAsIm5iZiI6MTc5NTY1MTQwMH0.KNdWn9NSe-XsshPC1_Yt2dmBsDGvhgKtlta0w_xfw74fyHQN03YPBCR_Jh7TnqLZ_gXnzAvuoDxvHpTaUqqOuw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "exp_not_a_number",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOiIxNzk1NjUxMjYwIn0.ferO6MSrNwCwTnk8rgezy-lREU2sPaEFzznoYzUTLkoSrrbr0vvXSvl23SlfuSggMrKiyez5nQOK2CzqYDdw9Q",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "private_key_in_jwk",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGciLCJkIjoiSmwxVFNKbjFmRWIyeV9BNi1qbkFLSlRxenRpZ1E1VkxPTHZYVVRhVWlXayJ9LCJpc3MiOiJncnl0OnNlbGYiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.RjC-CmNPHqK6FyhzYL6AabBxtQu2TL-VcKK3dIQAODtCv-61a2cojTtUUAoKHmpaF9VM7NdzAdlyi7LPuRbRsA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "wrong_curve_label",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTM4NCIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.AeMl2Gqc3OT6rz3O-cW3x9nttkOisVm2y3JwdeZadvAQLznqpE5-PTPsL6aq47oz1P4Tzgt3KC9uCIjhr7CXXw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "padded_coordinate",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBPSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlzcyI6ImdyeXQ6c2VsZiIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.VFvZmjoTyHNxL7fIEQRCv5W3Lg8glLZ3hlrf7VtRjJUXRiomg1VDIZGRQuUKZvhnwhRocD6aGAxxCEBmbBiuSw",
+   "ok": {
+    "sub": "key:N3yWeLm7vK6xcQ0efpMuP9jY3of-uTqIAe_a4L3dmh8",
+    "grytUserId": "key:N3yWeLm7vK6xcQ0efpMuP9jY3of-uTqIAe_a4L3dmh8",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA=",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "signed_by_another_key",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.9ikc7vdP0MKcXM5MHWMf1omb2Qf9McW4aFA2FbrG7HRQ_NEkO-fBsvPwPMSW1h_2uc2F6sPOuvyyrAVc2W8enQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "alg_none",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJub25lIn0.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "alg_es384",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzM4NCJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "crit_header",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImNyaXQiOlsiZXhwIl0sImV4cCI6MX0.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "high_s",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIdxkAFfzRK2r-C8MY9DjK6ZeynC-zxFfzMpOGZ78YexXw",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "no_issuer",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.QNyDAde2NxAc4Vhmk08ejILtkJwlXvip2LukOjRTNEKxXvW2VJDHZ7GaqDV6w_mqAoO2HX5xuBmqj8h21f8arQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "untrusted_issuer",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiaHR0cHM6Ly9ldmlsLnRlc3QiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.-nbrwS0ub0lfIamg28-cOXTNOUO6WR-p7rSadbGIPWbOkKS2HuzuD4MmjP4VY8HvXasg9tlvfL2HOr4lyqaT_A",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_valid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImlzc19qd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.pBavCdbM6DAsCJWrot_GIpEufjiX2x8TKoB9TFNKYqazJwLWhf71t7mktoxMeQPbMPFf2Weyt4qM5SKW63cMLA",
+   "ok": {
+    "sub": "key:518BdV6w3uKSA-QqektcUe1pwVaizIJmTrEzcmDce-U",
+    "grytUserId": "key:518BdV6w3uKSA-QqektcUe1pwVaizIJmTrEzcmDce-U",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:delegated",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_to_itself",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImlzc19qd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.YaF0rlHJN_Za-u--6b5ZVK8M4E2okrnSkm5Dv0GBHFW7zEADjPLdrPRV2PLB7HdYuP_hFJZ5DtECDCkScJIXKg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_without_signer",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImNaNzZZSzF4X3pwYmwzN21GX21neGtxTG1aUkRzRURyQnpSdUtDQ3BDcUEiLCJ5IjoiSVBsbGhLZWN5aDNiMG43ZDY1MUNMWEJuTGhqSnlEaHMwdE0wMTRMX1hQZyJ9LCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.6N1973xTaOBhK5bULKP3hzffqY1Fwt3WpWe7O9Jqk0cm9k_e-LNz1lIxzErXysGRSH_wzyJxjN26aOMAV2ITmQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_valid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhZGEiLCJzZWVkIjoiQUFBQUFBQUFBQUFBQUFBQUFBQUEifQ.rhetXwQZ0cy3alkPSKIyA8AM7fqLdwKDezd31cQkqYIHPyJiYPPaCfHNaEJMZ4RhRsHDh5onApbzHWGTsG2c4A",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "http://127.0.0.1:61047|user-1",
+    "preferredUsername": "ada",
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": "AAAAAAAAAAAAAAAAAAAA",
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_short_seed",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwLCJzZWVkIjoic2hvcnQifQ.MlkiuQNCo5VFRd2pSkV3kRt_nRv9hvJ3nQHLRdJApcGLteo2hOPE66jWZVuEL8OGwnsovsG1QCynTo03YDIJsA",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "http://127.0.0.1:61047|user-1",
+    "preferredUsername": null,
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_no_kid",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.bC6E9QPq_sUn2EEkSBEq_36SywovcxJDe92fUFK50S0-eNGvVHQftmKvcotsaUjMFJuqU7gX8bU03cTWTVf9IQ",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "http://127.0.0.1:61047|user-1",
+    "preferredUsername": null,
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_local_prefix",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoia2V5OngiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.fwaWvkMMcpjogx-oIX2BGsEH8VwC6Kit2SRCIzjtG0tw4tdO_rLx8KGPHtydFAO4Dfrk8kBGJglEEqevn2amoQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_bot_prefix",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoiQk9UX3giLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.FJwTHPOtvLeUupZGVih7x3efJkYtqfjp1UTp-JBLpcmDLj2RNkNYU1R2OC4IUypKTRtxG_CXbsq9Ig2IirzjYA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_separator",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoiYXxiIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.d_7SYFbli54c5mUfDLihkDkbP6A96OqpTWw_qF1viLsJ5fmwDghAWDlDBd8ULodUIw49KGG02OV2vS2fKhuLPA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_no_sub",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.bDcHxP2in-hI4GO3wy5h0Zv9CvV9aavqK8i-6uaEJz57SqMT9jbAXjqXSrEh8a6xva9giNhXnXBb8EPiX7EKXg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_private_jwk",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIiwiZCI6IngifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.7-jPNIm5vribA5lwL64uncAJbBnDTrX5jgAlpUlNRwR91-ATk3B-y6jiYyMWuRGf4thc8ETsuYnpfpHydsAogw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_trailing_slash_iss",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3LyIsInN1YiI6InVzZXItMSIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImNaNzZZSzF4X3pwYmwzN21GX21neGtxTG1aUkRzRURyQnpSdUtDQ3BDcUEiLCJ5IjoiSVBsbGhLZWN5aDNiMG43ZDY1MUNMWEJuTGhqSnlEaHMwdE0wMTRMX1hQZyJ9LCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.LY33ZkzrtG9Knht8zhQch3_VFD9YKeNTsojPGSTRC-LWiau13OypLlRuX6-Q10i8qsHo2HQiCdcDa7i7HuIyBA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_other_signer",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.rxZ-pwjm3pEoxWiQMPrnWQo7Z13UWxDZe3EcArMvMjlEIU_WSJQ_d7wJ0OkYJ3UmJzVIygt8OZCYMWmb9dhfQg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "gryt_ca_forged",
+   "trusted": [
+    "https://id.gryt.chat",
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjZhNzNkNzhmNjIxMTEyMGIifQ.eyJpc3MiOiJodHRwczovL2lkLmdyeXQuY2hhdCIsInN1YiI6InUiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.TbAtywU4tKZ5UsEm8HNqQN-mVJfI02Ml8KwzKl3P0T7wN-u55YXFHs7XR5c4yoA6S9vn8LdV5s1CpswtilDP5Q",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "self_valid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "bot_valid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpib3QiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.TSnGzEUeNFVos2UTm6n08AezT4K6Xl5SnrhGHMf1TQtLkmfc-2nOOqndrovmQrQZvDRZoq3UBqKZMc1X6MDXtw",
+   "ok": {
+    "sub": "BOT_A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "BOT_A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "bot",
+    "issuer": "gryt:bot",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "expired_within_tolerance",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTExNDB9.8CNzjLZazskbKU2QcdvJ_ZA3wzi01lfbh-rf0nL82yGDPJzkkFr89Dmyu4m4b69RkvyEjXT5vXFSPWcHAlworQ",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "expired",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTEwNzl9.NQiGH-rg6kgupSMWh2AxHL4GE4kCdmNZ2tZ_46-4ShnGiIFqfLp3GSy5B-tNUYFgTC0__BwfsrvVLz9L9uUT6A",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "not_yet_valid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDAsIm5iZiI6MTc5NTY1MTQwMH0.KNdWn9NSe-XsshPC1_Yt2dmBsDGvhgKtlta0w_xfw74fyHQN03YPBCR_Jh7TnqLZ_gXnzAvuoDxvHpTaUqqOuw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "exp_not_a_number",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOiIxNzk1NjUxMjYwIn0.ferO6MSrNwCwTnk8rgezy-lREU2sPaEFzznoYzUTLkoSrrbr0vvXSvl23SlfuSggMrKiyez5nQOK2CzqYDdw9Q",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "private_key_in_jwk",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGciLCJkIjoiSmwxVFNKbjFmRWIyeV9BNi1qbkFLSlRxenRpZ1E1VkxPTHZYVVRhVWlXayJ9LCJpc3MiOiJncnl0OnNlbGYiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.RjC-CmNPHqK6FyhzYL6AabBxtQu2TL-VcKK3dIQAODtCv-61a2cojTtUUAoKHmpaF9VM7NdzAdlyi7LPuRbRsA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "wrong_curve_label",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTM4NCIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.AeMl2Gqc3OT6rz3O-cW3x9nttkOisVm2y3JwdeZadvAQLznqpE5-PTPsL6aq47oz1P4Tzgt3KC9uCIjhr7CXXw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "padded_coordinate",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBPSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlzcyI6ImdyeXQ6c2VsZiIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.VFvZmjoTyHNxL7fIEQRCv5W3Lg8glLZ3hlrf7VtRjJUXRiomg1VDIZGRQuUKZvhnwhRocD6aGAxxCEBmbBiuSw",
+   "ok": {
+    "sub": "key:N3yWeLm7vK6xcQ0efpMuP9jY3of-uTqIAe_a4L3dmh8",
+    "grytUserId": "key:N3yWeLm7vK6xcQ0efpMuP9jY3of-uTqIAe_a4L3dmh8",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA=",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "signed_by_another_key",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.9ikc7vdP0MKcXM5MHWMf1omb2Qf9McW4aFA2FbrG7HRQ_NEkO-fBsvPwPMSW1h_2uc2F6sPOuvyyrAVc2W8enQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "alg_none",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJub25lIn0.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "alg_es384",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzM4NCJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "crit_header",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImNyaXQiOlsiZXhwIl0sImV4cCI6MX0.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIeOb_6fMu1JUR9DznC8c1FmQb03smrSH1HKgWRHCttz8g",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "high_s",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiZ3J5dDpzZWxmIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.CXhhIpy1p4CmlaJN-2EyYHPIjEmJp1ecPk-3NFk9xIdxkAFfzRK2r-C8MY9DjK6ZeynC-zxFfzMpOGZ78YexXw",
+   "ok": {
+    "sub": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "grytUserId": "key:A7U3CqvpSaP5WDlXaGUXraQbi5SYFwgUNJj6XNS1zfw",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:self",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "no_issuer",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.QNyDAde2NxAc4Vhmk08ejILtkJwlXvip2LukOjRTNEKxXvW2VJDHZ7GaqDV6w_mqAoO2HX5xuBmqj8h21f8arQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "untrusted_issuer",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaXNzIjoiaHR0cHM6Ly9ldmlsLnRlc3QiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.-nbrwS0ub0lfIamg28-cOXTNOUO6WR-p7rSadbGIPWbOkKS2HuzuD4MmjP4VY8HvXasg9tlvfL2HOr4lyqaT_A",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_valid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImlzc19qd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.pBavCdbM6DAsCJWrot_GIpEufjiX2x8TKoB9TFNKYqazJwLWhf71t7mktoxMeQPbMPFf2Weyt4qM5SKW63cMLA",
+   "ok": {
+    "sub": "key:518BdV6w3uKSA-QqektcUe1pwVaizIJmTrEzcmDce-U",
+    "grytUserId": "key:518BdV6w3uKSA-QqektcUe1pwVaizIJmTrEzcmDce-U",
+    "preferredUsername": null,
+    "tier": "local",
+    "issuer": "gryt:delegated",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_to_itself",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImlzc19qd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.YaF0rlHJN_Za-u--6b5ZVK8M4E2okrnSkm5Dv0GBHFW7zEADjPLdrPRV2PLB7HdYuP_hFJZ5DtECDCkScJIXKg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "delegated_without_signer",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmRlbGVnYXRlZCIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImNaNzZZSzF4X3pwYmwzN21GX21neGtxTG1aUkRzRURyQnpSdUtDQ3BDcUEiLCJ5IjoiSVBsbGhLZWN5aDNiMG43ZDY1MUNMWEJuTGhqSnlEaHMwdE0wMTRMX1hQZyJ9LCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.6N1973xTaOBhK5bULKP3hzffqY1Fwt3WpWe7O9Jqk0cm9k_e-LNz1lIxzErXysGRSH_wzyJxjN26aOMAV2ITmQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_valid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhZGEiLCJzZWVkIjoiQUFBQUFBQUFBQUFBQUFBQUFBQUEifQ.rhetXwQZ0cy3alkPSKIyA8AM7fqLdwKDezd31cQkqYIHPyJiYPPaCfHNaEJMZ4RhRsHDh5onApbzHWGTsG2c4A",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "user-1",
+    "preferredUsername": "ada",
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": "AAAAAAAAAAAAAAAAAAAA",
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_short_seed",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwLCJzZWVkIjoic2hvcnQifQ.MlkiuQNCo5VFRd2pSkV3kRt_nRv9hvJ3nQHLRdJApcGLteo2hOPE66jWZVuEL8OGwnsovsG1QCynTo03YDIJsA",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "user-1",
+    "preferredUsername": null,
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_no_kid",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.bC6E9QPq_sUn2EEkSBEq_36SywovcxJDe92fUFK50S0-eNGvVHQftmKvcotsaUjMFJuqU7gX8bU03cTWTVf9IQ",
+   "ok": {
+    "sub": "user-1",
+    "grytUserId": "user-1",
+    "preferredUsername": null,
+    "tier": "account",
+    "issuer": "http://127.0.0.1:61047",
+    "accountKey": null,
+    "jwk": {
+     "kty": "EC",
+     "crv": "P-256",
+     "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+     "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+    }
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_local_prefix",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoia2V5OngiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.fwaWvkMMcpjogx-oIX2BGsEH8VwC6Kit2SRCIzjtG0tw4tdO_rLx8KGPHtydFAO4Dfrk8kBGJglEEqevn2amoQ",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_bot_prefix",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoiQk9UX3giLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.FJwTHPOtvLeUupZGVih7x3efJkYtqfjp1UTp-JBLpcmDLj2RNkNYU1R2OC4IUypKTRtxG_CXbsq9Ig2IirzjYA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_separator",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoiYXxiIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.d_7SYFbli54c5mUfDLihkDkbP6A96OqpTWw_qF1viLsJ5fmwDghAWDlDBd8ULodUIw49KGG02OV2vS2fKhuLPA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_no_sub",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3IiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.bDcHxP2in-hI4GO3wy5h0Zv9CvV9aavqK8i-6uaEJz57SqMT9jbAXjqXSrEh8a6xva9giNhXnXBb8EPiX7EKXg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_private_jwk",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIiwiZCI6IngifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.7-jPNIm5vribA5lwL64uncAJbBnDTrX5jgAlpUlNRwR91-ATk3B-y6jiYyMWuRGf4thc8ETsuYnpfpHydsAogw",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_trailing_slash_iss",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3LyIsInN1YiI6InVzZXItMSIsImp3ayI6eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImNaNzZZSzF4X3pwYmwzN21GX21neGtxTG1aUkRzRURyQnpSdUtDQ3BDcUEiLCJ5IjoiSVBsbGhLZWN5aDNiMG43ZDY1MUNMWEJuTGhqSnlEaHMwdE0wMTRMX1hQZyJ9LCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1NDgwMH0.LY33ZkzrtG9Knht8zhQch3_VFD9YKeNTsojPGSTRC-LWiau13OypLlRuX6-Q10i8qsHo2HQiCdcDa7i7HuIyBA",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "ca_other_signer",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImNvcnB1cy1jYSJ9.eyJpc3MiOiJodHRwOi8vMTI3LjAuMC4xOjYxMDQ3Iiwic3ViIjoidXNlci0xIiwiandrIjp7Imt0eSI6IkVDIiwiY3J2IjoiUC0yNTYiLCJ4IjoiY1o3NllLMXhfenBibDM3bUZfbWd4a3FMbVpSRHNFRHJCelJ1S0NDcENxQSIsInkiOiJJUGxsaEtlY3loM2IwbjdkNjUxQ0xYQm5MaGpKeURoczB0TTAxNExfWFBnIn0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjU0ODAwfQ.rxZ-pwjm3pEoxWiQMPrnWQo7Z13UWxDZe3EcArMvMjlEIU_WSJQ_d7wJ0OkYJ3UmJzVIygt8OZCYMWmb9dhfQg",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "cert",
+   "name": "gryt_ca_forged",
+   "trusted": [
+    "http://127.0.0.1:61047"
+   ],
+   "cert": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjZhNzNkNzhmNjIxMTEyMGIifQ.eyJpc3MiOiJodHRwczovL2lkLmdyeXQuY2hhdCIsInN1YiI6InUiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJjWjc2WUsxeF96cGJsMzdtRl9tZ3hrcUxtWlJEc0VEckJ6UnVLQ0NwQ3FBIiwieSI6IklQbGxoS2VjeWgzYjBuN2Q2NTFDTFhCbkxoakp5RGhzMHRNMDE0TF9YUGcifSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTQ4MDB9.TbAtywU4tKZ5UsEm8HNqQN-mVJfI02Ml8KwzKl3P0T7wN-u55YXFHs7XR5c4yoA6S9vn8LdV5s1CpswtilDP5Q",
+   "err": {
+    "reason": "certificate_rejected"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "valid",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjUxMjYwfQ.u5K3VU0BKr8x6e4vWgkejMVFbNm5H2NucY0TKpx97hSpYj4yehLrJjMxEPZ00sqiMFAV3JzdQjeGOHmmFq-QiA",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "ok": {
+    "sub": "key:x"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "wrong_nonce",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6Im90aGVyIiwiaXNzIjoia2V5OngiLCJzdWIiOiJrZXk6eCIsImF1ZCI6ImNoYXQudGVzdDo1MDAwIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTEyNjB9.n8U2VQHsFq8vszOa26KmI5fPJxQY07zumAWkOKkhsO5QB7B-Ashog-GMIiia2QrmHLuDZSNSxrQoGIjLnnckig",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "nonce_mismatch"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "wrong_aud",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJvdGhlci50ZXN0IiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTEyNjB9.MCIGpUc_9SMRWhbPaALa8h6GZVpQIi9Qo-0lNRPx2KIrY3S7KE_csjavWC26sqYKLMYA-cVJu0Ea_hDgZkoJ-g",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "aud_array",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOlsieCIsImNoYXQudGVzdDo1MDAwIl0sImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjUxMjYwfQ.SMbMKmfRyCPaMv4CbT_dVKpSEF8xVwrAjVsCQ_j62CrKSz66fEaWQZRuFdGtG_oj52C9BbgEu3ImD2faD7sgOw",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "ok": {
+    "sub": "key:x"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "expired_within_tolerance",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsImlhdCI6MTc5NTY0NzYwMCwiZXhwIjoxNzk1NjQ3NjYwfQ.EoKEg3nzsr1kbzL_g49xeOJFNXyUgQsh7f0tSZrMpkfB1aR4WEGzVBtuS22Ms8slaFuvW0T6Zegq9wjwgVqGtA",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "ok": {
+    "sub": "key:x"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "expired_with_iat",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsImlhdCI6MTc5NTYwMTIwMCwiZXhwIjoxNzk1NjAxMjYwfQ.nfJ0eed2Qx54QZXUEvijgXwPZgl9qdYZZ8aNBLomqq8YdPYZAriE-EbtGmKwOjMYkZOuwJpLcpBx5qmXS4Eiyg",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "assertion_rejected",
+    "skewMs": 50000000
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "expired_without_iat",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsImV4cCI6MTc5NTYwMTIwMH0.kirg0FpQKEsoMvjU2fBseyxQM0e5qMV31Wb_Q0nVwYuneI53PbWkJ3Z7VnALCHWmLKtGcNs4TiW5R6PFkhzynQ",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "assertion_rejected",
+    "skewMs": 50060000
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "iss_only",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4IiwiYXVkIjoiY2hhdC50ZXN0OjUwMDAiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1MTI2MH0.OfHzRbRXoGxmUNMiXtcrEpSBHUgxdTs-Du70PD9NnpQlYffsgVKnjmRkkiB4UBHJYxSB6wOXWkUmqkbN7AloFQ",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "ok": {
+    "sub": "key:x"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "no_subject",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImF1ZCI6ImNoYXQudGVzdDo1MDAwIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTEyNjB9.qLf-aHZe5SXQ0q_ShYgYVPgsW7vpn-H-iISzu_h7P0ZFs4OjkG_VrkoGqu9ChPLnAp6ZIPOcu5wPyX_zfIxMcA",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "assertion",
+   "name": "other_key",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJub25jZSI6InRoZS1ub25jZSIsImlzcyI6ImtleTp4Iiwic3ViIjoia2V5OngiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjUxMjYwfQ.xgc_s1n8ckMlDCW7kJ0fXlWGwe1LgvEdRLqD8ngf8q2sBpflJmkSwqAFrXFL0rRKcIkyAukxoqYR4iYDm33scw",
+   "jwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "cZ76YK1x_zpbl37mF_mgxkqLmZRDsEDrBzRuKCCpCqA",
+    "y": "IPllhKecyh3b0n7d651CLXBnLhjJyDhs0tM014L_XPg"
+   },
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "link",
+   "name": "valid",
+   "link": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmxpbmsiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiYXVkIjoiY2hhdC50ZXN0OjUwMDAiLCJub25jZSI6InRoZS1ub25jZSIsImxpbmtfdG8iOiJ1c2VyLTEiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1MTI2MH0.eiN48pAhUrhNXlTfGCqDuSZfYv8_S-eOQOpemoctR18-mWRmXrPd7OCgNBMPyNGf4crnYE-MRT35H3BlGqorsg",
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "target": "user-1",
+   "ok": {
+    "priorSub": "key:518BdV6w3uKSA-QqektcUe1pwVaizIJmTrEzcmDce-U"
+   }
+  },
+  {
+   "kind": "link",
+   "name": "wrong_target",
+   "link": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmxpbmsiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiYXVkIjoiY2hhdC50ZXN0OjUwMDAiLCJub25jZSI6InRoZS1ub25jZSIsImxpbmtfdG8iOiJ1c2VyLTIiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1MTI2MH0.gf2ErpGf5LJ4CbxTD6bDLqEtmF4YlAtup8P4v7V4mZYpBYKHhFYeAqhw4NnFxsZoeA4EI3OZumlV6WCUPsNCnA",
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "target": "user-1",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "link",
+   "name": "wrong_nonce",
+   "link": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmxpbmsiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiYXVkIjoiY2hhdC50ZXN0OjUwMDAiLCJub25jZSI6Im90aGVyIiwibGlua190byI6InVzZXItMSIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjUxMjYwfQ.hSOnwnVMgFj962mbIIOouuoYgXWlglSzigoMea_ovYr0-DwG8KHBUgkpkKpD2kCyS5JCQMTSm3BY1ASgaUHgqQ",
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "target": "user-1",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "link",
+   "name": "wrong_issuer",
+   "link": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OnNlbGYiLCJqd2siOnsia3R5IjoiRUMiLCJjcnYiOiJQLTI1NiIsIngiOiJqaUtFZlNQVFNlSFBXYklYb1dwVTZ3OVNreTN3RXhSUHdPa01OQWp6a1hFIiwieSI6InBmWTRQV0E3SDBWOWV0WW1Db2xwNTBsbUN2Tlctalp2RXRZRUhXWkpULXcifSwiYXVkIjoiY2hhdC50ZXN0OjUwMDAiLCJub25jZSI6InRoZS1ub25jZSIsImxpbmtfdG8iOiJ1c2VyLTEiLCJpYXQiOjE3OTU2NTEyMDAsImV4cCI6MTc5NTY1MTI2MH0.ddC_Pke77sp_57sfYF2fCatElLwLZxLEGJFX_rgkpB1xn7Wq1Avu28-lrhs2ND_cRgXzj-fPeRoRQ1YucMPMcQ",
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "target": "user-1",
+   "err": {
+    "reason": "assertion_rejected"
+   }
+  },
+  {
+   "kind": "link",
+   "name": "no_jwk",
+   "link": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJncnl0OmxpbmsiLCJhdWQiOiJjaGF0LnRlc3Q6NTAwMCIsIm5vbmNlIjoidGhlLW5vbmNlIiwibGlua190byI6InVzZXItMSIsImlhdCI6MTc5NTY1MTIwMCwiZXhwIjoxNzk1NjUxMjYwfQ.FGS_P8Oj2sOQGOPszukY5X3vm9UcVOuY_k9P0zeHDCkrhigE-vS3ojYQi-zF3CvEFTAnUhak61AlNNSio72viA",
+   "aud": "chat.test:5000",
+   "nonce": "the-nonce",
+   "target": "user-1",
+   "err": {
+    "reason": "unknown"
+   }
+  }
+ ],
+ "tokens": {
+  "payload": {
+   "grytUserId": "key:abc",
+   "serverUserId": "u_1",
+   "nickname": "Kari",
+   "serverHost": "chat.test:5000",
+   "tokenVersion": 3,
+   "userTokenVersion": 1
+  },
+  "older": {
+   "grytUserId": "key:abc",
+   "serverUserId": "u_1",
+   "nickname": "Kari",
+   "serverHost": "chat.test:5000",
+   "tokenVersion": 3
+  },
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTIxMDB9.3WXNw5LlPpywUzttLN8DEbZKSIY9NmWLDGuBgnY5TEU",
+  "olderAccess": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTIxMDB9.hv3Z222QinaGxmYrN3Q4mLvMWwo-IzabKCgFSDDqQQ8",
+  "file": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwic2NvcGUiOiJmaWxlIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2OTQ0MDB9.EY6WXAxLIEP_xFl6IFcgHAr5QUep92mCDOysC124fJo",
+  "verify": [
+   {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTIxMDB9.3WXNw5LlPpywUzttLN8DEbZKSIY9NmWLDGuBgnY5TEU",
+    "access": {
+     "grytUserId": "key:abc",
+     "serverUserId": "u_1",
+     "nickname": "Kari",
+     "serverHost": "chat.test:5000",
+     "tokenVersion": 3,
+     "userTokenVersion": 1,
+     "iat": 1795651200,
+     "exp": 1795652100
+    },
+    "accessIgnoringExpiry": {
+     "grytUserId": "key:abc",
+     "serverUserId": "u_1",
+     "nickname": "Kari",
+     "serverHost": "chat.test:5000",
+     "tokenVersion": 3,
+     "userTokenVersion": 1,
+     "iat": 1795651200,
+     "exp": 1795652100
+    },
+    "file": null
+   },
+   {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwic2NvcGUiOiJmaWxlIiwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2OTQ0MDB9.EY6WXAxLIEP_xFl6IFcgHAr5QUep92mCDOysC124fJo",
+    "access": null,
+    "accessIgnoringExpiry": null,
+    "file": {
+     "grytUserId": "key:abc",
+     "serverUserId": "u_1",
+     "nickname": "Kari",
+     "serverHost": "chat.test:5000",
+     "tokenVersion": 3,
+     "userTokenVersion": 1,
+     "scope": "file",
+     "iat": 1795651200,
+     "exp": 1795694400
+    }
+   },
+   {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwiaWF0IjoxNzk1NjUxMjAwLCJleHAiOjE3OTU2NTIxMDB9.3WXNw5LlPpywUzttLN8DEbZKSIY9NmWLDGuBgnY5TAA",
+    "access": null,
+    "accessIgnoringExpiry": null,
+    "file": null
+   },
+   {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncnl0VXNlcklkIjoia2V5OmFiYyIsInNlcnZlclVzZXJJZCI6InVfMSIsIm5pY2tuYW1lIjoiS2FyaSIsInNlcnZlckhvc3QiOiJjaGF0LnRlc3Q6NTAwMCIsInRva2VuVmVyc2lvbiI6MywidXNlclRva2VuVmVyc2lvbiI6MSwiaWF0IjoxNzk1NjUwMjAwLCJleHAiOjE3OTU2NTExMDB9.0FzExSDWQ-57nwozijXqppTJiIoQZnqcdDfUY5aXjHw",
+    "access": null,
+    "accessIgnoringExpiry": {
+     "grytUserId": "key:abc",
+     "serverUserId": "u_1",
+     "nickname": "Kari",
+     "serverHost": "chat.test:5000",
+     "tokenVersion": 3,
+     "userTokenVersion": 1,
+     "iat": 1795650200,
+     "exp": 1795651100
+    },
+    "file": null
+   }
+  ]
+ }
+}

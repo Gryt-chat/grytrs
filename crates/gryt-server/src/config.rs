@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 /// The dev origins are matched exactly, so both spellings of loopback are listed.
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
+const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
+const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
 
 #[derive(Debug, Clone)]
@@ -17,6 +19,10 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     pub identity_tiers: Vec<&'static str>,
     pub uploads_disabled: bool,
+    pub production: bool,
+    pub jwt_secret: String,
+    /// Trailing slashes stripped. The first owns the unqualified namespace, so add at the end.
+    pub trusted_cert_issuers: Vec<String>,
 }
 
 impl Config {
@@ -50,8 +56,24 @@ impl Config {
             uploads_disabled: ["DISABLE_UPLOADS", "DISABLE_S3"]
                 .iter()
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
+            production,
+            jwt_secret: get("JWT_SECRET").unwrap_or(DEFAULT_JWT_SECRET).to_string(),
+            trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
+                .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
         }
     }
+
+    /// The TS server throws this at startup rather than sign tokens anybody could forge.
+    pub fn startup_error(&self) -> Option<&'static str> {
+        (self.production && self.jwt_secret == DEFAULT_JWT_SECRET).then_some(
+            "FATAL: JWT_SECRET is the default placeholder. Set a strong secret via JWT_SECRET env var before running in production.",
+        )
+    }
+}
+
+fn list(raw: &str, norm: fn(&str) -> &str) -> Option<Vec<String>> {
+    let v: Vec<String> = raw.split(',').map(norm).filter(|s| !s.is_empty()).map(String::from).collect();
+    (!v.is_empty()).then_some(v)
 }
 
 /// Defaults to `account` alone, and an unparseable value falls back to the
@@ -99,6 +121,15 @@ mod tests {
     fn tiers_dedupe_and_never_widen_on_junk() {
         assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "Local, account,local")]).identity_tiers, ["local", "account"]);
         assert_eq!(cfg(&[("GRYT_IDENTITY_TIERS", "bot,anyone")]).identity_tiers, ["account"]);
+    }
+
+    #[test]
+    fn issuers_lose_trailing_slashes_and_the_placeholder_secret_stops_production() {
+        assert_eq!(cfg(&[]).trusted_cert_issuers, ["https://id.gryt.chat"]);
+        assert_eq!(cfg(&[("GRYT_TRUSTED_CERT_ISSUERS", "https://a.test//, ,https://b.test")]).trusted_cert_issuers, ["https://a.test", "https://b.test"]);
+        assert!(cfg(&[]).startup_error().is_none());
+        assert!(cfg(&[("NODE_ENV", "production")]).startup_error().is_some());
+        assert!(cfg(&[("NODE_ENV", "production"), ("JWT_SECRET", "s")]).startup_error().is_none());
     }
 
     #[test]
