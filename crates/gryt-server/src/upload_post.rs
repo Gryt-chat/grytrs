@@ -344,33 +344,42 @@ fn dimension(v: Option<&str>) -> Option<i64> {
     (n.is_finite() && n > 0.0).then(|| (n + 0.5).floor() as i64)
 }
 
-/// `storeUploadedFile`, for a file already on disk. shortcut: an SVG and an image the
-/// server would decode itself are refused until those are ported, and a video's size is
-/// what the client claims until its headers are read.
 fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) -> rusqlite::Result<Res> {
     let Upload { path, size, mime, name, .. } = form.file().expect("checked by the caller");
-    let sealed = form.text("sealed") == Some("1");
+    let claimed = (dimension(form.text("width")), dimension(form.text("height")));
     let id = crate::db::members::random_uuid();
+    Ok(match store_file(state, db, path, *size, mime, name, form.text("sealed") == Some("1"), uploader, max, &id, claimed)? {
+        Ok((key, quarantined)) => json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined })),
+        Err((status, code, message)) => error(status, code, &message),
+    })
+}
+
+pub(crate) type Refusal = (StatusCode, &'static str, String);
+
+/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: an SVG and an image the
+/// server would decode itself are refused until those are ported, and a video's size is the claim.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
-    let s = storage(sealed, &id, sniffed.unwrap_or(mime), name);
-    if max > 0 && *size as i64 > max {
-        return Ok(error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &format!("File too large. Max {}MB.", megabytes(max))));
+    let s = storage(sealed, id, sniffed.unwrap_or(mime), name);
+    if max > 0 && size as i64 > max {
+        return Ok(Err((StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", format!("File too large. Max {}MB.", megabytes(max)))));
     }
     let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
     if s.svg {
-        return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't take an SVG yet."));
+        return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", "This server can't take an SVG yet.".into())));
     }
     if s.image && !quarantined {
-        return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet."));
+        return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.".into())));
     }
     let key = if quarantined { format!("quarantine/{}", s.key) } else { s.key.clone() };
     if let Err(e) = put(&state.cfg.data_dir, &key, path, &s.mime) {
         eprintln!("[uploads] could not store {id}: {e}");
-        return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()));
+        return Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e.to_string())));
     }
     let (mut width, mut height) = (None, None);
     if s.video {
-        let (w, h) = (dimension(form.text("width")), dimension(form.text("height")));
+        let (w, h) = claimed;
         let fits = |n: Option<i64>| n.is_some_and(|n| n <= VIDEO_MAX_SIDE);
         if fits(w) && fits(h) {
             (width, height) = (w, h);
@@ -379,22 +388,22 @@ fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) 
     let now = crate::time::iso_now();
     db.execute(
         "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
-        rusqlite::params![id, key, s.mime, *size as i64, width, height, s.name, uploader, now],
+        rusqlite::params![id, key, s.mime, size as i64, width, height, s.name, uploader, now],
     )?;
     if s.job {
         let queued = db.execute(
             "INSERT INTO image_jobs (job_id, file_id, status, raw_s3_key, raw_content_type, raw_bytes, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
-            rusqlite::params![crate::db::members::random_uuid(), id, key, s.mime, *size as i64, now, now],
+            rusqlite::params![crate::db::members::random_uuid(), id, key, s.mime, size as i64, now, now],
         );
         if let Err(e) = queued {
             eprintln!("Failed to queue image job {e}");
         }
     }
     if quarantined && let Some(me) = state.this.get().and_then(std::sync::Weak::upgrade) {
-        let id = id.clone();
+        let id = id.to_string();
         tokio::spawn(async move { settle(me, id).await });
     }
-    Ok(json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined })))
+    Ok(Ok((key, quarantined)))
 }
 
 fn head(path: &Path) -> Option<Vec<u8>> {

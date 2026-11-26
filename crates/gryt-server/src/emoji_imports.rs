@@ -50,7 +50,7 @@ fn bttv_id(id: &str) -> bool {
     (20..=30).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn emoji_max(state: &State) -> i64 {
+pub(crate) fn emoji_max(state: &State) -> i64 {
     state.db.as_ref().and_then(|db| db.lock().unwrap().query_row("SELECT emoji_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get::<_, Option<i64>>(0)).ok().flatten()).unwrap_or(2 * 1024 * 1024)
 }
 
