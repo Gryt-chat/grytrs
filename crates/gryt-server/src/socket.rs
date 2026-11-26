@@ -102,6 +102,11 @@ impl Conn {
         let _ = self.out.send(Some(format!("42{}", Value::Array(frame))));
     }
 
+    /// The client's callback for event `id`, called with `data`.
+    pub fn ack(&self, id: u64, data: Value) {
+        let _ = self.out.send(Some(format!("43{id}{}", Value::Array(vec![data]))));
+    }
+
     /// `socket.disconnect(true)`: tells the client, then closes the connection.
     pub fn disconnect(&self) {
         let _ = self.out.send(Some("41".into()));
@@ -113,7 +118,7 @@ pub trait Handler: Send + Sync + 'static {
     /// After `40`, with the `auth` the client sent in it.
     fn connected(&self, conn: &Conn, auth: Option<Value>) -> impl Future<Output = ()> + Send;
     /// Awaited before the next frame is read, so one socket's events run in order.
-    fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) -> impl Future<Output = ()> + Send;
+    fn event(&self, conn: &Conn, name: &str, args: Vec<Value>, ack: Option<u64>) -> impl Future<Output = ()> + Send;
     fn disconnected(&self, conn: &Conn);
 }
 
@@ -165,8 +170,8 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                         let c = conn.insert(Conn { id, host: host.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), out: out.clone() });
                         handler.connected(c, auth).await;
                     }
-                    Some(Inbound::Event { name, args, .. }) if conn.is_some() => {
-                        handler.event(conn.as_ref().expect("checked"), &name, args).await;
+                    Some(Inbound::Event { name, args, ack }) if conn.is_some() => {
+                        handler.event(conn.as_ref().expect("checked"), &name, args, ack).await;
                     }
                     // v4 clients never ping; engine.io closes on "invalid heartbeat direction".
                     Some(Inbound::Close | Inbound::Disconnect | Inbound::Ping) | None => break,
