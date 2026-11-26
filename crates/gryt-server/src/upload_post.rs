@@ -83,7 +83,7 @@ fn sniff(b: &[u8]) -> Option<&'static str> {
 }
 
 /// `mime.extension`: the type's first extension in mime-db, parameters ignored.
-fn extension(mime: &str) -> Option<&'static str> {
+pub(crate) fn extension(mime: &str) -> Option<&'static str> {
     let t = crate::js::trim(mime).split([';', ' ', '\t']).next()?.to_ascii_lowercase();
     include_str!("mime_ext.txt").lines().filter(|l| !l.starts_with('#')).find_map(|l| l.split_once(' ').filter(|(k, _)| *k == t).map(|(_, e)| e))
 }
@@ -423,7 +423,7 @@ pub(crate) async fn settle_quarantine(state: &State, id: &str) -> Verdict {
 
 /// `settleChatAttachment`: once the worker has written it out or refused it, each message
 /// carrying it goes out again.
-async fn settle(state: Arc<State>, id: String) {
+pub(crate) async fn settle(state: Arc<State>, id: String) {
     if settle_quarantine(&state, &id).await == Verdict::Timeout {
         return;
     }

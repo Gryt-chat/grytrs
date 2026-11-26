@@ -52,6 +52,42 @@ pub fn is_private(raw: &str) -> bool {
     private_v4(ip)
 }
 
+/// `isPublicAddress`, for outbound fetches. An address with a zone, or one that embeds an IPv4
+/// address (mapped, compatible, NAT64, 6to4), is judged by that rule.
+pub fn is_public(raw: &str) -> bool {
+    if raw.contains('%') {
+        return false;
+    }
+    match raw.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => public_v4(v4),
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let g = v6.segments();
+            let v4 = |hi: u16, lo: u16| std::net::Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8);
+            if g[..5].iter().all(|x| *x == 0) && (g[5] == 0xffff || g[5] == 0) {
+                return public_v4(v4(g[6], g[7]));
+            }
+            if g[0] == 0x64 && g[1] == 0xff9b && g[2..6].iter().all(|x| *x == 0) {
+                return public_v4(v4(g[6], g[7]));
+            }
+            if g[0] == 0x2002 {
+                return public_v4(v4(g[1], g[2]));
+            }
+            (g[0] & 0xe000) == 0x2000 && !(g[0] == 0x2001 && g[1] < 0x200) && !(g[0] == 0x2001 && g[1] == 0xdb8) && !(g[0] == 0x3fff && g[1] < 0x1000)
+        }
+        Err(_) => false,
+    }
+}
+
+fn public_v4(ip: std::net::Ipv4Addr) -> bool {
+    const BLOCKED: [(u32, u32); 15] = [
+        (0x0000_0000, 8), (0x0a00_0000, 8), (0x6440_0000, 10), (0x7f00_0000, 8), (0xa9fe_0000, 16),
+        (0xac10_0000, 12), (0xc000_0000, 24), (0xc000_0200, 24), (0xc058_6300, 24), (0xc0a8_0000, 16),
+        (0xc612_0000, 15), (0xc633_6400, 24), (0xcb00_7100, 24), (0xe000_0000, 4), (0xf000_0000, 4),
+    ];
+    let n = u32::from(ip);
+    !BLOCKED.iter().any(|(net, bits)| n >> (32 - bits) == net >> (32 - bits))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

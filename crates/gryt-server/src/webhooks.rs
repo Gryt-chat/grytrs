@@ -1,6 +1,6 @@
 //! Webhook management in `routes/webhooks.ts`: list, create, details, update and delete, all
 //! behind `manage_webhooks`, and posting through one. `channel_id` is taken unchecked, as in
-//! TS (GRYT-2314). shortcut: pictures aren't fetched yet, so each one is left out with a warning.
+//! TS (GRYT-2314). Pictures come through `webhook_media.rs`.
 
 use hyper::body::Incoming;
 use hyper::{HeaderMap, Method, Request, StatusCode};
@@ -247,47 +247,6 @@ fn fallback_text(cards: &[Value]) -> String {
     crate::js::slice(&format!("{label}{more}").replace('@', "@\u{200b}").replace("://", ":\u{200b}//"), 4000).to_string()
 }
 
-/// `storedCard` with no pictures: URLs out, colour and time as stored, empty parts dropped.
-fn stored_card(c: &Value, path: &str, warnings: &mut Vec<Value>) -> Value {
-    let mut out = Map::new();
-    let mut skipped = |p: String| warnings.push(json!({ "path": p, "code": "fetch_failed", "message": "The picture couldn't be downloaded, so it was left out." }));
-    for k in ["title", "url", "description", "color"] {
-        if let Some(v) = c[k].as_str().filter(|v| !v.is_empty()) {
-            out.insert(k.into(), v.into());
-        }
-    }
-    if c["author"].is_object() {
-        let a = &c["author"];
-        let mut author = Map::new();
-        author.insert("name".into(), a["name"].clone());
-        if let Some(u) = a["url"].as_str().filter(|u| !u.is_empty()) {
-            author.insert("url".into(), u.into());
-        }
-        if a["icon_url"].as_str().is_some_and(|u| !u.is_empty()) {
-            skipped(format!("{path}.author.icon_url"));
-        }
-        out.insert("author".into(), Value::Object(author));
-    }
-    if c["fields"].as_array().is_some_and(|f| !f.is_empty()) {
-        out.insert("fields".into(), c["fields"].clone());
-    }
-    for k in ["thumbnail_url", "image_url"] {
-        if c[k].as_str().is_some_and(|u| !u.is_empty()) {
-            skipped(format!("{path}.{k}"));
-        }
-    }
-    if c["footer"].is_object() {
-        out.insert("footer".into(), json!({ "text": c["footer"]["text"] }));
-        if c["footer"]["icon_url"].as_str().is_some_and(|u| !u.is_empty()) {
-            skipped(format!("{path}.footer.icon_url"));
-        }
-    }
-    if let Some(t) = c["timestamp"].as_str() {
-        out.insert("timestamp".into(), t.into());
-    }
-    Value::Object(out)
-}
-
 /// `POST /api/webhooks/:webhookId/:token`: open to anyone holding the URL, limited per webhook.
 async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, token: &str) -> Res {
     let body = match crate::json_body::read(headers, body, 256 * 1024).await {
@@ -299,7 +258,7 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms }));
     }
     let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
-    let (res, message, channel) = {
+    let (hook, channel, parsed) = {
         let db = db.lock().unwrap();
         let hook = db.query_row("SELECT * FROM webhooks WHERE webhook_id = ? AND token = ?", [id, token], record).optional();
         let hook = match hook {
@@ -314,13 +273,15 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
             Ok(p) => p,
             Err(problems) => return refuse(problems),
         };
+        (hook, channel, parsed)
+    };
+    // Everything is checked before anything is fetched.
+    let media = crate::webhook_media::resolve(state, id, &parsed).await;
+    let (res, message) = {
+        let db = db.lock().unwrap();
         let mut warnings = crate::webhook_schema::unknown_keys(&body);
-        if parsed.get("avatar_url").is_some() {
-            warnings.insert(warnings.len(), json!({ "path": "avatar_url", "code": "fetch_failed", "message": "The picture couldn't be downloaded, so it was left out." }));
-        }
-        let mut media = Vec::new();
-        let cards: Vec<Value> = parsed.get("cards").and_then(Value::as_array).map_or_else(Vec::new, |list| list.iter().enumerate().map(|(i, c)| stored_card(c, &format!("cards[{i}]"), &mut media)).collect());
-        warnings.extend(media);
+        warnings.extend(media.warnings);
+        let cards = media.cards;
         let text = parsed.get("text").and_then(Value::as_str).unwrap_or("").to_string();
         let fallback = text.is_empty() && !cards.is_empty();
         let display = parsed.get("display_name").and_then(Value::as_str).map(crate::js::trim).filter(|d| !d.is_empty()).map(|d| crate::js::slice(d, DISPLAY_NAME_MAX).to_string());
@@ -329,11 +290,16 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         let text = if fallback { fallback_text(&cards) } else { text };
         let cards_json = (!cards.is_empty()).then(|| Value::from(cards.clone()).to_string());
         let inserted = db.execute(
-            "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?)",
-            rusqlite::params![channel, message_id, format!("webhook:{id}"), text, cards_json, i64::from(fallback), display, now],
+            "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, NULL, NULL, NULL, ?)",
+            rusqlite::params![channel, message_id, format!("webhook:{id}"), text, cards_json, i64::from(fallback), display, media.avatar_file_id, now],
         );
         if let Err(e) = inserted {
             return failed(e);
+        }
+        for f in &media.media_file_ids {
+            if let Err(e) = db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", [f, &channel, &message_id]) {
+                return failed(e);
+            }
         }
         let mut m = Map::new();
         for (k, v) in [
@@ -349,14 +315,14 @@ async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, toke
         ] {
             m.insert(k.into(), v);
         }
-        if let Some(a) = hook["avatar_file_id"].as_str() {
+        if let Some(a) = media.avatar_file_id.as_deref().or(hook["avatar_file_id"].as_str()) {
             m.insert("sender_avatar_file_id".into(), a.into());
         }
         m.insert("created_at".into(), now.into());
         m.insert("message_id".into(), message_id.clone().into());
         m.insert("sender_nickname".into(), display.map_or(hook["display_name"].clone(), Value::from));
         let res = json(StatusCode::OK, &json!({ "message_id": message_id, "conversation_id": channel, "warnings": warnings }));
-        (res, Value::Object(m), channel)
+        (res, Value::Object(m))
     };
     let to = crate::send::channel_recipients(state, &db.lock().unwrap(), &channel, None);
     match to {
