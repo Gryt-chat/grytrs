@@ -1,5 +1,5 @@
 //! `discord/bridge.ts`: the bot's login, the one Discord server it keeps, and its status.
-//! shortcut: the copy and live sync attach in their own slices.
+//! shortcut: the copy attaches in its own slice.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -169,8 +169,17 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 return eprintln!("[DiscordBridge] gateway closed with {code}");
             }
         };
-        cache.lock().unwrap().apply(&t, &d);
+        let before = cache.lock().unwrap().apply(&t, &d);
         match t.as_str() {
+            "MESSAGE_CREATE" => {
+                let (state, cache) = (state.clone(), cache.clone());
+                tokio::spawn(async move { super::live::created(&state, &cache, &d).await });
+            }
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE" => {
+                if let Err(e) = super::live::layout(&state, &cache, &t, &d, before.as_ref()) {
+                    eprintln!("[DiscordBridge] channel change failed {e}");
+                }
+            }
             "READY" => {
                 pending = d["guilds"].as_array().into_iter().flatten().filter_map(|g| g["id"].as_str().map(String::from)).collect();
                 deadline = tokio::time::Instant::now() + GUILD_WAIT;
