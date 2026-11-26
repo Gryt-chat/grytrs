@@ -1,0 +1,822 @@
+{
+ "steps": [
+  {
+   "sql": "INSERT INTO server_config (id, owner_gryt_user_id, default_role_local, default_role_account, created_at, updated_at) VALUES ('config', 'key:own', 'guest', 'Helper', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO role_definitions (role_id, name, rank, permissions, created_at, updated_at) VALUES ('helper', '', 50, '[\"manage_emojis\",\"read_messages\",\"bogus\",\"manage_emojis\"]', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO role_definitions (role_id, name, rank, permissions, created_at, updated_at) VALUES ('twin', 'twin', 50, '[\"view_bans\"]', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO role_definitions (role_id, name, rank, permissions, created_at, updated_at) VALUES ('broken', 'broken', 70, 'not json', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:abc', 'u_local', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('user-9', 'u_acct', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:multi', 'u_multi', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:gone', 'u_gone', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:own', 'u_owner', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:tie', 'u_tie', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:brk', 'u_brk', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('', 'u_blank', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_multi', 'helper', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_multi', 'mod', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_gone', 'gone', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_owner', 'mod', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_tie', 'twin', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_tie', 'helper', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_brk', 'broken', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO bots (registration_id, bot_id, nickname, granted_permissions, rank, status, created_at, updated_at) VALUES ('r_BOT_ok', 'BOT_ok', 'b', '[\"send_messages\",\"read_messages\"]', 30, 'approved', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "sql": "INSERT INTO bots (registration_id, bot_id, nickname, granted_permissions, rank, status, created_at, updated_at) VALUES ('r_BOT_wait', 'BOT_wait', 'b', '[\"send_messages\"]', 30, 'pending', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+  },
+  {
+   "serverUserId": "u_local",
+   "grytUserId": "key:abc",
+   "standing": {
+    "roleId": "guest",
+    "roleIds": [
+     "guest"
+    ],
+    "rank": 10,
+    "permissions": [
+     "read_messages",
+     "report_messages",
+     "use_link_previews",
+     "view_members"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_local",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "guest",
+    "roleIds": [
+     "guest"
+    ],
+    "rank": 10,
+    "permissions": [
+     "read_messages",
+     "report_messages",
+     "use_link_previews",
+     "view_members"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_acct",
+   "grytUserId": "user-9",
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_multi",
+   "grytUserId": "key:multi",
+   "standing": {
+    "roleId": "mod",
+    "roleIds": [
+     "mod",
+     "helper"
+    ],
+    "rank": 60,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "kick_members",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_gone",
+   "grytUserId": "key:gone",
+   "standing": {
+    "roleId": "guest",
+    "roleIds": [
+     "guest"
+    ],
+    "rank": 10,
+    "permissions": [
+     "read_messages",
+     "report_messages",
+     "use_link_previews",
+     "view_members"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": "key:own",
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner",
+     "mod"
+    ],
+    "rank": 100,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner",
+     "mod"
+    ],
+    "rank": 100,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": "",
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner",
+     "mod"
+    ],
+    "rank": 100,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_tie",
+   "grytUserId": "key:tie",
+   "standing": {
+    "roleId": "twin",
+    "roleIds": [
+     "twin",
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "view_bans",
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_brk",
+   "grytUserId": "key:brk",
+   "standing": {
+    "roleId": "broken",
+    "roleIds": [
+     "broken"
+    ],
+    "rank": 70,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_blank",
+   "grytUserId": "",
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_nobody",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_ok",
+   "standing": {
+    "roleId": "bot",
+    "roleIds": [
+     "bot"
+    ],
+    "rank": 30,
+    "permissions": [
+     "read_messages",
+     "send_messages"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_wait",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_none",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "sql": "DELETE FROM role_definitions WHERE role_id IN ('owner', 'mod')"
+  },
+  {
+   "sql": "UPDATE server_config SET default_role_local = 'gone'"
+  },
+  {
+   "serverUserId": "u_local",
+   "grytUserId": "key:abc",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_local",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_acct",
+   "grytUserId": "user-9",
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_multi",
+   "grytUserId": "key:multi",
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_gone",
+   "grytUserId": "key:gone",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": "key:own",
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner"
+    ],
+    "rank": 9007199254740991,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner"
+    ],
+    "rank": 9007199254740991,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_owner",
+   "grytUserId": "",
+   "standing": {
+    "roleId": "owner",
+    "roleIds": [
+     "owner"
+    ],
+    "rank": 9007199254740991,
+    "permissions": [
+     "read_messages",
+     "send_messages",
+     "send_direct_messages",
+     "create_groups",
+     "edit_own_messages",
+     "delete_own_messages",
+     "attach_files",
+     "add_reactions",
+     "report_messages",
+     "use_link_previews",
+     "mention_everyone",
+     "join_voice",
+     "speak",
+     "share_video",
+     "share_screen",
+     "start_calls",
+     "change_nickname",
+     "set_activity",
+     "change_avatar",
+     "upload_avatar_image",
+     "upload_banner_image",
+     "view_members",
+     "create_invite",
+     "manage_invites",
+     "manage_messages",
+     "kick_members",
+     "ban_members",
+     "view_bans",
+     "mute_members",
+     "deafen_members",
+     "disconnect_members",
+     "view_reports",
+     "manage_reports",
+     "manage_join_requests",
+     "manage_channels",
+     "manage_sidebar",
+     "manage_emojis",
+     "manage_webhooks",
+     "manage_roles",
+     "manage_bots",
+     "manage_server",
+     "replace_identity",
+     "view_audit_log",
+     "view_server_status",
+     "view_diagnostics"
+    ],
+    "isOwner": true
+   }
+  },
+  {
+   "serverUserId": "u_tie",
+   "grytUserId": "key:tie",
+   "standing": {
+    "roleId": "twin",
+    "roleIds": [
+     "twin",
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "view_bans",
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_brk",
+   "grytUserId": "key:brk",
+   "standing": {
+    "roleId": "broken",
+    "roleIds": [
+     "broken"
+    ],
+    "rank": 70,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_blank",
+   "grytUserId": "",
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "u_nobody",
+   "grytUserId": null,
+   "standing": {
+    "roleId": "helper",
+    "roleIds": [
+     "helper"
+    ],
+    "rank": 50,
+    "permissions": [
+     "read_messages",
+     "manage_emojis"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_ok",
+   "standing": {
+    "roleId": "bot",
+    "roleIds": [
+     "bot"
+    ],
+    "rank": 30,
+    "permissions": [
+     "read_messages",
+     "send_messages"
+    ],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_wait",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  },
+  {
+   "serverUserId": "x",
+   "grytUserId": "BOT_none",
+   "standing": {
+    "roleId": "member",
+    "roleIds": [
+     "member"
+    ],
+    "rank": 0,
+    "permissions": [],
+    "isOwner": false
+   }
+  }
+ ]
+}

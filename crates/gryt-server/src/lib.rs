@@ -8,6 +8,7 @@ pub mod db;
 mod events;
 mod http;
 mod js;
+pub mod permissions;
 mod join;
 mod session;
 pub mod socket;

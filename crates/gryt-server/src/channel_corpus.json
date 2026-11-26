@@ -1,0 +1,1249 @@
+{
+ "steps": [
+  "INSERT INTO server_config (id, owner_gryt_user_id, created_at, updated_at) VALUES ('config', 'key:own', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, type, layout, forum_tags, automated, default_notification, created_at, updated_at) VALUES ('general', 'general', 1, 'TEXT', 'Forum', '[{\"id\":\"a\",\"name\":\"Bugs\",\"emoji\":\"🐛\",\"color\":\"#f00\"},{\"id\":5,\"name\":true},{\"id\":\"\",\"name\":\"x\"},{\"id\":\"b\"},null,\"s\",{\"id\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"name\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"emoji\":7,\"color\":null}]', 1, 'loud', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, type, require_push_to_talk, max_bitrate, default_notification, created_at, updated_at) VALUES ('voice', 'voice', 2, 'Voice', 2, 64000, 'mentions', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, permission_scope_id, created_at, updated_at) VALUES ('secret', 'secret', 3, 's_secret', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, follows_folder, created_at, updated_at) VALUES ('in_folder', 'in_folder', 4, 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, follows_folder, permission_scope_id, created_at, updated_at) VALUES ('own_in_folder', 'own_in_folder', 5, 1, 's_secret', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, created_at, updated_at) VALUES ('not_following', 'not_following', 6, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, permission_scope_id, created_at, updated_at) VALUES ('empty_scope', 'empty_scope', 7, '', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channels (channel_id, name, position, follows_folder, created_at, updated_at) VALUES ('loose', 'loose', 8, 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, created_at, updated_at) VALUES ('i_general', 'channel', 10, 'general', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, created_at, updated_at) VALUES ('i_sep', 'SEPARATOR', 15, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, label, permission_scope_id, created_at, updated_at) VALUES ('f_staff', 'folder', 20, 'Staff', 's_staff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_in_folder', 'channel', 21, 'in_folder', 'f_staff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_in_folder_again', 'channel', 22, 'in_folder', 'f_other', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_own', 'channel', 23, 'own_in_folder', 'f_staff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_not', 'channel', 24, 'not_following', 'f_staff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, label, created_at, updated_at) VALUES ('f_empty', 'folder', 30, 'Empty', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_secret', 'channel', 40, 'secret', 'f_empty', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, parent_item_id, created_at, updated_at) VALUES ('i_loose', 'channel', 50, 'loose', 'f_missing', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO sidebar_items (item_id, kind, position, channel_id, spacer_height, created_at, updated_at) VALUES ('i_voice', 'weird', 60, 'voice', 12, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_scopes (scope_id, created_at, updated_at) VALUES ('s_secret', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_scopes (scope_id, created_at, updated_at) VALUES ('s_staff', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_secret', 'member', 'read_messages', 'deny', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_secret', 'mod', 'read_messages', 'allow', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_secret', 'member', 'speak', 'allow', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_secret', 'member', 'manage_roles', 'allow', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_staff', 'member', 'read_messages', 'deny', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_staff', 'member', 'send_messages', 'deny', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_staff', 'guest', 'send_messages', 'allow', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES ('s_staff', 'member', 'join_voice', 'maybe', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:m', 'u_member', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:mod', 'u_mod', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:both', 'u_both', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:own', 'u_owner', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:g', 'u_guest', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('key:mc', 'u_mc', 'n', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_mod', 'mod', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_both', 'member', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_both', 'guest', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_guest', 'guest', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO role_definitions (role_id, name, rank, permissions, created_at, updated_at) VALUES ('chanman', 'c', 5, '[\"manage_channels\"]', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')",
+  "INSERT INTO roles (server_user_id, role, created_at, updated_at) VALUES ('u_mc', 'chanman', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')"
+ ],
+ "channels": [
+  {
+   "channel_id": "general",
+   "name": "general",
+   "type": "text",
+   "position": 1,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "forum",
+   "automated": true,
+   "default_notification": null,
+   "forum_tags": [
+    {
+     "id": "a",
+     "name": "Bugs",
+     "emoji": "🐛",
+     "color": "#f00"
+    },
+    {
+     "id": "5",
+     "name": "true",
+     "emoji": null,
+     "color": null
+    },
+    {
+     "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+     "emoji": "7",
+     "color": null
+    }
+   ],
+   "permission_scope_id": null,
+   "follows_folder": true,
+   "level": "none"
+  },
+  {
+   "channel_id": "voice",
+   "name": "voice",
+   "type": "voice",
+   "position": 2,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": 64000,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": "mentions",
+   "forum_tags": [],
+   "permission_scope_id": null,
+   "follows_folder": true,
+   "level": "mentions"
+  },
+  {
+   "channel_id": "secret",
+   "name": "secret",
+   "type": "text",
+   "position": 3,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": "s_secret",
+   "follows_folder": true,
+   "level": "all"
+  },
+  {
+   "channel_id": "in_folder",
+   "name": "in_folder",
+   "type": "text",
+   "position": 4,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": null,
+   "follows_folder": true,
+   "level": "all"
+  },
+  {
+   "channel_id": "own_in_folder",
+   "name": "own_in_folder",
+   "type": "text",
+   "position": 5,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": "s_secret",
+   "follows_folder": true,
+   "level": "all"
+  },
+  {
+   "channel_id": "not_following",
+   "name": "not_following",
+   "type": "text",
+   "position": 6,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": null,
+   "follows_folder": true,
+   "level": "all"
+  },
+  {
+   "channel_id": "empty_scope",
+   "name": "empty_scope",
+   "type": "text",
+   "position": 7,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": "",
+   "follows_folder": true,
+   "level": "all"
+  },
+  {
+   "channel_id": "loose",
+   "name": "loose",
+   "type": "text",
+   "position": 8,
+   "description": null,
+   "require_push_to_talk": false,
+   "disable_rnnoise": false,
+   "max_bitrate": null,
+   "esports_mode": false,
+   "text_in_voice": false,
+   "layout": "chat",
+   "automated": false,
+   "default_notification": null,
+   "forum_tags": [],
+   "permission_scope_id": null,
+   "follows_folder": true,
+   "level": "all"
+  }
+ ],
+ "items": [
+  {
+   "item_id": "i_general",
+   "kind": "channel",
+   "position": 10,
+   "channel_id": "general",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": null,
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_sep",
+   "kind": "separator",
+   "position": 15,
+   "channel_id": null,
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": null,
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "f_staff",
+   "kind": "folder",
+   "position": 20,
+   "channel_id": null,
+   "spacer_height": null,
+   "label": "Staff",
+   "parent_item_id": null,
+   "permission_scope_id": "s_staff"
+  },
+  {
+   "item_id": "i_in_folder",
+   "kind": "channel",
+   "position": 21,
+   "channel_id": "in_folder",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_staff",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_in_folder_again",
+   "kind": "channel",
+   "position": 22,
+   "channel_id": "in_folder",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_other",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_own",
+   "kind": "channel",
+   "position": 23,
+   "channel_id": "own_in_folder",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_staff",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_not",
+   "kind": "channel",
+   "position": 24,
+   "channel_id": "not_following",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_staff",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "f_empty",
+   "kind": "folder",
+   "position": 30,
+   "channel_id": null,
+   "spacer_height": null,
+   "label": "Empty",
+   "parent_item_id": null,
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_secret",
+   "kind": "channel",
+   "position": 40,
+   "channel_id": "secret",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_empty",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_loose",
+   "kind": "channel",
+   "position": 50,
+   "channel_id": "loose",
+   "spacer_height": null,
+   "label": null,
+   "parent_item_id": "f_missing",
+   "permission_scope_id": null
+  },
+  {
+   "item_id": "i_voice",
+   "kind": "channel",
+   "position": 60,
+   "channel_id": "voice",
+   "spacer_height": 12,
+   "label": null,
+   "parent_item_id": null,
+   "permission_scope_id": null
+  }
+ ],
+ "scopes": [
+  [
+   "general",
+   {
+    "scopeId": null,
+    "folderId": null,
+    "followsFolder": false
+   }
+  ],
+  [
+   "voice",
+   {
+    "scopeId": null,
+    "folderId": null,
+    "followsFolder": false
+   }
+  ],
+  [
+   "secret",
+   {
+    "scopeId": "s_secret",
+    "folderId": "f_empty",
+    "followsFolder": false
+   }
+  ],
+  [
+   "in_folder",
+   {
+    "scopeId": "s_staff",
+    "folderId": "f_staff",
+    "followsFolder": true
+   }
+  ],
+  [
+   "own_in_folder",
+   {
+    "scopeId": "s_secret",
+    "folderId": "f_staff",
+    "followsFolder": false
+   }
+  ],
+  [
+   "not_following",
+   {
+    "scopeId": "s_staff",
+    "folderId": "f_staff",
+    "followsFolder": true
+   }
+  ],
+  [
+   "empty_scope",
+   {
+    "scopeId": "",
+    "folderId": null,
+    "followsFolder": false
+   }
+  ],
+  [
+   "loose",
+   {
+    "scopeId": null,
+    "folderId": null,
+    "followsFolder": false
+   }
+  ]
+ ],
+ "people": [
+  {
+   "sid": "u_member",
+   "gryt": "key:m",
+   "held": [
+    [
+     "general",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "voice",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "secret",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "in_folder",
+     [
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "own_in_folder",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "not_following",
+     [
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "empty_scope",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "loose",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ]
+   ],
+   "keep": false,
+   "may": [
+    false,
+    true,
+    false,
+    true,
+    true,
+    true
+   ],
+   "sidebar": [
+    "i_general",
+    "i_sep",
+    "i_loose",
+    "i_voice"
+   ]
+  },
+  {
+   "sid": "u_mod",
+   "gryt": "key:mod",
+   "held": [
+    [
+     "general",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "voice",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "secret",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "in_folder",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "own_in_folder",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "not_following",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "empty_scope",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "loose",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ]
+   ],
+   "keep": false,
+   "may": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "sidebar": [
+    "i_general",
+    "i_sep",
+    "f_staff",
+    "i_in_folder",
+    "i_in_folder_again",
+    "i_own",
+    "i_not",
+    "f_empty",
+    "i_secret",
+    "i_loose",
+    "i_voice"
+   ]
+  },
+  {
+   "sid": "u_both",
+   "gryt": "key:both",
+   "held": [
+    [
+     "general",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "voice",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "secret",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "in_folder",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "own_in_folder",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "not_following",
+     [
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "empty_scope",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "loose",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ]
+   ],
+   "keep": false,
+   "may": [
+    false,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "sidebar": [
+    "i_general",
+    "i_sep",
+    "i_loose",
+    "i_voice"
+   ]
+  },
+  {
+   "sid": "u_owner",
+   "gryt": "key:own",
+   "held": [
+    [
+     "general",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "voice",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "secret",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "in_folder",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "own_in_folder",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "not_following",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "empty_scope",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ],
+    [
+     "loose",
+     [
+      "read_messages",
+      "send_messages",
+      "edit_own_messages",
+      "delete_own_messages",
+      "attach_files",
+      "add_reactions",
+      "report_messages",
+      "use_link_previews",
+      "mention_everyone",
+      "manage_messages",
+      "join_voice",
+      "speak",
+      "share_video",
+      "share_screen"
+     ]
+    ]
+   ],
+   "keep": true,
+   "may": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "sidebar": [
+    "i_general",
+    "i_sep",
+    "f_staff",
+    "i_in_folder",
+    "i_in_folder_again",
+    "i_own",
+    "i_not",
+    "f_empty",
+    "i_secret",
+    "i_loose",
+    "i_voice"
+   ]
+  },
+  {
+   "sid": "u_guest",
+   "gryt": "key:g",
+   "held": [
+    [
+     "general",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "voice",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "secret",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "in_folder",
+     [
+      "read_messages",
+      "send_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "own_in_folder",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "not_following",
+     [
+      "read_messages",
+      "send_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "empty_scope",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ],
+    [
+     "loose",
+     [
+      "read_messages",
+      "report_messages",
+      "use_link_previews"
+     ]
+    ]
+   ],
+   "keep": false,
+   "may": [
+    true,
+    false,
+    true,
+    false,
+    true,
+    true
+   ],
+   "sidebar": [
+    "i_general",
+    "i_sep",
+    "f_staff",
+    "i_in_folder",
+    "i_in_folder_again",
+    "i_own",
+    "i_not",
+    "f_empty",
+    "i_secret",
+    "i_loose",
+    "i_voice"
+   ]
+  },
+  {
+   "sid": "u_mc",
+   "gryt": "key:mc",
+   "held": [
+    [
+     "general",
+     []
+    ],
+    [
+     "voice",
+     []
+    ],
+    [
+     "secret",
+     []
+    ],
+    [
+     "in_folder",
+     []
+    ],
+    [
+     "own_in_folder",
+     []
+    ],
+    [
+     "not_following",
+     []
+    ],
+    [
+     "empty_scope",
+     []
+    ],
+    [
+     "loose",
+     []
+    ]
+   ],
+   "keep": true,
+   "may": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "sidebar": [
+    "i_sep",
+    "f_staff",
+    "f_empty"
+   ]
+  },
+  {
+   "sid": "temp_x",
+   "gryt": "key:t",
+   "held": [],
+   "keep": false,
+   "may": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "sidebar": [
+    "i_sep"
+   ]
+  },
+  {
+   "sid": null,
+   "gryt": null,
+   "held": [],
+   "keep": false,
+   "may": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "sidebar": [
+    "i_sep"
+   ]
+  }
+ ],
+ "asks": [
+  [
+   "secret",
+   "read_messages"
+  ],
+  [
+   "secret",
+   "speak"
+  ],
+  [
+   "in_folder",
+   "send_messages"
+  ],
+  [
+   "voice",
+   "join_voice"
+  ],
+  [
+   "dm_123",
+   "read_messages"
+  ],
+  [
+   "empty_scope",
+   "read_messages"
+  ]
+ ]
+}
