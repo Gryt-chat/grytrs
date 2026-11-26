@@ -12290,6 +12290,7 @@ impl Render for Client {
             .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
             // Over the settings dialog it was opened from.
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
+            .children(my_servers::delete_dialog(self, cx))
             .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
             .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
             .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))

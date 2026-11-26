@@ -95,3 +95,50 @@ pub fn source_label(source: &str) -> &'static str {
         _ => "Server",
     }
 }
+
+/// `HostedServerCard`'s Delete, addresses and ports.
+pub const DELETE: &str = "Delete";
+pub const DELETE_CONFIRM: &str = "Delete for good";
+pub fn delete_title(name: &str) -> String {
+    format!("Delete {name}?")
+}
+pub const DELETE_DESCRIPTION: &str = "This deletes the server and everything on it \u{2014} its messages, its members, its uploads and its identity key. There is no other copy.";
+pub const DELETE_REJOIN: &str = "Anybody who joined cannot rejoin a replacement, even with the same name and port.";
+pub const ADDRESSES_TITLE: &str = "Advertised addresses";
+pub const NO_EXTERNAL_ADDRESS: &str = "no external address";
+pub const ADDRESSES_AUTO: &str = ". Gryt adds usable addresses from this machine automatically.";
+pub const ADDRESSES_NOTE: &str = "If people can chat but nobody can hear anyone, this is the first thing to check: voice connects directly to these addresses, so an address that is wrong, or a UDP port that is not forwarded, breaks audio and nothing else. It can only be tested from outside your network.";
+pub const ADDRESSES_LABEL: &str = "Public IPs or hostnames";
+pub const ADDRESSES_PLACEHOLDER: &str = "203.0.113.10, voice.example.com";
+pub const SAVE: &str = "Save";
+pub const ADDRESSES_STOP_FIRST: &str = "Stop the server before changing these addresses.";
+pub const ADDRESSES_FAILED: &str = "Use IPv4 addresses or fully qualified hostnames without ports. Not 0.0.0.0 or 127.0.0.1 \u{2014} those mean \"this machine\" to whoever reads them, so a client sent one looks for the server on its own computer.";
+pub const PORTS_TITLE: &str = "Open these ports";
+pub const PORTS_NOTE: &str = "Open these on this machine, and forward them on your router as well if anyone is joining from outside your network. The UDP one is the one people miss: it is a different protocol from the other two, and everything except voice works without it.";
+pub const PORT_FIELDS: [&str; 3] = ["TCP, the server", "TCP, voice signalling", "UDP, voice and video"];
+pub const PORTS_STOP_FIRST: &str = "Stop the server before changing its ports.";
+pub const PORTS_SAVED: &str = "Saved. Remember to forward the new port, if you had forwarded the old one.";
+pub const PORTS_SHARED: &str = "Voice signalling is shared by every server this app hosts, so changing those two changes them for all of them.";
+pub const PORTS_GONE: &str = "That server no longer exists";
+
+/// `addresses.split(",").map(trim).filter(Boolean)`.
+pub fn split_addresses(typed: &str) -> Vec<String> {
+    typed.split(',').map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect()
+}
+
+/// `Number(typed)` for a port field: empty is 0, and anything that is not a whole number is out of range.
+pub fn port_value(typed: &str) -> i64 {
+    let t = typed.trim();
+    if t.is_empty() { 0 } else { t.parse::<u32>().map_or(-1, i64::from) }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::*;
+
+    #[test]
+    fn typed_values_read_as_the_card_reads_them() {
+        assert_eq!(split_addresses(" a.example.com, ,203.0.113.1 "), ["a.example.com", "203.0.113.1"]);
+        assert_eq!((port_value(""), port_value(" 5000 "), port_value("50x"), port_value("-3")), (0, 5000, -1, -1));
+    }
+}
