@@ -152,6 +152,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::link_preview::start();
     crate::emoji_queue::start(&cfg);
     crate::mls_retention::start(&cfg);
+    crate::management::start(&cfg);
     crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
@@ -231,11 +232,16 @@ fn conditional(method: &Method, none_match: Option<&str>, modified_since: bool, 
 }
 
 async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
+    with_validators(req, |req| route_inner(req, state, peer)).await
+}
+
+/// Express's freshness check around a handler: its 2xx JSON becomes a 304 when the tags match.
+pub(crate) async fn with_validators<F: std::future::Future<Output = Res>>(req: Request<Incoming>, handler: impl FnOnce(Request<Incoming>) -> F) -> Res {
     let method = req.method().clone();
     let none_match = header(&req, "if-none-match").map(String::from);
     let modified_since = header(&req, "if-modified-since").is_some_and(|v| !v.is_empty());
     let cache_control = header(&req, "cache-control").map(String::from);
-    let res = route_inner(req, state, peer).await;
+    let res = handler(req).await;
     conditional(&method, none_match.as_deref().filter(|v| !v.is_empty()), modified_since, cache_control.as_deref(), res)
 }
 
@@ -363,7 +369,7 @@ fn request_ip(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr
 }
 
 /// Whether `path` is under Express's mount `at`: the prefix, without case, then `/` or the end.
-fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
+pub(crate) fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
     path.get(..at.len()).filter(|p| p.eq_ignore_ascii_case(at)).map(|_| &path[at.len()..]).filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
@@ -484,12 +490,16 @@ pub(crate) fn cannot(method: &Method, path: &str) -> Res {
         let ok = matches!(c, 0x21 | 0x23..=0x3B | 0x3D | 0x3F..=0x5F | 0x61..=0x7A | 0x7C | 0x7E) && (c != b'%' || (hex2(i + 1) && hex2(i + 2)));
         if ok { url.push(c as char) } else { url.push_str(&format!("%{c:02X}")) }
     }
-    let msg = format!("Cannot {method} {url}");
+    error_page(method, StatusCode::NOT_FOUND, &format!("Cannot {method} {url}"))
+}
+
+/// finalhandler's page: an unmatched route, or an error no handler took.
+pub(crate) fn error_page(method: &Method, status: StatusCode, msg: &str) -> Res {
     let escaped: String = msg.chars().map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), '"' => "&quot;".into(), '\'' => "&#39;".into(), c => c.to_string() }).collect();
     let body = format!("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{escaped}</pre>\n</body>\n</html>\n");
     let len = body.len();
     let mut res = Response::new(full(if method == Method::HEAD { String::new() } else { body }));
-    *res.status_mut() = StatusCode::NOT_FOUND;
+    *res.status_mut() = status;
     let h = res.headers_mut();
     h.insert("content-security-policy", HeaderValue::from_static("default-src 'none'"));
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));

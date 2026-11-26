@@ -277,6 +277,16 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("external_emojis", external_emojis.into()),
         ("video_max", video_max.unwrap_or(Value::Null)),
         ("plan_mode", plan_mode.into()),
+    ] {
+        info.insert(k.into(), v);
+    }
+    let dates = crate::settings::plan_dates();
+    for (k, from) in [("plan_read_only_at", "readOnlyAt"), ("plan_paused_at", "pausedAt"), ("plan_deleted_at", "deletedAt")] {
+        if let Some(v) = dates.get(from) {
+            info.insert(k.into(), v.clone());
+        }
+    }
+    for (k, v) in [
         ("version", state.cfg.server_version.clone().into()),
         // Plugins are JavaScript, so none load here.
         ("plugins", json!([])),
