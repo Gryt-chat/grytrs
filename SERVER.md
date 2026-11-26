@@ -121,6 +121,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    its files for the media sweep (slice 6). Typing (with its 8 s stop),
    `read:list`, `read:set`, `mentions:list` and `mentions:seen` match TS,
    and so does `chat:search` (messages and files, FTS snippets included).
+   The `dm:` events (open, list, the four group ones, `dm:history:ask` with
+   its ack) match TS; leaving a group last purges it as TS does.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
