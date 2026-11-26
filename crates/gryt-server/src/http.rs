@@ -154,6 +154,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::mls_retention::start(&cfg);
     crate::management::start(&cfg);
     crate::metrics::start();
+    crate::discord::bridge::start(&cfg);
     crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
@@ -284,6 +285,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     if req.method() != Method::OPTIONS
+        && let Some(rest) = mounted(req.uri().path(), "/api/discord/bridge").map(String::from)
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::discord::route::route(state, req, &rest).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if req.method() != Method::OPTIONS
         && let Some(rest) = mounted(req.uri().path(), "/api/imports/discord").map(String::from)
     {
         let origin = header(&req, "origin").map(String::from);
@@ -383,7 +393,7 @@ pub(crate) fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
 /// The limits Express puts in front of the routers, in its order.
 fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> Option<Res> {
     let path = req.uri().path();
-    let mount = ["/api/uploads/files", "/api/uploads", "/api/messages", "/api/members", "/api/imports/discord", "/api/media/metadata", "/api/oembed", "/api/emojis", "/api/link-history", "/api/server"]
+    let mount = ["/api/uploads/files", "/api/uploads", "/api/messages", "/api/members", "/api/imports/discord", "/api/discord/bridge", "/api/media/metadata", "/api/oembed", "/api/emojis", "/api/link-history", "/api/server"]
         .into_iter()
         .find(|m| mounted(path, m).is_some());
     let res = limit_by_mount(req, state, peer)?;
@@ -405,7 +415,7 @@ fn limit_by_mount(req: &Request<Incoming>, state: &State, peer: std::net::Socket
     if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
         return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
     }
-    if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() || mounted(path, "/api/imports/discord").is_some() {
+    if mounted(path, "/api/messages").is_some() || mounted(path, "/api/members").is_some() || mounted(path, "/api/imports/discord").is_some() || mounted(path, "/api/discord/bridge").is_some() {
         return crate::api::limited(state, &ip(), "http:api", &crate::api::API);
     }
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
