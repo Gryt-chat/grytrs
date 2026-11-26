@@ -1,12 +1,127 @@
-//! `GET /icon` from `index.ts` and `DELETE /api/server/icon` from `routes/server.ts`.
-//! shortcut: uploading an icon waits for the SVG sanitiser and the resize (GRYT-2313).
+//! `GET /icon` from `index.ts`, and `POST` and `DELETE /api/server/icon` from `routes/server.ts`.
+//! shortcut: with no image worker a raster icon is refused until the server can resize (GRYT-2367).
+
+use std::sync::Arc;
 
 use bytes::Bytes;
+use hyper::body::Incoming;
 use hyper::header::HeaderValue;
-use hyper::{Response, StatusCode};
+use hyper::{Request, Response, StatusCode};
 use serde_json::json;
 
 use crate::http::{Res, State, full, json};
+
+const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
+const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
+
+/// `GRYT_SERVER_ICON_MAX_MB`, then `SERVER_ICON_MAX_MB`, at least 1 and 25 by default.
+fn max_bytes() -> i64 {
+    let raw = ["GRYT_SERVER_ICON_MAX_MB", "SERVER_ICON_MAX_MB"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).unwrap_or("25".into());
+    let mb = crate::js::number(raw.trim());
+    ((if mb.is_finite() { mb.max(1.0) } else { 25.0 }) * 1024.0 * 1024.0).floor() as i64
+}
+
+/// `sanitizeStoragePathSegment`.
+fn safe_host(host: &str) -> String {
+    crate::js::trim(host).to_lowercase().chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-') { c } else { '_' }).collect()
+}
+
+/// The owner sets the icon: an SVG stored sanitised, anything else written out by the worker.
+pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
+    let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
+    let Some(db) = &state.db else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+    let checked = {
+        let db = db.lock().unwrap();
+        crate::api::bearer(&state, &db, auth.as_deref(), &host).and_then(|p| {
+            let mode = crate::db::members::server_config(&db).ok().flatten().map_or("active", |c| c.plan_mode);
+            match crate::upload_post::refused_for_storage(&db, mode) {
+                Ok(Some(res)) => Err(res),
+                _ => Ok(p),
+            }
+        })
+    };
+    let p = match checked {
+        Ok(p) => p,
+        Err(res) => return res,
+    };
+    let form = match crate::upload_post::read_form(req, max_bytes()).await {
+        Ok(f) => f,
+        Err(res) => return res,
+    };
+    let res = store(&state, &p, &host, form.file()).await;
+    form.discard().await;
+    res
+}
+
+async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str, file: Option<&crate::upload_post::Upload>) -> Res {
+    if let Some(f) = file.filter(|f| !ICON_TYPES.contains(&f.mime.as_str())) {
+        let shown = if f.mime.is_empty() { "unknown" } else { &f.mime };
+        return refuse(StatusCode::BAD_REQUEST, "invalid_file", &format!("Unsupported icon format ({shown}). Allowed: PNG, JPEG, WebP, GIF, AVIF."));
+    }
+    let Some(db) = &state.db else { return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+    let cfg = {
+        let db = db.lock().unwrap();
+        crate::db::members::create_server_config_if_not_exists(&db, crate::time::now_ms())
+    };
+    let cfg = match cfg {
+        Ok(c) => c,
+        Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+    };
+    if cfg.owner_gryt_user_id.as_deref().is_none_or(str::is_empty) {
+        return refuse(StatusCode::CONFLICT, "no_owner", "Server has no owner configured");
+    }
+    if cfg.owner_gryt_user_id.as_deref() != Some(p.gryt_user_id.as_str()) {
+        return refuse(StatusCode::FORBIDDEN, "forbidden", "Only the server owner can change the icon");
+    }
+    let Some(file) = file else { return refuse(StatusCode::BAD_REQUEST, "file_required", "file is required") };
+    if crate::storage::disabled() {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "s3_disabled", "File uploads are turned off on this server. Let whoever runs it know if you need them.");
+    }
+    let bytes = match std::fs::read(&file.path) {
+        Ok(b) => b,
+        Err(e) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+    };
+    let mime = file.mime.to_lowercase();
+    let folder = format!("server-icons/{}/{}", safe_host(host), crate::db::members::random_uuid());
+    let (key, body, stored_mime) = if mime == "image/svg+xml" {
+        let svg = match crate::svg_sanitize::sanitize(&bytes) {
+            crate::svg_sanitize::Svg::Clean { svg, .. } => svg,
+            crate::svg_sanitize::Svg::Refused(reason) => return refuse(StatusCode::BAD_REQUEST, "invalid_file", &reason),
+            crate::svg_sanitize::Svg::Broken(m) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m),
+        };
+        (format!("{folder}.svg"), svg.into_bytes(), "image/svg+xml".to_string())
+    } else if crate::upload_post::worker_clears() {
+        match crate::upload_post::reencode(state, &bytes, &mime, "avatars").await {
+            Ok((body, mime, ext)) => (format!("{folder}.{ext}"), body, mime),
+            Err(_) => return refuse(StatusCode::BAD_REQUEST, "invalid_file", INVALID),
+        }
+    } else {
+        return refuse(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.");
+    };
+    if let Err(e) = crate::upload_post::put_bytes(&state.cfg.data_dir, &key, &body, &stored_mime) {
+        eprintln!("icon upload s3 error {key} {e}");
+        let message = if mime == "image/svg+xml" { "Icon upload failed due to a storage error.".into() } else { format!("Icon upload failed: {e}") };
+        return refuse(StatusCode::BAD_GATEWAY, "s3_error", &message);
+    }
+    {
+        let db = db.lock().unwrap();
+        let previous = crate::db::members::server_config(&db).ok().flatten().and_then(|c| c.icon_url);
+        if let Err(e) = db.execute("UPDATE server_config SET updated_at = ?, icon_url = ?, is_configured = ? WHERE id = ?", rusqlite::params![crate::time::iso_now(), key, 1, crate::db::members::SERVER_CONFIG_ID]) {
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string());
+        }
+        if let Some(prev) = previous.filter(|k| !k.is_empty())
+            && let Err(e) = crate::storage::remove(&state.cfg.data_dir, &prev)
+        {
+            eprintln!("previous icon delete failed {prev} {e}");
+        }
+        crate::moderation::audit(&db, Some(&p.server_user_id), "icon_update", Some(&key), None);
+    }
+    // TS sends every socket its info again for a raster icon only. GRYT-2368.
+    if stored_mime != "image/svg+xml" {
+        crate::details::broadcast_ui_update(state);
+    }
+    json(StatusCode::CREATED, &json!({ "ok": true, "iconKey": key, "iconUrl": key }))
+}
 
 fn no_icon() -> Res {
     json(StatusCode::NOT_FOUND, &json!({ "error": "no_icon", "message": "No server icon configured" }))
