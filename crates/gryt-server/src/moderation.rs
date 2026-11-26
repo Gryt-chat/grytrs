@@ -106,3 +106,63 @@ pub(crate) fn spam_refusal(until: i64) -> Value {
     let iso = crate::time::iso(until);
     json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" })
 }
+
+/// `insertServerAudit`: logged and dropped on failure, as TS does.
+pub(crate) fn audit(db: &Connection, actor: Option<&str>, action: &str, target: Option<&str>, meta: Option<Value>) {
+    let meta = meta.map(|m| crate::js::slice(&m.to_string(), 4000).to_string());
+    let written = db.execute(
+        "INSERT INTO audit_log (event_id, actor_server_user_id, action, target, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        params![crate::db::members::random_uuid(), actor, crate::js::slice(action, 80), target.map(|t| crate::js::slice(t, 120)), meta, crate::time::iso_now()],
+    );
+    if let Err(e) = written {
+        eprintln!("audit log write failed {e}");
+    }
+}
+
+/// `resolveGrytUserId`: a connected socket's first, then the member row.
+pub(crate) fn gryt_of(state: &State, db: &Connection, server_user_id: &str) -> rusqlite::Result<Option<String>> {
+    let mut clients: Vec<crate::http::Client> = state.clients.lock().unwrap().values().cloned().collect();
+    clients.sort_by_key(|c| c.seq);
+    if let Some(g) = clients.into_iter().find(|c| c.server_user_id.as_deref() == Some(server_user_id)).and_then(|c| c.gryt_user_id) {
+        return Ok(Some(g));
+    }
+    Ok(crate::db::members::user_by_server_id(db, server_user_id)?.map(|u| u.gryt_user_id))
+}
+
+/// `banUser`. The row goes in before the eviction, so a reconnect can't land in the gap.
+pub(crate) fn ban(db: &Connection, gryt: &str, by: &str, reason: Option<&str>, expires_at: Option<&str>) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO bans (gryt_user_id, banned_by_server_user_id, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        params![gryt, by, reason, crate::time::iso_now(), expires_at],
+    )
+    .map(drop)
+}
+
+/// `evictUser`: inactive, refresh tokens gone, and every socket told and dropped.
+/// shortcut: no voice removal or plugin `member:left` until those are ported.
+pub(crate) fn evict(state: &State, db: &Connection, server_user_id: &str, gryt: &str, action: &str, reason: Option<&str>) -> rusqlite::Result<()> {
+    db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [server_user_id])?;
+    db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [server_user_id])?;
+    db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [gryt])?;
+    let fallback = if action == "ban" { "You were banned from this server." } else { "You were kicked from this server." };
+    let trimmed = reason.map(crate::js::trim).filter(|r| !r.is_empty());
+    let message = trimmed.map_or(fallback.to_string(), |r| format!("{fallback} Reason: {r}"));
+    let targets: Vec<crate::socket::Conn> = {
+        let clients = state.clients.lock().unwrap();
+        let mut s: Vec<crate::socket::Conn> = state
+            .sockets
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|c| clients.get(&c.id).is_some_and(|c| c.server_user_id.as_deref() == Some(server_user_id) || c.gryt_user_id.as_deref() == Some(gryt)))
+            .cloned()
+            .collect();
+        s.sort_by_key(|c| c.seq);
+        s
+    };
+    for c in targets {
+        c.emit("server:kicked", json!({ "action": action, "reason": message, "moderatorReason": trimmed }));
+        c.disconnect();
+    }
+    Ok(())
+}
