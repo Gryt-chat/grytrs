@@ -40,7 +40,7 @@ fn certificates_assertions_and_links_get_the_ts_verdict() {
         let got: Result<Value, Value> = match str_of(&c["kind"]) {
             "cert" => {
                 let trusted = c["trusted"].as_array().unwrap().iter().map(|t| str_of(t).to_string()).collect();
-                let v = Verifier { trusted_issuers: trusted, ca_keys: ca_keys.clone() };
+                let v = Verifier { trusted_issuers: trusted, ca_keys: ca_keys.clone(), remote: None };
                 v.verify_certificate(str_of(&c["cert"]), now_ms / 1000)
                     .map(|v| {
                         json!({
@@ -113,7 +113,7 @@ fn only_hs256_and_only_the_right_secret() {
 #[test]
 fn a_real_client_identity_joins() {
     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
-    let v = Verifier { trusted_issuers: vec!["https://id.gryt.chat".into()], ca_keys: bundled_ca_keys() };
+    let v = Verifier { trusted_issuers: vec!["https://id.gryt.chat".into()], ca_keys: bundled_ca_keys(), remote: None };
     for id in [gryt_core::identity::Identity::generate(), gryt_core::identity::Identity::generate_bot()] {
         let cert = v.verify_certificate(&id.certificate().unwrap(), now_ms / 1000).unwrap();
         assert_eq!(cert.sub, id.subject());

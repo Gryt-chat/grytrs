@@ -35,10 +35,15 @@ pub(crate) async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeou
 
 /// Any method, any body.
 pub(crate) async fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, timeout: Duration) -> Result<Reply, String> {
-    tokio::time::timeout(timeout, fetch(method, url, headers, body)).await.map_err(|_| "timed out".to_string())?
+    tokio::time::timeout(timeout, fetch(method, url, headers, body, usize::MAX)).await.map_err(|_| "timed out".to_string())?
 }
 
-async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>) -> Result<Reply, String> {
+/// A GET that gives up once the reply, headers included, passes `max` bytes.
+pub(crate) async fn get_capped(url: &str, headers: &[(&str, &str)], timeout: Duration, max: usize) -> Result<Reply, String> {
+    tokio::time::timeout(timeout, fetch("GET", url, headers, None, max)).await.map_err(|_| "timed out".to_string())?
+}
+
+async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, max: usize) -> Result<Reply, String> {
     let u = url::Url::parse(url).map_err(|e| e.to_string())?;
     let host = u.host_str().ok_or("no host")?.trim_matches(['[', ']']).to_string();
     let port = u.port_or_known_default().ok_or("no port")?;
@@ -56,7 +61,7 @@ async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
     head.extend_from_slice(body.unwrap_or_default());
     let tcp = tokio::net::TcpStream::connect((host.as_str(), port)).await.map_err(|e| e.to_string())?;
     match u.scheme() {
-        "http" => exchange(tcp, &head).await,
+        "http" => exchange(tcp, &head, max).await,
         "https" => {
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -67,20 +72,23 @@ async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
                 .with_no_client_auth();
             let name = rustls::pki_types::ServerName::try_from(host).map_err(|e| e.to_string())?;
             let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await.map_err(|e| e.to_string())?;
-            exchange(tls, &head).await
+            exchange(tls, &head, max).await
         }
         s => Err(format!("unsupported scheme {s}")),
     }
 }
 
-async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, head: &[u8]) -> Result<Reply, String> {
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, head: &[u8], max: usize) -> Result<Reply, String> {
     s.write_all(head).await.map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
     // A peer that closes without TLS close_notify has still sent everything before it.
-    if let Err(e) = s.read_to_end(&mut raw).await
+    if let Err(e) = (&mut s).take(max.saturating_add(1) as u64).read_to_end(&mut raw).await
         && (e.kind() != std::io::ErrorKind::UnexpectedEof || raw.is_empty())
     {
         return Err(e.to_string());
+    }
+    if raw.len() > max {
+        return Err("reply too large".into());
     }
     parse(&raw)
 }

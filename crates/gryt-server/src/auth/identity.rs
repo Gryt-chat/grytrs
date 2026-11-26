@@ -160,6 +160,8 @@ pub struct Verifier {
     /// Normalised already. The first owns the unqualified namespace.
     pub trusted_issuers: Vec<String>,
     pub ca_keys: Vec<CaKey>,
+    /// `jwks::prepare`'s answer, used only when `ca_keys` has nothing for the token.
+    pub remote: Option<Result<Vec<super::jwks::RemoteKey>, String>>,
 }
 
 impl Verifier {
@@ -200,18 +202,31 @@ impl Verifier {
             .iter()
             .filter(|k| k.issuer == issuer && kid.is_none_or(|v| v.as_str() == Some(&k.kid)))
             .collect();
+        const NONE: &str = "no applicable key found in the JSON Web Key Set";
+        const MANY: &str = "multiple matching keys found in the JSON Web Key Set";
         let key = match candidates.as_slice() {
-            // shortcut: jose would fetch `<issuer>/.well-known/jwks.json` here; a rotated
-            // CA key or a self-hosted CA fails until that's ported (GRYT-2290).
-            [] => return Err("no applicable key found in the JSON Web Key Set".into()),
-            [k] => k,
-            _ => return Err("multiple matching keys found in the JSON Web Key Set".into()),
+            // Rotated, or a CA this build doesn't ship: the fetched set, and only on a miss.
+            [] => {
+                let keys = match &self.remote {
+                    None => return Err(NONE.into()),
+                    Some(r) => r.as_ref().map_err(|e| e.clone())?,
+                };
+                match super::jwks::matching(keys, kid).as_slice() {
+                    [] => return Err(NONE.into()),
+                    [k] if k.jwk.contains_key("d") => return Err("JSON Web Key Set members must be public keys".into()),
+                    [k] => jws::import_p256(&k.jwk)?,
+                    _ => return Err(MANY.into()),
+                }
+            }
+            [k] => {
+                let mut jwk = Claims::new();
+                for (name, v) in [("kty", "EC"), ("crv", "P-256"), ("x", &k.x), ("y", &k.y)] {
+                    jwk.insert(name.into(), v.into());
+                }
+                jws::import_p256(&jwk)?
+            }
+            _ => return Err(MANY.into()),
         };
-        let mut jwk = Claims::new();
-        for (k, v) in [("kty", "EC"), ("crv", "P-256"), ("x", &key.x), ("y", &key.y)] {
-            jwk.insert(k.into(), v.into());
-        }
-        let key = jws::import_p256(&jwk)?;
         let checks = Checks { issuer: Some(issuer), tolerance: CERTIFICATE_TOLERANCE, ..Default::default() };
         let claims = jws::verify_es256(cert, &key, &checks, now).map_err(|e| e.to_string())?;
         let sub = match claims.get("sub") {
