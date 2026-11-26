@@ -115,7 +115,7 @@ pub(crate) fn normalise_rich(value: Option<&Value>, now: i64) -> Option<Value> {
     Some(Value::Object(card))
 }
 
-fn socket_may(state: &State, db: &Connection, conn: &Conn, permission: &str) -> bool {
+pub(crate) fn socket_may(state: &State, db: &Connection, conn: &Conn, permission: &str) -> bool {
     let c = state.clients.lock().unwrap().get(&conn.id).cloned();
     let Some(c) = c else { return false };
     let Some(sid) = c.server_user_id.filter(|s| !s.is_empty() && !s.starts_with("temp_")) else { return false };

@@ -17,6 +17,20 @@ pub(crate) fn path(data_dir: &std::path::Path, key: &str) -> PathBuf {
     data_dir.join(folder()).join(key)
 }
 
+/// `deleteObject`: a file already gone is fine, and its `.meta` may never have existed.
+pub(crate) fn remove(data_dir: &std::path::Path, key: &str) -> std::io::Result<()> {
+    let p = path(data_dir, key);
+    if let Err(e) = std::fs::remove_file(&p)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e);
+    }
+    let mut meta = p.into_os_string();
+    meta.push(".meta");
+    let _ = std::fs::remove_file(meta);
+    Ok(())
+}
+
 /// `resolveByteRange`: one well-formed range or the whole file. A last byte past the end is
 /// clamped, a first byte at or past it is unsatisfiable, and `-N` is the final N bytes.
 pub(crate) enum Range {

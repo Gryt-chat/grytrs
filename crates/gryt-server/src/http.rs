@@ -147,6 +147,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
         }
     }
     crate::sfu::start(&cfg);
+    crate::media::start(&cfg);
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,

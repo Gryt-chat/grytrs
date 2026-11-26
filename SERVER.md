@@ -117,8 +117,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    contact setting, `dm:opened` on the first message. Polls are parsed,
    stored and shown as TS does. `chat:react`, `chat:edit`, `chat:delete`,
    `poll:vote`, `chat:pin`, `chat:pins`, the four `thread:` events and the
-   two `forum:` ones match TS too; a delete leaves
-   its files for the media sweep (slice 6). Typing (with its 8 s stop),
+   two `forum:` ones match TS too, and a delete removes the files only it
+   carried. Typing (with its 8 s stop),
    `read:list`, `read:set`, `mentions:list` and `mentions:seen` match TS,
    and so does `chat:search` (messages and files, FTS snippets included).
    The `dm:` events (open, list, the four group ones, `dm:history:ask` with
@@ -146,7 +146,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `storage:` events that list and delete stored files. Reading a stored file is in
    (`uploads.rs`, `storage.rs`): signed URLs and the old file token, the read
    check, the quarantine wait, thumbnails, byte ranges and the download headers,
-   streamed from disk.
+   streamed from disk. The four `storage:` events and the media sweep are in
+   too (`storage_admin.rs`, `media.rs`): the overview, the filtered and sorted
+   list, delete and purge with the resent `chat:attachments`, and the sweep of
+   files nothing points at.
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
@@ -165,7 +168,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    plus the HTTP and socket rate limits. Moderation is in (`admin.rs`): kick,
    ban with the content purge and the invite revoke, unban, the ban list,
    mute, deafen, the audit log, and which invite a member came in on. A
-   banned member's files wait for the media sweep until slice 6. Invites are in
+   banned member's files go at once. Invites are in
    too (`invites.rs`): listing, creating with a bound role, revoking, who came
    in on which, and spending one at join with its role on the first join. So
    are join requests (`join_requests.rs`) and LAN-open join, which reads the
