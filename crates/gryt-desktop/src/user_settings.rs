@@ -1356,7 +1356,7 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
                 ))
                 .into_any_element()
         }
-        ("servers", Some("my-servers")) if crate::embedded_server::available() => return crate::my_servers::page(cx),
+        ("servers", Some("my-servers")) if crate::embedded_server::available() => return crate::my_servers::page(c, cx),
         ("servers", Some("my-servers")) => {
             return container()
                 .child(heading(us::MY_SERVERS_TITLE))

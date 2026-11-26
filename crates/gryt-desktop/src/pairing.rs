@@ -29,6 +29,7 @@ pub enum Severity {
     Info,
     Warning,
     Error,
+    Success,
 }
 
 /// `Alert`: a tinted note at radius-surface, `px-4 py-3 text-sm`.
@@ -37,6 +38,7 @@ pub fn alert(severity: Severity, text: impl IntoElement) -> gpui::Div {
         Severity::Info => (t::SECONDARY_6, t::SECONDARY_3, t::SECONDARY_11),
         Severity::Warning => (t::WARNING_6, t::WARNING_3, t::WARNING_11),
         Severity::Error => (t::DANGER_6, t::DANGER_3, t::DANGER_11),
+        Severity::Success => (t::SUCCESS_6, t::SUCCESS_3, t::SUCCESS_11),
     };
     div()
         .px_4()
