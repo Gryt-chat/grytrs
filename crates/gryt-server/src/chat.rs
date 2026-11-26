@@ -58,7 +58,7 @@ fn sender(m: &Message) -> &str {
 }
 
 /// `enrichSenders`: names, pictures and the bot tag.
-fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
+pub(crate) fn enrich_senders(db: &Connection, messages: Vec<Message>) -> rusqlite::Result<Vec<Message>> {
     let ids: Vec<String> = messages.iter().map(|m| sender(m).to_string()).filter(|s| !s.is_empty()).collect::<HashSet<_>>().into_iter().collect();
     if ids.is_empty() {
         return Ok(messages);
