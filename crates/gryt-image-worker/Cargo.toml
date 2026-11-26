@@ -7,6 +7,10 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "gryt-image-worker"
+path = "src/main.rs"
+
 [dependencies]
 # Already in the workspace (image for gryt-desktop, the rest for gryt-server), apart from libwebp-sys.
 image = { version = "0.25.10", default-features = false, features = ["avif", "avif-native", "gif", "jpeg", "png", "webp", "rayon"] }
