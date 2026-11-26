@@ -16,6 +16,8 @@ pub struct Kind {
     pub valid: fn(&[u8]) -> bool,
     pub rate: f64,
     pub burst: f64,
+    /// Video's: version 3 datagrams are requests to the SFU, not pieces to fan out.
+    pub controls: bool,
 }
 
 const SENDER_BYTES: usize = 4;
@@ -28,7 +30,9 @@ fn valid_audio(b: &[u8]) -> bool {
 }
 
 /// One sender at 2.5 ms frames sends 400 a second; a little over that and a short burst pass.
-pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0 };
+pub const AUDIO: Kind = Kind { header: AUDIO_HEADER, valid: valid_audio, rate: 500.0, burst: 50.0, controls: false };
+/// About 105 Mbit/s of video, with room for one whole keyframe at once.
+pub const VIDEO: Kind = Kind { header: crate::video::HEADER, valid: crate::video::valid, rate: 12000.0, burst: crate::video::MAX_PIECES as f64, controls: true };
 
 #[derive(Default)]
 struct Bucket {
@@ -57,7 +61,22 @@ pub struct Member {
     pub room_id: String,
     out: Box<dyn Out>,
     close: Option<Box<dyn Fn() + Send + Sync>>,
-    rate: Mutex<Bucket>,
+    pub(crate) st: Mutex<MemberState>,
+}
+
+#[derive(Default)]
+pub(crate) struct MemberState {
+    rate: Bucket,
+    /// A video sender's kept pieces, made on its first piece or first request about it.
+    pub(crate) video: Option<Box<crate::video::Kept>>,
+    /// The top temporal layer this viewer takes, by sender id and track; no entry means all.
+    pub(crate) wants: HashMap<u32, HashMap<u8, u8>>,
+}
+
+impl Member {
+    pub(crate) fn send(&self, b: &[u8]) {
+        self.out.send(b);
+    }
 }
 
 #[derive(Default)]
@@ -89,7 +108,7 @@ impl Hub {
         let old = {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
-            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), out, close, rate: Mutex::default() });
+            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), out, close, st: Mutex::default() });
             let old = s.rooms.entry(room_id.into()).or_default().insert(peer_id.into(), m.clone());
             (m, old)
         };
@@ -108,6 +127,9 @@ impl Hub {
             let left = room.get(&m.peer_id).is_some_and(|x| Arc::ptr_eq(x, m));
             if left {
                 room.remove(&m.peer_id);
+                for o in room.values() {
+                    o.st.lock().unwrap().wants.remove(&m.id);
+                }
             }
             if room.is_empty() {
                 s.rooms.remove(&m.room_id);
@@ -135,16 +157,34 @@ impl Hub {
         }
     }
 
-    pub fn forward(&self, m: &Member, b: &[u8], now: Instant) {
-        if !(self.kind.valid)(b) || !m.rate.lock().unwrap().allow(now, self.kind.rate, self.kind.burst) {
+    pub fn forward(&self, m: &Arc<Member>, b: &[u8], now: Instant) {
+        let s = self.state.lock().unwrap();
+        let allow = |m: &Member| m.st.lock().unwrap().rate.allow(now, self.kind.rate, self.kind.burst);
+        if self.kind.controls && b.first() == Some(&crate::video::CONTROL_VERSION) {
+            if !allow(m) {
+                return;
+            }
+            let sends = crate::video::control(s.rooms.get(&m.room_id), m, b, now);
+            drop(s);
+            for (to, out) in sends {
+                to.send(&out);
+            }
             return;
         }
+        if !(self.kind.valid)(b) || !allow(m) {
+            return;
+        }
+        let others: Vec<Arc<Member>> = s.rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id && (!self.kind.controls || crate::video::wants_piece(o, m.id, b))).cloned().collect();
         let mut out = Vec::with_capacity(SENDER_BYTES + b.len());
         out.extend_from_slice(&m.id.to_be_bytes());
         out.extend_from_slice(b);
-        let others: Vec<Arc<Member>> = self.state.lock().unwrap().rooms.get(&m.room_id).into_iter().flat_map(|r| r.values()).filter(|o| o.id != m.id).cloned().collect();
+        let out: Arc<[u8]> = out.into();
+        if self.kind.controls {
+            m.st.lock().unwrap().video.get_or_insert_default().keep(crate::video::piece_of(b), out.clone());
+        }
+        drop(s);
         for o in others {
-            o.out.send(&out);
+            o.send(&out);
         }
     }
 }
