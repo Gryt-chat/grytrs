@@ -32,6 +32,8 @@ pub struct ServerConfig {
     pub allow_dms: bool,
     pub spam_filter_enabled: bool,
     pub spam_sensitivity: &'static str,
+    pub profanity_mode: crate::profanity::ProfanityMode,
+    pub censor_style: crate::profanity::CensorStyle,
 }
 
 /// `String(v || "").trim().toLowerCase()`, then `^[a-z0-9][a-z0-9_-]{0,31}$` or `member`.
@@ -75,6 +77,8 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         plan_video_max: text("plan_video_max")?,
         allow_dms: r.get::<_, Option<i64>>("allow_dms")? != Some(0),
         spam_filter_enabled: r.get::<_, Option<i64>>("spam_filter")? != Some(0),
+        profanity_mode: crate::profanity::ProfanityMode::from_setting(&text("profanity_mode")?.unwrap_or_default()),
+        censor_style: crate::profanity::CensorStyle::from_setting(&text("profanity_censor_style")?.unwrap_or_default()),
         spam_sensitivity: match text("spam_sensitivity")?.as_deref() {
             Some("low") => "low",
             Some("high") => "high",
