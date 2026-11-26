@@ -50,6 +50,10 @@ pub(crate) struct State {
     pub rings: Mutex<HashMap<String, crate::calls::Ring>>,
     /// The control connection to the SFU, when one is configured.
     pub sfu: OnceLock<Arc<crate::sfu::Sfu>>,
+    /// socket.io's rooms, by socket: the voice channel each one hears peer events for.
+    pub rooms: Mutex<HashMap<String, std::collections::HashSet<String>>>,
+    /// Who was last said to be in each DM call, so only a change is sent.
+    pub last_call_members: Mutex<HashMap<String, String>>,
     pub approve_asks: Mutex<HashMap<String, Vec<(String, String)>>>,
     /// For work that outlives a handler, like lifting a timed mute.
     pub this: std::sync::OnceLock<std::sync::Weak<State>>,
@@ -106,7 +110,7 @@ pub(crate) struct Voice {
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), this: Default::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), sockets: Mutex::default(), last_clients: Mutex::default(), last_members: Mutex::default(), server_key: Mutex::default(), spam: Mutex::default(), typing: Mutex::default(), approve_asks: Mutex::default(), rings: Mutex::default(), sfu: OnceLock::new(), rooms: Mutex::default(), last_call_members: Mutex::default(), this: Default::default() });
     let _ = cfg.this.set(Arc::downgrade(&cfg));
     if let Some(db) = &cfg.db {
         let c = &cfg.cfg;

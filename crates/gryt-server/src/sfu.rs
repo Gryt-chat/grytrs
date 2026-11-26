@@ -1,4 +1,4 @@
-#![allow(dead_code)] // The room calls are for the voice: handlers, which land next.
+#![allow(dead_code)] // The sync, capability pushes and voice kicks that use the rest land in 7c.
 //! The server's control connection to the SFU: `sfu/client.ts`, `clientRooms.ts` and
 //! `clientToken.ts`. Media never passes through here; rooms, audio state and join tokens do.
 //! shortcut: no virtual (Discord bridge) peers until the bridge is ported.

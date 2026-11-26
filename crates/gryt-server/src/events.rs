@@ -73,6 +73,16 @@ impl Handler for State {
             "call:ring" => crate::calls::ring(self, conn, &payload),
             "call:decline" => crate::calls::decline(self, conn, &payload),
             "call:cancel" => crate::calls::cancel(self, conn, &payload),
+            "voice:camera:state" => crate::voice::camera(self, conn, &payload),
+            "voice:screen:state" => crate::voice::screen(self, conn, &payload),
+            "voice:state:update" => crate::voice::state_update(self, conn, &payload),
+            "voice:framing:set" => crate::voice::framing(self, conn, &payload),
+            "voice:stream:set" => crate::voice::stream_set(self, conn, &payload),
+            "voice:doctor:request" => crate::voice::doctor(self, conn),
+            "voice:room:request" => crate::voice::room_request(self, conn, &payload),
+            "voice:channel:joined" => crate::voice::channel_joined(self, conn, &payload),
+            "voice:peer:connected" => crate::voice::peer_connected(self, &payload, true),
+            "voice:peer:disconnected" => crate::voice::peer_connected(self, &payload, false),
             "chat:search" => crate::search::search_messages(self, conn, &payload),
             "chat:typing" => crate::typing::typing(self, conn, &payload),
             "chat:stop_typing" => crate::typing::stop_typing(self, conn, &payload),
@@ -99,6 +109,7 @@ impl Handler for State {
 
     fn disconnected(&self, conn: &Conn) {
         self.sockets.lock().unwrap().remove(&conn.id);
+        self.rooms.lock().unwrap().remove(&conn.id);
         let gone = self.clients.lock().unwrap().remove(&conn.id);
         let Some(sid) = gone.and_then(|c| c.server_user_id).filter(|s| !s.starts_with("temp_")) else { return };
         // Only on their last socket: closing the laptop with the phone open isn't giving up on a call.
