@@ -25,6 +25,9 @@ sha2 = "0.10"
 hmac = "0.12"
 # UUIDv5 message ids. Already built for the WebSocket handshake through tungstenite.
 sha1 = "0.11"
+# The spam filter folds text as TS does: NFKC and Unicode classes. Both already built for gpui.
+regex = "1.13"
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
 # The client's own identity code, so the tests join the way a real client does.
