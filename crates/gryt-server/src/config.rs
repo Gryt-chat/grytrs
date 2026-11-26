@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 /// The dev origins are matched exactly, so both spellings of loopback are listed.
 const DEV_CORS_ORIGINS: [&str; 2] = ["http://localhost:3666", "http://127.0.0.1:3666"];
+/// The TS release this port was last diffed against, reported when `SERVER_VERSION` is unset. Bump it when re-diffing.
+const PORTED_FROM: &str = "1.13.2";
 const DEFAULT_JWT_SECRET: &str = "your-secret-key-change-in-production";
 const DEFAULT_TRUSTED_CERT_ISSUERS: &str = "https://id.gryt.chat";
 const DEFAULT_CORS_ORIGINS: &str = "http://127.0.0.1:15738,https://app.gryt.chat,https://beta.gryt.chat";
@@ -123,7 +125,7 @@ impl Config {
             service: service(env),
             // `parseInt(x || "7", 10) || 7`: "3d" is 3, and 0 or junk is 7.
             server_id: server_id(env),
-            server_version: get("SERVER_VERSION").unwrap_or("1.0.0").into(),
+            server_version: get("SERVER_VERSION").unwrap_or(PORTED_FROM).into(),
             // Whole days from 1 to 30; anything else reads as 30.
             mls_retention_days: env
                 .get("MLS_RETENTION_DAYS")
@@ -212,6 +214,13 @@ mod tests {
 
     fn cfg(pairs: &[(&str, &str)]) -> Config {
         Config::from_map(&pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn version_is_the_ported_release_unless_set() {
+        assert_eq!(cfg(&[]).server_version, PORTED_FROM);
+        assert_eq!(cfg(&[("SERVER_VERSION", "")]).server_version, PORTED_FROM);
+        assert_eq!(cfg(&[("SERVER_VERSION", "9.9.9")]).server_version, "9.9.9");
     }
 
     #[test]
