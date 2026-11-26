@@ -84,6 +84,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    and until slice 9 every bot is refused and a link joins as a new member.
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
+   `server:info`, `/info` and `session:restore` are done, and match TS
+   byte for byte on a shared database.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
