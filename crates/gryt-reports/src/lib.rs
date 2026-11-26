@@ -1,5 +1,6 @@
 //! The reports service in Rust: `packages/reports`, slice by slice (REPORTS.md).
 
+pub mod auth;
 pub mod config;
 pub mod db;
 pub mod http;

@@ -2399,11 +2399,14 @@ dependencies = [
 name = "gryt-reports"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
  "http-body-util",
  "hyper",
  "hyper-util",
+ "p256",
  "rusqlite",
+ "sha2 0.10.9",
  "tokio",
  "url",
 ]
