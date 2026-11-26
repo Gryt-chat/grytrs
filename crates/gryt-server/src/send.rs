@@ -136,8 +136,8 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: a channel and plain text with an optional reply for now. DMs,
-/// sealed DMs, threads, files and polls are refused until their PRs; the profanity
+/// `chat:send`. shortcut: a channel and plain text with an optional reply or thread for now.
+/// DMs, sealed DMs, files and polls are refused until their PRs; the profanity
 /// filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
@@ -207,9 +207,21 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Ok(());
     }
     let not_yet = |what: &str| json!({ "error": "not_supported", "message": format!("{what} can't be sent to this server yet.") });
-    if payload.get("threadId").and_then(Value::as_str).is_some_and(|t| !t.is_empty()) {
-        refuse(not_yet("Thread replies"));
-        return Ok(());
+    let mut thread_id = None;
+    if let Some(t) = payload.get("threadId").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        if is_dm {
+            refuse(json!({ "error": "threads_not_allowed", "message": "Threads are not available in direct messages." }));
+            return Ok(());
+        }
+        let Some(thread) = msgs::thread(db, t)?.filter(|th| th.conversation_id == conversation_id) else {
+            refuse(json!({ "error": "thread_not_found", "message": "That thread no longer exists." }));
+            return Ok(());
+        };
+        if thread.locked || thread.status == "closed" {
+            refuse(json!({ "error": "thread_closed", "message": "This thread is closed to new replies." }));
+            return Ok(());
+        }
+        thread_id = Some(thread.thread_id);
     }
     if members::user_by_server_id(db, sid)?.is_none_or(|u| u.gryt_user_id != gryt) {
         refuse("Identity verification failed".into());
@@ -266,8 +278,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);
     let inserted = db.execute(
-        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
-        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), reply_to, created_at],
+        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
+        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), reply_to, thread_id, created_at],
     );
     if let Err(e) = inserted {
         // The same send twice at once: the other one wrote it a moment ago.
@@ -289,12 +301,23 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         ("attachments", Value::Null),
         ("reactions", Value::Null),
         ("reply_to_message_id", json!(reply_to)),
-        ("thread_id", Value::Null),
+        ("thread_id", json!(thread_id)),
         ("created_at", json!(created_at)),
     ] {
         created.insert(k.into(), v);
     }
     let enriched = Value::Object(with_sender(created, Some(&user)));
+    // The root's "N replies" and the thread's sort ride on this. GRYT-981.
+    let thread_update = match &thread_id {
+        Some(t) => msgs::bump_thread(db, t, &created_at)?.map(|b| -> rusqlite::Result<Value> {
+            let repliers = msgs::recent_repliers(db, std::slice::from_ref(&b.thread_id))?.remove(&b.thread_id).unwrap_or_default();
+            Ok(json!({
+                "conversation_id": b.conversation_id, "thread_id": b.thread_id, "root_message_id": b.root_message_id, "reply_count": b.reply_count,
+                "last_message_at": b.last_message_at, "status": b.status, "recent_repliers": repliers,
+            }))
+        }).transpose()?,
+        None => None,
+    };
     let recipients = channel_recipients(state, db, conversation_id, sid)?;
     let mine = |v: &Value| {
         let mut v = v.clone();
@@ -307,6 +330,11 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     // A socket back from a restart but not yet restored is nobody's recipient, and still sent this.
     if nonce.is_some() && !recipients.iter().any(|r| r.id == conn.id) {
         conn.emit("chat:new", mine(&enriched));
+    }
+    if let Some(u) = &thread_update {
+        for r in &recipients {
+            r.emit("thread:updated", u.clone());
+        }
     }
     if let Some(c) = &canonical {
         // After delivery, so a failure here can't stop the message, as in TS.
