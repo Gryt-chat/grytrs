@@ -1,0 +1,16 @@
+[package]
+name = "gryt-push"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# All already in the workspace for gryt-server and gryt-sfu; the relay adds nothing to the tree.
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+sha2 = "0.10"
+ring = "0.17"
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
