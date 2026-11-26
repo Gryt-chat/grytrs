@@ -23,7 +23,7 @@ const EXTENSIONS: [(&str, &str); 14] = [
 ];
 
 /// `mime.lookup`, by the key's extension.
-fn lookup(key: &str) -> Option<&'static str> {
+pub(crate) fn lookup(key: &str) -> Option<&'static str> {
     let ext = key.rsplit_once('.')?.1.to_ascii_lowercase();
     EXTENSIONS.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }

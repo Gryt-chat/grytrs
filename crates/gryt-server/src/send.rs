@@ -22,9 +22,13 @@ const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
 /// `messageIdForNonce`: a resend names the row already written, so the key refuses it.
 pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
-    let name = serde_json::to_string(&json!([sender, conversation_id, nonce])).unwrap();
+    uuid_v5(&NONCE_NAMESPACE, &serde_json::to_string(&json!([sender, conversation_id, nonce])).unwrap())
+}
+
+/// `uuid.v5(name, namespace)`.
+pub(crate) fn uuid_v5(namespace: &[u8; 16], name: &str) -> String {
     let mut h = Sha1::new();
-    h.update(NONCE_NAMESPACE);
+    h.update(namespace);
     h.update(name.as_bytes());
     let mut b: [u8; 16] = h.finalize()[..16].try_into().unwrap();
     b[6] = (b[6] & 0x0f) | 0x50;
