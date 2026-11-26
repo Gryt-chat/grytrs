@@ -12585,6 +12585,8 @@ fn spawn_session(
                             came_up.set(true);
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
+                            // The grace timer can fire between the connect and Ready and leave the card up.
+                            st.failed = false;
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
                             }
