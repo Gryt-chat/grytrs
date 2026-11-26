@@ -1,5 +1,5 @@
-//! The bot registry's admin side: `db/sqlite/bots.ts` and the `server:bots:` handlers in `admin.ts`.
-//! shortcut: a bot joining comes with slice 9.
+//! The bot registry: `db/sqlite/bots.ts`, the `server:bots:` handlers in `admin.ts`, and
+//! `admitBot` from `join.ts`.
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -81,6 +81,48 @@ fn view(db: &Connection) -> rusqlite::Result<Value> {
         .collect();
     let policy = if policy.as_deref().map(str::to_lowercase).as_deref() == Some("request") { "request" } else { "disabled" };
     Ok(json!({ "policy": policy, "bots": bots }))
+}
+
+/// `admitBot`: an approved bot gets in on what it already holds, and anything new it declares
+/// waits for an admin. Ok(nickname) or the refusal, and whether the UI needs a broadcast.
+pub(crate) fn admit(db: &Connection, bot_id: &str, decl: Option<&crate::auth::identity::BotDeclaration>, declared_name: &str) -> rusqlite::Result<(Result<String, Value>, bool)> {
+    let pending = || json!({ "error": "bot_not_approved", "message": "This bot is waiting to be approved by a server admin.", "canReapply": true });
+    let declared = normalize(&json!(decl.map(|d| d.permissions.clone()).unwrap_or_default()));
+    if let Some(b) = by(db, "bot_id", bot_id)? {
+        if b.status != "approved" {
+            return Ok((Err(pending()), false));
+        }
+        let known: std::collections::HashSet<Permission> = b.requested.iter().chain(&b.declined).chain(&b.more).copied().collect();
+        let fresh: Vec<Permission> = declared.into_iter().filter(|p| !known.contains(p)).collect();
+        if fresh.is_empty() {
+            return Ok((Ok(b.nickname), false));
+        }
+        db.execute("UPDATE bots SET more_permissions = ?, updated_at = ? WHERE bot_id = ?", params![perms_json(b.more.iter().copied().chain(fresh)), crate::time::iso_now(), bot_id])?;
+        let asked = by(db, "bot_id", bot_id)?.map(|x| x.more).unwrap_or_default();
+        audit(db, None, "bot_asked_more", Some(bot_id), Some(json!({ "nickname": b.nickname, "asked": asked })));
+        return Ok((Ok(b.nickname), true));
+    }
+    if let Some(token) = decl.and_then(|d| d.claim_token.as_deref()).map(crate::js::trim).filter(|t| !t.is_empty()) {
+        let claimed = db.execute("UPDATE bots SET bot_id = ?, claim_token = NULL, updated_at = ? WHERE claim_token = ? AND bot_id IS NULL", params![bot_id, crate::time::iso_now(), token])?;
+        return Ok(match by(db, "bot_id", bot_id)?.filter(|_| claimed > 0) {
+            Some(b) => (Ok(b.nickname), false),
+            None => (Err(json!({ "error": "bot_token_invalid", "message": "That bot token is not valid, or has already been used by another bot.", "canReapply": false })), false),
+        });
+    }
+    let policy: Option<String> = db.query_row("SELECT bot_join_policy FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?.flatten();
+    if policy.map(|p| p.to_lowercase()).as_deref() != Some("request") {
+        return Ok((Err(json!({ "error": "bot_join_disabled", "message": "This server does not accept bots that have not been set up by an admin.", "canReapply": false })), false));
+    }
+    let name = Some(crate::js::slice(crate::js::trim(declared_name), 32).to_string()).filter(|n| !n.is_empty()).unwrap_or("Bot".into());
+    let description = decl.and_then(|d| d.description.as_deref()).map(|d| crate::js::slice(crate::js::trim(d), 200).to_string()).filter(|d| !d.is_empty());
+    let now = crate::time::iso_now();
+    db.execute(
+        "INSERT INTO bots (registration_id, bot_id, claim_token, nickname, description, requested_permissions, granted_permissions, rank, status, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, '[]', 0, 'pending', ?, ?)",
+        params![crate::db::members::random_uuid(), bot_id, name, description, perms_json(declared), now, now],
+    )?;
+    let Some(b) = by(db, "bot_id", bot_id)? else { return Err(rusqlite::Error::QueryReturnedNoRows) };
+    audit(db, None, "bot_knocked", Some(bot_id), Some(json!({ "nickname": b.nickname, "requested": b.requested })));
+    Ok((Err(pending()), true))
 }
 
 fn fail(conn: &Conn, error: &str, message: &str) {

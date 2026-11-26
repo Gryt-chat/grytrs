@@ -184,8 +184,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    (`roles_admin.rs`): who holds which, the role editor, deleting with
    reassignment, and the joining defaults, each followed by the UI broadcast. The
    bot registry's admin side is in (`bots.rs`): list, decide, register with a
-   claim token, update, revoke and the bot join policy. A bot joining comes
-   with slice 9. Server settings are in (`settings.rs`), read
+   claim token, update, revoke and the bot join policy. A bot joining is in
+   slice 9. Server settings are in (`settings.rs`), read
    and written as `serverSettings.ts` does, with the worker's media flags. The
    management API is in (`management.rs`): its own listener when `GRYT_ADMIN_TOKEN`
    is set, settings with the host-only plan fields and dates, usage and health.
@@ -247,7 +247,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    (`system_messages.rs`) are in. Push is in (`push.rs`): registering a phone, the
    quiet window, previews sealed to the phone's key, and the pushes chat,
    DMs, MLS sends, friend requests and device approvals send.
-9. Everything else, area by area. MLS has begun: socket.io binary packets,
+9. Everything else, area by area. A bot joins as `join.ts` admits it (`bots.rs`): approved, knocking, claiming a token, or asking for more, with no invite and no roles row. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
    `mls:keypackages:claim`), and the rest of `mls.ts`: groups (create,
