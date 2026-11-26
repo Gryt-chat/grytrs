@@ -133,3 +133,13 @@ fn a_challenge_is_used_once() {
     assert_eq!((got.nonce.as_str(), got.nickname.as_str()), (nonce.as_str(), "Kari"));
     assert!(c.consume("sock").is_none());
 }
+
+#[test]
+fn bot_shaped_names_are_caught_loosely() {
+    for n in ["bot", " BOT ", "[bot] Kari", "Bot: x", "bot_x", "bot—x", "[ bot ]-x", "bot ]x", "\u{feff}bot x"] {
+        assert!(looks_like_a_bot_name(n), "{n}");
+    }
+    for n in ["botany", "robot x", "Kari", "[bot]x", "bots x", "b0t x"] {
+        assert!(!looks_like_a_bot_name(n), "{n}");
+    }
+}
