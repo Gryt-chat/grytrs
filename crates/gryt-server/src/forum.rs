@@ -1,0 +1,197 @@
+//! `forum:topics` and `forum:topic:create` from `socket/handlers/chat.ts`: a forum channel's
+//! topics are threads whose root is the first message.
+
+use serde_json::{Map, Value, json};
+
+use crate::db::members;
+use crate::db::messages::{self as msgs, Thread};
+use crate::http::State;
+use crate::permissions;
+use crate::send::{attempted_mentions, channel_recipients, dropped_as_spam, mention_rights, require_auth};
+use crate::socket::Conn;
+
+/// Every thread as a topic row, with its root's author and a preview. Token-less, like chat:fetch.
+pub(crate) fn topics(state: &State, conn: &Conn, p: &Value) {
+    let client = state.clients.lock().unwrap().get(&conn.id).cloned();
+    let Some(db) = &state.db else { return conn.emit("forum:error", "Failed to list topics".into()) };
+    let db = db.lock().unwrap();
+    let sid = client.as_ref().and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
+    let gryt = client.as_ref().and_then(|c| c.gryt_user_id.clone());
+    let Some(sid) = sid.filter(|s| permissions::effective_standing(&db, s, gryt.as_deref()).has("read_messages")) else {
+        let identified = client.as_ref().and_then(|c| c.server_user_id.as_deref()).is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"));
+        return crate::chat::refuse_read(conn, identified, "forum:error");
+    };
+    let Some(conversation_id) = p.get("conversationId").and_then(Value::as_str) else { return conn.emit("forum:error", "Invalid payload".into()) };
+    let result = (|| -> rusqlite::Result<()> {
+        if let Err(refusal) = crate::chat::conversation_access(&db, conversation_id, &sid)? {
+            conn.emit("forum:error", refusal);
+            return Ok(());
+        }
+        let threads: Vec<Thread> = {
+            let mut stmt = db.prepare("SELECT thread_id FROM threads WHERE conversation_id = ? ORDER BY last_message_at DESC")?;
+            let ids: Vec<String> = stmt.query_map([conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            ids.iter().filter_map(|id| msgs::thread(&db, id).transpose()).collect::<rusqlite::Result<_>>()?
+        };
+        let mut roots = Vec::new();
+        for t in &threads {
+            if let Some(r) = msgs::message_by_id(&db, conversation_id, &t.root_message_id)? {
+                roots.push(r);
+            }
+        }
+        let now = crate::time::now_ms();
+        let roots: Vec<_> = crate::chat::enrich_senders(&db, roots)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
+        let mut nicknames: Vec<(String, Option<String>)> = Vec::new();
+        let mut nickname = |id: &str| -> Option<String> {
+            if let Some((_, n)) = nicknames.iter().find(|(k, _)| k == id) {
+                return n.clone();
+            }
+            let n = members::user_by_server_id(&db, id).ok().flatten().map(|u| u.nickname);
+            nicknames.push((id.into(), n.clone()));
+            n
+        };
+        let mut topics = Vec::new();
+        for t in &threads {
+            let root = roots.iter().find(|r| r["message_id"] == t.root_message_id.as_str());
+            let participants: i64 = db.query_row(
+                "SELECT COUNT(DISTINCT sender_server_id) AS c FROM messages WHERE thread_id = ? OR message_id = ?",
+                [&t.thread_id, &t.root_message_id],
+                |r| r.get(0),
+            )?;
+            let preview = root.and_then(|r| r["text"].as_str()).filter(|s| !s.is_empty()).map(|s| crate::js::slice(&crate::mentions::as_text(s, &mut nickname), 200).to_string());
+            let mut row = t.summary(None);
+            let o = row.as_object_mut().unwrap();
+            o.insert("participant_count".into(), participants.into());
+            o.insert("creator_server_id".into(), t.created_by.clone().into());
+            o.insert("creator_nickname".into(), root.and_then(|r| r.get("sender_nickname")).cloned().unwrap_or(Value::Null));
+            o.insert("creator_avatar_file_id".into(), root.and_then(|r| r.get("sender_avatar_file_id")).cloned().unwrap_or(Value::Null));
+            o.insert("preview".into(), preview.into());
+            topics.push(row);
+        }
+        conn.emit("forum:topics:list", json!({ "conversation_id": conversation_id, "topics": topics }));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("forum:topics failed: {e}");
+        conn.emit("forum:error", "Failed to list topics".into());
+    }
+}
+
+/// A root message and a titled thread, made together. The text is stored as typed, with no
+/// mention rewrite or profanity filter, as in TS (GRYT-2296).
+pub(crate) fn create_topic(state: &State, conn: &Conn, p: &Value) {
+    if !["conversationId", "title", "accessToken"].iter().all(|k| p.get(*k).is_some_and(Value::is_string)) {
+        return conn.emit("forum:error", "Invalid payload".into());
+    }
+    let refuse = |v: Value| conn.emit("forum:error", v);
+    let Some(db) = &state.db else { return refuse("Failed to create topic".into()) };
+    let timed_out = std::cell::Cell::new(false);
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        let now = crate::time::now_ms();
+        let Some(auth) = require_auth(&db, state, conn, p, now)? else { return Ok(()) };
+        let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
+        if let Some(user) = members::user_by_server_id(&db, sid)?
+            && user.moderation(now).0
+        {
+            let until = user.server_mute_expires_at.as_deref().map(crate::time::reiso);
+            let message = until.as_ref().map_or("You are muted on this server.".to_string(), |u| format!("You are muted on this server until {u}."));
+            refuse(json!({ "error": "muted", "expiresAt": until, "message": message }));
+            return Ok(());
+        }
+        let conversation_id = p["conversationId"].as_str().unwrap();
+        match crate::chat::conversation_access(&db, conversation_id, sid)? {
+            Err(refusal) => {
+                refuse(refusal);
+                return Ok(());
+            }
+            Ok("dm") => {
+                refuse(json!({ "error": "not_a_forum", "message": "Topics can only be created in a channel." }));
+                return Ok(());
+            }
+            Ok(_) => {}
+        }
+        if !permissions::may_in_channel(&db, conversation_id, Some(sid), "send_messages", Some(gryt)) {
+            refuse(json!({ "error": "forbidden", "message": "This channel is read-only for your role.", "permission": "send_messages" }));
+            return Ok(());
+        }
+        let channel = crate::db::channels::list_channels(&db)?.into_iter().find(|c| c.channel_id == conversation_id);
+        if channel.as_ref().is_some_and(|c| c.automated) && !gryt.starts_with(crate::auth::identity::BOT_SUB_PREFIX) {
+            refuse(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
+            return Ok(());
+        }
+        let title = crate::js::slice(crate::js::trim(p["title"].as_str().unwrap()), 200).to_string();
+        let text = p.get("text").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
+        if title.is_empty() {
+            refuse(json!({ "error": "empty_title", "message": "A topic needs a title." }));
+            return Ok(());
+        }
+        if text.is_empty() {
+            refuse(json!({ "error": "empty_body", "message": "A topic needs a first message." }));
+            return Ok(());
+        }
+        if crate::js::len(text) > 4000 {
+            refuse(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
+            return Ok(());
+        }
+        let Some(user) = members::user_by_server_id(&db, sid)? else {
+            refuse("User not found. Please rejoin.".into());
+            return Ok(());
+        };
+        let topic_text = format!("{title}\n{text}");
+        let rights = mention_rights(&db, conversation_id, sid, gryt, false, &topic_text)?;
+        let (users, mass, roles, allowed) = attempted_mentions(&db, &topic_text, Some(&rights))?;
+        let send = crate::spam::Send::Channel {
+            conversation_id: conversation_id.into(), text: topic_text, user_mentions: users, mass_mentions: mass, role_mentions: roles,
+            may_mention_everyone: allowed, attachments: 0.0,
+        };
+        let cfg = members::server_config(&db).ok().flatten();
+        if let Some(until) = dropped_as_spam(state, &db, cfg.as_ref(), &user, gryt, &send, false, now)? {
+            let iso = crate::time::iso(until);
+            refuse(json!({ "error": "muted", "expiresAt": iso, "message": format!("The spam filter muted you on this server until {iso}."), "reason": "spam" }));
+            timed_out.set(true);
+            return Ok(());
+        }
+
+        let message_id = members::random_uuid();
+        let created_at = crate::time::iso(now);
+        db.execute(
+            "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
+            rusqlite::params![conversation_id, message_id, sid, text, created_at],
+        )?;
+        let valid: Vec<String> = channel.map(|c| c.forum_tags.iter().filter_map(|t| t["id"].as_str().map(String::from)).collect()).unwrap_or_default();
+        let tags: Vec<&str> = p.get("tagIds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|t| valid.iter().any(|v| v == t)).take(20).collect()).unwrap_or_default();
+        let thread = Thread {
+            thread_id: members::random_uuid(), conversation_id: conversation_id.into(), root_message_id: message_id.clone(), title: Some(title),
+            created_by: Some(sid.into()), status: "open".into(), tags: json!(tags), reply_count: 0, locked: false, answer_message_id: None,
+            created_at: created_at.clone(), last_message_at: created_at.clone(),
+        };
+        db.execute(
+            "INSERT INTO threads (thread_id, conversation_id, root_message_id, title, created_by, status, reply_count, locked, created_at, last_message_at, tags) VALUES (?, ?, ?, ?, ?, 'open', 0, 0, ?, ?, ?)",
+            rusqlite::params![thread.thread_id, conversation_id, message_id, thread.title, sid, created_at, created_at, (!tags.is_empty()).then(|| json!(tags).to_string())],
+        )?;
+        let summary = thread.summary(None);
+        for r in channel_recipients(state, &db, conversation_id, Some(sid))? {
+            r.emit("thread:created", summary.clone());
+        }
+        // What `insertMessage` hands back: the record as given, then its time and id.
+        let mut root = Map::new();
+        for (k, v) in [
+            ("conversation_id", json!(conversation_id)), ("sender_server_id", json!(sid)), ("text", json!(text)), ("attachments", Value::Null),
+            ("reactions", Value::Null), ("created_at", json!(created_at)), ("message_id", json!(message_id)),
+        ] {
+            root.insert(k.into(), v);
+        }
+        let root = crate::send::with_sender(root, Some(&user));
+        let mut created = summary;
+        created["root"] = Value::Object(root);
+        conn.emit("forum:topic:created", created);
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("forum:topic:create failed: {e}");
+        refuse("Failed to create topic".into());
+    }
+    if timed_out.get() {
+        crate::members::announce(state);
+    }
+}

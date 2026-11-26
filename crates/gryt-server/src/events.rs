@@ -41,6 +41,8 @@ impl Handler for State {
             "thread:fetch" => crate::threads::fetch(self, conn, &payload),
             "thread:status:set" => crate::threads::set_status(self, conn, &payload),
             "thread:tags:set" => crate::threads::set_tags(self, conn, &payload),
+            "forum:topics" => crate::forum::topics(self, conn, &payload),
+            "forum:topic:create" => crate::forum::create_topic(self, conn, &payload),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {

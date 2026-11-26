@@ -6,7 +6,7 @@ const { createRequire } = require("node:module");
 
 const [serverDir, out] = process.argv.slice(2);
 const req = createRequire(path.join(path.resolve(serverDir), "package.json"));
-const { canonicalizeMentions } = req("./src/services/mentionSyntax.ts");
+const { canonicalizeMentions, mentionsAsText } = req("./src/services/mentionSyntax.ts");
 const { findMentions } = req("./src/services/mentions.ts");
 const vectors = req("./src/services/mention-vectors.json");
 
@@ -66,4 +66,14 @@ const finds = [
   "@Ada hi", "@Adam and @Ada and @ada", "mail ada@Ada.com then @Ada", "@Adamant @Ada_x @Ada! @Ann Lee @Ann", "x@Ada @Ada", "@kåre @KÅRE",
   "@😀x @😀xy", "@İz and @iz", "@Ada@Adam", "", "no mentions", "@Ann Lee@Ada",
 ].map((text) => ({ text, out: findMentions(text, members) }));
-fs.writeFileSync(out, JSON.stringify({ cases, members, finds }, null, 1) + "\n");
+const asTextInputs = [
+  "[@x](mention:user_1) and [@y](mention:user_2) and [](mention:user_3)", "[@everyone](mention:everyone) [here](mention:here)", "[@Mods](role:mods) [ ](role:x) [#a](channel:c1)",
+  "`[@x](mention:user_1)` and [plain](https://x.test)", "](mention:user_1) cut head", "cut tail [@Ad", "cut tail [@Ada](mention:user_1", "[unfinished",
+  "a [b] c [d](mention:", "x](role:mods) and [y](role:mods", "](channel:c1 head no close", "no links at all",
+];
+const nick = async (id) => (id === "user_1" ? "Ada" : null);
+(async () => {
+  const as_text = [];
+  for (const text of asTextInputs) as_text.push({ text, out: await mentionsAsText(text, nick) });
+  fs.writeFileSync(out, JSON.stringify({ cases, members, finds, as_text }, null, 1) + "\n");
+})();
