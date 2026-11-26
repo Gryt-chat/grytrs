@@ -21,6 +21,14 @@ impl Source {
         }
     }
 
+    /// The same window or display, whatever its title or size is now.
+    pub fn same(&self, other: &Source) -> bool {
+        match (self, other) {
+            (Source::Monitor { id: a, .. }, Source::Monitor { id: b, .. }) | (Source::Window { id: a, .. }, Source::Window { id: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+
     pub(crate) fn target(&self) -> CaptureTarget {
         match self {
             Source::Monitor { id, .. } => CaptureTarget::Display(*id),
