@@ -44,6 +44,10 @@ openmls = "0.9.2"
 openmls_rust_crypto = "0.6"
 openmls_traits = "0.6"
 
+# Lists the interfaces for the addresses voice advertises, as gryt-server's mDNS does. Already in the tree.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # The fixtures hold JavaScript's shortest float text; the default parser can land one ulp off it.
 serde_json = { version = "1", features = ["float_roundtrip"] }
