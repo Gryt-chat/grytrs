@@ -24,6 +24,7 @@ mod join;
 mod keys;
 mod members;
 mod moderation;
+pub mod mls_wire;
 pub mod mentions;
 mod reports;
 mod search;
