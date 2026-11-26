@@ -22,8 +22,15 @@ pub(crate) enum Failure {
 
 pub(crate) struct Reply {
     pub status: u16,
-    pub content_type: Option<String>,
+    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub final_url: String,
+}
+
+impl Reply {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
 }
 
 /// How a 2xx body is held to a size: refused past it, or read that far and kept.
@@ -46,6 +53,15 @@ pub(crate) fn blocked_host(hostname: &str) -> bool {
         return true;
     }
     literal(&host).is_some_and(|ip| !crate::address::is_public(ip))
+}
+
+/// `checkPreviewUrl` on its own, for the routes that say why: "invalid_url" or "blocked_host".
+pub(crate) async fn check(raw: &str) -> Result<(), &'static str> {
+    let url = url::Url::parse(raw).map_err(|_| "invalid_url")?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("invalid_url");
+    }
+    resolve(&url).await.map(drop).map_err(|_| "blocked_host")
 }
 
 /// `checkPreviewUrl` and the pinned lookup in one: the address to connect to, or a refusal.
@@ -237,8 +253,7 @@ pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply
             current = current.join(&location).map_err(|_| Failure::Blocked)?;
             continue;
         }
-        let content_type = head.headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.clone());
-        return Ok(Reply { status: head.status, content_type, body });
+        return Ok(Reply { status: head.status, headers: head.headers, body, final_url: current.to_string() });
     }
     Err(Failure::Blocked)
 }

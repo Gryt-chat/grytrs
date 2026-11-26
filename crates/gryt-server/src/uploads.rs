@@ -85,25 +85,32 @@ fn file(db: &Connection, id: &str) -> rusqlite::Result<Option<Row>> {
 }
 
 /// `fileReader`: a signed URL, or the old `?t=` file token, checked against the member's counters.
+/// `readSignedFileUrl` and `signedFileReader`: Some(reader) when the link is signed and holds,
+/// Some(None) when it's signed and doesn't, None when it isn't a signed link at all.
+pub(crate) fn signed_reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, file_id: &str, thumb: bool, host: &str) -> Option<Option<(String, String)>> {
+    let get = |k: &str| q.get(k).cloned().flatten();
+    let int = |s: &str| (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
+    let (Some(u), Some(k), Some(e), Some(s)) = (get("u"), get("k"), get("e"), get("s")) else { return None };
+    if u.is_empty() || crate::js::len(&u) > 200 || !int(&k) || !int(&e) || s.len() != 43 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return None;
+    }
+    let check = || {
+        let config_version = crate::db::members::server_config(db).ok()?.map_or(0, |c| c.token_version);
+        let member = crate::db::members::user_by_server_id(db, &u).ok()??;
+        let signed = crate::auth::tokens::SignedUrl { user: u.clone(), until: k.parse().ok()?, expires: e.parse().ok()?, sig: s.clone() };
+        let ok = crate::auth::tokens::check_signed_file_url(&state.cfg.jwt_secret, &signed, file_id, thumb, host, config_version, member.token_version, crate::time::now_ms());
+        ok.then_some((member.server_user_id, member.gryt_user_id))
+    };
+    Some(check())
+}
+
 fn reader(state: &State, db: &Connection, q: &HashMap<String, Option<String>>, file_id: &str, host: &str) -> Option<(String, String)> {
     let get = |k: &str| q.get(k).cloned().flatten();
     let now = crate::time::now_ms();
-    let config_version = crate::db::members::server_config(db).ok()?.map_or(0, |c| c.token_version);
-    let int = |s: &str| (1..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-    if let (Some(u), Some(k), Some(e), Some(s)) = (get("u"), get("k"), get("e"), get("s"))
-        && !u.is_empty()
-        && crate::js::len(&u) <= 200
-        && int(&k)
-        && int(&e)
-        && s.len() == 43
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        let member = crate::db::members::user_by_server_id(db, &u).ok()??;
-        let signed = crate::auth::tokens::SignedUrl { user: u, until: k.parse().ok()?, expires: e.parse().ok()?, sig: s };
-        let thumb = get("thumb").as_deref() == Some("1");
-        let ok = crate::auth::tokens::check_signed_file_url(&state.cfg.jwt_secret, &signed, file_id, thumb, host, config_version, member.token_version, now);
-        return ok.then_some((member.server_user_id, member.gryt_user_id));
+    if let Some(signed) = signed_reader(state, db, q, file_id, get("thumb").as_deref() == Some("1"), host) {
+        return signed;
     }
+    let config_version = crate::db::members::server_config(db).ok()?.map_or(0, |c| c.token_version);
     let p = crate::auth::tokens::verify_file_token(&get("t")?, &state.cfg.jwt_secret, now / 1000)?;
     // A file token lives twelve hours, so an ended session would keep reading all day without these.
     if p.server_host != host || p.token_version != config_version {
