@@ -19,6 +19,8 @@ pub(crate) const CHAT_UPLOAD: Rule = per_minute(300, Some(30_000));
 pub(crate) const FILE: Rule = per_minute(240, None);
 pub(crate) const PUBLIC: Rule = per_minute(60, None);
 pub(crate) const API: Rule = per_minute(240, None);
+/// Writing bytes to disk, which costs storage rather than only time.
+pub(crate) const UPLOAD: Rule = per_minute(30, Some(30_000));
 
 /// Keyed on address alone: most routes are reachable without a token.
 pub(crate) fn limited(state: &State, ip: &str, event: &str, rule: &Rule) -> Option<Res> {

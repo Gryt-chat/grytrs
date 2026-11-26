@@ -46,6 +46,7 @@ mod rest;
 mod roles_admin;
 mod search;
 mod send;
+mod server_icon;
 mod sfu;
 mod session;
 mod settings;
