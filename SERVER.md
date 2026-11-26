@@ -223,7 +223,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    as a zip (`zip.rs`, fflate's reader), processed through the image worker.
    Without a worker an upload is refused for now. Staging is in too, with its
    queue worker, `GET /api/emojis/queue` and `server:emojiQueue:get`
-   (`emoji_queue.rs`). The BetterTTV and emoji.gg imports are next. One
+   (`emoji_queue.rs`). BetterTTV and emoji.gg browsing and the BetterTTV import are in
+   (`emoji_imports.rs`). The Discord routes are next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines

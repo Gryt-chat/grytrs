@@ -15,6 +15,7 @@ mod cors;
 pub mod db;
 mod dm;
 mod edits;
+mod emoji_imports;
 mod emoji_queue;
 mod emojis;
 mod fetch;

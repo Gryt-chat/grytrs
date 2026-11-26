@@ -223,6 +223,11 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, li
 /// `fetchFollowingSafely`: up to five redirects, each one checked before it's followed.
 /// A `Content-Length` over a refusing limit is refused unread.
 pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply, Failure> {
+    get_as(start, accept, limit, USER_AGENT).await
+}
+
+/// `get` under another user agent, for the sites that answer a browser and not a bot.
+pub(crate) async fn get_as(start: &str, accept: &str, limit: Limit, agent: &str) -> Result<Reply, Failure> {
     let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
     for _ in 0..=MAX_REDIRECTS {
         let addr = resolve(&current).await?;
@@ -230,7 +235,7 @@ pub(crate) async fn get(start: &str, accept: &str, limit: Limit) -> Result<Reply
         let authority = current.port().map_or(host.clone(), |p| format!("{host}:{p}"));
         let path = current.query().map_or(current.path().to_string(), |q| format!("{}?{q}", current.path()));
         let request = format!(
-            "GET {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: {USER_AGENT}\r\naccept: {accept}\r\naccept-encoding: gzip, deflate\r\naccept-language: en;q=0.9,*;q=0.5\r\nconnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: {agent}\r\naccept: {accept}\r\naccept-encoding: gzip, deflate\r\naccept-language: en;q=0.9,*;q=0.5\r\nconnection: close\r\n\r\n"
         );
         let tcp = tokio::net::TcpStream::connect(addr).await.map_err(|e| Failure::Failed(e.to_string()))?;
         let (head, body) = if current.scheme() == "https" {
