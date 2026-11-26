@@ -36,7 +36,15 @@ and the relayed packets compared.
    `video_senders`, on with `VIDEO_TRANSPORT`. **Done.** `video_demand` is WebRTC's, so it
    waits with WebRTC. A video change sends `webrtc_audio_wanted` from the video sessions, as Go
    does (GRYT-2324).
-5. Metrics and the rest of `cmd/sfu`.
+5. Metrics: the `/metrics` listener on `SFU_METRICS_PORT` / `SFU_METRICS_HOST` (0 turns it
+   off), with `gryt_sfu_rooms_active` and `gryt_sfu_peers_active` (synced every 15 s),
+   `gryt_sfu_websocket_connections_active`, `gryt_sfu_websocket_ping_timeouts_total`,
+   `gryt_sfu_ingress_bytes_total` and `gryt_sfu_egress_bytes_total` by `server_id` (audio and
+   video datagrams), and `promhttp_metric_handler_*`. **Done.** Not ported:
+   `gryt_sfu_tracks_active` and `gryt_sfu_tracks_refused_total` count WebRTC tracks and arrive
+   with WebRTC. Like `gryt-server`, Go's runtime and process collectors (`go_*`, `process_*`)
+   aren't written: they describe goroutines and the GC, and the Rust process has neither. No
+   gzip for scrapers that ask for it.
 
 ## Not in these slices
 
