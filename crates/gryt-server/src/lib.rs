@@ -25,6 +25,7 @@ mod events;
 mod http;
 mod invites;
 mod js;
+mod json_body;
 pub mod permissions;
 mod polls;
 mod presence;
@@ -64,6 +65,7 @@ mod unread;
 mod uploads;
 mod version;
 mod voice;
+mod webhooks;
 
 pub use config::Config;
 pub use http::serve;
