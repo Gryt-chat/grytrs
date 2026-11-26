@@ -2213,6 +2213,8 @@ impl Client {
                         ["folder", id, l] => p.set_level(&host, &Scope::Folder(id.to_string()), Level::parse(l)),
                         _ => println!("notify   usage: global <l> | server <l> | channel|folder <id> <l>"),
                     }
+                    drop(p);
+                    notify_prefs::save();
                 }
                 R::Mentions(rest) => {
                     let mut st = self.shared.lock().expect("ui state");

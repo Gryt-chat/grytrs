@@ -190,6 +190,54 @@ impl Prefs {
     }
 }
 
+/// `parseStored`: the `gryt_notification_prefs` value, or the old flat map of hosts.
+pub fn parse_stored(raw: &str) -> Prefs {
+    use serde_json::Value;
+    let Ok(Value::Object(outer)) = serde_json::from_str::<Value>(raw) else { return Prefs::default() };
+    let (global, servers) = match outer.get("servers") {
+        Some(Value::Object(nested)) => (outer.get("global").and_then(Value::as_str).and_then(Level::parse).unwrap_or_default(), nested.clone()),
+        _ => (Level::All, outer),
+    };
+    let level = |v: &Value| v.as_str().and_then(Level::parse);
+    let bag = |v: Option<&Value>| -> BTreeMap<String, Level> {
+        v.and_then(Value::as_object).map(|m| m.iter().filter(|(id, _)| !id.is_empty()).filter_map(|(id, l)| Some((id.clone(), level(l)?))).collect()).unwrap_or_default()
+    };
+    let servers = servers
+        .iter()
+        .filter(|(host, _)| !host.is_empty())
+        .filter_map(|(host, v)| {
+            let v = v.as_object()?;
+            let entry = ServerPrefs { server: v.get("server").and_then(level), folders: bag(v.get("folders")), channels: bag(v.get("channels")) };
+            (!entry.is_empty()).then(|| (host.clone(), entry))
+        })
+        .collect();
+    Prefs { global, servers }
+}
+
+/// What `persist` writes, in the nested shape.
+pub fn stored_json(p: &Prefs) -> String {
+    use serde_json::{json, Map, Value};
+    let bag = |b: &BTreeMap<String, Level>| Value::Object(b.iter().map(|(id, l)| (id.clone(), json!(l.as_str()))).collect());
+    let servers: Map<String, Value> = p
+        .servers
+        .iter()
+        .map(|(host, e)| {
+            let mut v = Map::new();
+            if let Some(l) = e.server {
+                v.insert("server".into(), json!(l.as_str()));
+            }
+            if !e.folders.is_empty() {
+                v.insert("folders".into(), bag(&e.folders));
+            }
+            if !e.channels.is_empty() {
+                v.insert("channels".into(), bag(&e.channels));
+            }
+            (host.clone(), Value::Object(v))
+        })
+        .collect();
+    json!({ "global": p.global.as_str(), "servers": servers }).to_string()
+}
+
 pub const TITLE: &str = "Notifications";
 pub const LEVEL_TITLE: &str = "Notification level";
 pub const LEVEL_TEXT: &str = "Applies to every server. It can only quieten one, never make one louder \u{2014} a server you have already muted stays muted.";
@@ -313,6 +361,21 @@ pub fn hidden_muted_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_prefs_round_trip_and_read_the_old_flat_shape() {
+        let mut p = Prefs { global: Level::Mentions, ..Default::default() };
+        p.set_level("a:1", &Scope::Server, Some(Level::None));
+        p.set_level("a:1", &Scope::Channel("c".into()), Some(Level::All));
+        p.set_level("b:2", &Scope::Folder("f".into()), Some(Level::Mentions));
+        assert_eq!(parse_stored(&stored_json(&p)), p);
+        let flat = parse_stored(r#"{"a:1":{"server":"none","channels":{"c":"loud","d":"mentions"}},"":{"server":"none"}}"#);
+        assert_eq!(flat.global, Level::All);
+        assert_eq!(flat.servers.len(), 1);
+        assert_eq!(flat.own_level("a:1", &Scope::Channel("d".into())), Some(Level::Mentions));
+        assert_eq!(flat.own_level("a:1", &Scope::Channel("c".into())), None);
+        assert_eq!(parse_stored("not json"), Prefs::default());
+    }
 
     #[test]
     fn a_notification_body_is_the_text_cut_at_140_or_says_what_was_sent() {
