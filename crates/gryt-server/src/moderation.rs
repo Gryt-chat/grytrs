@@ -9,7 +9,7 @@ use crate::spam::{STRIKE_MEMORY_MS, Verdict, timeout_minutes};
 const SPAM_AUDIT_ACTION: &str = "spam_timeout";
 
 /// A number as `JSON.stringify` writes it: 13 and not 13.0.
-fn js_number(n: f64) -> Value {
+pub(crate) fn js_number(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9.0e15 { json!(n as i64) } else { json!(n) }
 }
 
