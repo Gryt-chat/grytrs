@@ -70,6 +70,7 @@ mod session;
 mod settings;
 pub mod spam;
 mod storage;
+mod svg_sanitize;
 mod storage_admin;
 mod system_messages;
 mod threads;

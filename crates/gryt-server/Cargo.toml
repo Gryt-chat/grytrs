@@ -26,6 +26,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 base64 = "0.22"
 rand_core = { version = "0.6", features = ["getrandom"] }
 # Bundled, so every OS gets the same SQLite with FTS5 and JSON, which the TS schema uses.
+# Reading an SVG upload token by token, attributes as written. Already in the tree through xcb.
+quick-xml = "0.41"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 # The RustCrypto crates gryt-core already signs identities with, so nothing new in the tree.
 p256 = { version = "0.13", features = ["ecdsa"] }

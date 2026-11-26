@@ -356,8 +356,8 @@ fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) 
 
 pub(crate) type Refusal = (StatusCode, &'static str, String);
 
-/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: an SVG and an image the
-/// server would decode itself are refused until those are ported, and a video's size is the claim.
+/// `storeUploadedFile`: the key, and whether the worker has it. shortcut: an image the server would
+/// decode itself is refused until that is ported, and a video's size is the claim.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64, mime: &str, name: &str, sealed: bool, uploader: &str, max: i64, id: &str, claimed: (Option<i64>, Option<i64>)) -> rusqlite::Result<Result<(String, bool), Refusal>> {
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
@@ -367,7 +367,7 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
     }
     let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
     if s.svg {
-        return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", "This server can't take an SVG yet.".into())));
+        return store_svg(state, db, path, s.name.as_deref(), uploader, id);
     }
     if s.image && !quarantined {
         return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.".into())));
@@ -404,6 +404,41 @@ pub(crate) fn store_file(state: &State, db: &Connection, path: &Path, size: u64,
         tokio::spawn(async move { settle(me, id).await });
     }
     Ok(Ok((key, quarantined)))
+}
+
+/// Stored as the sanitised vector and never queued: the worker would render it.
+fn store_svg(state: &State, db: &Connection, path: &Path, name: Option<&str>, uploader: &str, id: &str) -> rusqlite::Result<Result<(String, bool), Refusal>> {
+    let internal = |m: String| Ok(Err((StatusCode::INTERNAL_SERVER_ERROR, "internal_error", m)));
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => return internal(e.to_string()),
+    };
+    let (svg, width, height) = match crate::svg_sanitize::sanitize(&bytes) {
+        crate::svg_sanitize::Svg::Clean { svg, width, height } => (svg, width, height),
+        crate::svg_sanitize::Svg::Refused(reason) => return Ok(Err((StatusCode::BAD_REQUEST, "invalid_file", reason))),
+        crate::svg_sanitize::Svg::Broken(m) => return internal(m.into()),
+    };
+    let key = format!("uploads/{id}.svg");
+    if let Err(e) = put_bytes(&state.cfg.data_dir, &key, svg.as_bytes(), "image/svg+xml") {
+        return internal(e.to_string());
+    }
+    db.execute(
+        "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, 'image/svg+xml', ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
+        rusqlite::params![id, key, svg.len() as i64, width, height, name, uploader, crate::time::iso_now()],
+    )?;
+    Ok(Ok((key, false)))
+}
+
+/// `putObject` with the bytes in hand.
+pub(crate) fn put_bytes(data_dir: &Path, key: &str, body: &[u8], mime: &str) -> std::io::Result<()> {
+    let to = crate::storage::path(data_dir, key);
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&to, body)?;
+    let mut meta = to.into_os_string();
+    meta.push(".meta");
+    std::fs::write(meta, json!({ "contentType": mime }).to_string())
 }
 
 fn head(path: &Path) -> Option<Vec<u8>> {

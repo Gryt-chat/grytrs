@@ -2474,6 +2474,7 @@ dependencies = [
  "openmls",
  "openmls_rust_crypto",
  "p256",
+ "quick-xml",
  "rand_core 0.6.4",
  "regex",
  "rusqlite",
