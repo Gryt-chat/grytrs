@@ -2922,5 +2922,55 @@
     "u_ada"
    ]
   }
+ ],
+ "as_text": [
+  {
+   "text": "[@x](mention:user_1) and [@y](mention:user_2) and [](mention:user_3)",
+   "out": "@Ada and @y and @someone"
+  },
+  {
+   "text": "[@everyone](mention:everyone) [here](mention:here)",
+   "out": "@everyone @here"
+  },
+  {
+   "text": "[@Mods](role:mods) [ ](role:x) [#a](channel:c1)",
+   "out": "@Mods @role #channel"
+  },
+  {
+   "text": "`[@x](mention:user_1)` and [plain](https://x.test)",
+   "out": "`[@x](mention:user_1)` and [plain](https://x.test)"
+  },
+  {
+   "text": "](mention:user_1) cut head",
+   "out": " cut head"
+  },
+  {
+   "text": "cut tail [@Ad",
+   "out": "cut tail [@Ad"
+  },
+  {
+   "text": "cut tail [@Ada](mention:user_1",
+   "out": "cut tail @Ada"
+  },
+  {
+   "text": "[unfinished",
+   "out": "[unfinished"
+  },
+  {
+   "text": "a [b] c [d](mention:",
+   "out": "a [b] c d"
+  },
+  {
+   "text": "x](role:mods) and [y](role:mods",
+   "out": "x and y"
+  },
+  {
+   "text": "](channel:c1 head no close",
+   "out": " head no close"
+  },
+  {
+   "text": "no links at all",
+   "out": "no links at all"
+  }
  ]
 }

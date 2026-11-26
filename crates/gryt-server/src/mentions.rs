@@ -236,6 +236,92 @@ impl Rewrite<'_> {
     }
 }
 
+/// `mentionsAsText`: links as the words they stand for, for text shown outside a message.
+/// Users by their current nickname, since a link's label can be empty or stale.
+pub fn as_text(text: &str, nickname: &mut dyn FnMut(&str) -> Option<String>) -> String {
+    let mut names: Vec<(String, Option<String>)> = Vec::new();
+    let mut at = 0;
+    while let Some((_, end, _, href)) = next_link(text, at) {
+        if let Some(Target::User(id)) = mention_target(href)
+            && !names.iter().any(|(k, _)| *k == id)
+        {
+            let n = nickname(&id);
+            names.push((id, n));
+        }
+        at = end;
+    }
+    let words = |segment: &str| -> String {
+        let mut out = String::new();
+        let mut last = 0;
+        while let Some((start, end, label, href)) = next_link(segment, last) {
+            out += &segment[last..start];
+            last = end;
+            let Some(target) = mention_target(href) else {
+                out += &segment[start..end];
+                continue;
+            };
+            let bare = crate::js::trim(label);
+            let bare = bare.strip_prefix(['@', '#']).unwrap_or(bare);
+            out += &match target {
+                Target::User(id) => match names.iter().find(|(k, _)| *k == id).and_then(|(_, n)| n.clone()).unwrap_or(bare.to_string()) {
+                    n if n.is_empty() => "@someone".to_string(),
+                    n => format!("@{n}"),
+                },
+                Target::Everyone => "@everyone".into(),
+                Target::Here => "@here".into(),
+                Target::Role(_) if bare.is_empty() => "@role".into(),
+                Target::Role(_) => format!("@{bare}"),
+                Target::Channel { .. } => CHANNEL_LABEL.into(),
+            };
+        }
+        out + &segment[last..]
+    };
+    let mut out = String::new();
+    let mut last = 0;
+    while let Some((start, end)) = next_literal(text, last) {
+        out += &words(&text[last..start]);
+        out += &text[start..end];
+        last = end;
+    }
+    out += &words(&text[last..]);
+    cut_tail(&cut_head(&out))
+}
+
+const LINK_KINDS: [&str; 3] = ["mention:", "role:", "channel:"];
+
+/// `CUT_HEAD`: the end of a link a snippet cut through, at the very start, becomes its label.
+fn cut_head(s: &str) -> String {
+    let label_end = s.find(['[', ']', '\n']).unwrap_or(s.len());
+    let rest = &s[label_end..];
+    let Some(after) = rest.strip_prefix("](") else { return s.into() };
+    let Some(kind) = LINK_KINDS.iter().find(|k| after.starts_with(**k)) else { return s.into() };
+    let href = &after[kind.len()..];
+    let mut end = href.find(|c: char| c == ')' || js_space(c)).unwrap_or(href.len());
+    if href[end..].starts_with(')') {
+        end += 1;
+    }
+    format!("{}{}", &s[..label_end], &href[end..])
+}
+
+/// `CUT_TAIL`: the start of a link a snippet cut through, at the very end, becomes its label.
+fn cut_tail(s: &str) -> String {
+    for (i, _) in s.match_indices('[') {
+        let rest = &s[i + 1..];
+        let le = rest.find([']', '\n']).unwrap_or(rest.len());
+        let tail = &rest[le..];
+        if tail.is_empty() {
+            return s.into();
+        }
+        if let Some(after) = tail.strip_prefix("](")
+            && let Some(kind) = LINK_KINDS.iter().find(|k| after.starts_with(**k))
+            && !after[kind.len()..].contains(|c: char| c == ')' || js_space(c))
+        {
+            return format!("{}{}", &s[..i], &rest[..le]);
+        }
+    }
+    s.into()
+}
+
 /// `canonicalizeMentions`.
 pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
     let mut candidates: Vec<(Vec<u16>, Candidate)> = vec![("@everyone".encode_utf16().collect(), Candidate::Everyone), ("@here".encode_utf16().collect(), Candidate::Here)];
@@ -328,6 +414,10 @@ mod tests {
             let got = super::canonicalize(c["text"].as_str().unwrap(), &rights);
             let got = json!({ "text": got.text, "everyone": got.everyone, "here": got.here, "roleIds": got.role_ids, "forNicknames": got.for_nicknames });
             assert_eq!(got, c["out"], "{:?} everyone={}", c["text"], r["everyone"]);
+        }
+        let mut nick = |id: &str| (id == "user_1").then(|| "Ada".to_string());
+        for c in d["as_text"].as_array().unwrap() {
+            assert_eq!(super::as_text(c["text"].as_str().unwrap(), &mut nick), c["out"].as_str().unwrap(), "{:?}", c["text"]);
         }
         let members: Vec<(String, String)> = d["members"].as_array().unwrap().iter().map(|m| (m["serverUserId"].as_str().unwrap().into(), m["nickname"].as_str().unwrap().into())).collect();
         for f in d["finds"].as_array().unwrap() {
