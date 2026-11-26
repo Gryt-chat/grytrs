@@ -28,9 +28,69 @@ pub enum Inbound {
     Connect(Option<Value>),
     Disconnect,
     Event { name: String, args: Vec<Value>, ack: Option<u64> },
+    /// `45<n>-`: an event whose `n` binary parts follow as their own frames.
+    BinaryEvent { name: String, args: Vec<Value>, ack: Option<u64>, attachments: usize },
 }
 
-/// What a client may send. Binary attachments wait for the slice that needs them.
+/// socket.io-parser's `maxAttachments`: more, and it closes the connection.
+const MAX_ATTACHMENTS: usize = 10;
+
+/// What a binary part becomes in a handler's `Value`. The nonce is this process's, so JSON a
+/// client sends can't pass for bytes, as `asBytes` takes only a real Buffer.
+static NONCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(random_id);
+
+/// Bytes for `emit`, sent as a binary part.
+pub fn binary(bytes: &[u8]) -> Value {
+    json!({ "$binary": base64::engine::general_purpose::STANDARD.encode(bytes), "$nonce": *NONCE })
+}
+
+/// `asBytes`: the bytes a client sent as a binary part, or None for anything else.
+pub fn bytes(v: &Value) -> Option<Vec<u8>> {
+    let o = v.as_object().filter(|o| o.len() == 2 && o.get("$nonce").and_then(Value::as_str) == Some(NONCE.as_str()))?;
+    base64::engine::general_purpose::STANDARD.decode(o.get("$binary")?.as_str()?).ok()
+}
+
+/// `_reconstructPacket`: a placeholder outside the parts received is "illegal attachments".
+fn reconstruct(v: Value, parts: &[Vec<u8>]) -> Option<Value> {
+    match v {
+        Value::Object(o) if o.get("_placeholder") == Some(&Value::Bool(true)) => {
+            let n = o.get("num").and_then(Value::as_f64).filter(|n| n.fract() == 0.0 && *n >= 0.0)?;
+            parts.get(n as usize).map(|b| binary(b))
+        }
+        Value::Array(a) => a.into_iter().map(|x| reconstruct(x, parts)).collect::<Option<Vec<_>>>().map(Value::Array),
+        Value::Object(o) => o.into_iter().map(|(k, x)| reconstruct(x, parts).map(|x| (k, x))).collect::<Option<serde_json::Map<_, _>>>().map(Value::Object),
+        other => Some(other),
+    }
+}
+
+/// `_deconstructPacket`: binary markers out to placeholders, in the order they're met.
+fn deconstruct(v: Value, parts: &mut Vec<Vec<u8>>) -> Value {
+    if let Some(b) = bytes(&v) {
+        parts.push(b);
+        return json!({ "_placeholder": true, "num": parts.len() - 1 });
+    }
+    match v {
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| deconstruct(x, parts)).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, x)| (k, deconstruct(x, parts))).collect()),
+        other => other,
+    }
+}
+
+/// A packet out: its text frame, then any binary parts. `kind` is `2` for an event, `3` for an ack.
+fn encode(kind: u8, id: Option<u64>, data: Value) -> Vec<Frame> {
+    let mut parts = Vec::new();
+    let data = deconstruct(data, &mut parts);
+    let id = id.map(|i| i.to_string()).unwrap_or_default();
+    let head = if parts.is_empty() { format!("4{kind}{id}{data}") } else { format!("4{}{}-{id}{data}", kind + 3, parts.len()) };
+    std::iter::once(Frame::Text(head)).chain(parts.into_iter().map(Frame::Binary)).collect()
+}
+
+enum Frame {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+/// What a client may send. A binary event's parts arrive as the frames after it.
 pub fn decode(frame: &str) -> Option<Inbound> {
     let (engine, rest) = frame.split_at_checked(1)?;
     match engine {
@@ -50,14 +110,30 @@ pub fn decode(frame: &str) -> Option<Inbound> {
         "0" => serde_json::from_str::<Value>(body).ok().filter(Value::is_object).map(|v| Inbound::Connect(Some(v))),
         "1" => Some(Inbound::Disconnect),
         "2" => {
-            let end = body.find(|c: char| !c.is_ascii_digit()).unwrap_or(body.len());
-            let ack = if end == 0 { None } else { Some(body[..end].parse().ok()?) };
-            let Value::Array(mut items) = serde_json::from_str(&body[end..]).ok()? else { return None };
-            let Value::String(name) = (!items.is_empty()).then(|| items.remove(0))? else { return None };
-            Some(Inbound::Event { name, args: items, ack })
+            let (name, args, ack) = event_body(body)?;
+            Some(Inbound::Event { name, args, ack })
+        }
+        // The count comes before the namespace, so `45` is matched on the raw rest.
+        "5" => {
+            let (count, after) = rest.split_once('-')?;
+            let attachments: usize = count.parse().ok().filter(|n| (1..=MAX_ATTACHMENTS).contains(n))?;
+            let body = match after.strip_prefix('/') {
+                Some(_) => after.strip_prefix("/,")?,
+                None => after,
+            };
+            let (name, args, ack) = event_body(body)?;
+            Some(Inbound::BinaryEvent { name, args, ack, attachments })
         }
         _ => None,
     }
+}
+
+fn event_body(body: &str) -> Option<(String, Vec<Value>, Option<u64>)> {
+    let end = body.find(|c: char| !c.is_ascii_digit()).unwrap_or(body.len());
+    let ack = if end == 0 { None } else { Some(body[..end].parse().ok()?) };
+    let Value::Array(mut items) = serde_json::from_str(&body[end..]).ok()? else { return None };
+    let Value::String(name) = (!items.is_empty()).then(|| items.remove(0))? else { return None };
+    Some((name, items, ack))
 }
 
 fn random_id() -> String {
@@ -89,7 +165,7 @@ pub struct Conn {
     pub seq: u64,
     /// `socket.handshake.issued`, in ms: a socket that came after a drop may be the same app back.
     pub connected_at: i64,
-    out: mpsc::UnboundedSender<Option<String>>,
+    out: mpsc::UnboundedSender<Option<Frame>>,
 }
 
 impl Conn {
@@ -101,17 +177,21 @@ impl Conn {
     pub fn emit_args(&self, event: &str, args: Vec<Value>) {
         let mut frame = vec![Value::from(event)];
         frame.extend(args);
-        let _ = self.out.send(Some(format!("42{}", Value::Array(frame))));
+        for f in encode(2, None, Value::Array(frame)) {
+            let _ = self.out.send(Some(f));
+        }
     }
 
     /// The client's callback for event `id`, called with `data`.
     pub fn ack(&self, id: u64, data: Value) {
-        let _ = self.out.send(Some(format!("43{id}{}", Value::Array(vec![data]))));
+        for f in encode(3, Some(id), Value::Array(vec![data])) {
+            let _ = self.out.send(Some(f));
+        }
     }
 
     /// `socket.disconnect(true)`: tells the client, then closes the connection.
     pub fn disconnect(&self) {
-        let _ = self.out.send(Some("41".into()));
+        let _ = self.out.send(Some(Frame::Text("41".into())));
         let _ = self.out.send(None);
     }
 }
@@ -136,6 +216,8 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
     tokio::pin!(connect_deadline);
     let mut next_ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
     let mut pong_due: Option<tokio::time::Instant> = None;
+    type Pending = (String, Vec<Value>, Option<u64>, usize, Vec<Vec<u8>>);
+    let mut pending: Option<Pending> = None;
 
     loop {
         let pong_wait = async {
@@ -147,8 +229,12 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
         tokio::select! {
             _ = &mut connect_deadline, if conn.is_none() => break,
             Some(frame) = outbox.recv() => {
-                let Some(frame) = frame else { break };
-                if ws.send(Message::text(frame)).await.is_err() { break }
+                let msg = match frame {
+                    Some(Frame::Text(t)) => Message::text(t),
+                    Some(Frame::Binary(b)) => Message::binary(b),
+                    None => break,
+                };
+                if ws.send(msg).await.is_err() { break }
             }
             _ = pong_wait => break,
             _ = next_ping.tick(), if pong_due.is_none() => {
@@ -159,9 +245,31 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                 let text = match msg {
                     Some(Ok(Message::Text(t))) => t,
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    // A part for the binary event waiting on it; one with none waiting is a parse error.
+                    Some(Ok(Message::Binary(b))) => {
+                        let Some((_, _, _, want, parts)) = pending.as_mut() else { break };
+                        parts.push(b.to_vec());
+                        if parts.len() < *want {
+                            continue;
+                        }
+                        let (name, args, ack, _, parts) = pending.take().expect("checked");
+                        let Some(Value::Array(args)) = reconstruct(Value::Array(args), &parts) else { break };
+                        if let Some(c) = conn.as_ref() {
+                            handler.event(c, &name, args, ack).await;
+                        }
+                        continue;
+                    }
                     _ => break,
                 };
-                match decode(text.as_str()) {
+                let decoded = decode(text.as_str());
+                // socket.io-parser refuses any other packet while it's waiting for parts.
+                if pending.is_some() && !matches!(decoded, Some(Inbound::Pong)) {
+                    break;
+                }
+                match decoded {
+                    Some(Inbound::BinaryEvent { name, args, ack, attachments }) if conn.is_some() => {
+                        pending = Some((name, args, ack, attachments, Vec::new()));
+                    }
                     Some(Inbound::Pong) => {
                         pong_due = None;
                         next_ping.reset();
@@ -178,7 +286,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     // v4 clients never ping; engine.io closes on "invalid heartbeat direction".
                     Some(Inbound::Close | Inbound::Disconnect | Inbound::Ping) | None => break,
                     // Events before `40` have no socket, and socket.io drops them too.
-                    Some(Inbound::Connect(_) | Inbound::Event { .. }) => {}
+                    Some(Inbound::Connect(_) | Inbound::Event { .. } | Inbound::BinaryEvent { .. }) => {}
                 }
             }
         }
@@ -192,6 +300,65 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `{ "hex": "..." }` in the corpus is a Buffer; here it's the binary marker.
+    fn from_corpus(v: &Value) -> Value {
+        match v {
+            Value::Object(o) if o.len() == 1 && o.contains_key("hex") => {
+                let h = o["hex"].as_str().unwrap();
+                binary(&(0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect::<Vec<_>>())
+            }
+            Value::Array(a) => Value::Array(a.iter().map(from_corpus).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), from_corpus(x))).collect()),
+            other => other.clone(),
+        }
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn binary_packets_match_socket_io_parser() {
+        let corpus: Vec<Value> = serde_json::from_str(include_str!("binary_corpus.json")).unwrap();
+        for c in &corpus {
+            let data = from_corpus(&c["data"]);
+            let id = c["id"].as_u64();
+            let want: Vec<String> = c["frames"].as_array().unwrap().iter().map(|f| f.get("text").map_or_else(|| format!("bin:{}", f["hex"].as_str().unwrap()), |t| format!("4{}", t.as_str().unwrap()))).collect();
+            let got: Vec<String> = encode(c["kind"].as_u64().unwrap() as u8, id, data.clone())
+                .into_iter()
+                .map(|f| match f {
+                    Frame::Text(t) => t,
+                    Frame::Binary(b) => format!("bin:{}", hex(&b)),
+                })
+                .collect();
+            assert_eq!(got, want, "encoding {}", c["data"]);
+            if c["kind"] != 2 {
+                continue;
+            }
+            let parts: Vec<Vec<u8>> = c["frames"].as_array().unwrap()[1..].iter().map(|f| from_corpus(&json!({ "hex": f["hex"] }))).map(|v| bytes(&v).unwrap()).collect();
+            let (name, args, ack) = match decode(&want[0]).unwrap() {
+                Inbound::BinaryEvent { name, args, ack, attachments } => {
+                    assert_eq!(attachments, parts.len());
+                    (name, reconstruct(Value::Array(args), &parts).unwrap(), ack)
+                }
+                Inbound::Event { name, args, ack } => (name, Value::Array(args), ack),
+                other => panic!("{other:?}"),
+            };
+            let mut full = vec![Value::from(name)];
+            full.extend(args.as_array().unwrap().iter().cloned());
+            assert_eq!(Value::Array(full), data);
+            assert_eq!(ack, id);
+        }
+    }
+
+    #[test]
+    fn only_real_parts_read_as_bytes() {
+        assert_eq!(bytes(&binary(b"ok")), Some(b"ok".to_vec()));
+        assert_eq!(bytes(&json!({ "$binary": "b2s=", "$nonce": "guess" })), None);
+        assert_eq!(reconstruct(json!([{ "_placeholder": true, "num": 1 }]), &[vec![1]]), None);
+        assert_eq!(decode("4511-[\"x\"]"), None);
+    }
 
     #[test]
     fn decodes_what_clients_send() {
