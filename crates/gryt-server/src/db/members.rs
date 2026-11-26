@@ -96,16 +96,22 @@ pub fn server_config(db: &Connection) -> rusqlite::Result<Option<ServerConfig>> 
     db.query_row("SELECT * FROM server_config WHERE id = ?", [SERVER_CONFIG_ID], row_to_config).optional()
 }
 
-/// Startup makes this row. This is for a database emptied under a running server.
+/// Startup makes this row, seeded from the environment. Without a seed this is for a
+/// database emptied under a running server.
 pub fn create_server_config_if_not_exists(db: &Connection, now_ms: i64) -> rusqlite::Result<ServerConfig> {
+    seed_server_config(db, now_ms, None, None, true)
+}
+
+/// First run only; after that the config owns these.
+pub fn seed_server_config(db: &Connection, now_ms: i64, display_name: Option<&str>, description: Option<&str>, discoverable: bool) -> rusqlite::Result<ServerConfig> {
     if let Some(c) = server_config(db)? {
         return Ok(c);
     }
     let now = iso(now_ms);
     db.execute(
         "INSERT OR IGNORE INTO server_config (id, owner_gryt_user_id, token_version, display_name, description, icon_url, avatar_max_bytes, upload_max_bytes, emoji_max_bytes, voice_max_bitrate_bps, profanity_mode, profanity_censor_style, lan_open, discoverable, is_configured, created_at, updated_at)
-         VALUES (?, NULL, 0, NULL, NULL, NULL, ?, ?, ?, ?, 'censor', 'emoji', 0, 1, 0, ?, ?)",
-        params![SERVER_CONFIG_ID, 8 * 1024 * 1024, 25 * 1024 * 1024, 2 * 1024 * 1024, 96_000, now, now],
+         VALUES (?, NULL, 0, ?, ?, NULL, ?, ?, ?, ?, 'censor', 'emoji', 0, ?, 0, ?, ?)",
+        params![SERVER_CONFIG_ID, display_name, description, 8 * 1024 * 1024, 25 * 1024 * 1024, 2 * 1024 * 1024, 96_000, i64::from(discoverable), now, now],
     )?;
     Ok(server_config(db)?.expect("just inserted"))
 }

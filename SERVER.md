@@ -146,7 +146,11 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    write fails isn't ported.
 6. Uploads and file tokens on disk, plus the image-worker calls, and the
    `storage:` events that list and delete stored files.
-7. Voice signalling to the Go SFU.
+7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
+   it registers rooms and re-registers them after a reconnect, sends the
+   keep-alive and the two-second sync, follows the SFU to its control port,
+   and mints v2 join tokens that match the SFU's pinned vectors. The
+   `voice:` handlers come next.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord
