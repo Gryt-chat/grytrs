@@ -120,6 +120,44 @@ fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: 
     Ok(out)
 }
 
+/// A DM's sockets: everyone in it who has proved who they are, minus anyone who blocked the sender.
+fn dm_recipients(state: &State, db: &Connection, member_ids: &[String], sender: &str) -> rusqlite::Result<Vec<Conn>> {
+    let blockers = msgs::blockers_of_sender(db, sender)?;
+    let clients = state.clients.lock().unwrap();
+    let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    sockets.sort_by_key(|c| c.seq);
+    Ok(sockets
+        .into_iter()
+        .filter(|conn| {
+            let sid = clients.get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
+            sid.is_some_and(|s| member_ids.contains(&s) && (s == sender || !blockers.contains(&s)))
+        })
+        .collect())
+}
+
+/// `dm:opened` with each member's own view of the conversation, to all their sockets.
+fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String]) {
+    let mut unique: Vec<&String> = Vec::new();
+    for m in member_ids {
+        if !unique.contains(&m) {
+            unique.push(m);
+        }
+    }
+    for sid in unique {
+        let view = match crate::dm::view_in_list(db, sid, conversation_id) {
+            Ok(Some(v)) => v,
+            Ok(None) => continue,
+            Err(e) => return eprintln!("announcing the conversation failed {conversation_id}: {e}"),
+        };
+        let clients = state.clients.lock().unwrap();
+        let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+        sockets.sort_by_key(|c| c.seq);
+        for conn in sockets.iter().filter(|c| clients.get(&c.id).and_then(|c| c.server_user_id.as_deref()) == Some(sid.as_str())) {
+            conn.emit("dm:opened", view.clone());
+        }
+    }
+}
+
 /// `mentionRights`: what the sender may ping here. A DM has no channel to reach everyone in.
 fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
     let at = text.contains('@');
@@ -138,8 +176,7 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: a channel and plain text with an optional reply or thread for now.
-/// DMs, sealed DMs and polls are refused until their PRs; the profanity
+/// `chat:send`. shortcut: polls are refused until their PR; DM push waits for push; the profanity
 /// filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
@@ -231,7 +268,9 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     }
 
     let text = payload.get("text").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
-    let sealed = payload.get("sealed").and_then(Value::as_str);
+    // Stored as sent, but checked for truthiness, so "" counts as absent, as in TS.
+    let sealed_raw = payload.get("sealed").and_then(Value::as_str);
+    let sealed = sealed_raw.filter(|s| !s.is_empty());
     let attachments = payload.get("attachments").and_then(Value::as_array);
     if payload.get("poll").is_some_and(|p| !p.is_null()) {
         refuse(not_yet("Polls"));
@@ -262,16 +301,31 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         refuse(json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
         return Ok(());
     }
-    if is_dm {
-        refuse(not_yet("Direct messages"));
+    let cfg = members::server_config(db).ok().flatten();
+    if is_dm && cfg.as_ref().is_some_and(|c| !c.allow_dms) {
+        refuse(json!({ "error": "dms_disabled", "message": "Direct messages are turned off on this server" }));
         return Ok(());
     }
-    if sealed.is_some() {
+    if sealed.is_some() && !is_dm {
         refuse(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
         return Ok(());
     }
+    let dm_members = if is_dm { crate::dm::member_ids(db, conversation_id)? } else { Vec::new() };
+    if is_dm {
+        if !permissions::effective_standing(db, sid, Some(gryt)).has("send_direct_messages") {
+            refuse(json!({ "error": "forbidden", "message": "You do not have permission to send direct messages here.", "permission": "send_direct_messages" }));
+            return Ok(());
+        }
+        // Every send, so a stricter setting closes a conversation already open. A group is gated on adding.
+        let group = msgs::conversation_kind(db, conversation_id)?.as_deref() == Some("group");
+        let peer = dm_members.iter().find(|m| *m != sid);
+        if !group && let Some(peer) = peer && !crate::dm::may_message(db, sid, peer)? {
+            refuse(json!({ "error": "contact_refused", "message": "They're not taking messages from you on this server." }));
+            return Ok(());
+        }
+    }
     // Attaching a file publishes it here, so it has to be one the sender could already read.
-    let max_bytes = members::server_config(db).ok().flatten().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
+    let max_bytes = cfg.as_ref().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
     for f in &files {
         let id = crate::js::string(f);
         let row = f.as_str().map(|i| msgs::file_row(db, i)).transpose()?.flatten();
@@ -298,11 +352,13 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     };
     let text = canonical.as_ref().map_or(text, |c| c.text.as_str());
 
+    // Read before the insert: an empty one-to-one is in nobody's list but its opener's.
+    let was_empty = is_dm && crate::dm::is_empty(db, conversation_id)?;
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);
     let inserted = db.execute(
-        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
-        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, created_at],
+        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
+        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), sealed_raw, (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, created_at],
     );
     if let Err(e) = inserted {
         // The same send twice at once: the other one wrote it a moment ago.
@@ -324,7 +380,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         ("message_id", json!(id)),
         ("sender_server_id", json!(sid)),
         ("text", json!(Some(text).filter(|t| !t.is_empty()))),
-        ("sealed", Value::Null),
+        ("sealed", json!(sealed_raw)),
         ("attachments", if files.is_empty() { Value::Null } else { Value::Array(files.clone()) }),
         ("reactions", Value::Null),
         ("reply_to_message_id", json!(reply_to)),
@@ -345,7 +401,16 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         }).transpose()?,
         None => None,
     };
-    let recipients = channel_recipients(state, db, conversation_id, sid)?;
+    if is_dm {
+        if let Err(e) = crate::dm::touch(db, conversation_id, &created_at) {
+            eprintln!("touchConversation failed {conversation_id}: {e}");
+        }
+        // The first message puts the conversation in everybody else's list.
+        if was_empty {
+            announce_conversation(state, db, conversation_id, &dm_members);
+        }
+    }
+    let recipients = if is_dm { dm_recipients(state, db, &dm_members, sid)? } else { channel_recipients(state, db, conversation_id, sid)? };
     let mine = |v: &Value| {
         let mut v = v.clone();
         v["nonce"] = nonce.into();
