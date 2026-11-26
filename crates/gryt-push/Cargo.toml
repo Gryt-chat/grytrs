@@ -29,3 +29,6 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 url = "2.5"
+# APNs is HTTP/2 only. h2 brings tokio-util and fnv; http is hyper's.
+h2 = "0.4"
+http = "1"

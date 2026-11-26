@@ -1,5 +1,5 @@
-//! `apns.ts` up to the wire: the provider token, the payload, the request and reading Apple's
-//! answer. Sending needs HTTP/2, which nothing in the tree speaks yet (PUSH.md).
+//! `apns.ts`: the provider token, the payload, the request and reading Apple's answer. The
+//! HTTP/2 send is `apns_h2.rs`.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -62,7 +62,7 @@ pub fn read_reply(status: Option<u16>, text: &str) -> SendResult {
 
 pub type Reply = Pin<Box<dyn Future<Output = Result<(Option<u16>, String), String>> + Send>>;
 
-/// The HTTP/2 POST to Apple, with a 10 s timeout. No build implements it yet.
+/// The HTTP/2 POST to Apple, with a 10 s timeout: `apns_h2::H2`.
 pub trait ApnsTransport: Send + Sync {
     fn post(&self, req: ApnsRequest) -> Reply;
 }
