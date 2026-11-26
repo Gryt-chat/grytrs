@@ -2,7 +2,10 @@
 //! the server's database, the same files written next to its uploads. See IMAGE_WORKER.md.
 
 pub mod colour;
+pub mod db;
 pub mod decode;
+pub mod jail;
 pub mod pixels;
 pub mod reencode;
+pub mod storage;
 pub mod webp_anim;

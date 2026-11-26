@@ -2400,8 +2400,11 @@ name = "gryt-image-worker"
 version = "0.1.0"
 dependencies = [
  "image",
+ "libc",
  "libwebp-sys",
  "moxcms",
+ "rusqlite",
+ "serde_json",
 ]
 
 [[package]]
