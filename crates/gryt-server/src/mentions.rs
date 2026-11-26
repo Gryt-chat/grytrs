@@ -277,6 +277,43 @@ pub fn canonicalize(text: &str, rights: &Rights) -> Canonical {
     Canonical { text: result, everyone: r.everyone, here: r.here, role_ids: r.role_ids, for_nicknames }
 }
 
+/// `findMentions`: who `@nickname` names, deduplicated, in the order first named. A
+/// nickname whose first match is glued to a word is skipped for that pass, as in TS.
+pub fn find_mentions(text: &str, members: &[(String, String)]) -> Vec<String> {
+    let word = |u: Option<&u16>| u.is_some_and(|&u| u < 128 && ((u as u8).is_ascii_alphanumeric() || u == b'_' as u16));
+    let mut sorted: Vec<&(String, String)> = members.iter().collect();
+    sorted.sort_by_key(|m| std::cmp::Reverse(m.1.encode_utf16().count()));
+    let mut remaining: Vec<u16> = text.encode_utf16().collect();
+    let mut found: Vec<String> = Vec::new();
+    while !remaining.is_empty() {
+        let lower: Vec<u16> = String::from_utf16_lossy(&remaining).to_lowercase().encode_utf16().collect();
+        let mut best: Option<(usize, usize, &str)> = None;
+        for (id, nick) in &sorted {
+            if nick.is_empty() {
+                continue;
+            }
+            let needle: Vec<u16> = format!("@{}", nick.to_lowercase()).encode_utf16().collect();
+            let Some(index) = (0..lower.len()).find(|&i| lower[i..].starts_with(&needle)) else { continue };
+            if index > 0 && word(remaining.get(index - 1)) {
+                continue;
+            }
+            let len = nick.encode_utf16().count();
+            if word(remaining.get(index + 1 + len)) {
+                continue;
+            }
+            if best.is_none_or(|(at, l, _)| index < at || (index == at && len > l)) {
+                best = Some((index, len, id));
+            }
+        }
+        let Some((at, len, id)) = best else { break };
+        if !found.iter().any(|f| f == id) {
+            found.push(id.to_string());
+        }
+        remaining = remaining.get(at + 1 + len..).map(<[u16]>::to_vec).unwrap_or_default();
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -295,6 +332,10 @@ mod tests {
             let got = super::canonicalize(c["text"].as_str().unwrap(), &rights);
             let got = json!({ "text": got.text, "everyone": got.everyone, "here": got.here, "roleIds": got.role_ids, "forNicknames": got.for_nicknames });
             assert_eq!(got, c["out"], "{:?} everyone={}", c["text"], r["everyone"]);
+        }
+        let members: Vec<(String, String)> = d["members"].as_array().unwrap().iter().map(|m| (m["serverUserId"].as_str().unwrap().into(), m["nickname"].as_str().unwrap().into())).collect();
+        for f in d["finds"].as_array().unwrap() {
+            assert_eq!(json!(super::find_mentions(f["text"].as_str().unwrap(), &members)), f["out"], "{:?}", f["text"]);
         }
     }
 }

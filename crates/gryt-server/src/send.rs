@@ -137,8 +137,8 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
 }
 
 /// `chat:send`. shortcut: a channel and plain text with an optional reply for now. DMs,
-/// sealed DMs, threads, files and polls are refused until their PRs; mention notices,
-/// the profanity filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
+/// sealed DMs, threads, files and polls are refused until their PRs; the profanity
+/// filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
     let refuse = |e: Value| match &nonce {
@@ -307,6 +307,71 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     // A socket back from a restart but not yet restored is nobody's recipient, and still sent this.
     if nonce.is_some() && !recipients.iter().any(|r| r.id == conn.id) {
         conn.emit("chat:new", mine(&enriched));
+    }
+    if let Some(c) = &canonical {
+        // After delivery, so a failure here can't stop the message, as in TS.
+        if let Err(e) = notify_mentions(state, db, c, &enriched, &recipients, sid) {
+            eprintln!("recording mentions failed {id}: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Who a message pings, most specific kind first, and `mention:new` to those reading now.
+/// shortcut: no push until push is ported; the row is what an offline member sees.
+fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str) -> rusqlite::Result<()> {
+    let mass = c.everyone || c.here || !c.role_ids.is_empty();
+    if !(msg["text"].as_str().is_some_and(|t| t.contains('@')) || mass) {
+        return Ok(());
+    }
+    let users = members::all_users(db)?;
+    let mentionable: Vec<(String, String)> = users.iter().map(|u| (u.server_user_id.clone(), u.nickname.clone())).collect();
+    let mut batches = vec![("user", crate::mentions::find_mentions(&c.for_nicknames, &mentionable))];
+    let clients = state.clients.lock().unwrap();
+    let sid_of = |r: &Conn| clients.get(&r.id).and_then(|c| c.server_user_id.clone());
+    if mass {
+        let connected: std::collections::HashSet<String> = recipients.iter().filter_map(sid_of).collect();
+        let blockers = msgs::blockers_of_sender(db, sender)?;
+        let people: Vec<(String, String)> = users
+            .iter()
+            .filter(|u| u.is_active && u.server_user_id != sender && !blockers.contains(&u.server_user_id))
+            .map(|u| (u.server_user_id.clone(), u.gryt_user_id.clone()))
+            .collect();
+        let (mut role, mut here, mut everyone) = (Vec::new(), Vec::new(), Vec::new());
+        for (sid, role_ids) in permissions::channel_readers(db, msg["conversation_id"].as_str().unwrap_or(""), &people) {
+            if c.everyone {
+                everyone.push(sid.clone());
+            }
+            if c.here && connected.contains(&sid) {
+                here.push(sid.clone());
+            }
+            if c.role_ids.iter().any(|r| role_ids.contains(r)) {
+                role.push(sid);
+            }
+        }
+        batches.extend([("role", role), ("here", here), ("everyone", everyone)]);
+    }
+    let mut kind_of: Vec<(String, &str)> = Vec::new();
+    let (conversation, message) = (msg["conversation_id"].as_str().unwrap_or(""), msg["message_id"].as_str().unwrap_or(""));
+    for (kind, ids) in batches {
+        let fresh: Vec<String> = ids.into_iter().filter(|id| !id.is_empty() && id != sender && !kind_of.iter().any(|(k, _)| k == id)).collect();
+        if fresh.is_empty() {
+            continue;
+        }
+        // `recordMentions`: INSERT OR IGNORE, so a re-parse keeps a mention already read.
+        let tx = db.unchecked_transaction()?;
+        let at = crate::time::iso_now();
+        for id in &fresh {
+            tx.execute("INSERT OR IGNORE INTO mentions (conversation_id, message_id, server_user_id, created_at, kind) VALUES (?, ?, ?, ?, ?)", rusqlite::params![conversation, message, id, at, kind])?;
+        }
+        tx.commit()?;
+        kind_of.extend(fresh.into_iter().map(|id| (id, kind)));
+    }
+    let mut sockets: Vec<&Conn> = recipients.iter().collect();
+    sockets.sort_by_key(|r| r.seq);
+    for r in sockets {
+        let Some(kind) = sid_of(r).and_then(|s| kind_of.iter().find(|(k, _)| *k == s).map(|(_, v)| *v)) else { continue };
+        r.emit("mention:new", json!({ "conversationId": conversation, "messageId": message, "createdAt": msg["created_at"], "threadId": msg["thread_id"], "kind": kind }));
     }
     Ok(())
 }

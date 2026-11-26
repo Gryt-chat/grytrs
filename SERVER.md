@@ -108,7 +108,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    on a shared database: the live copy, the nonce echo for a resend, who
    gets it (readers, not blockers) and the stored row. Mentions are
    rewritten as TS stores them (`mentions.rs`, checked on the shared vectors
-   and more). Still to come, in this order: mention notices, the profanity
+   and more), recorded in `mentions` and announced with `mention:new` as TS
+   does, without the push. Still to come, in this order: the profanity
    filter (TS uses the `obscenity`
    word list), the spam filter (on by default in TS, and quick to time a
    sender out), threads, files, DMs and sealed DMs, polls,

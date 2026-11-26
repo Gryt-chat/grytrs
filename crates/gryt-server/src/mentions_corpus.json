@@ -2819,5 +2819,108 @@
     "forNicknames": "path/@mods and /#general and &@here and #@everyone"
    }
   }
+ ],
+ "members": [
+  {
+   "serverUserId": "u_ada",
+   "nickname": "Ada"
+  },
+  {
+   "serverUserId": "u_adam",
+   "nickname": "Adam"
+  },
+  {
+   "serverUserId": "u_ann",
+   "nickname": "Ann Lee"
+  },
+  {
+   "serverUserId": "u_blank",
+   "nickname": ""
+  },
+  {
+   "serverUserId": "u_kare",
+   "nickname": "Kåre"
+  },
+  {
+   "serverUserId": "u_dup",
+   "nickname": "ada"
+  },
+  {
+   "serverUserId": "u_emoji",
+   "nickname": "😀x"
+  },
+  {
+   "serverUserId": "u_i",
+   "nickname": "İz"
+  }
+ ],
+ "finds": [
+  {
+   "text": "@Ada hi",
+   "out": [
+    "u_ada"
+   ]
+  },
+  {
+   "text": "@Adam and @Ada and @ada",
+   "out": [
+    "u_adam",
+    "u_ada"
+   ]
+  },
+  {
+   "text": "mail ada@Ada.com then @Ada",
+   "out": []
+  },
+  {
+   "text": "@Adamant @Ada_x @Ada! @Ann Lee @Ann",
+   "out": [
+    "u_ann"
+   ]
+  },
+  {
+   "text": "x@Ada @Ada",
+   "out": []
+  },
+  {
+   "text": "@kåre @KÅRE",
+   "out": [
+    "u_kare"
+   ]
+  },
+  {
+   "text": "@😀x @😀xy",
+   "out": [
+    "u_emoji"
+   ]
+  },
+  {
+   "text": "@İz and @iz",
+   "out": [
+    "u_i"
+   ]
+  },
+  {
+   "text": "@Ada@Adam",
+   "out": [
+    "u_ada",
+    "u_adam"
+   ]
+  },
+  {
+   "text": "",
+   "out": []
+  },
+  {
+   "text": "no mentions",
+   "out": []
+  },
+  {
+   "text": "@Ann Lee@Ada",
+   "out": [
+    "u_ann",
+    "u_ada"
+   ]
+  }
  ]
 }

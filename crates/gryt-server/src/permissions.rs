@@ -247,6 +247,21 @@ pub fn visible_sidebar_items(items: &[SidebarItem], visible: &HashSet<&str>, kee
     kept.iter().filter(|it| it.kind != "folder" || filled.contains(it.item_id.as_str())).cloned().collect()
 }
 
+/// `channelReaders`: which of these people may read one channel, with their roles. Fails shut, to nobody.
+pub fn channel_readers(db: &Connection, channel_id: &str, people: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    let Ok(rules) = Rules::read(db) else { return Vec::new() };
+    let scope = rules.scope_of(channel_id).flatten();
+    people
+        .iter()
+        .filter(|(sid, _)| !unjoined(Some(sid)))
+        .filter_map(|(sid, gryt)| {
+            let st = effective_standing(db, sid, Some(gryt));
+            let may = st.is_owner || scope.and_then(|s| rules.verdict(s, &st.role_ids, "read_messages")).unwrap_or(st.has("read_messages"));
+            may.then(|| (sid.clone(), st.role_ids))
+        })
+        .collect()
+}
+
 /// `scopedChannelIds`: channels some scope narrows. None when unreadable, which callers treat as all of them.
 pub fn scoped_channel_ids(db: &Connection) -> Option<HashSet<String>> {
     let rules = Rules::read(db).ok()?;
