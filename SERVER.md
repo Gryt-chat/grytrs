@@ -99,6 +99,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    out after a join, a restore and a disconnect, deduped like TS but without
    its 100 and 200 ms debounce, and `members:fetch` matches TS row for row.
    Held voice and presence activity come with voice and presence.
+   `chat:fetch` matches TS on a shared database for latest, before, after
+   and around pages, blocks, polls, attachments, threads and every refusal.
+   It reads each page fresh where TS caches one for 30 seconds, and the rate
+   limit waits for slice 8.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.

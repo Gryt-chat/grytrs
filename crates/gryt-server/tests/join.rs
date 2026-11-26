@@ -239,3 +239,30 @@ async fn details_seed_the_sidebar_and_a_paused_plan_keeps_only_the_owner() {
     assert_eq!((event.as_str(), &data["error"], &data["event"]), ("server:plan_mode", &json!("paused"), &json!("server:join")));
     assert_eq!(emit(&mut ws, "server:details", json!(null)).await.0, "server:details");
 }
+
+#[tokio::test]
+async fn history_pages_hide_nothing_they_should_show_and_prune_empty_messages() {
+    let dir = scratch();
+    let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "members:list").await;
+    let db = gryt_server::db::open(&dir).unwrap();
+    let me: String = db.query_row("SELECT server_user_id FROM users", [], |r| r.get(0)).unwrap();
+    for (id, at, text, files) in [("a", "01", Some("hi"), None), ("b", "02", Some(" "), Some(r#"["gone"]"#)), ("c", "03", Some("there"), None)] {
+        db.execute(
+            "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, attachments, created_at) VALUES ('general', ?, ?, ?, ?, ?)",
+            rusqlite::params![id, me, text, files, format!("2026-11-01T00:00:{at}.000Z")],
+        )
+        .unwrap();
+    }
+    let (event, h) = emit(&mut ws, "chat:fetch", json!({ "conversationId": "general", "limit": 2 })).await;
+    assert_eq!(event, "chat:history", "{h}");
+    let ids: Vec<&str> = h["items"].as_array().unwrap().iter().map(|m| m["message_id"].as_str().unwrap()).collect();
+    assert_eq!((ids, &h["hasMore"], &h["items"][0]["sender_nickname"]), (vec!["c"], &json!(false), &json!("Kari")));
+    let left: i64 = db.query_row("SELECT count(*) FROM messages WHERE message_id = 'b'", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "a message with no text and no files left is deleted on read, as TS does");
+
+    let mut stranger = open(&url).await;
+    let (_, refusal) = emit(&mut stranger, "chat:fetch", json!({ "conversationId": "general" })).await;
+    assert_eq!(refusal["error"], "unidentified");
+}

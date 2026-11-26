@@ -29,6 +29,7 @@ impl Handler for State {
             "server:identify" => identify(self, conn, &payload),
             "server:details" => crate::details::send_details(self, conn),
             "members:fetch" => crate::members::fetch(self, conn),
+            "chat:fetch" => crate::chat::fetch(self, conn, &payload),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {
