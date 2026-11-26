@@ -29,6 +29,7 @@ mod details;
 mod diagnostics;
 mod events;
 mod http;
+mod identity_carry;
 mod invites;
 mod js;
 mod link_history;

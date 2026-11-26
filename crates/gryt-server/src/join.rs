@@ -165,10 +165,20 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
         return refuse(conn, json!({ "error": "nickname_reserved", "message": "Names that start with \"bot\" are reserved. Pick another.", "canReapply": true }));
     }
     let newcomer = std::cell::Cell::new(false);
+    let merged = std::cell::RefCell::new(None);
     let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
         let db = db.lock().unwrap();
-        admit(state, conn, &db, &proved, nickname, bot_name.is_some(), ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer).map_err(|e| eprintln!("server:verify failed: {e}"))
+        admit(state, conn, &db, &proved, nickname, bot_name.is_some(), ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer, &merged).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
+    // Another tab still on the guest: no message, so it rejoins quietly as whoever this device is now.
+    // Whatever the join's outcome: the guest's row is gone once the merge commits.
+    let merged = merged.into_inner();
+    if let Some(m) = &merged {
+        let guests: Vec<String> = state.clients.lock().unwrap().iter().filter(|(id, c)| **id != conn.id && c.server_user_id.as_deref() == Some(m.guest_server_user_id.as_str())).map(|(id, _)| id.clone()).collect();
+        for id in guests {
+            crate::admin::forget_identity(state, &id, json!({ "reason": "identity_merged" }));
+        }
+    }
     match admitted {
         Ok(false) => {}
         Ok(true) => {
@@ -176,6 +186,9 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
             crate::details::send_details(state, conn);
             crate::session::send_info(state, conn);
             crate::members::announce(state);
+            if let Some(m) = &merged {
+                announce_merge(state, m);
+            }
             let me = state.clients.lock().unwrap().get(&conn.id).map(|c| (c.nickname.clone().unwrap_or_default(), c.server_user_id.clone().unwrap_or_default()));
             if let Some((nickname, sid)) = me.filter(|_| newcomer.get()) {
                 crate::system_messages::post(state, &crate::system_messages::joined(&nickname, &sid));
@@ -185,11 +198,24 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
+/// `announceMerge`: clients hold the guest's id on messages and conversations, so they're told it changed.
+fn announce_merge(state: &State, m: &crate::identity_carry::Merge) {
+    crate::roles_admin::to_verified(state, "chat:merge_user", json!({ "from_server_user_id": m.guest_server_user_id, "to_server_user_id": m.account_server_user_id }));
+    let Some(db) = &state.db else { return };
+    let db = db.lock().unwrap();
+    for id in &m.conversation_ids {
+        match crate::dm::member_ids(&db, id) {
+            Ok(members) => crate::send::announce_conversation(state, &db, id, &members),
+            Err(e) => eprintln!("Sending {id} after a merge failed: {e}"),
+        }
+    }
+}
+
 /// Once per process: a server set up this way hits it on every connection.
 static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[allow(clippy::too_many_arguments)]
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, bot: bool, invite: &str, note: Option<&str>, now: i64, newcomer: &std::cell::Cell<bool>) -> rusqlite::Result<bool> {
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, bot: bool, invite: &str, note: Option<&str>, now: i64, newcomer: &std::cell::Cell<bool>, merged: &std::cell::RefCell<Option<crate::identity_carry::Merge>>) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -205,9 +231,38 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         refused();
         return Ok(false);
     }
-    // shortcut: the carry-over isn't ported, so a link answers as the TS server
-    // does when that fails: a new member. Comes with the identity work in slice 9.
-    let identity_claim = proved.prior_sub.as_ref().map(|_| "failed");
+    // Before anything reads the member, so the join continues as who they already were.
+    let mut identity_claim = None;
+    let mut cfg = cfg;
+    if let Some(prior) = &proved.prior_sub {
+        match crate::identity_carry::carry_forward(db, prior, gryt_user_id) {
+            Ok(carry) => {
+                identity_claim = Some(carry.status());
+                match &carry {
+                    crate::identity_carry::Carry::Carried => eprintln!("Linked {prior} to {gryt_user_id} on join"),
+                    crate::identity_carry::Carry::Merged(m) => eprintln!(
+                        "Merged {prior} into {gryt_user_id}: {} is now {}{}",
+                        m.guest_server_user_id,
+                        m.account_server_user_id,
+                        if m.owner_moved { ", and ownership moved with it" } else { "" }
+                    ),
+                    crate::identity_carry::Carry::NoPriorMembership => {}
+                }
+                // The carry-over can change who owns the server, and a stale row says `isOwner: false`.
+                if !matches!(carry, crate::identity_carry::Carry::NoPriorMembership) {
+                    cfg = members::server_config(db).unwrap_or(cfg);
+                }
+                if let crate::identity_carry::Carry::Merged(m) = carry {
+                    *merged.borrow_mut() = Some(m);
+                }
+            }
+            // Not fatal: the join stands on its own, and they arrive as a new member.
+            Err(e) => {
+                identity_claim = Some("failed");
+                eprintln!("Identity carry-over failed: {e}");
+            }
+        }
+    }
     let active = members::user_by_gryt_id(db, gryt_user_id)?.is_some_and(|u| u.is_active);
     let mut claimed_owner: Option<Option<String>> = None;
     let mut used_invite = None;
