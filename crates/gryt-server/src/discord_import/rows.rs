@@ -90,6 +90,11 @@ impl<'a> RowBuilder<'a> {
         }
     }
 
+    /// A Discord person's current picture, stored like the ones on their messages.
+    pub(crate) fn avatar(&mut self, p: &mut Progress, url: &str, author_id: &str, assets: &Assets) -> Option<String> {
+        self.store(p, &mut |w| eprintln!("[DiscordBridge] {w}"), None, "avatar", Some(&Value::from(url)), assets, &format!("{author_id}.png"), &sender_id(author_id), true).ok()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(&mut self, p: &mut Progress, warn: &mut dyn FnMut(String), msg: &Value, assets: &Assets, names: &HashMap<String, String>, conversation_id: &str, discord_channel_id: &str, thread_id: Option<&str>) -> Option<Row> {
         let m = Some(msg).filter(|m| m.is_object());

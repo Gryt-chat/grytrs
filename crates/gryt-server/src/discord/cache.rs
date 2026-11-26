@@ -35,9 +35,15 @@ impl Guild {
     }
 }
 
+/// discord.js keeps this many messages a channel.
+const MESSAGES_PER_CHANNEL: usize = 200;
+
 #[derive(Default)]
 pub(crate) struct Cache {
     pub(crate) user: Option<Value>,
+    messages: std::collections::HashMap<String, std::collections::VecDeque<Value>>,
+    /// Who's in discord.js's `client.users`: it drops a reaction from anyone else.
+    users: std::collections::HashSet<String>,
     guilds: BTreeMap<String, Guild>,
     next: u64,
 }
@@ -70,11 +76,71 @@ impl Cache {
         self.guilds.get(id)
     }
 
+    pub(crate) fn knows_user(&self, id: &str) -> bool {
+        self.users.contains(id)
+    }
+
+    fn note_users(&mut self, d: &Value) {
+        let mut add = |u: &Value| {
+            if let Some(id) = u["id"].as_str() {
+                self.users.insert(id.to_string());
+            }
+        };
+        add(&d["user"]);
+        add(&d["author"]);
+        add(&d["member"]["user"]);
+        for list in ["members", "mentions"] {
+            for m in d[list].as_array().into_iter().flatten() {
+                add(&m["user"]);
+                if list == "mentions" {
+                    add(m);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn message(&self, channel_id: &str, id: &str) -> Option<&Value> {
+        self.messages.get(channel_id)?.iter().find(|m| m["id"].as_str() == Some(id))
+    }
+
     /// One gateway dispatch. Answers what it replaced, for the events that hand discord.js a `before`.
     pub(crate) fn apply(&mut self, t: &str, d: &Value) -> Option<Value> {
         let gid = d.get("guild_id").and_then(Value::as_str).map(String::from);
+        if matches!(t, "READY" | "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" | "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" | "MESSAGE_CREATE" | "MESSAGE_UPDATE" | "INTERACTION_CREATE" | "MESSAGE_REACTION_ADD") {
+            self.note_users(d);
+        }
+        let channel = d.get("channel_id").and_then(Value::as_str).unwrap_or_default().to_string();
         match t {
             "READY" => self.user = d.get("user").cloned(),
+            "MESSAGE_CREATE" => {
+                let list = self.messages.entry(channel).or_default();
+                list.push_back(d.clone());
+                if list.len() > MESSAGES_PER_CHANNEL {
+                    list.pop_front();
+                }
+            }
+            // An update to a message not seen yet is kept from then on, as discord.js keeps it.
+            "MESSAGE_UPDATE" => {
+                let list = self.messages.entry(channel).or_default();
+                return match list.iter_mut().find(|m| m["id"] == d["id"]) {
+                    Some(m) => {
+                        let before = m.clone();
+                        for (k, v) in d.as_object().into_iter().flatten() {
+                            m[k] = v.clone();
+                        }
+                        Some(before)
+                    }
+                    None => {
+                        list.push_back(d.clone());
+                        None
+                    }
+                };
+            }
+            "MESSAGE_DELETE" => {
+                let list = self.messages.entry(channel).or_default();
+                let at = list.iter().position(|m| m["id"] == d["id"])?;
+                return list.remove(at);
+            }
             "USER_UPDATE" => return self.user.replace(d.clone()),
             "GUILD_CREATE" if d.get("unavailable") != Some(&Value::Bool(true)) => {
                 let mut info = d.as_object().cloned().unwrap_or_default();

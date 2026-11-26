@@ -1,6 +1,5 @@
-//! `discord/live.ts` and `layout.ts`: new Discord messages into Gryt, and Discord's channel
-//! layout as it changes. shortcut: edits, pins, deletes, reactions and profile changes come in
-//! the next slice.
+//! `discord/live.ts` and `layout.ts`: Discord's messages, edits, pins, deletes, reactions and
+//! profiles into Gryt as they happen, and its channel layout as it changes.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -204,4 +203,156 @@ pub(crate) fn layout(state: &State, cache: &std::sync::Mutex<Cache>, t: &str, d:
         _ => {}
     }
     Ok(())
+}
+
+/// discord.js's `partial`: a message without its content or author.
+fn partial(m: &Value) -> bool {
+    !m["content"].is_string() || !m["author"].is_object()
+}
+
+/// `MessageUpdate`: an edit and a pin change, each only when it changed or the old copy wasn't known.
+pub(crate) async fn updated(state: &Arc<State>, rest: &super::rest::Rest, cache: &std::sync::Mutex<Cache>, before: Option<Value>, d: &Value) {
+    let Some(db) = &state.db else { return };
+    let (channel, id) = (d["channel_id"].as_str().unwrap_or_default().to_string(), d["id"].as_str().unwrap_or_default().to_string());
+    let cached = cache.lock().unwrap().message(&channel, &id).cloned().unwrap_or_else(|| d.clone());
+    let m = if partial(&cached) {
+        match rest.get(&format!("/channels/{channel}/messages/{id}")).await {
+            Ok(full) => full,
+            Err(e) => return eprintln!("[DiscordBridge] edit failed {e}"),
+        }
+    } else {
+        cached
+    };
+    let (place, max, edits, pins) = {
+        let db = db.lock().unwrap();
+        let Some(place) = place_of(&db, &cache.lock().unwrap(), &m).ok().flatten() else { return };
+        let was = before.as_ref().filter(|b| !partial(b));
+        let edits = super::db::syncs(&db, "edits") && was.is_none_or(|b| b["content"] != m["content"]);
+        let pins = super::db::syncs(&db, "pins") && was.is_none_or(|b| (b["pinned"] == true) != (m["pinned"] == true));
+        (place, upload_max(&db), edits, pins)
+    };
+    let gid = imported_id("message", &id);
+    if edits {
+        let dce = super::adapter::to_dce(&m);
+        let dir = state.cfg.data_dir.join("tmp").join(format!("discord-live-{}-{}", crate::time::now_ms(), &crate::db::members::random_uuid()[..8]));
+        let files = Cdn::fetch(dir, max, cdn::refs(&dce)).await;
+        let media = Media::Uploads(state.clone());
+        let mut rows = RowBuilder::new(&media);
+        let row = rows.build(&mut Progress::default(), &mut |w| eprintln!("[DiscordBridge] {w}"), &dce, &Assets::Cdn(&files), &HashMap::new(), &place.conversation_id, &place.discord_channel_id, place.thread_id.as_deref());
+        if let Some(text) = row.and_then(|r| r.text) {
+            let db = db.lock().unwrap();
+            let changed = db.execute("UPDATE messages SET text = ?, edited_at = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![text, crate::time::iso_now(), place.conversation_id, gid]).unwrap_or(0);
+            if changed > 0
+                && let Some(updated) = crate::db::messages::message_by_id(&db, &place.conversation_id, &gid).ok().flatten()
+                && let Err(e) = emit(state, &db, &place.conversation_id, "chat:edited", updated, false)
+            {
+                eprintln!("[DiscordBridge] edit failed {e}");
+            }
+        }
+    }
+    if pins {
+        let db = db.lock().unwrap();
+        let by = (m["pinned"] == true).then(|| "discord:0".to_string());
+        let at = by.as_ref().map(|_| crate::time::iso_now());
+        let changed = db.execute("UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![at, by, place.conversation_id, gid]).unwrap_or(0);
+        if changed > 0 && let Some(updated) = crate::db::messages::message_by_id(&db, &place.conversation_id, &gid).ok().flatten() {
+            let event = serde_json::json!({ "conversation_id": place.conversation_id, "message_id": gid, "pinned_at": updated.get("pinned_at").cloned().unwrap_or(Value::Null), "pinned_by": updated.get("pinned_by").cloned().unwrap_or(Value::Null) });
+            for c in crate::send::channel_recipients(state, &db, &place.conversation_id, None).unwrap_or_default() {
+                c.emit("chat:pinned", event.clone());
+            }
+        }
+    }
+}
+
+/// `MessageDelete`: the copy goes the way a moderator's delete does it.
+pub(crate) fn deleted(state: &State, cache: &std::sync::Mutex<Cache>, before: Option<Value>, d: &Value) -> rusqlite::Result<()> {
+    let Some(db) = &state.db else { return Ok(()) };
+    let db = db.lock().unwrap();
+    let m = before.unwrap_or_else(|| d.clone());
+    let Some(place) = place_of(&db, &cache.lock().unwrap(), &m)? else { return Ok(()) };
+    if !super::db::syncs(&db, "deletes") {
+        return Ok(());
+    }
+    let id = imported_id("message", d["id"].as_str().unwrap_or_default());
+    let Some(message) = crate::db::messages::message_by_id(&db, &place.conversation_id, &id)? else { return Ok(()) };
+    crate::edits::delete_everywhere(state, &db, &place.conversation_id, &id, &message, false).map(drop)
+}
+
+/// `MessageReactionAdd` and `Remove`: a Discord person's reaction on the copy.
+pub(crate) fn reacted(state: &State, cache: &std::sync::Mutex<Cache>, d: &Value, add: bool) -> rusqlite::Result<()> {
+    let Some(db) = &state.db else { return Ok(()) };
+    let db = db.lock().unwrap();
+    let user = d["user_id"].as_str().unwrap_or_default();
+    if !cache.lock().unwrap().knows_user(user) {
+        return Ok(());
+    }
+    let bot = cache.lock().unwrap().user.as_ref().and_then(|u| u["id"].as_str().map(String::from));
+    if Some(user) == bot.as_deref() || super::db::excluded(&db, "discord", user) || !super::db::syncs(&db, "reactions") {
+        return Ok(());
+    }
+    let emoji = &d["emoji"];
+    if emoji["id"].is_string() && !super::db::syncs(&db, "emoji") {
+        return Ok(());
+    }
+    let (channel, mid) = (d["channel_id"].as_str().unwrap_or_default(), d["message_id"].as_str().unwrap_or_default());
+    let known = cache.lock().unwrap().message(channel, mid).cloned();
+    let m = known.unwrap_or_else(|| serde_json::json!({ "id": mid, "channel_id": channel, "guild_id": d["guild_id"] }));
+    let place = place_of(&db, &cache.lock().unwrap(), &m)?;
+    let src = if emoji["id"].is_string() { crate::discord_import::content::emoji_name(Some(&emoji["name"])).map(|n| format!(":{n}:")) } else { emoji["name"].as_str().map(String::from) };
+    let (Some(place), Some(src)) = (place, src) else { return Ok(()) };
+    let id = imported_id("message", mid);
+    let Some(mut message) = crate::db::messages::message_by_id(&db, &place.conversation_id, &id)? else { return Ok(()) };
+    let sid = format!("discord:{user}");
+    let old = message.get("reactions").and_then(Value::as_array).cloned().unwrap_or_default();
+    let src = Value::from(src);
+    let next = if add {
+        crate::edits::toggle(&old, &src, &sid)
+    } else {
+        if !old.iter().any(|r| r["src"] == src && r["users"].as_array().is_some_and(|u| u.iter().any(|x| x == &Value::from(sid.as_str())))) {
+            return Ok(());
+        }
+        old.iter()
+            .map(|r| {
+                if r["src"] != src {
+                    return r.clone();
+                }
+                let users: Vec<Value> = r["users"].as_array().into_iter().flatten().filter(|u| *u != &Value::from(sid.as_str())).cloned().collect();
+                let mut r = r.clone();
+                r["amount"] = users.len().into();
+                r["users"] = users.into();
+                r
+            })
+            .filter(|r| r["amount"].as_f64().is_some_and(|a| a > 0.0))
+            .collect()
+    };
+    let stored = (!next.is_empty()).then(|| Value::Array(next));
+    db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), place.conversation_id, id])?;
+    message.insert("reactions".into(), stored.unwrap_or(Value::Null));
+    emit(state, &db, &place.conversation_id, "chat:reaction", message, false)
+}
+
+/// `GuildMemberUpdate`: their copied messages take the name and picture they have now.
+/// shortcut: discord.js's `UserUpdate` isn't followed; a member update carries the same change.
+pub(crate) async fn profile(state: &Arc<State>, before: Option<Value>, d: &Value) {
+    let Some(db) = &state.db else { return };
+    let Some(gid) = d["guild_id"].as_str().filter(|g| super::db::get(&db.lock().unwrap()).ok().flatten().and_then(|b| b.guild_id).as_deref() == Some(*g)) else { return };
+    let Some(after) = super::bridge::cached_guild(gid).and_then(|g| g.members.get(d["user"]["id"].as_str().unwrap_or_default()).cloned()) else { return };
+    let same = |b: &Value| super::presence::display_name(b) == super::presence::display_name(&after) && super::presence::avatar_url(gid, b, 128) == super::presence::avatar_url(gid, &after, 128);
+    if before.as_ref().is_none_or(same) || after["user"]["bot"] == true {
+        return;
+    }
+    let id = after["user"]["id"].as_str().unwrap_or_default().to_string();
+    let url = super::presence::avatar_url(gid, &after, 128);
+    let max = upload_max(&db.lock().unwrap());
+    let dir = state.cfg.data_dir.join("tmp").join(format!("discord-live-{}-{}", crate::time::now_ms(), &crate::db::members::random_uuid()[..8]));
+    let files = Cdn::fetch(dir, max, [url.clone()]).await;
+    let media = Media::Uploads(state.clone());
+    let avatar = RowBuilder::new(&media).avatar(&mut Progress::default(), &url, &id, &Assets::Cdn(&files));
+    let done = db.lock().unwrap().execute(
+        "UPDATE messages SET sender_display_name = ?, sender_avatar_file_id = COALESCE(?, sender_avatar_file_id) WHERE sender_server_id = ?",
+        rusqlite::params![super::presence::display_name(&after), avatar, format!("discord:{id}")],
+    );
+    if let Err(e) = done {
+        eprintln!("[DiscordBridge] profile failed {e}");
+    }
 }

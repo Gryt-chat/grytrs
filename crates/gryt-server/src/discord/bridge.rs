@@ -175,6 +175,20 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 let (state, cache) = (state.clone(), cache.clone());
                 tokio::spawn(async move { super::live::created(&state, &cache, &d).await });
             }
+            "MESSAGE_UPDATE" => {
+                let (state, rest, cache) = (state.clone(), rest.clone(), cache.clone());
+                tokio::spawn(async move { super::live::updated(&state, &rest, &cache, before, &d).await });
+            }
+            "MESSAGE_DELETE" => {
+                if let Err(e) = super::live::deleted(&state, &cache, before, &d) {
+                    eprintln!("[DiscordBridge] delete failed {e}");
+                }
+            }
+            "MESSAGE_REACTION_ADD" | "MESSAGE_REACTION_REMOVE" => {
+                if let Err(e) = super::live::reacted(&state, &cache, &d, t == "MESSAGE_REACTION_ADD") {
+                    eprintln!("[DiscordBridge] reaction failed {e}");
+                }
+            }
             "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE" => {
                 if let Err(e) = super::live::layout(&state, &cache, &t, &d, before.as_ref()) {
                     eprintln!("[DiscordBridge] channel change failed {e}");
@@ -204,10 +218,16 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                     let _ = waiting.remove(i).1.send(());
                 }
             }
+            // discord.js only reports a member update for a member it had, when something changed.
+            "GUILD_MEMBER_UPDATE" if before.is_none() || before.as_ref() == cache.lock().unwrap().guild(d["guild_id"].as_str().unwrap_or_default()).and_then(|g| g.members.get(d["user"]["id"].as_str().unwrap_or_default())) => {}
             "PRESENCE_UPDATE" | "GUILD_MEMBER_ADD" | "GUILD_MEMBER_REMOVE" | "GUILD_MEMBER_UPDATE" => {
                 let linked = state.db.as_ref().and_then(|db| super::db::get(&db.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
                 if linked.is_some() && linked.as_deref() == d["guild_id"].as_str() {
                     super::presence::nudge(&state);
+                }
+                if t == "GUILD_MEMBER_UPDATE" {
+                    let (state, d) = (state.clone(), d.clone());
+                    tokio::spawn(async move { super::live::profile(&state, before, &d).await });
                 }
             }
             "INTERACTION_CREATE" => {
