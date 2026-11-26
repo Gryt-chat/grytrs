@@ -41,7 +41,7 @@ fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> 
 }
 
 /// `applyReactionToggle`: the same src again takes your reaction back.
-fn toggle(reactions: &[Value], src: &Value, sid: &str) -> Vec<Value> {
+pub(crate) fn toggle(reactions: &[Value], src: &Value, sid: &str) -> Vec<Value> {
     let mut next: Vec<Value> = reactions.to_vec();
     match next.iter_mut().find(|r| r.get("src") == Some(src)) {
         Some(r) => {
