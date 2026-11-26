@@ -77,7 +77,7 @@ pub fn housekeeping(app: &App) {
     }
 }
 
-pub async fn serve(listener: tokio::net::TcpListener, app: Arc<App>) {
+pub async fn serve(listener: tokio::net::TcpListener, app: Arc<App>, metrics: bool) {
     loop {
         let Ok((stream, peer)) = listener.accept().await else { continue };
         let app = app.clone();
@@ -87,6 +87,9 @@ pub async fn serve(listener: tokio::net::TcpListener, app: Arc<App>) {
             let svc = service_fn(move |req| {
                 let (app, started) = (app.clone(), started.clone());
                 async move {
+                    if metrics {
+                        return Ok::<_, Infallible>(crate::metrics::handle(&app.store, &req, crate::now_ms()));
+                    }
                     let at = {
                         let mut s = started.lock().unwrap_or_else(|p| p.into_inner());
                         s.busy = true;
@@ -121,8 +124,13 @@ pub async fn run(app: Arc<App>) -> std::io::Result<()> {
     let devices = app.store.count().unwrap_or(0);
     crate::log::info(&format!("push {} on {}:{}, platforms: {platforms}, devices: {devices}", cfg.version, cfg.host, cfg.port));
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    if cfg.metrics_port != 0 {
+        let metrics = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.metrics_port)).await?;
+        crate::log::info(&format!("metrics on {}:{}", cfg.host, cfg.metrics_port));
+        tokio::spawn(serve(metrics, app.clone(), true));
+    }
     tokio::select! {
-        _ = serve(listener, app.clone()) => {}
+        _ = serve(listener, app.clone(), false) => {}
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
     }

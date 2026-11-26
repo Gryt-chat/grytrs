@@ -24,6 +24,10 @@ async fn main() {
     let mut cfg = gryt_push::config::Config::from_env().unwrap_or_else(|e| fail(e));
     let store = gryt_push::store::Store::open(&cfg.data_dir).unwrap_or_else(|e| fail(e));
     let mut senders = Senders::default();
+    if let Some(apns) = cfg.apns.take() {
+        gryt_push::apns::ApnsSender::new(apns).unwrap_or_else(|e| fail(e));
+        gryt_push::log::warn("APNS_KEY is set, but APNs needs HTTP/2 and this build has none, so iOS is off");
+    }
     if let Some(fcm) = cfg.fcm.take() {
         let (token_url, origin) = (test_url("PUSH_FCM_TOKEN_URL", gryt_push::fcm::TOKEN_URL), test_url("PUSH_FCM_ORIGIN", gryt_push::fcm::SEND_ORIGIN));
         let fcm = Arc::new(gryt_push::fcm::FcmSender::new(fcm, token_url, origin).unwrap_or_else(|e| fail(e)));
