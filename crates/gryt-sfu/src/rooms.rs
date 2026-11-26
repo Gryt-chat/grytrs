@@ -91,6 +91,17 @@ impl Manager {
         self.state.lock().unwrap().rooms.values().map(|r| r.peers.len()).sum()
     }
 
+    /// `GetRoomStats`: rooms with somebody in them, and everybody.
+    pub fn stats(&self) -> (usize, usize) {
+        let s = self.state.lock().unwrap();
+        (s.rooms.values().filter(|r| !r.peers.is_empty()).count(), s.rooms.values().map(|r| r.peers.len()).sum())
+    }
+
+    /// `ServerOfRoom`.
+    pub fn server_of_room(&self, room_id: &str) -> Option<String> {
+        self.state.lock().unwrap().rooms.get(room_id).map(|r| r.server_id.clone())
+    }
+
     /// `GetConnectionsInRoom`, with each peer's user: (client id, user id, connection).
     pub fn connections(&self, room_id: &str) -> Vec<(String, String, Conn)> {
         let s = self.state.lock().unwrap();

@@ -2,6 +2,7 @@
 //! in front comes from the member, which came from the signalling join, never from the packet.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -61,6 +62,8 @@ pub struct Member {
     pub room_id: String,
     out: Box<dyn Out>,
     close: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Its room's server, once the room's owner is known.
+    bytes: OnceLock<Arc<crate::metrics::Bytes>>,
     pub(crate) st: Mutex<MemberState>,
 }
 
@@ -74,6 +77,17 @@ pub(crate) struct MemberState {
 }
 
 impl Member {
+    /// `ForRoom`: an unresolved room counts under "unknown" and is asked again next time.
+    fn counters(&self, hub: &Hub) -> Arc<crate::metrics::Bytes> {
+        if let Some(b) = self.bytes.get() {
+            return b.clone();
+        }
+        match hub.server_of.get().and_then(|f| f(&self.room_id)) {
+            Some(server) => self.bytes.get_or_init(|| crate::metrics::for_server(&server)).clone(),
+            None => crate::metrics::for_server("unknown"),
+        }
+    }
+
     pub(crate) fn send(&self, b: &[u8]) {
         self.out.send(b);
     }
@@ -90,11 +104,13 @@ pub struct Hub {
     state: Mutex<State>,
     /// Told a room's member list moved, outside the lock.
     pub changed: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    /// A room's server, for counting its bytes.
+    pub server_of: OnceLock<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
 }
 
 impl Hub {
     pub fn new(kind: Kind) -> Self {
-        Hub { kind, state: Mutex::default(), changed: OnceLock::new() }
+        Hub { kind, state: Mutex::default(), changed: OnceLock::new(), server_of: OnceLock::new() }
     }
 
     fn notify(&self, room_id: &str) {
@@ -108,7 +124,7 @@ impl Hub {
         let old = {
             let mut s = self.state.lock().unwrap();
             s.next_id = s.next_id.wrapping_add(1);
-            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), out, close, st: Mutex::default() });
+            let m = Arc::new(Member { id: s.next_id, peer_id: peer_id.into(), room_id: room_id.into(), out, close, bytes: OnceLock::new(), st: Mutex::default() });
             let old = s.rooms.entry(room_id.into()).or_default().insert(peer_id.into(), m.clone());
             (m, old)
         };
@@ -183,6 +199,9 @@ impl Hub {
             m.st.lock().unwrap().video.get_or_insert_default().keep(crate::video::piece_of(b), out.clone());
         }
         drop(s);
+        let bytes = m.counters(self);
+        bytes.ingress.fetch_add(b.len() as u64, Ordering::Relaxed);
+        bytes.egress.fetch_add((out.len() * others.len()) as u64, Ordering::Relaxed);
         for o in others {
             o.send(&out);
         }
@@ -203,6 +222,7 @@ mod tests {
     #[test]
     fn fans_out_with_the_sender_id_and_limits_the_rate() {
         let hub = Hub::new(AUDIO);
+        let _ = hub.server_of.set(Box::new(|_| Some("hub-test".into())));
         let (a, b) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
         let ma = hub.join("r", "pa", Box::new(Rec(a.clone())), None);
         let _mb = hub.join("r", "pb", Box::new(Rec(b.clone())), None);
@@ -212,6 +232,8 @@ mod tests {
         hub.forward(&ma, &[1; 8], now);
         assert_eq!(*b.lock().unwrap(), [vec![0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 9]]);
         assert!(a.lock().unwrap().is_empty());
+        let bytes = crate::metrics::for_server("hub-test");
+        assert_eq!((bytes.ingress.load(Ordering::Relaxed), bytes.egress.load(Ordering::Relaxed)), (9, 13));
         for _ in 0..60 {
             hub.forward(&ma, &[1, 0, 0, 0, 0, 0, 0, 0, 9], now);
         }
