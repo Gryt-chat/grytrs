@@ -983,3 +983,30 @@ pub(crate) fn push_all_capabilities(state: &State) {
         push_capabilities(state, &t.room_id, &user, false);
     }
 }
+
+/// Out of a channel they may no longer see, or one being deleted: the room and the socket are
+/// told, the SFU stops tracking them, and no peer hears a leave. `forget` drops the held call too.
+pub(crate) fn leave_channel(state: &State, socket_id: &str, forget: bool) {
+    let Some(c) = state.clients.lock().unwrap().get(socket_id).cloned() else { return };
+    let room = room_name(state, &c.voice.voice_channel_id);
+    let socket = state.sockets.lock().unwrap().get(socket_id).cloned();
+    if let Some(s) = socket {
+        leave_room(state, &s, &room);
+        s.emit("voice:channel:joined", false.into());
+        s.emit("voice:stream:set", "".into());
+        s.emit_args("voice:room:leave", Vec::new());
+    }
+    if let Some(c) = state.clients.lock().unwrap().get_mut(socket_id) {
+        let v = &mut c.voice;
+        v.has_joined_channel = false;
+        v.voice_channel_id.clear();
+        v.stream_id.clear();
+        v.is_connected_to_voice = false;
+    }
+    if let (Some(sfu), Some(sid)) = (state.sfu.get(), c.server_user_id.as_deref()) {
+        sfu.untrack(sid);
+    }
+    if forget && let Some(sid) = c.server_user_id.as_deref() {
+        forget_stash(state, sid);
+    }
+}
