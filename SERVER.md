@@ -172,7 +172,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    reassignment, and the joining defaults, each followed by the UI broadcast. The
    bot registry's admin side is in (`bots.rs`): list, decide, register with a
    claim token, update, revoke and the bot join policy. A bot joining comes
-   with slice 9.
+   with slice 9. Server settings are in (`settings.rs`), read
+   and written as `serverSettings.ts` does; mDNS, plan dates and the worker's
+   media flags wait for their own slices.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
