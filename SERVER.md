@@ -198,7 +198,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    per-address, per-invite and join-request limits included, and the
    wrong-invite cooldown is in (`cooldown.rs`). The HTTP side has its bearer
    check, permission check and per-address limits (`api.rs`), in front of the
-   routes that are ported so far, and Express's HTML 404 for the rest. One
+   routes that are ported so far, and Express's HTML 404 for the rest.
+   `GET /api/members` and `GET /api/messages/:id` are in (`rest.rs`). One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
