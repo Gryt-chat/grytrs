@@ -1,0 +1,122 @@
+//! `config.ts`, for what the slices ported so far read. The defaults suit the real deployment:
+//! an open POST endpoint is the failure mode.
+
+use std::collections::HashMap;
+
+use crate::json;
+use crate::report::Limits;
+
+pub struct RateLimits {
+    pub min_interval_sec: i64,
+    pub per_minute: i64,
+    pub per_hour_per_ip: i64,
+    pub per_hour_per_install: i64,
+    pub per_day_per_ip: i64,
+}
+
+pub struct Config {
+    pub host: String,
+    pub port: u16,
+    pub data_dir: String,
+    pub version: String,
+    pub cors_origins: Vec<String>,
+    pub app_keys: HashMap<String, String>,
+    pub allow_unkeyed: bool,
+    pub require_signature: bool,
+    pub max_body_bytes: usize,
+    pub report: Limits,
+    pub limits: RateLimits,
+    pub identifier_days: i64,
+    pub trust_proxy: bool,
+    pub trusted_proxies: Vec<String>,
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+fn trimmed(name: &str) -> Option<String> {
+    env(name).map(|v| json::utf8(json::trim(&json::u(&v)))).filter(|v| !v.is_empty())
+}
+
+/// `Math.max(min, Math.min(max, Math.floor(Number(raw))))`, or the fallback where it isn't a number.
+fn int(name: &str, fallback: i64, min: i64, max: i64) -> i64 {
+    let Some(raw) = env(name) else { return fallback };
+    let n = json::to_number(&json::u(&raw));
+    if !n.is_finite() {
+        eprintln!("[config] {name}=\"{raw}\" is not a number, using {fallback}");
+        return fallback;
+    }
+    (n.floor().min(max as f64).max(min as f64)) as i64
+}
+
+fn bool(name: &str, fallback: bool) -> bool {
+    match env(name).map(|v| json::utf8(&json::lower(json::trim(&json::u(&v))))) {
+        Some(v) if !v.is_empty() => matches!(v.as_str(), "1" | "true" | "yes"),
+        _ => fallback,
+    }
+}
+
+fn list(name: &str) -> Vec<String> {
+    env(name).unwrap_or_default().split(',').map(|s| json::utf8(json::trim(&json::u(s)))).filter(|s| !s.is_empty()).collect()
+}
+
+/// `REPORTS_APP_KEYS=mobile:key1,desktop:key2`.
+fn app_keys(raw: &str) -> HashMap<String, String> {
+    let mut keys = HashMap::new();
+    for entry in raw.split(',') {
+        let t = json::utf8(json::trim(&json::u(entry)));
+        if t.is_empty() {
+            continue;
+        }
+        match t.find(':') {
+            Some(i) if i > 0 && i != t.len() - 1 => {
+                let tr = |s: &str| json::utf8(json::trim(&json::u(s)));
+                keys.insert(tr(&t[..i]), tr(&t[i + 1..]));
+            }
+            _ => eprintln!("[config] ignoring malformed REPORTS_APP_KEYS entry \"{t}\""),
+        }
+    }
+    keys
+}
+
+impl Config {
+    pub fn from_env() -> Result<Config, String> {
+        let app_keys = app_keys(&env("REPORTS_APP_KEYS").unwrap_or_default());
+        let allow_unkeyed = bool("REPORTS_ALLOW_UNKEYED", false);
+        if app_keys.is_empty() && !allow_unkeyed {
+            return Err("No REPORTS_APP_KEYS configured. This service exposes a public POST endpoint, so it refuses to start without one. Set REPORTS_APP_KEYS (\"mobile:<key>,desktop:<key>\") or REPORTS_ALLOW_UNKEYED=true if you really mean to take reports from anyone.".into());
+        }
+        if trimmed("REPORTS_ADMIN_TOKEN").is_none() {
+            eprintln!("[config] No REPORTS_ADMIN_TOKEN set — the admin inbox is off.");
+        }
+        let lim = |n, f, lo, hi| int(n, f, lo, hi) as usize;
+        Ok(Config {
+            host: env("HOST").unwrap_or("0.0.0.0".into()),
+            port: int("PORT", 8080, 1, 65535) as u16,
+            data_dir: env("DATA_DIR").unwrap_or("./data".into()),
+            version: trimmed("REPORTS_VERSION").map(|v| v.strip_prefix('v').map(str::to_string).unwrap_or(v)).filter(|v| !v.is_empty()).unwrap_or("dev".into()),
+            cors_origins: list("REPORTS_CORS_ORIGINS"),
+            app_keys,
+            allow_unkeyed,
+            require_signature: bool("REPORTS_REQUIRE_SIGNATURE", false),
+            max_body_bytes: lim("REPORTS_MAX_BODY_BYTES", 256 * 1024, 4096, 4 * 1024 * 1024),
+            report: Limits {
+                max_message_chars: lim("REPORTS_MAX_MESSAGE_CHARS", 8000, 200, 100_000),
+                max_log_lines: lim("REPORTS_MAX_LOG_LINES", 1000, 0, 2000),
+                max_log_line_chars: lim("REPORTS_MAX_LOG_LINE_CHARS", 500, 80, 4000),
+                max_extra_chars: lim("REPORTS_MAX_EXTRA_CHARS", 8000, 0, 100_000),
+            },
+            limits: RateLimits {
+                min_interval_sec: int("REPORTS_MIN_INTERVAL_SEC", 10, 0, 3600),
+                per_minute: int("REPORTS_LIMIT_PER_MINUTE", 3, 1, 1000),
+                per_hour_per_ip: int("REPORTS_LIMIT_PER_HOUR_PER_IP", 10, 1, 10_000),
+                per_hour_per_install: int("REPORTS_LIMIT_PER_HOUR_PER_INSTALL", 10, 1, 10_000),
+                per_day_per_ip: int("REPORTS_LIMIT_PER_DAY_PER_IP", 40, 1, 100_000),
+            },
+            identifier_days: int("REPORTS_RETAIN_IDENTIFIER_DAYS", 2, 0, 3650),
+            trust_proxy: bool("REPORTS_TRUST_PROXY", true),
+            trusted_proxies: list("REPORTS_TRUSTED_PROXIES"),
+        })
+    }
+}

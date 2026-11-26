@@ -1,5 +1,8 @@
 //! The reports service in Rust: `packages/reports`, slice by slice (REPORTS.md).
 
+pub mod config;
+pub mod db;
 pub mod http;
 pub mod json;
 pub mod report;
+pub mod time;
