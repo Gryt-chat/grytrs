@@ -640,6 +640,7 @@ pub fn debug(rest: &str) -> serde_json::Value {
         _ => json!({
             "available": available(),
             "lanIp": ec::lan_ip(),
+            "advertised": ec::advertised_addresses(),
             "creating": creating(),
             "progress": progress(),
             "servers": states().iter().map(|s| json!({
