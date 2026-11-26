@@ -38,6 +38,8 @@ pub struct Config {
     pub refresh_token_ttl_days: i64,
     /// `GRYT_TRUSTED_PROXY_HOPS`: zero unless set, since any client can write x-forwarded-for.
     pub trusted_proxy_hops: usize,
+    /// `GRYT_DISABLE_RATE_LIMITS=true`, or `--dev` unless the flag says false. Ignored in production.
+    pub rate_limits_off: bool,
     /// `getServerIdFromEnv`: the raw `PORT`, not the parsed one.
     pub server_id: String,
     /// Told to members only: a build number lets anyone scan for a known hole.
@@ -131,6 +133,11 @@ impl Config {
                 .filter(|d| (1..=30).contains(d))
                 .unwrap_or(30),
             refresh_token_ttl_days: get("REFRESH_TOKEN_TTL_DAYS").and_then(crate::js::parse_int).filter(|d| *d != 0).unwrap_or(7),
+            rate_limits_off: match get("GRYT_DISABLE_RATE_LIMITS") {
+                Some("true") => true,
+                Some("false") => false,
+                _ => std::env::args().any(|a| a == "--dev"),
+            },
             trusted_proxy_hops: get("GRYT_TRUSTED_PROXY_HOPS").and_then(crate::js::parse_int).filter(|h| *h > 0).unwrap_or(0) as usize,
         }
     }
