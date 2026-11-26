@@ -129,14 +129,16 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    three `device:approve:` events match TS; the binding checks are
    gryt-core's (`dm_binding`, `person_key`), the ones the client makes.
    `presence:activity` (with the rich card and its link checks),
-   `profile:update` and `avatar:updated` match TS.
+   `profile:update` and `avatar:updated` match TS, and so does
+   `session:revoke_others` (without taking dropped sockets out of voice yet).
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
    `obscenity` (`profanity/`, MIT notice beside it) and censors, flags or
    blocks exactly as TS does. TS's fallback that shows an unsaved message when the
    write fails isn't ported.
-6. Uploads and file tokens on disk, plus the image-worker calls.
+6. Uploads and file tokens on disk, plus the image-worker calls, and the
+   `storage:` events that list and delete stored files.
 7. Voice signalling to the Go SFU.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits.
