@@ -2428,6 +2428,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gryt-sfu"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rand_core 0.6.4",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
