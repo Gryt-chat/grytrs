@@ -32,6 +32,7 @@ mod mls;
 pub mod mls_wire;
 pub mod mentions;
 mod reports;
+mod roles_admin;
 mod search;
 mod send;
 mod sfu;
