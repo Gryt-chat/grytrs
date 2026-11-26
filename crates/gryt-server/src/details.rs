@@ -247,6 +247,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let sfu_host = state.cfg.sfu_hosts.first().cloned();
 
     let mut info = Map::new();
+    let bridge = crate::discord::db::get(&db).ok().flatten();
     for (k, v) in [
         ("server_id", json!(state.cfg.server_id)),
         ("name", name.into()),
@@ -258,11 +259,10 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("permissions", json!(perms)),
         ("permission_catalogue", json!(PERMISSIONS)),
         ("roles", role_defs.iter().map(|r| json!({ "id": r.role_id, "name": r.name, "color": r.color, "rank": r.rank, "permissions": r.permissions, "isSystem": r.is_system, "mentionable": r.mentionable })).collect()),
-        // shortcut: the Discord flags stay false until the bridge is ported.
         ("polls", true.into()),
-        ("discord_bridge", false.into()),
-        ("discord_offer", false.into()),
-        ("discord_live", false.into()),
+        ("discord_bridge", true.into()),
+        ("discord_offer", (bridge.is_none() && !crate::discord::db::channels_have_messages(&db)).into()),
+        ("discord_live", bridge.as_ref().is_some_and(|b| b.status == "linked").into()),
     ] {
         info.insert(k.into(), v);
     }
