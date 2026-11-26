@@ -1,0 +1,110 @@
+//! `db.ts`: the server's SQLite file, which the worker reads its jobs from and writes results to.
+
+use std::path::Path;
+
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params};
+
+pub struct Job {
+    pub file_id: String,
+    pub status: String,
+    pub raw_s3_key: String,
+    pub raw_content_type: String,
+    pub raw_bytes: i64,
+}
+
+pub fn open(data_dir: &Path) -> rusqlite::Result<Connection> {
+    let _ = std::fs::create_dir_all(data_dir);
+    let db = Connection::open(data_dir.join("gryt.db"))?;
+    // WAL: the server holds this file open while the worker writes to it.
+    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    db.busy_timeout(std::time::Duration::from_millis(5000))?;
+    Ok(db)
+}
+
+fn iso_now() -> String {
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3_600_000, rem / 60_000 % 60, rem / 1000 % 60, rem % 1000)
+}
+
+pub fn queued_job_ids(db: &Connection, limit: usize) -> rusqlite::Result<Vec<String>> {
+    let mut q = db.prepare("SELECT job_id, created_at FROM image_jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT ?")?;
+    q.query_map([limit.clamp(1, 200) as i64], |r| r.get(0))?.collect()
+}
+
+pub fn job(db: &Connection, job_id: &str) -> rusqlite::Result<Option<Job>> {
+    db.query_row("SELECT file_id, status, raw_s3_key, raw_content_type, raw_bytes FROM image_jobs WHERE job_id = ?", [job_id], |r| {
+        Ok(Job { file_id: r.get(0)?, status: r.get(1)?, raw_s3_key: r.get(2)?, raw_content_type: r.get(3)?, raw_bytes: r.get::<_, Option<i64>>(4)?.unwrap_or(0) })
+    })
+    .optional()
+}
+
+/// `error` None leaves the column as it was, as `updateImageJobStatus` does without one.
+pub fn set_job_status(db: &Connection, job_id: &str, status: &str, error: Option<Option<&str>>) -> rusqlite::Result<()> {
+    match error {
+        None => db.execute("UPDATE image_jobs SET status = ?, updated_at = ? WHERE job_id = ?", params![status, iso_now(), job_id]),
+        Some(e) => db.execute("UPDATE image_jobs SET status = ?, updated_at = ?, error_message = ? WHERE job_id = ?", params![status, iso_now(), e, job_id]),
+    }
+    .map(|_| ())
+}
+
+/// `updateFileRecord`: only the columns given, in its order.
+pub fn update_file(db: &Connection, file_id: &str, updates: &[(&str, Value)]) -> rusqlite::Result<()> {
+    const COLUMNS: [&str; 8] = ["s3_key", "mime", "size", "thumbnail_key", "thumbnail_px", "dominant_color", "width", "height"];
+    let set: Vec<&(&str, Value)> = COLUMNS.iter().filter_map(|c| updates.iter().find(|(k, _)| k == c)).collect();
+    if set.is_empty() {
+        return Ok(());
+    }
+    let sql = format!("UPDATE files SET {} WHERE file_id = ?", set.iter().map(|(k, _)| format!("{k} = ?")).collect::<Vec<_>>().join(", "));
+    let mut vals: Vec<Value> = set.iter().map(|(_, v)| v.clone()).collect();
+    vals.push(Value::Text(file_id.into()));
+    db.execute(&sql, rusqlite::params_from_iter(vals)).map(|_| ())
+}
+
+/// Never a quarantined upload: one the jail refused would be decoded here, outside it. The TS
+/// query lacks this (GRYT-2360).
+pub fn files_missing_colour(db: &Connection, limit: usize) -> rusqlite::Result<Vec<(String, String, Option<String>)>> {
+    let mut q = db.prepare("SELECT file_id, s3_key, mime FROM files WHERE dominant_color IS NULL AND mime LIKE 'image/%' AND s3_key NOT LIKE 'quarantine/%' ORDER BY created_at DESC LIMIT ?")?;
+    q.query_map([limit.clamp(1, 200) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+}
+
+/// Null means nothing to rebuild towards. Read from the server so the two can't disagree.
+pub fn avatar_thumb_px(db: &Connection) -> Option<u32> {
+    let v: Option<f64> = db.query_row("SELECT avatar_thumb_px FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
+    v.filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor().min(f64::from(u32::MAX)) as u32)
+}
+
+/// (file_id, s3_key, thumbnail_key, mime) of avatars whose thumbnail is under `px`, or predates the column.
+pub fn undersized_avatar_thumbs(db: &Connection, px: u32, limit: usize) -> rusqlite::Result<Vec<(String, String, String, Option<String>)>> {
+    let mut q = db.prepare(
+        "SELECT file_id, s3_key, thumbnail_key, mime FROM files WHERE thumbnail_key IS NOT NULL AND s3_key LIKE 'avatars/%' AND (thumbnail_px IS NULL OR thumbnail_px < ?) ORDER BY created_at DESC LIMIT ?",
+    )?;
+    q.query_map(params![px, limit.clamp(1, 500) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+}
+
+/// `getUploadMaxBytes`. A missing table is an error, as it is there.
+pub fn upload_max_bytes(db: &Connection) -> rusqlite::Result<i64> {
+    let v: Option<Option<i64>> = db.query_row("SELECT upload_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?;
+    Ok(v.flatten().unwrap_or(20 * 1024 * 1024))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn backfill_skips_quarantine() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE files (file_id TEXT, s3_key TEXT, mime TEXT, dominant_color TEXT, created_at TEXT);
+            INSERT INTO files VALUES ('a', 'quarantine/uploads/a', 'image/png', NULL, '1'), ('b', 'uploads/b.png', 'image/png', NULL, '2');").unwrap();
+        let ids: Vec<String> = super::files_missing_colour(&db, 10).unwrap().into_iter().map(|r| r.0).collect();
+        assert_eq!(ids, ["b"]);
+    }
+}

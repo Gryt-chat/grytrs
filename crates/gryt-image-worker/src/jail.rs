@@ -1,0 +1,236 @@
+//! `reencodeResult.ts`, `reencodeEntry.ts` and `jailedReencode.ts`: the re-encode run inside
+//! the image jail (`ffjail`), its answer framed as a length, a JSON header, then the bytes.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::reencode::{Reencoded, Use, reencode};
+
+const JAIL_MEMORY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const JAIL_TIMEOUT_MS: u64 = 60_000;
+const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
+/// ffjail's exit code when the decoder never ran.
+pub const JAIL_FAILED: i32 = 125;
+
+pub fn pack(out: &Reencoded) -> Vec<u8> {
+    let thumb = out.thumb.as_deref().unwrap_or_default();
+    let header = json!({
+        "bodyBytes": out.body.len(), "thumbBytes": thumb.len(), "mime": out.mime, "ext": out.ext,
+        "width": out.width, "height": out.height, "animated": out.animated, "thumbPx": out.thumb_px, "dominantColor": out.colour,
+    })
+    .to_string();
+    let mut b = (header.len() as u32).to_be_bytes().to_vec();
+    b.extend_from_slice(header.as_bytes());
+    b.extend_from_slice(&out.body);
+    b.extend_from_slice(thumb);
+    b
+}
+
+fn is_hex_colour(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Read back as untrusted: it came out of the process that touched the upload.
+pub fn unpack(b: &[u8]) -> Result<Reencoded, String> {
+    let bad = || "Bad result from the image jail".to_string();
+    let len = b.get(..4).ok_or("Incomplete result from the image jail")?;
+    let len = u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize;
+    if len == 0 || len > 2048 || b.len() < 4 + len {
+        return Err("Bad header from the image jail".into());
+    }
+    let h: Value = serde_json::from_slice(&b[4..4 + len]).map_err(|_| bad())?;
+    let pos = |k: &str, max: u64| h[k].as_u64().filter(|n| *n > 0 && *n <= max);
+    let body_bytes = pos("bodyBytes", u64::MAX >> 11).ok_or_else(bad)? as usize;
+    let thumb_bytes = h["thumbBytes"].as_u64().ok_or_else(bad)? as usize;
+    let (width, height) = (pos("width", 8192).ok_or_else(bad)? as u32, pos("height", 8192).ok_or_else(bad)? as u32);
+    let (mime, ext) = match (h["mime"].as_str(), h["ext"].as_str()) {
+        (Some(m @ ("image/avif" | "image/webp")), Some(e @ ("avif" | "webp"))) => (if m == "image/avif" { "image/avif" } else { "image/webp" }, if e == "avif" { "avif" } else { "webp" }),
+        _ => return Err(bad()),
+    };
+    let animated = h["animated"].as_bool().ok_or_else(bad)?;
+    let thumb_px = match &h["thumbPx"] {
+        Value::Null => None,
+        v => Some(v.as_u64().filter(|n| *n > 0 && *n <= u64::from(u32::MAX)).ok_or_else(bad)? as u32),
+    };
+    let colour = match &h["dominantColor"] {
+        Value::Null => None,
+        Value::String(s) if is_hex_colour(s) => Some(s.clone()),
+        _ => return Err(bad()),
+    };
+    let start = 4 + len;
+    if Some(b.len()) != start.checked_add(body_bytes).and_then(|n| n.checked_add(thumb_bytes)) {
+        return Err(bad());
+    }
+    let end = start + body_bytes;
+    Ok(Reencoded { body: b[start..end].to_vec(), thumb: (thumb_bytes > 0).then(|| b[end..].to_vec()), mime, ext, width, height, animated, thumb_px, colour })
+}
+
+/// `reencodeEntry`: what the jail runs. The upload is fd 3, the answer goes to stdout.
+pub fn entry(use_arg: Option<&str>) -> i32 {
+    let run = || -> Result<Vec<u8>, String> {
+        let u = use_arg.and_then(Use::parse).ok_or("unknown use")?;
+        // SAFETY: only reads the descriptor table.
+        if unsafe { libc::fcntl(3, libc::F_GETFD) } == -1 {
+            return Err("no input on fd 3".into());
+        }
+        let mut bytes = Vec::new();
+        // SAFETY: the jail hands the upload over as fd 3, and nothing else in this process owns it.
+        let input = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(3) };
+        input.take(crate::reencode::MAX_QUARANTINE_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        Ok(pack(&reencode(&bytes, u)?))
+    };
+    match run() {
+        Ok(b) if std::io::stdout().write_all(&b).and_then(|_| std::io::stdout().flush()).is_ok() => 0,
+        _ => {
+            eprintln!("re-encode failed");
+            1
+        }
+    }
+}
+
+pub fn find_executable(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| !d.as_os_str().is_empty()).map(|d| d.join(name)).find(|p| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+pub struct RunResult {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+    pub timed_out: bool,
+    pub too_big: bool,
+}
+
+/// `run`: no shell, an empty environment, the input as fd 3, stdout capped, killed on time.
+pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_bytes: usize) -> std::io::Result<RunResult> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let file = std::fs::File::open(input)?;
+    let fd = file.as_raw_fd();
+    let mut c = Command::new(cmd);
+    c.args(argv).env_clear().current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // SAFETY: dup2 and fcntl are async-signal-safe, and nothing else runs between fork and exec.
+    // When the file is already fd 3, dup2 does nothing and close-on-exec stays set.
+    unsafe {
+        c.pre_exec(move || {
+            let ok = if fd == 3 { libc::fcntl(3, libc::F_SETFD, 0) == 0 } else { libc::dup2(fd, 3) == 3 };
+            if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+        });
+    }
+    let mut child = c.spawn()?;
+    drop(file);
+    let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
+    let over = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = over.clone();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = out.as_mut().map(|o| o.take(max_bytes as u64 + 1).read_to_end(&mut buf));
+        flag.store(buf.len() > max_bytes, std::sync::atomic::Ordering::Relaxed);
+        buf
+    });
+    let errs = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = err.as_mut().map(|e| e.take(64 * 1024).read_to_end(&mut buf));
+        buf
+    });
+    let until = Instant::now() + timeout;
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        timed_out = Instant::now() >= until;
+        if timed_out || over.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = child.kill();
+            break child.wait()?;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let stdout = reader.join().unwrap_or_default();
+    let too_big = stdout.len() > max_bytes;
+    let stderr = errs.join().unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&stderr[stderr.len().saturating_sub(4096)..]).into_owned();
+    Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
+}
+
+/// Through the jail when there is one. Without it production refuses and the file stays in
+/// quarantine; a dev machine re-encodes in process.
+pub fn reencode_in_jail(bytes: &[u8], u: Use, socket: Option<&str>, production: bool) -> Result<Reencoded, String> {
+    let Some(socket) = socket.filter(|s| !s.is_empty()) else {
+        if production {
+            return Err("No image jail, so the upload stays in quarantine".into());
+        }
+        return std::panic::catch_unwind(|| reencode(bytes, u)).unwrap_or_else(|_| Err("The upload could not be decoded".into()));
+    };
+    let client = find_executable("ffjail").filter(|_| Path::new(socket).exists()).ok_or("The image jail isn't running, so the upload stays in quarantine")?;
+    let dir = TempDir::new("gryt-reencode-").map_err(|e| e.to_string())?;
+    let input = dir.0.join("input");
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&input).map_err(|e| e.to_string())?;
+        f.write_all(bytes).map_err(|e| e.to_string())?;
+    }
+    let argv: Vec<String> = ["run", socket, &JAIL_MEMORY_BYTES.to_string(), &JAIL_TIMEOUT_MS.to_string(), "--", "reencode", u.name()].iter().map(|s| s.to_string()).collect();
+    let r = run(&client, &argv, &input, Duration::from_millis(JAIL_TIMEOUT_MS + 5_000), MAX_ANSWER_BYTES).map_err(|e| e.to_string())?;
+    if r.timed_out {
+        return Err("The image jail ran out of time".into());
+    }
+    if r.too_big {
+        return Err("The image jail's answer was over the size cap".into());
+    }
+    if r.code == Some(JAIL_FAILED) {
+        return Err(format!("The image jail could not start the decoder: {}", r.stderr.trim().chars().take(200).collect::<String>()));
+    }
+    if r.code != Some(0) {
+        return Err("The upload could not be decoded".into());
+    }
+    unpack(&r.stdout)
+}
+
+/// `mkdtemp`, removed with everything in it when dropped.
+pub struct TempDir(pub PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> std::io::Result<TempDir> {
+        for _ in 0..16 {
+            let mut name = [0u8; 6];
+            std::fs::File::open("/dev/urandom")?.read_exact(&mut name)?;
+            let p = std::env::temp_dir().join(format!("{prefix}{}", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            match std::fs::create_dir(&p) {
+                Ok(()) => return Ok(TempDir(p)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::other("no free temporary folder name"))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_tamper() {
+        let out = Reencoded { body: vec![1, 2, 3], mime: "image/avif", ext: "avif", width: 4, height: 5, animated: false, thumb: Some(vec![9]), thumb_px: Some(320), colour: Some("#a0b0c0".into()) };
+        let packed = pack(&out);
+        let back = unpack(&packed).unwrap();
+        assert_eq!((back.body, back.thumb, back.width, back.colour), (vec![1, 2, 3], Some(vec![9]), 4, Some("#a0b0c0".into())));
+        assert!(unpack(&packed[..packed.len() - 1]).is_err());
+        assert!(unpack(&[0, 0, 0xff, 0xff]).is_err());
+        let forged = String::from_utf8_lossy(&packed).replace("image/avif", "text/html ");
+        assert!(unpack(forged.as_bytes()).is_err());
+    }
+}
