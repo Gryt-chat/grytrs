@@ -464,7 +464,7 @@ const MAX_ATTACHMENTS: usize = 50;
 const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 /// How far back a resend is recognised. A retry comes seconds after the first try.
 const DUPLICATE_WINDOW: i64 = 100;
-/// shortcut: in memory, so a restart drops them; the waiting device asks again within a minute.
+/// In memory, as in TS, so a restart drops them; the waiting device asks again within a minute.
 const ADD_ASK_TTL_MS: i64 = 24 * 60 * 60_000;
 
 fn group_id_ok(id: &str) -> bool {
