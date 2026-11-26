@@ -1,0 +1,15 @@
+[package]
+name = "gryt-image-worker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Already in the workspace through image, which gryt-desktop uses, apart from libwebp-sys.
+image = { version = "0.25.10", default-features = false, features = ["avif", "avif-native", "gif", "jpeg", "png", "webp", "rayon"] }
+# Encoding animated WebP only. Decoding stays in Rust.
+libwebp-sys = { version = "0.14.4", default-features = false, features = ["std"] }
+moxcms = "0.8.1"
