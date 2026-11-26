@@ -96,6 +96,14 @@ pub fn blocked_server_ids_for(db: &Connection, server_user_id: &str) -> rusqlite
     stmt.query_map([server_user_id], |r| r.get(0))?.collect()
 }
 
+/// `blockersOfSender`: who has blocked this sender, by server id.
+pub fn blockers_of_sender(db: &Connection, sender_server_user_id: &str) -> rusqlite::Result<HashSet<String>> {
+    let mut stmt = db.prepare(
+        "SELECT blocker.server_user_id AS server_user_id FROM blocks b JOIN users sender ON sender.gryt_user_id = b.blocked_gryt_user_id JOIN users blocker ON blocker.gryt_user_id = b.blocker_gryt_user_id WHERE sender.server_user_id = ?",
+    )?;
+    stmt.query_map([sender_server_user_id], |r| r.get(0))?.collect()
+}
+
 /// A DM or group: its kind, if the id is one.
 pub fn conversation_kind(db: &Connection, conversation_id: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT kind FROM conversations WHERE conversation_id = ?", [conversation_id], |r| r.get::<_, Option<String>>(0)).optional().map(|k| k.map(Option::unwrap_or_default))

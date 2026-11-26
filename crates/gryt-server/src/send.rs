@@ -1,0 +1,297 @@
+//! `chat:send` in a channel, and `requireAuth`, from `socket/handlers/chat.ts` and
+//! `socket/middleware/auth.ts`.
+
+use rusqlite::Connection;
+use serde_json::{Map, Value, json};
+use sha1::{Digest, Sha1};
+
+use crate::auth::tokens::{self, TokenPayload};
+use crate::db::messages::{self as msgs, Message};
+use crate::db::members;
+use crate::http::State;
+use crate::permissions;
+use crate::socket::Conn;
+
+const NONCE_MAX_LEN: usize = 128;
+const NONCE_NAMESPACE: [u8; 16] = [0x5a, 0x0c, 0x5d, 0x3e, 0x8f, 0x63, 0x4b, 0x8e, 0x9d, 0x0a, 0x6b, 0x1f, 0x4c, 0x2e, 0x7a, 0x19];
+const MESSAGE_MAX_LEN: usize = 4000;
+const SEALED_MAX_LEN: usize = 64 * 1024;
+
+/// `messageIdForNonce`: a resend names the row already written, so the key refuses it.
+pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
+    let name = serde_json::to_string(&json!([sender, conversation_id, nonce])).unwrap();
+    let mut h = Sha1::new();
+    h.update(NONCE_NAMESPACE);
+    h.update(name.as_bytes());
+    let mut b: [u8; 16] = h.finalize()[..16].try_into().unwrap();
+    b[6] = (b[6] & 0x0f) | 0x50;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
+/// `requireAuth`: the token in the payload, checked as a write needs it. Refusals go on
+/// `server:error` or `token:revoked`, never with a nonce.
+fn require_auth(db: &Connection, state: &State, conn: &Conn, payload: &Value, now: i64) -> rusqlite::Result<Option<TokenPayload>> {
+    let refuse = |error: &str, message: &str| conn.emit("server:error", json!({ "error": error, "message": message }));
+    let Some(token) = payload.get("accessToken").and_then(Value::as_str) else {
+        refuse("invalid_payload", "accessToken is required.");
+        return Ok(None);
+    };
+    let Some(p) = tokens::verify_access_token(token, &state.cfg.jwt_secret, now / 1000, false) else {
+        refuse("token_invalid", "Invalid access token.");
+        return Ok(None);
+    };
+    if Some(p.server_host.as_str()) != conn.host.as_deref() {
+        refuse("token_invalid", "Invalid access token for this server.");
+        return Ok(None);
+    }
+    let Some(cfg) = members::server_config(db)? else {
+        refuse("settings_failed", "Server is not initialized yet.");
+        return Ok(None);
+    };
+    if p.token_version != cfg.token_version {
+        conn.emit("token:revoked", json!({ "reason": "token_version_mismatch", "message": "Your session token is stale. Please rejoin." }));
+        return Ok(None);
+    }
+    let user = match members::check_session(db, &p.gryt_user_id, &p.server_user_id, now)? {
+        Ok(u) => u,
+        Err((code, message)) => {
+            refuse(code, message);
+            return Ok(None);
+        }
+    };
+    if p.user_token_version.unwrap_or(0) != user.token_version {
+        conn.emit("token:revoked", json!({ "reason": "user_token_version_mismatch", "message": "Your session was ended. Please sign in again." }));
+        return Ok(None);
+    }
+    Ok(Some(p))
+}
+
+/// The sender's name, picture and bot tag on a message, as the live copy carries them.
+fn with_sender(mut m: Message, user: Option<&members::User>) -> Message {
+    match user {
+        Some(u) => {
+            m.insert("sender_nickname".into(), u.nickname.clone().into());
+            match &u.avatar_file_id {
+                Some(a) => m.insert("sender_avatar_file_id".into(), a.clone().into()),
+                None => m.shift_remove("sender_avatar_file_id"),
+            };
+            m.insert("sender_is_bot".into(), u.gryt_user_id.starts_with(crate::auth::identity::BOT_SUB_PREFIX).into());
+        }
+        None => {
+            m.shift_remove("sender_nickname");
+            m.shift_remove("sender_avatar_file_id");
+            m.insert("sender_is_bot".into(), false.into());
+        }
+    }
+    m
+}
+
+/// `deliverableClientIds` for a channel: sockets that may read it, minus anyone who
+/// blocked the sender. The sender keeps their own copy.
+fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: &str) -> rusqlite::Result<Vec<Conn>> {
+    let blockers = msgs::blockers_of_sender(db, sender)?;
+    let gated = permissions::scoped_channel_ids(db).is_none_or(|s| s.contains(channel_id));
+    let clients = state.clients.lock().unwrap();
+    let mut view: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    sockets.sort_by_key(|c| c.seq);
+    for conn in sockets {
+        let Some(c) = clients.get(&conn.id) else { continue };
+        if !c.permissions.as_ref().is_some_and(|p| p.contains(&"read_messages")) {
+            continue;
+        }
+        let sid = c.server_user_id.clone().unwrap_or_default();
+        if gated {
+            let ok = *view.entry(sid.clone()).or_insert_with(|| permissions::visible_channel_ids(db, Some(&sid), c.gryt_user_id.as_deref()).contains(channel_id));
+            if !ok {
+                continue;
+            }
+        }
+        if sid != sender && blockers.contains(&sid) {
+            continue;
+        }
+        out.push(conn);
+    }
+    Ok(out)
+}
+
+/// `chat:send`. shortcut: a channel and plain text with an optional reply for now. DMs,
+/// sealed DMs, threads, files and polls are refused until their PRs; mentions, the
+/// profanity filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
+pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
+    let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
+    let refuse = |e: Value| match &nonce {
+        Some(n) => conn.emit_args("chat:error", vec![e, json!({ "nonce": n })]),
+        None => conn.emit("chat:error", e),
+    };
+    if !payload.is_object() || !payload["conversationId"].is_string() || !payload["accessToken"].is_string() {
+        return refuse("Invalid payload".into());
+    }
+    let Some(db) = &state.db else { return refuse("Failed to send message".into()) };
+    let db = db.lock().unwrap();
+    match send_with(state, conn, &db, payload, nonce.as_deref(), &refuse) {
+        Ok(()) => {}
+        Err(e) => {
+            eprintln!("chat:send failed: {e}");
+            refuse("Message not persisted (temporary storage issue)".into());
+        }
+    }
+}
+
+fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce: Option<&str>, refuse: &dyn Fn(Value)) -> rusqlite::Result<()> {
+    let now = crate::time::now_ms();
+    let Some(auth) = require_auth(db, state, conn, payload, now)? else { return Ok(()) };
+    let (sid, gryt) = (auth.server_user_id.as_str(), auth.gryt_user_id.as_str());
+    let conversation_id = payload["conversationId"].as_str().unwrap();
+
+    if let Some(user) = members::user_by_server_id(db, sid)?
+        && user.moderation(now).0
+    {
+        let until = user.server_mute_expires_at.as_deref().map(crate::time::reiso);
+        let message = match &until {
+            Some(u) => format!("You are muted on this server until {u}."),
+            None => "You are muted on this server.".into(),
+        };
+        refuse(json!({ "error": "muted", "expiresAt": until, "message": message }));
+        return Ok(());
+    }
+    let is_dm = match crate::chat::conversation_access(db, conversation_id, sid)? {
+        Ok(kind) => kind == "dm",
+        Err(refusal) => {
+            refuse(refusal);
+            return Ok(());
+        }
+    };
+    let message_id = nonce.map(|n| message_id_for_nonce(sid, conversation_id, n));
+    let echo = |db: &Connection| -> rusqlite::Result<bool> {
+        let Some(id) = &message_id else { return Ok(false) };
+        let Some(written) = msgs::message_by_id(db, conversation_id, id)? else { return Ok(false) };
+        let sender = members::user_by_server_id(db, sid)?;
+        let mut again = with_sender(written, sender.as_ref());
+        again.insert("nonce".into(), nonce.into());
+        conn.emit("chat:new", Value::Object(again));
+        Ok(true)
+    };
+    if echo(db)? {
+        return Ok(());
+    }
+    if !permissions::may_in_channel(db, conversation_id, Some(sid), "send_messages", Some(gryt)) {
+        let message = if is_dm { "You don't have permission to send messages on this server." } else { "This channel is read-only for your role." };
+        refuse(json!({ "error": "forbidden", "message": message, "permission": "send_messages" }));
+        return Ok(());
+    }
+    let automated = !is_dm && crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == conversation_id && c.automated);
+    if automated && !gryt.starts_with(crate::auth::identity::BOT_SUB_PREFIX) {
+        refuse(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
+        return Ok(());
+    }
+    let not_yet = |what: &str| json!({ "error": "not_supported", "message": format!("{what} can't be sent to this server yet.") });
+    if payload.get("threadId").and_then(Value::as_str).is_some_and(|t| !t.is_empty()) {
+        refuse(not_yet("Thread replies"));
+        return Ok(());
+    }
+    if members::user_by_server_id(db, sid)?.is_none_or(|u| u.gryt_user_id != gryt) {
+        refuse("Identity verification failed".into());
+        return Ok(());
+    }
+
+    let text = payload.get("text").and_then(Value::as_str).map(crate::js::trim).unwrap_or("");
+    let sealed = payload.get("sealed").and_then(Value::as_str);
+    let attachments = payload.get("attachments").and_then(Value::as_array);
+    if payload.get("poll").is_some_and(|p| !p.is_null()) {
+        refuse(not_yet("Polls"));
+        return Ok(());
+    }
+    if text.is_empty() && sealed.is_none() && attachments.is_none_or(|a| a.is_empty()) {
+        refuse("Message is empty".into());
+        return Ok(());
+    }
+    if sealed.is_some() && !text.is_empty() {
+        refuse("A message is sealed or it is not.".into());
+        return Ok(());
+    }
+    if sealed.is_some_and(|s| crate::js::len(s) > SEALED_MAX_LEN) {
+        refuse("That message is too large to send encrypted.".into());
+        return Ok(());
+    }
+    if crate::js::len(text) > MESSAGE_MAX_LEN {
+        refuse(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
+        return Ok(());
+    }
+    if attachments.is_some_and(|a| !a.is_empty()) {
+        refuse(not_yet("Files"));
+        return Ok(());
+    }
+    if is_dm {
+        refuse(not_yet("Direct messages"));
+        return Ok(());
+    }
+    if sealed.is_some() {
+        refuse(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
+        return Ok(());
+    }
+    let Some(user) = members::user_by_server_id(db, sid)? else {
+        refuse("User not found. Please rejoin.".into());
+        return Ok(());
+    };
+    let reply_to = payload.get("replyToMessageId").and_then(Value::as_str);
+
+    let id = message_id.clone().unwrap_or_else(members::random_uuid);
+    let created_at = crate::time::iso(now);
+    let inserted = db.execute(
+        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
+        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), reply_to, created_at],
+    );
+    if let Err(e) = inserted {
+        // The same send twice at once: the other one wrote it a moment ago.
+        let duplicate = matches!(&e, rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation);
+        if duplicate && echo(db)? {
+            return Ok(());
+        }
+        return Err(e);
+    }
+
+    // What `insertMessage` hands back: the record as given, then its time.
+    let mut created = Map::new();
+    for (k, v) in [
+        ("conversation_id", json!(conversation_id)),
+        ("message_id", json!(id)),
+        ("sender_server_id", json!(sid)),
+        ("text", json!(Some(text).filter(|t| !t.is_empty()))),
+        ("sealed", Value::Null),
+        ("attachments", Value::Null),
+        ("reactions", Value::Null),
+        ("reply_to_message_id", json!(reply_to)),
+        ("thread_id", Value::Null),
+        ("created_at", json!(created_at)),
+    ] {
+        created.insert(k.into(), v);
+    }
+    let enriched = Value::Object(with_sender(created, Some(&user)));
+    let recipients = channel_recipients(state, db, conversation_id, sid)?;
+    let mine = |v: &Value| {
+        let mut v = v.clone();
+        v["nonce"] = nonce.into();
+        v
+    };
+    for r in &recipients {
+        r.emit("chat:new", if r.id == conn.id && nonce.is_some() { mine(&enriched) } else { enriched.clone() });
+    }
+    // A socket back from a restart but not yet restored is nobody's recipient, and still sent this.
+    if nonce.is_some() && !recipients.iter().any(|r| r.id == conn.id) {
+        conn.emit("chat:new", mine(&enriched));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn nonce_ids_are_the_uuid_package_s_v5() {
+        assert_eq!(super::message_id_for_nonce("user_1", "general", "n-1"), "1277ff84-104e-5e0f-8c28-dd1e87a1c230");
+        assert_eq!(super::message_id_for_nonce("u", "dm_é", "😀"), "e3d1047b-a0d5-58e5-a891-a11a39d83e9d");
+    }
+}
