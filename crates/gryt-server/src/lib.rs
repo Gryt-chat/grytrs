@@ -56,6 +56,7 @@ mod threads;
 pub mod socket;
 mod time;
 mod typing;
+mod upload_media;
 mod upload_post;
 mod unread;
 mod uploads;
