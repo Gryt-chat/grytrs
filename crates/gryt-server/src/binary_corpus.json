@@ -1,0 +1,109 @@
+[
+ {
+  "data": [
+   "mls:send",
+   {
+    "accessToken": "t",
+    "data": {
+     "hex": "010203"
+    }
+   }
+  ],
+  "id": 7,
+  "kind": 2,
+  "frames": [
+   {
+    "text": "51-7[\"mls:send\",{\"accessToken\":\"t\",\"data\":{\"_placeholder\":true,\"num\":0}}]"
+   },
+   {
+    "hex": "010203"
+   }
+  ]
+ },
+ {
+  "data": [
+   "x",
+   {
+    "a": {
+     "hex": "6869"
+    },
+    "b": [
+     {
+      "hex": ""
+     },
+     {
+      "c": {
+       "hex": "ff"
+      }
+     }
+    ],
+    "d": "plain"
+   }
+  ],
+  "id": null,
+  "kind": 2,
+  "frames": [
+   {
+    "text": "53-[\"x\",{\"a\":{\"_placeholder\":true,\"num\":0},\"b\":[{\"_placeholder\":true,\"num\":1},{\"c\":{\"_placeholder\":true,\"num\":2}}],\"d\":\"plain\"}]"
+   },
+   {
+    "hex": "6869"
+   },
+   {
+    "hex": ""
+   },
+   {
+    "hex": "ff"
+   }
+  ]
+ },
+ {
+  "data": [
+   {
+    "ok": true,
+    "entries": [
+     {
+      "seq": 1,
+      "data": {
+       "hex": "0909"
+      }
+     },
+     {
+      "seq": 2,
+      "data": {
+       "hex": "08"
+      }
+     }
+    ]
+   }
+  ],
+  "id": 12,
+  "kind": 3,
+  "frames": [
+   {
+    "text": "62-12[{\"ok\":true,\"entries\":[{\"seq\":1,\"data\":{\"_placeholder\":true,\"num\":0}},{\"seq\":2,\"data\":{\"_placeholder\":true,\"num\":1}}]}]"
+   },
+   {
+    "hex": "0909"
+   },
+   {
+    "hex": "08"
+   }
+  ]
+ },
+ {
+  "data": [
+   "noBinary",
+   {
+    "a": 1
+   }
+  ],
+  "id": null,
+  "kind": 2,
+  "frames": [
+   {
+    "text": "2[\"noBinary\",{\"a\":1}]"
+   }
+  ]
+ }
+]
