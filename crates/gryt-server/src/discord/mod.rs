@@ -1,11 +1,13 @@
 //! The Discord bridge (`discord/`), on a Discord client of our own: `rest` for the HTTP API and
 //! `gateway` for the event stream, in place of discord.js.
 
+pub(crate) mod adapter;
 pub(crate) mod bridge;
 pub(crate) mod cache;
 pub(crate) mod commands;
 pub(crate) mod db;
 pub(crate) mod gateway;
+pub(crate) mod live;
 pub(crate) mod matching;
 pub(crate) mod presence;
 pub(crate) mod rest;

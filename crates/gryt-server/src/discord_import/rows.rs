@@ -10,19 +10,30 @@ use super::content::{author_name, clip, compose_text, emoji_name, has_card_conte
 use super::store::{Media, Outcome, Progress, Row};
 use super::{IMPORTED_TYPES, imported_id, sender_id, snowflake, text};
 
-/// Where a message's files come from. `key` names a file with no id of its own.
-pub(crate) struct Assets<'a> {
-    pub(crate) folder: &'a super::folder::ExportFolder,
-    pub(crate) json_dir: String,
+/// Where a message's files come from: an export folder, or Discord's CDN fetched beforehand.
+pub(crate) enum Assets<'a> {
+    Folder { folder: &'a super::folder::ExportFolder, json_dir: String },
+    Cdn(&'a super::cdn::Cdn),
 }
 
 impl Assets<'_> {
-    const MISSING: &'static str = "not in the export";
+    fn missing(&self) -> &'static str {
+        match self {
+            Assets::Folder { .. } => "not in the export",
+            Assets::Cdn(_) => "couldn't be downloaded from Discord",
+        }
+    }
 
+    /// The file, and the key that names one with no id of its own.
     fn resolve(&self, reference: Option<&Value>) -> Option<(PathBuf, String)> {
-        let path = super::folder::asset(self.folder, &self.json_dir, reference)?;
-        let key = path.strip_prefix(&self.folder.root).ok()?.to_string_lossy().into_owned();
-        Some((path, key))
+        match self {
+            Assets::Folder { folder, json_dir } => {
+                let path = super::folder::asset(folder, json_dir, reference)?;
+                let key = path.strip_prefix(&folder.root).ok()?.to_string_lossy().into_owned();
+                Some((path, key))
+            }
+            Assets::Cdn(c) => c.resolve(reference?.as_str()?),
+        }
     }
 }
 
@@ -56,7 +67,7 @@ impl<'a> RowBuilder<'a> {
     fn store(&mut self, p: &mut Progress, warn: &mut dyn FnMut(String), key: Option<&str>, kind: &str, reference: Option<&Value>, assets: &Assets, name: &str, by: &str, image_only: bool) -> Result<String, String> {
         let Some((path, found)) = assets.resolve(reference) else {
             p.files_missing += 1;
-            return Err(Assets::MISSING.into());
+            return Err(assets.missing().into());
         };
         let id = imported_id(kind, key.unwrap_or(&found));
         match self.stored.get(&id) {
