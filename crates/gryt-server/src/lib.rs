@@ -15,6 +15,7 @@ mod cors;
 pub mod db;
 mod dm;
 mod edits;
+mod emojis;
 mod fetch;
 mod files;
 mod forum;

@@ -259,6 +259,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     if req.method() != Method::OPTIONS
+        && let Some(rest) = mounted(req.uri().path(), "/api/emojis").map(String::from)
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::emojis::route(state, req, &rest).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if req.method() != Method::OPTIONS
         && let Some(rest) = mounted(req.uri().path(), "/api/link-history").map(String::from)
     {
         let origin = header(&req, "origin").map(String::from);
@@ -365,6 +374,13 @@ fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> 
     let get = matches!(req.method(), &Method::GET | &Method::HEAD);
     if mounted(path, "/api/media/metadata").is_some() || mounted(path, "/api/oembed").is_some() {
         return crate::api::limited(state, &ip(), "http:outbound", &crate::api::OUTBOUND);
+    }
+    if mounted(path, "/api/emojis").is_some() {
+        return if req.method() == Method::GET {
+            crate::api::limited(state, &ip(), "http:emoji:read", &crate::api::API)
+        } else {
+            crate::api::limited(state, &ip(), "http:emoji:write", &crate::api::EMOJI_WRITE)
+        };
     }
     if mounted(path, "/api/link-history").is_some() {
         return crate::api::limited(state, &ip(), "http:link-history", &crate::api::LINK_HISTORY);
