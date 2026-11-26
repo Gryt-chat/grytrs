@@ -29,6 +29,14 @@ impl Source {
             Source::Window { title, .. } => title.clone(),
         }
     }
+
+    /// The same window or display, whatever its title is now.
+    pub fn same(&self, other: &Source) -> bool {
+        match (self, other) {
+            (Source::Monitor { handle: a, .. }, Source::Monitor { handle: b, .. }) | (Source::Window { hwnd: a, .. }, Source::Window { hwnd: b, .. }) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// Monitors first, the primary one leading, then windows in the order Windows stacks them.

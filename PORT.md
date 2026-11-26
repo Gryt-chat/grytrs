@@ -987,8 +987,18 @@ here, ahead of everything else, against the TSX.
       the banner (forced with `sharepicker noaccess`) wraps with its bold
       settings path. It fades out on close like the
       other dialogs.
-      Share audio is in, so `ScreenAudioSourcesModal` is next. It needs a
-      list of the apps playing sound, which the helper can't give yet.
+      The list of sources is read again every three seconds while the
+      picker is open, as Gryt's `loadSources` interval does: pictures carry
+      over until new ones come, and a pick whose window has closed drops
+      out. Sources match by window or display id, so a retitled window
+      keeps its pick. Checked with a unit test only, since the picker
+      captures the screen.
+      `ScreenAudioSourcesModal` is Windows-only in Gryt
+      (`supportsPerApplicationAudio` is `win32` only), and its button is
+      hidden elsewhere, which the port matches on macOS by not having it.
+      It lists open windows, not apps playing sound, and ticks several at
+      once, so on Windows it waits on the voice helper capturing more than
+      one process at a time (GRYT-2346).
 - [ ] `CameraControl`, `CameraPreview`, `cameraFields`. Under way on
       macOS. `camera_mac.rs` runs an AVCaptureSession whose data output
       hands frames to a small Objective-C delegate, encodes them with the

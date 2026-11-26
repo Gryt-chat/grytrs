@@ -85,35 +85,63 @@ fn shares() -> Vec<Share> {
     SHARING.lock().unwrap().clone()
 }
 
-/// Opens the picker and fills it in the background: the list first, then a picture per source.
+/// Which opening of the picker the source thread belongs to, so a closed one's thread stops.
+static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn still_open(opened: u64) -> bool {
+    OPENED.load(std::sync::atomic::Ordering::Relaxed) == opened && PICKER.lock().unwrap().is_some()
+}
+
+/// Opens the picker and fills it in the background: the list, then a picture per source, again
+/// every three seconds while it's open, as Gryt's `loadSources` interval does.
 pub fn open_picker(adding: bool) {
     *PICKER.lock().unwrap() = Some(Picker { tab: Tab::Windows, sources: Vec::new(), picks: Vec::new(), access: screen_access(), adding });
+    let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     std::thread::Builder::new()
         .name("share-sources".into())
-        .spawn(|| {
-            let sources = capture_sources::list();
-            if let Some(p) = PICKER.lock().unwrap().as_mut() {
-                p.sources = sources.iter().cloned().map(|s| (s, None)).collect();
-            }
-            crate::wake();
-            let Some(thumbs) = capture_sources::Thumbnailer::new() else { return };
-            for source in sources {
-                if PICKER.lock().unwrap().is_none() {
-                    return;
-                }
-                let picture = thumbs.of(&source, 320).and_then(|(w, h, bgra)| {
-                    let frame = image::RgbaImage::from_raw(w, h, bgra)?;
-                    Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
-                });
-                if let Some(p) = PICKER.lock().unwrap().as_mut() {
-                    if let Some(slot) = p.sources.iter_mut().find(|(s, _)| *s == source) {
-                        slot.1 = picture;
-                    }
+        .spawn(move || {
+            let thumbs = capture_sources::Thumbnailer::new();
+            loop {
+                let sources = capture_sources::list();
+                match PICKER.lock().unwrap().as_mut() {
+                    Some(p) if OPENED.load(std::sync::atomic::Ordering::Relaxed) == opened => refresh(p, &sources),
+                    _ => return,
                 }
                 crate::wake();
+                for source in sources.iter().filter(|_| thumbs.is_some()) {
+                    if !still_open(opened) {
+                        return;
+                    }
+                    let picture = thumbs.as_ref().and_then(|t| t.of(source, 320)).and_then(|(w, h, bgra)| {
+                        let frame = image::RgbaImage::from_raw(w, h, bgra)?;
+                        Some(Arc::new(RenderImage::new(vec![image::Frame::new(frame)])))
+                    });
+                    if let Some(slot) = PICKER.lock().unwrap().as_mut().and_then(|p| p.sources.iter_mut().find(|(s, _)| s == source)) {
+                        slot.1 = picture.or(slot.1.take());
+                    }
+                    crate::wake();
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if !still_open(opened) {
+                    return;
+                }
             }
         })
         .ok();
+}
+
+/// A fresh source list: pictures carry over until new ones come, and a pick whose source has gone is dropped.
+fn refresh(p: &mut Picker, sources: &[Source]) {
+    let old = std::mem::take(&mut p.sources);
+    p.sources = sources.iter().map(|s| (s.clone(), old.iter().find(|(o, _)| o.same(s)).and_then(|(_, i)| i.clone()))).collect();
+    let now = &p.sources;
+    p.picks.retain_mut(|pick| match now.iter().find(|(s, _)| s.same(&pick.source)) {
+        Some((s, _)) => {
+            pick.source = s.clone();
+            true
+        }
+        None => false,
+    });
 }
 
 /// Picks `source`, or unpicks it if it's picked. Where only one window can go out, a pick replaces the last.
@@ -892,4 +920,31 @@ pub fn dialog(cx: &mut Context<Client>, replay: bool) -> Option<AnyElement> {
             .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(card))
             .into_any_element(),
     )
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    fn window(id: u32, title: &str) -> Source {
+        Source::Window { id, title: title.into(), width: 800, height: 600 }
+    }
+
+    #[test]
+    fn a_refresh_keeps_pictures_and_picks_by_id_and_drops_what_went() {
+        let picture = Arc::new(RenderImage::new(Vec::new()));
+        let mut p = Picker {
+            tab: Tab::Windows,
+            sources: vec![(window(1, "Old title"), Some(picture.clone())), (window(2, "Gone"), None)],
+            picks: vec![Pick { source: window(1, "Old title"), preset: ("1080p", 30.0), sound: true }, Pick { source: window(2, "Gone"), preset: ("1080p", 30.0), sound: false }],
+            access: true,
+            adding: false,
+        };
+        refresh(&mut p, &[window(1, "New title"), window(3, "New")]);
+        assert_eq!(p.sources.len(), 2);
+        assert!(p.sources[0].1.as_ref().is_some_and(|i| Arc::ptr_eq(i, &picture)));
+        assert!(p.sources[1].1.is_none());
+        assert_eq!(p.picks.len(), 1);
+        assert_eq!(p.picks[0].source, window(1, "New title"));
+    }
 }
