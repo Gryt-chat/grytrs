@@ -5,5 +5,6 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod json;
+pub mod limits;
 pub mod report;
 pub mod time;

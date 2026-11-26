@@ -54,7 +54,7 @@ and the `content-length: 0` hyper adds to its own 400 for a request it can't par
 
 1. The public POST path: `/v1/reports`, `/` and `/healthz`, `OPTIONS` and CORS, 404 and 500,
    the database schema and migrations, the hourly prune of rate events and the scrub of old
-   identifiers. In progress.
+   identifiers. **Done**, 0 diffs.
 2. `/v1/unknown-apps` (POST from the desktop app, GET with its own token).
 3. The admin JSON API under `/admin/api` with the admin token, and bans. This is what the
    reports MCP reads.
