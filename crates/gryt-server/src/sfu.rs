@@ -46,6 +46,9 @@ pub struct Sfu {
     registered: Mutex<HashSet<String>>,
     to_reregister: Mutex<HashSet<String>>,
     active: Mutex<HashMap<String, Tracked>>,
+    /// `getConnectionStatus` reads these: healthy until a connection fails, attempts since the last open.
+    healthy: std::sync::atomic::AtomicBool,
+    reconnect_attempts: std::sync::atomic::AtomicU64,
 }
 
 /// `buildWebSocketUrl`: wss unless told otherwise, and always the `/server` path.
@@ -75,6 +78,20 @@ impl Sfu {
         data["server_id"] = self.server_id.clone().into();
         data["server_password"] = self.secret.clone().into();
         data
+    }
+
+    fn failed(&self) {
+        self.healthy.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.reconnect_attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// `getConnectionStatus`.
+    pub fn status(&self) -> serde_json::Value {
+        json!({
+            "connected": self.connected(), "healthy": self.healthy.load(std::sync::atomic::Ordering::Relaxed),
+            "registeredRooms": self.registered.lock().unwrap().len(), "roomsToReregister": self.to_reregister.lock().unwrap().len(),
+            "reconnectAttempts": self.reconnect_attempts.load(std::sync::atomic::Ordering::Relaxed),
+        })
     }
 
     pub fn connected(&self) -> bool {
@@ -203,7 +220,7 @@ pub(crate) fn start(state: &Arc<State>) {
     };
     let sfu = Arc::new(Sfu {
         server_id: state.cfg.server_id.clone(), secret, host: Mutex::new(host), out: Mutex::default(), registered: Mutex::default(),
-        to_reregister: Mutex::default(), active: Mutex::default(),
+        to_reregister: Mutex::default(), active: Mutex::default(), healthy: true.into(), reconnect_attempts: 0.into(),
     });
     if state.sfu.set(sfu.clone()).is_ok() {
         tokio::spawn(run(sfu, Arc::downgrade(state)));
@@ -233,11 +250,13 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
             Ok(Err(WsError::Http(resp))) if resp.status() == 403 && sfu.adopt_control_port(resp.headers().get("x-gryt-control-port").and_then(|v| v.to_str().ok())) => continue,
             Ok(Err(e)) => {
                 eprintln!("[SFU-Client] Connection error: {e}");
+                sfu.failed();
                 tokio::time::sleep(RECONNECT_DELAY).await;
                 continue;
             }
             Err(_) => {
                 eprintln!("[SFU-Client] Connection timeout (10s) to {url}");
+                sfu.failed();
                 tokio::time::sleep(RECONNECT_DELAY).await;
                 continue;
             }
@@ -246,6 +265,8 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel();
         *sfu.out.lock().unwrap() = Some(tx);
+        sfu.reconnect_attempts.store(0, std::sync::atomic::Ordering::Relaxed);
+        sfu.healthy.store(true, std::sync::atomic::Ordering::Relaxed);
         sfu.opened();
         let mut keep_alive = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(15), Duration::from_secs(15));
         let mut sync = tokio::time::interval_at(tokio::time::Instant::now() + Duration::from_secs(2), Duration::from_secs(2));
@@ -272,6 +293,7 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
         if state.upgrade().is_none() {
             return;
         }
+        sfu.failed();
         tokio::time::sleep(RECONNECT_DELAY).await;
     }
 }

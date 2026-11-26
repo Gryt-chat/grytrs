@@ -174,7 +174,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    claim token, update, revoke and the bot join policy. A bot joining comes
    with slice 9. Server settings are in (`settings.rs`), read
    and written as `serverSettings.ts` does; mDNS, plan dates and the worker's
-   media flags wait for their own slices.
+   media flags wait for their own slices. The version check, diagnostics and
+   `voice:latency:report` are in (`version.rs`, `diagnostics.rs`), with a small
+   HTTP GET of our own (`fetch.rs`) over the rustls already in the tree.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
