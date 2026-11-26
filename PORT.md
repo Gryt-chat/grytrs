@@ -3084,8 +3084,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       line saying there's nothing to run here and joining somebody else's
       works as normal.
       Checked with `usersettings servers/my-servers`.
-- [ ] `createServer`, `embeddedServerLogs`. The create step is in
-      `create_server.rs`; My servers and its logs are next. `embedded_server.rs` is `embeddedServerManager.ts`, and Core's
+- [x] `createServer`, `embeddedServerLogs`, in `create_server.rs` and
+      `my_servers.rs`. `embedded_server.rs` is `embeddedServerManager.ts`, and Core's
       `embedded_config.rs` is `embeddedServerConfig.ts`: each server is a
       folder under `gryt-rs/gryt-servers/<id>` with Electron's `config.env`,
       line for line, and its data in `data/`. `gryt-server` and `gryt-sfu`
@@ -3108,10 +3108,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       then On this computer or Gryt Cloud, then the create form with the
       name, a free port offered and checked 400ms after typing, and Let
       others on my network find it. Create starts it, puts it in the rail and opens it.
-      `gq.mjs adddialog step|name|port|lan|create` drives it. Checked: a
+      My servers shows a card per server with Start or Stop, Open, Start
+      automatically with app, Server logs, and the error with Dismiss. The
+      logs pane filters by source and level, follows the tail and clears.
+      `gq.mjs adddialog step|name|port|lan|create` and `hosting pane` drive
+      them. Checked: a
       server made from the dialog joined as owner, took a message, stopped, started and still had it. A taken port showed
-      Something else is using this port. Not done: the server picture and
-      the Windows firewall line.
+      Something else is using this port, and the card's log pane showed the
+      server's lines under Server. Not done: the server picture, the card's
+      Delete, advertised addresses and ports panels, and the Windows
+      firewall line.
 - [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field

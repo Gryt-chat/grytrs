@@ -795,6 +795,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // addserver <host> [invite code]: a session for it, and the window on it
         "addserver" => send(Request::AddServer(rest.trim().into())),
         // hosting | hosting create <port> <name> | start|stop|dismiss|clear <id> | autostart <id> on|off
+        // | pane <id> open|shut|source <s>|level <l>: the card's Server logs
         // | logs <id> [all|server|sfu|worker] [debug|info|warn|error]: the servers this machine runs
         "hosting" => crate::embedded_server::debug(rest).to_string(),
         // adddialog [address] [refused] | join | off: the add-server dialog with
