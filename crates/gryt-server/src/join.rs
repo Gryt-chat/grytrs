@@ -145,9 +145,10 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     if looks_like_a_bot_name(nickname) {
         return refuse(conn, json!({ "error": "nickname_reserved", "message": "Names that start with \"bot\" are reserved. Pick another.", "canReapply": true }));
     }
+    let newcomer = std::cell::Cell::new(false);
     let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
         let db = db.lock().unwrap();
-        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now).map_err(|e| eprintln!("server:verify failed: {e}"))
+        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
     match admitted {
         Ok(false) => {}
@@ -156,6 +157,10 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
             crate::details::send_details(state, conn);
             crate::session::send_info(state, conn);
             crate::members::announce(state);
+            let me = state.clients.lock().unwrap().get(&conn.id).map(|c| (c.nickname.clone().unwrap_or_default(), c.server_user_id.clone().unwrap_or_default()));
+            if let Some((nickname, sid)) = me.filter(|_| newcomer.get()) {
+                crate::system_messages::post(state, &crate::system_messages::joined(&nickname, &sid));
+            }
         }
         Err(()) => refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." })),
     }
@@ -164,7 +169,7 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
 /// Once per process: a server set up this way hits it on every connection.
 static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, note: Option<&str>, now: i64) -> rusqlite::Result<bool> {
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, note: Option<&str>, now: i64, newcomer: &std::cell::Cell<bool>) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -342,7 +347,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
             },
         }));
     }
-    // shortcut: server details, the member list and the join message come with slices 4 and 5.
+    newcomer.set(!active);
     Ok(true)
 }
 
@@ -457,4 +462,55 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
         "fileKey": tokens::file_url_key(&renewed, secret, now),
     }));
     Ok(())
+}
+
+/// `server:leave`: the row stays, since their messages are attributed to it; the picture goes.
+/// shortcut: no plugin `member:left` until plugins are ported.
+pub fn leave(state: &State, conn: &Conn) {
+    let client = state.clients.lock().unwrap().get(&conn.id).cloned();
+    let Some(client) = client.filter(|c| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"))) else {
+        return error(conn, "not_registered", "You are not a registered member of this server.");
+    };
+    let sid = client.server_user_id.clone().unwrap_or_default();
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<bool> {
+        let db = db.lock().unwrap();
+        // Ownership is the config row, not a role somebody else can hold.
+        let owner = members::server_config(&db)?.and_then(|c| c.owner_gryt_user_id);
+        if client.gryt_user_id.is_some() && owner == client.gryt_user_id {
+            error(conn, "owner_cannot_leave", "You own this server, so leaving it would leave nobody able to administer it. Hand ownership to somebody else first, or remove it from your sidebar instead.");
+            return Ok(false);
+        }
+        db.execute("UPDATE users SET is_active = 0 WHERE server_user_id = ?", [&sid])?;
+        db.execute("DELETE FROM push_devices WHERE server_user_id = ?", [&sid])?;
+        if let Err(e) = db.execute("UPDATE users SET avatar_file_id = NULL WHERE server_user_id = ?", [&sid]) {
+            eprintln!("clearing the avatar on leave failed {e}");
+        }
+        if let Err(e) = crate::dm::purge_orphaned(&db) {
+            eprintln!("conversation purge failed {e}");
+        }
+        if let Some(g) = &client.gryt_user_id
+            && let Err(e) = db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [g])
+        {
+            eprintln!("token revocation failed {e}");
+        }
+        Ok(true)
+    })();
+    match done {
+        Ok(true) => {
+            if client.voice.has_joined_channel && let Some(sfu) = state.sfu.get() {
+                sfu.untrack(&sid);
+            }
+            state.clients.lock().unwrap().remove(&conn.id);
+            crate::members::sync_all_clients(state);
+            crate::members::broadcast_member_list(state);
+            conn.emit("server:left", json!({ "message": "Successfully left the server" }));
+            crate::system_messages::post(state, &crate::system_messages::left(client.nickname.as_deref().unwrap_or(""), &sid));
+        }
+        Ok(false) => {}
+        Err(e) => {
+            eprintln!("server:leave failed {e}");
+            error(conn, "leave_failed", "Could not leave this server.");
+        }
+    }
 }

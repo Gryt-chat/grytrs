@@ -354,3 +354,98 @@ pub(crate) fn audit_list(state: &State, conn: &Conn, p: &Value) {
         fail(conn, "audit_failed", "Failed to load audit log.");
     }
 }
+
+/// `replaceUserIdentity`: the membership moves to another identity, blocks and friends with it.
+fn replace_identity(db: &Connection, sid: &str, new_gryt: &str) -> rusqlite::Result<Result<(String, bool), &'static str>> {
+    let Some(old) = crate::db::members::user_by_server_id(db, sid)?.map(|u| u.gryt_user_id) else { return Ok(Err("Target user not found on this server.")) };
+    if old == new_gryt {
+        return Ok(Err("New identity is the same as the current one."));
+    }
+    if crate::db::members::user_by_gryt_id(db, new_gryt)?.is_some() {
+        return Ok(Err("New identity already belongs to another user on this server."));
+    }
+    let tx = db.unchecked_transaction()?;
+    tx.execute("UPDATE users SET gryt_user_id = ? WHERE server_user_id = ?", [new_gryt, sid])?;
+    // Blocks are keyed on the Gryt id, so without this every block on or by them stops applying.
+    tx.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) SELECT ?1, blocked_gryt_user_id, created_at FROM blocks WHERE blocker_gryt_user_id = ?2 AND blocked_gryt_user_id <> ?1", [new_gryt, &old])?;
+    tx.execute("INSERT OR IGNORE INTO blocks (blocker_gryt_user_id, blocked_gryt_user_id, created_at) SELECT blocker_gryt_user_id, ?1, created_at FROM blocks WHERE blocked_gryt_user_id = ?2 AND blocker_gryt_user_id <> ?1", [new_gryt, &old])?;
+    tx.execute("DELETE FROM blocks WHERE blocker_gryt_user_id = ?1 OR blocked_gryt_user_id = ?1", [&old])?;
+    // `carryFriendsForward`.
+    let pairs: Vec<(String, String, String)> = tx
+        .prepare("SELECT a_gryt_user_id AS a, b_gryt_user_id AS b, created_at FROM friendships WHERE a_gryt_user_id = ?1 OR b_gryt_user_id = ?1")?
+        .query_map([&old], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (a, b, at) in pairs {
+        let other = if a == old { b } else { a };
+        if other == new_gryt {
+            continue;
+        }
+        let (x, y) = crate::friends::ordered(new_gryt, &other);
+        tx.execute("INSERT OR IGNORE INTO friendships (a_gryt_user_id, b_gryt_user_id, created_at) VALUES (?, ?, ?)", [x, y, &at])?;
+    }
+    tx.execute("DELETE FROM friendships WHERE a_gryt_user_id = ?1 OR b_gryt_user_id = ?1", [&old])?;
+    tx.execute("INSERT OR IGNORE INTO friend_requests (from_gryt_user_id, to_gryt_user_id, ignored, created_at) SELECT ?1, to_gryt_user_id, ignored, created_at FROM friend_requests WHERE from_gryt_user_id = ?2 AND to_gryt_user_id <> ?1", [new_gryt, &old])?;
+    tx.execute("INSERT OR IGNORE INTO friend_requests (from_gryt_user_id, to_gryt_user_id, ignored, created_at) SELECT from_gryt_user_id, ?1, ignored, created_at FROM friend_requests WHERE to_gryt_user_id = ?2 AND from_gryt_user_id <> ?1", [new_gryt, &old])?;
+    tx.execute("DELETE FROM friend_requests WHERE from_gryt_user_id = ?1 OR to_gryt_user_id = ?1", [&old])?;
+    tx.commit()?;
+    let owner = crate::db::members::server_config(db)?.and_then(|c| c.owner_gryt_user_id);
+    let owner_updated = owner.as_deref() == Some(old.as_str());
+    if owner_updated {
+        db.execute("UPDATE server_config SET owner_gryt_user_id = ?, updated_at = ? WHERE id = 'config'", [new_gryt, &crate::time::iso_now()])?;
+    }
+    let _ = db.execute("UPDATE refresh_tokens SET revoked = 1 WHERE gryt_user_id = ? AND revoked = 0", [&old]);
+    Ok(Ok((old, owner_updated)))
+}
+
+/// Their sockets proved the old identity, and the membership isn't that identity's any more.
+pub(crate) fn user_replace(state: &State, conn: &Conn, p: &Value) {
+    let (Some(target), Some(new_gryt)) = (p.get("targetServerUserId").and_then(Value::as_str), p.get("newGrytUserId").and_then(Value::as_str)) else {
+        return fail(conn, "invalid_payload", "targetServerUserId and newGrytUserId required.");
+    };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<String>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("replace_identity"))? else { return Ok(None) };
+        let (target, new_gryt) = (crate::js::trim(target), crate::js::trim(new_gryt));
+        if target.is_empty() || new_gryt.is_empty() {
+            fail(conn, "invalid_payload", "IDs must not be empty.");
+            return Ok(None);
+        }
+        let (old, owner_updated) = match replace_identity(&db, target, new_gryt)? {
+            Ok(r) => r,
+            Err(message) => {
+                fail(conn, "user_replace_failed", message);
+                return Ok(None);
+            }
+        };
+        audit(&db, Some(&auth.server_user_id), "user_identity_replace", Some(target), Some(json!({ "oldGrytUserId": old, "newGrytUserId": new_gryt, "ownerUpdated": owner_updated })));
+        conn.emit("server:user:replace:success", json!({ "targetServerUserId": target, "oldGrytUserId": old, "newGrytUserId": new_gryt, "ownerUpdated": owner_updated }));
+        Ok(Some(target.to_string()))
+    })();
+    let target = match done {
+        Ok(Some(t)) => t,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("server:user:replace failed {e}");
+            return fail(conn, "user_replace_failed", "Failed to replace user identity.");
+        }
+    };
+    let mut theirs: Vec<(u64, String)> = state.clients.lock().unwrap().iter().filter(|(_, c)| c.server_user_id.as_deref() == Some(target.as_str())).map(|(id, c)| (c.seq, id.clone())).collect();
+    theirs.sort();
+    for (_, id) in theirs {
+        // `forgetSocketIdentity`: out of voice while the record still carries the id, then unverified.
+        crate::voice::remove_from_voice(state, &id);
+        if let Some(c) = state.clients.lock().unwrap().get_mut(&id) {
+            c.server_user_id = None;
+            c.gryt_user_id = None;
+            c.access_token = None;
+            c.permissions = None;
+        }
+        let socket = state.sockets.lock().unwrap().get(&id).cloned();
+        if let Some(s) = socket {
+            s.emit("token:revoked", json!({ "reason": "identity_replaced", "message": "This membership now belongs to another identity. Please rejoin." }));
+        }
+    }
+    crate::members::sync_all_clients(state);
+    crate::members::broadcast_member_list(state);
+}
