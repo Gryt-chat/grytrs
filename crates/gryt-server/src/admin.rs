@@ -163,7 +163,9 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
 
         let purge = p.get("deleteContent") != Some(&Value::Bool(false));
         if purge {
-            let deleted = crate::db::messages::purge_user_content(&db, target)?;
+            let (deleted, orphans) = crate::db::messages::purge_user_content(&db, target)?;
+            // Straight away: the sweep's grace period runs from upload, so it would keep these.
+            let (files, _) = crate::media::delete_now(&db, &state.cfg.data_dir, &orphans)?;
             let mut affected: Vec<&str> = Vec::new();
             for (c, _) in &deleted {
                 if !affected.contains(&c.as_str()) {
@@ -176,7 +178,7 @@ pub(crate) fn ban(state: &State, conn: &Conn, p: &Value) {
             for s in everyone {
                 s.emit("chat:purge_user", json!({ "sender_server_user_id": target, "affected_conversations": affected }));
             }
-            eprintln!("Purged {} messages for {target}", deleted.len());
+            eprintln!("Purged {} messages and {files} file(s) for {target}", deleted.len());
         }
         let mut revoked = None;
         if crate::js::truthy(p.get("revokeInvite")) {
