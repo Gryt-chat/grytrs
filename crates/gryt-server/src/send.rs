@@ -16,6 +16,8 @@ const NONCE_MAX_LEN: usize = 128;
 const NONCE_NAMESPACE: [u8; 16] = [0x5a, 0x0c, 0x5d, 0x3e, 0x8f, 0x63, 0x4b, 0x8e, 0x9d, 0x0a, 0x6b, 0x1f, 0x4c, 0x2e, 0x7a, 0x19];
 const MESSAGE_MAX_LEN: usize = 4000;
 const SEALED_MAX_LEN: usize = 64 * 1024;
+const MAX_ATTACHMENTS: usize = 50;
+const DEFAULT_UPLOAD_MAX_BYTES: i64 = 25 * 1024 * 1024;
 
 /// `messageIdForNonce`: a resend names the row already written, so the key refuses it.
 pub fn message_id_for_nonce(sender: &str, conversation_id: &str, nonce: &str) -> String {
@@ -137,7 +139,7 @@ fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str,
 }
 
 /// `chat:send`. shortcut: a channel and plain text with an optional reply or thread for now.
-/// DMs, sealed DMs, files and polls are refused until their PRs; the profanity
+/// DMs, sealed DMs and polls are refused until their PRs; the profanity
 /// filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
@@ -251,8 +253,13 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         refuse(json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
         return Ok(());
     }
-    if attachments.is_some_and(|a| !a.is_empty()) {
-        refuse(not_yet("Files"));
+    let files: Vec<Value> = attachments.cloned().unwrap_or_default();
+    if files.len() > MAX_ATTACHMENTS {
+        refuse(json!({ "error": "too_many_attachments", "message": format!("A message can carry at most {MAX_ATTACHMENTS} files.") }));
+        return Ok(());
+    }
+    if !files.is_empty() && !permissions::may_in_channel(db, conversation_id, Some(sid), "attach_files", Some(gryt)) {
+        refuse(json!({ "error": "forbidden", "message": "You do not have permission to attach files here.", "permission": "attach_files" }));
         return Ok(());
     }
     if is_dm {
@@ -262,6 +269,22 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     if sealed.is_some() {
         refuse(json!({ "error": "sealed_not_allowed", "message": "Only direct messages can be encrypted." }));
         return Ok(());
+    }
+    // Attaching a file publishes it here, so it has to be one the sender could already read.
+    let max_bytes = members::server_config(db).ok().flatten().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX_BYTES);
+    for f in &files {
+        let id = crate::js::string(f);
+        let row = f.as_str().map(|i| msgs::file_row(db, i)).transpose()?.flatten();
+        let readable = row.is_some() && crate::files::read_verdict(db, &id, Some(sid), Some(gryt)) == crate::files::Verdict::Allowed;
+        let Some(row) = row.filter(|_| readable) else {
+            refuse(format!("Attachment not found: {id}").into());
+            return Ok(());
+        };
+        if max_bytes > 0 && row.size.is_some_and(|n| n > max_bytes) {
+            let name = row.original_name.filter(|n| !n.is_empty()).unwrap_or(id);
+            refuse(format!("File \"{name}\" is too large. Max {:.1}MB.", max_bytes as f64 / 1_048_576.0).into());
+            return Ok(());
+        }
     }
     let Some(user) = members::user_by_server_id(db, sid)? else {
         refuse("User not found. Please rejoin.".into());
@@ -278,8 +301,8 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);
     let inserted = db.execute(
-        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
-        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), reply_to, thread_id, created_at],
+        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
+        rusqlite::params![conversation_id, id, sid, Some(text).filter(|t| !t.is_empty()), (!files.is_empty()).then(|| Value::Array(files.clone()).to_string()), reply_to, thread_id, created_at],
     );
     if let Err(e) = inserted {
         // The same send twice at once: the other one wrote it a moment ago.
@@ -290,6 +313,10 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Err(e);
     }
 
+    // Not in one transaction with the message, as in TS.
+    for f in &files {
+        db.execute("INSERT OR IGNORE INTO message_attachments (file_id, conversation_id, message_id) VALUES (?, ?, ?)", rusqlite::params![crate::js::string(f), conversation_id, id])?;
+    }
     // What `insertMessage` hands back: the record as given, then its time.
     let mut created = Map::new();
     for (k, v) in [
@@ -298,7 +325,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         ("sender_server_id", json!(sid)),
         ("text", json!(Some(text).filter(|t| !t.is_empty()))),
         ("sealed", Value::Null),
-        ("attachments", Value::Null),
+        ("attachments", if files.is_empty() { Value::Null } else { Value::Array(files.clone()) }),
         ("reactions", Value::Null),
         ("reply_to_message_id", json!(reply_to)),
         ("thread_id", json!(thread_id)),
@@ -306,7 +333,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     ] {
         created.insert(k.into(), v);
     }
-    let enriched = Value::Object(with_sender(created, Some(&user)));
+    let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![with_sender(created, Some(&user))])?.pop().unwrap_or_default());
     // The root's "N replies" and the thread's sort ride on this. GRYT-981.
     let thread_update = match &thread_id {
         Some(t) => msgs::bump_thread(db, t, &created_at)?.map(|b| -> rusqlite::Result<Value> {
