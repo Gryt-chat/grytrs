@@ -1697,6 +1697,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       no remove and no actions menu; my own admin row with a picker but no
       menu, since equal rank does not outrank; and the member rows with all
       three — `findings/server-roles.md`.
+      Give a role and a chip's remove send `server:roles:add` and
+      `server:roles:remove`, and every later `server:details` refreshes this
+      client's own role and permissions (GRYT-2337).
       Three gaps. The search draws its text rather than taking the caret.
       Kick and Ban live behind a `Menu` and a confirm, and this port has
       neither. And the invite column needs `server:members:invites`, which

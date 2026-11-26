@@ -73,6 +73,8 @@ pub enum Revocation {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Ready,
+    /// Every `server:details` after the first. `info()` has the new role and permissions.
+    InfoUpdated,
     Channels(Vec<Channel>),
     /// `sidebar_items`: the folders, separators and spacers the channel
     /// column is drawn from. A server that sends none has the channel list
@@ -144,6 +146,8 @@ pub enum Event {
     MemberRoles(Vec<crate::protocol::MemberRoles>),
     /// `server:settings`, the answer to asking and to every save.
     ServerSettings(Box<crate::server_overview::Settings>),
+    /// `server:role:updated`: one member's roles after a give or take landed.
+    MemberRoleUpdated(crate::protocol::MemberRoles),
     /// `server:bans`: every ban on this server.
     Bans(Vec<crate::protocol::Ban>),
     /// `server:unban:success`. Carries nothing worth keeping: it says the
@@ -1949,11 +1953,10 @@ impl Session {
                     .unwrap_or_default();
                 vec![Action::Event(Event::MemberRoles(list))]
             }
-            // One member changing, in the same shape as a whole list of one.
             events::SERVER_ROLE_UPDATED => {
                 match serde_json::from_value::<crate::protocol::MemberRoles>(first.clone()) {
                     Ok(one) if !one.server_user_id.is_empty() => {
-                        vec![Action::Event(Event::MemberRoles(vec![one]))]
+                        vec![Action::Event(Event::MemberRoleUpdated(one))]
                     }
                     _ => Vec::new(),
                 }
@@ -2444,9 +2447,7 @@ impl Session {
         if !details.channels.is_empty() {
             out.push(Action::Event(Event::Channels(details.channels)));
         }
-        if first_time {
-            out.push(Action::Event(Event::Ready));
-        }
+        out.push(Action::Event(if first_time { Event::Ready } else { Event::InfoUpdated }));
         out
     }
 
@@ -2736,6 +2737,15 @@ mod tests {
     }
 
     #[test]
+    fn a_role_change_is_its_own_event_and_a_nameless_one_is_dropped() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["server:role:updated",{"serverUserId":"u1","role":"mod","roles":["mod","member"]}]"#);
+        let [Event::MemberRoleUpdated(one)] = &events(&out)[..] else { panic!("one event") };
+        assert_eq!(one.held(), vec!["mod".to_string(), "member".to_string()]);
+        assert!(events(&s.on_frame(r#"42["server:role:updated",{"role":"mod"}]"#)).is_empty());
+    }
+
+    #[test]
     fn server_info_carries_the_join_policy_and_nothing_unknown() {
         let mut s = session();
         assert_eq!(events(&s.on_frame(r#"42["server:info",{"name":"Home","joinPolicy":"open"}]"#)), vec![Event::JoinPolicy("open".into())]);
@@ -2756,6 +2766,9 @@ mod tests {
         let details = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home"}}]"#;
         assert!(events(&s.on_frame(details)).contains(&Event::Ready));
         assert!(!events(&s.on_frame(details)).contains(&Event::Ready));
+        let changed = r#"42["server:details",{"server_info":{"server_id":"s","name":"Home","permissions":["kick_members"],"role":"mod"}}]"#;
+        assert!(events(&s.on_frame(changed)).contains(&Event::InfoUpdated));
+        assert!(s.can("kick_members") && !s.can("ban_members"));
     }
 
     #[test]

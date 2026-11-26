@@ -81,6 +81,18 @@ pub fn shows_picker(held: &[String], available: &[RoleSummary]) -> bool {
     !held.iter().any(|r| r == OWNER_ROLE) && !available.is_empty()
 }
 
+pub const NOT_CONNECTED: &str = "Not connected to the server yet.";
+pub const JOIN_FIRST: &str = "Join the server first.";
+
+/// The toast once `server:role:updated` lands, with the role names rather than ids.
+pub fn updated(names: &[String]) -> String {
+    if names.is_empty() {
+        "No roles now.".to_string()
+    } else {
+        format!("Now {}.", list_names(names))
+    }
+}
+
 /// `has` rather than `can`, which is optimistic about a permission the
 /// server has not mentioned: a refused request is worse than not asking.
 pub const KICK: &str = "kick_members";
@@ -106,6 +118,13 @@ mod tests {
             role("mod", "Moderator", 60),
             role("member", "Member", 40),
         ]
+    }
+
+    #[test]
+    fn the_update_toast_reads_the_roles_out_loud() {
+        assert_eq!(updated(&[]), "No roles now.");
+        assert_eq!(updated(&held(&["Moderator"])), "Now Moderator.");
+        assert_eq!(updated(&held(&["Member", "Moderator"])), "Now Member and Moderator.");
     }
 
     #[test]
