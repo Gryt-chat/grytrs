@@ -32,7 +32,10 @@ and the relayed packets compared.
    `audio_senders` and `webrtc_audio_wanted`. **Done.** It runs when `AUDIO_UDP_PORT` and
    `ICE_ADVERTISE_IP` are set; with no WebTransport, the offer's `urls`, `certHash` and
    `ticket` are empty.
-4. Video on the own transport: pieces, demand, layers and `video_senders`.
+4. Video on the own transport: pieces, keyframe and resend requests, temporal layers and
+   `video_senders`, on with `VIDEO_TRANSPORT`. **Done.** `video_demand` is WebRTC's, so it
+   waits with WebRTC. A video change sends `webrtc_audio_wanted` from the video sessions, as Go
+   does (GRYT-2324).
 5. Metrics and the rest of `cmd/sfu`.
 
 ## Not in these slices

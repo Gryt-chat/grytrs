@@ -16,12 +16,14 @@ pub struct Sfu {
     pub cfg: Config,
     pub rooms: Manager,
     pub audio: Arc<Hub>,
+    /// On with `VIDEO_TRANSPORT`; its sender ids are its own.
+    pub video: Option<Arc<Hub>>,
     /// The own transport; without it room_joined carries no offer.
     pub udp: Option<Arc<Udp>>,
 }
 
 /// `sendSenders`: which sender id is which user, to everyone in the room, then whether anyone
-/// in it is still without a session.
+/// in it is still without a session, from whichever hub changed, as Go has it (GRYT-2324).
 pub fn send_senders(sfu: &Sfu, event: &str, room_id: &str, senders: &std::collections::HashMap<String, u32>) {
     let conns = sfu.rooms.connections(room_id);
     let users: std::collections::BTreeMap<String, &str> = conns.iter().filter_map(|(c, u, _)| senders.get(c).map(|id| (id.to_string(), u.as_str()))).collect();
@@ -174,7 +176,11 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     }
     if let Some(udp) = &sfu.udp {
         // No WebTransport here, so its fields are empty and the UDP session is the only way in.
-        joined.insert("audio_transport".into(), json!({ "urls": [], "certHash": "", "ticket": "", "udp": udp.offer(&sfu.audio, &c.id, &room_id) }));
+        let mut offer = json!({ "urls": [], "certHash": "", "ticket": "", "udp": udp.offer(&sfu.audio, &c.id, &room_id) });
+        if let Some(video) = &sfu.video {
+            offer["video"] = json!({ "urls": [], "ticket": "", "udp": udp.offer(video, &c.id, &room_id) });
+        }
+        joined.insert("audio_transport".into(), offer);
     }
     c.send_json("room_joined", &Value::Object(joined));
     room_changed(sfu, &room_id);
@@ -196,6 +202,9 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     };
     if let Some(udp) = &sfu.udp {
         sfu.audio.drop_peer(&c.id);
+        if let Some(video) = &sfu.video {
+            video.drop_peer(&c.id);
+        }
         udp.forget(&c.id);
     }
     sfu.rooms.remove_peer(&room_id, &c.id);
