@@ -208,7 +208,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    cards, the fallback text and the per-webhook limit. Its pictures come through
    the guarded fetch (`safe_fetch.rs`: public addresses only, pinned, every
    redirect checked, gzip and deflate only) and `webhook_media.rs`. With no
-   image worker they're refused as unreadable for now. One
+   image worker they're refused as unreadable for now.
+   `GET /api/media/metadata` is in (`media_metadata.rs`): a picture's type and
+   size off its header, through the same fetch, cached an hour. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
