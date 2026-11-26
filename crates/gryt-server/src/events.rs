@@ -74,6 +74,8 @@ impl Handler for State {
             "server:members:invites" => crate::invites::members_invites(self, conn, &payload),
             "server:invites:create" => crate::invites::create(self, conn, &payload),
             "server:invites:revoke" => crate::invites::revoke(self, conn, &payload),
+            "server:joinRequests:list" => crate::join_requests::list(self, conn, &payload),
+            "server:joinRequests:decide" => crate::join_requests::decide(self, conn, &payload),
             "server:kick" => crate::admin::kick(self, conn, &payload),
             "server:member:invite" => crate::admin::member_invite(self, conn, &payload),
             "server:ban" => crate::admin::ban(self, conn, &payload),

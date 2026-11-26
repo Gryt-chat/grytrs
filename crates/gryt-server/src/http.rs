@@ -129,8 +129,8 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     }
     crate::sfu::start(&cfg);
     loop {
-        let stream = match listener.accept().await {
-            Ok((stream, _peer)) => stream,
+        let (stream, peer) = match listener.accept().await {
+            Ok(pair) => pair,
             // Out of file descriptors and the like: wait rather than spin or exit.
             Err(_) => {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -141,7 +141,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
         tokio::spawn(async move {
             let svc = service_fn(move |req| {
                 let cfg = cfg.clone();
-                async move { Ok::<_, Infallible>(handle(req, &cfg)) }
+                async move { Ok::<_, Infallible>(handle(req, &cfg, peer)) }
             });
             let _ = http1::Builder::new()
                 .timer(TokioTimer::new())
@@ -164,10 +164,10 @@ fn json(status: StatusCode, body: &Value) -> Res {
     res
 }
 
-fn handle(mut req: Request<Incoming>, state: &Arc<State>) -> Res {
+fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
     let cfg = &state.cfg;
     if req.uri().path().starts_with("/socket.io/") {
-        return socket_io(&mut req, state.clone());
+        return socket_io(&mut req, state.clone(), peer);
     }
     let origin = header(&req, "origin").map(String::from);
     let host = header(&req, "host").map(String::from);
@@ -287,7 +287,7 @@ fn engine_error(upgrade: bool, code: u8, message: &str) -> Res {
     json(status, &json!({ "code": code, "message": message }))
 }
 
-fn socket_io(req: &mut Request<Incoming>, state: Arc<State>) -> Res {
+fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::SocketAddr) -> Res {
     let cfg = &state.cfg;
     let upgrade = header(req, "upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
     let query: Vec<(&str, &str)> = req
@@ -327,13 +327,16 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>) -> Res {
     };
     let accept = derive_accept_key(key.as_bytes());
     let host = header(req, "host").map(String::from);
+    let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    let hops = state.cfg.trusted_proxy_hops;
+    let from = (crate::address::client_ip(&peer.ip().to_string(), &forwarded, hops), crate::address::is_own(&forwarded, hops));
 
     let on_upgrade = hyper::upgrade::on(req);
     tokio::spawn(async move {
         let Ok(upgraded) = on_upgrade.await else { return };
         let config = WebSocketConfig::default().max_message_size(Some(socket::MAX_PAYLOAD)).max_frame_size(Some(socket::MAX_PAYLOAD));
         let ws = WebSocketStream::from_raw_socket(TokioIo::new(upgraded), Role::Server, Some(config)).await;
-        socket::run(ws, host, state).await;
+        socket::run(ws, host, from, state).await;
     });
 
     let mut res = Response::new(Full::default());
