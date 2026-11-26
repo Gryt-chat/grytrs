@@ -104,6 +104,15 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    It reads each page fresh where TS caches one for 30 seconds, and the rate
    limit waits for slice 8.
 5. Writing: send, edit, delete, reactions, typing and read state.
+   `chat:send` takes plain text in a channel, with a reply, and matches TS
+   on a shared database: the live copy, the nonce echo for a resend, who
+   gets it (readers, not blockers) and the stored row. Still to come, in
+   this order: mentions, the profanity filter (TS uses the `obscenity`
+   word list), the spam filter, threads, files, DMs and sealed DMs, polls,
+   then push, plugins, Discord and automatic roles. Until each lands, Rust
+   refuses that kind of message with `not_supported`, or for the filters
+   stores the text as sent. TS's fallback that shows an unsaved message
+   when the write fails isn't ported.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
 8. Editing roles and permissions, moderation, invites and the join policy,

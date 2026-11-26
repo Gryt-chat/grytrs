@@ -23,6 +23,8 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled"] 
 p256 = { version = "0.13", features = ["ecdsa"] }
 sha2 = "0.10"
 hmac = "0.12"
+# UUIDv5 message ids. Already built for the WebSocket handshake through tungstenite.
+sha1 = "0.11"
 
 [dev-dependencies]
 # The client's own identity code, so the tests join the way a real client does.
