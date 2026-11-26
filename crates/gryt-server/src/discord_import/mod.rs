@@ -1,7 +1,7 @@
 //! Importing a DiscordChatExporter export (`import/discord/`). The JSON is untrusted, so it's
 //! read as plain values and every field is optional.
 
-mod content;
+pub(crate) mod content;
 mod folder;
 mod route;
 mod rows;

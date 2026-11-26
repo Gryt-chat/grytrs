@@ -6,6 +6,8 @@ pub(crate) mod cache;
 pub(crate) mod commands;
 pub(crate) mod db;
 pub(crate) mod gateway;
+pub(crate) mod matching;
+pub(crate) mod presence;
 pub(crate) mod rest;
 pub(crate) mod route;
 
