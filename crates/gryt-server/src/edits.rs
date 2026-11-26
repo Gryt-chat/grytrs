@@ -410,6 +410,9 @@ pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
         let identified = client.as_ref().and_then(|c| c.server_user_id.as_deref()).is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"));
         return crate::chat::refuse_read(conn, identified, "chat:error");
     };
+    if let Some(r) = crate::rate::limited(state, conn, "chat:fetch", &crate::rate::FETCH) {
+        return conn.emit("chat:error", r);
+    }
     let Some(conversation_id) = p.get("conversationId").and_then(Value::as_str) else { return conn.emit("chat:error", "Invalid pins payload".into()) };
     let result = (|| -> rusqlite::Result<()> {
         if let Err(refusal) = crate::chat::conversation_access(&db, conversation_id, &sid)? {

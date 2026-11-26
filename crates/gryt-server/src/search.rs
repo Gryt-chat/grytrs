@@ -1,5 +1,5 @@
 //! `chat:search` from `socket/handlers/chat.ts` and `searchMessages` in `db/sqlite/messages.ts`.
-//! Channels only, and only ones the asker may read. shortcut: no rate limit until slice 8.
+//! Channels only, and only ones the asker may read.
 
 use rusqlite::{Connection, types::Value as Sql};
 use serde_json::{Map, Value, json};
@@ -148,6 +148,9 @@ pub(crate) fn search_messages(state: &State, conn: &Conn, p: &Value) {
     let Some(sid) = sid.filter(|s| crate::permissions::effective_standing(&db, s, gryt.as_deref()).has("read_messages")) else {
         return reply(json!({ "items": [], "error": "forbidden" }), request_id.map(Value::from));
     };
+    if let Some(r) = crate::rate::limited(state, conn, "chat:search", &crate::rate::SEARCH) {
+        return reply(json!({ "items": [], "error": "rate_limited", "retryAfterMs": r["retryAfterMs"] }), request_id.map(Value::from));
+    }
     // TS reads `payload.conversationId` unguarded, so a missing payload ends in its catch.
     if p.is_null() {
         return failed();

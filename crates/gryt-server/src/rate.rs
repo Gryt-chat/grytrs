@@ -26,7 +26,38 @@ const SETTINGS: Rule = rule(30, 60_000, 1.0, 20.0, 3_000);
 const INVITE: Rule = rule(20, 60_000, 1.0, 10.0, 5_000);
 const MODERATION: Rule = rule(15, 60_000, 2.0, 10.0, 5_000);
 
-/// The rule each admin event checks first. shortcut: the other handlers' limits come next.
+const fn banned(r: Rule, ban_ms: i64) -> Rule {
+    Rule { ban_ms: Some(ban_ms), ..r }
+}
+
+const SEND: Rule = banned(rule(20, 10_000, 1.0, 10.0, 2_000), 30_000);
+const REACT: Rule = rule(60, 60_000, 0.5, 15.0, 3_000);
+const DELETE: Rule = rule(30, 60_000, 1.0, 15.0, 3_000);
+const EDIT: Rule = rule(20, 60_000, 1.0, 10.0, 2_000);
+pub(crate) const FETCH: Rule = rule(15, 10_000, 0.3, 8.0, 1_500);
+pub(crate) const SEARCH: Rule = rule(20, 10_000, 0.4, 8.0, 1_500);
+pub(crate) const TYPING: Rule = rule(30, 10_000, 0.2, 6.0, 1_500);
+pub(crate) const LIST: Rule = rule(20, 30_000, 0.5, 8.0, 2_000);
+pub(crate) const SEEN: Rule = rule(60, 60_000, 0.3, 10.0, 1_500);
+
+/// What a handler that checks on its first line checks: the key, the rule and where a refusal goes.
+/// shortcut: the DM, friend, call, report, key, MLS, voice and join limits come next.
+fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, &'static str)> {
+    Some(match event {
+        "chat:send" => ("chat:send", &SEND, "chat:error"),
+        "thread:create" => ("chat:send", &SEND, "thread:error"),
+        "forum:topic:create" => ("chat:send", &SEND, "forum:error"),
+        "thread:status:set" | "thread:tags:set" => ("chat:edit", &EDIT, "thread:error"),
+        "chat:edit" => ("chat:edit", &EDIT, "chat:error"),
+        "chat:pin" => ("chat:pin", &EDIT, "chat:error"),
+        "chat:react" => ("chat:react", &REACT, "chat:error"),
+        "poll:vote" => ("poll:vote", &REACT, "chat:error"),
+        "chat:delete" => ("chat:delete", &DELETE, "chat:error"),
+        e => (e, admin_rule(e)?, "server:error"),
+    })
+}
+
+/// The rule each admin event checks first.
 fn admin_rule(event: &str) -> Option<&'static Rule> {
     Some(match event {
         "server:kick" | "server:ban" | "server:unban" | "server:mute" | "server:deafen" | "server:user:replace" => &MODERATION,
@@ -129,21 +160,41 @@ fn check(state: &State, conn: &Conn, event: &str, rule: &Rule) -> Verdict {
     state.limiter.lock().unwrap().check(event, user.as_deref(), Some(&conn.ip), rule, crate::time::now_ms())
 }
 
-/// `emitRateLimited` for an admin event. True when it was refused and the caller should stop.
-pub(crate) fn refused(state: &State, conn: &Conn, event: &str) -> bool {
-    let Some(rule) = admin_rule(event) else { return false };
-    let v = check(state, conn, event, rule);
-    if v.allowed {
-        return false;
-    }
+/// `{ error: "rate_limited", retryAfterMs, message }`, the shape most refusals take.
+fn refusal(v: &Verdict) -> Value {
     let ms = v.retry_after_ms.unwrap_or(0);
     let mut data = json!({ "error": "rate_limited" });
     if let Some(ms) = v.retry_after_ms {
         data["retryAfterMs"] = Value::from(ms);
     }
     data["message"] = format!("Too fast. Wait {}s.", (ms as f64 / 1000.0).ceil()).into();
-    conn.emit("server:error", data);
+    data
+}
+
+/// For an event whose handler checks on its first line. True when it was refused.
+pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value) -> bool {
+    let Some((key, rule, target)) = first_line(event) else { return false };
+    let v = check(state, conn, key, rule);
+    if v.allowed {
+        return false;
+    }
+    // A send names its nonce, so a burst of refusals settles every row it queued.
+    match crate::send::nonce_of(p).filter(|_| event == "chat:send") {
+        Some(n) => conn.emit_args(target, vec![refusal(&v), json!({ "nonce": n })]),
+        None => conn.emit(target, refusal(&v)),
+    }
     true
+}
+
+/// For a handler that checks part way through: the refusal to send, or None to carry on.
+pub(crate) fn limited(state: &State, conn: &Conn, key: &str, rule: &Rule) -> Option<Value> {
+    let v = check(state, conn, key, rule);
+    (!v.allowed).then(|| refusal(&v))
+}
+
+/// The same, for a handler that drops a refused call without a word.
+pub(crate) fn over(state: &State, conn: &Conn, key: &str, rule: &Rule) -> bool {
+    !check(state, conn, key, rule).allowed
 }
 
 #[cfg(test)]
