@@ -58,6 +58,43 @@ fn bad(code: &str, message: Option<&str>) -> Res {
     json(StatusCode::BAD_REQUEST, &body)
 }
 
+/// `POST /api/discord/link`, for any member: a code from `/link` proves the Discord account is theirs.
+pub(crate) async fn link(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
+    let (parts, body) = req.into_parts();
+    let payload = if matches!(parts.method, Method::GET | Method::HEAD) {
+        Value::Null
+    } else {
+        match crate::json_body::read(&parts.headers, body, 2 * 1024 * 1024).await {
+            Ok(v) => v,
+            Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Not),
+        }
+    };
+    let header = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
+    let Some(db) = &state.db else { return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": "internal_error" })) };
+    let p = match crate::api::bearer(state, &db.lock().unwrap(), header("authorization"), header("host").unwrap_or("unknown")) {
+        Ok(p) => p,
+        Err(res) => return crate::metrics::mark(res, crate::metrics::Counted::Within("/api/discord/link")),
+    };
+    if !(parts.method == Method::POST && rest.trim_end_matches('/').is_empty()) {
+        return crate::http::cannot(&parts.method, &format!("/api/discord/link{rest}"));
+    }
+    let pending = payload.get("code").and_then(Value::as_str).filter(|_| !p.server_user_id.is_empty()).and_then(super::commands::redeem);
+    let Some((discord_user_id, discord_name)) = pending else {
+        return bad("invalid_code", Some("That code didn't work. Run /link on Discord again for a new one."));
+    };
+    let sid = p.server_user_id.clone();
+    {
+        let db = db.lock().unwrap();
+        if let Err(e) = super::commands::link(&db, &discord_user_id, &sid, &sid, "code") {
+            eprintln!("[DiscordBridge] {e}");
+        }
+    }
+    let (s2, d2, sid2) = (state.clone(), discord_user_id.clone(), sid.clone());
+    tokio::spawn(async move { super::commands::give_roles(&s2, &d2, &sid2).await });
+    crate::moderation::audit(&db.lock().unwrap(), Some(&sid), "discord_link", Some(&sid), Some(json!({ "discordUserId": discord_user_id, "proof": "code" })));
+    json(StatusCode::OK, &json!({ "discordName": discord_name }))
+}
+
 pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str) -> Res {
     let (parts, body) = req.into_parts();
     let payload = if matches!(parts.method, Method::GET | Method::HEAD) {
