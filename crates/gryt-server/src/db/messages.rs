@@ -196,25 +196,73 @@ pub struct Thread {
     pub thread_id: String,
     pub conversation_id: String,
     pub root_message_id: String,
+    pub title: Option<String>,
+    pub created_by: Option<String>,
     pub status: String,
+    pub tags: Value,
     pub reply_count: i64,
     pub locked: bool,
+    pub answer_message_id: Option<String>,
+    pub created_at: String,
     pub last_message_at: String,
 }
 
-pub fn thread(db: &Connection, thread_id: &str) -> rusqlite::Result<Option<Thread>> {
-    db.query_row("SELECT * FROM threads WHERE thread_id = ?", [thread_id], |r| {
-        Ok(Thread {
-            thread_id: r.get("thread_id")?,
-            conversation_id: r.get("conversation_id")?,
-            root_message_id: r.get("root_message_id")?,
-            status: text(r, "status")?.unwrap_or("open".into()),
-            reply_count: r.get::<_, Option<i64>>("reply_count")?.unwrap_or(0),
-            locked: r.get::<_, Option<i64>>("locked")? == Some(1),
-            last_message_at: text(r, "last_message_at")?.filter(|s| !s.is_empty()).map_or_else(|| crate::time::iso(0), |s| reiso(&s)),
-        })
+impl Thread {
+    /// `toThreadSummary`: the wire shape `thread:created` and a reload both use.
+    pub fn summary(&self, recent_repliers: Option<Vec<Value>>) -> Value {
+        let mut m = Map::new();
+        m.insert("answer_message_id".into(), self.answer_message_id.clone().into());
+        if let Some(r) = recent_repliers {
+            m.insert("recent_repliers".into(), r.into());
+        }
+        for (k, v) in [
+            ("thread_id", json!(self.thread_id)), ("conversation_id", json!(self.conversation_id)), ("root_message_id", json!(self.root_message_id)),
+            ("title", json!(self.title)), ("created_by", json!(self.created_by)), ("status", json!(self.status)), ("reply_count", json!(self.reply_count)),
+            ("locked", json!(self.locked)), ("tags", self.tags.clone()), ("created_at", json!(self.created_at)), ("last_message_at", json!(self.last_message_at)),
+        ] {
+            m.insert(k.into(), v);
+        }
+        Value::Object(m)
+    }
+}
+
+fn row_to_thread(r: &Row) -> rusqlite::Result<Thread> {
+    let date = |k: &str| -> rusqlite::Result<String> { Ok(text(r, k)?.filter(|s| !s.is_empty()).map_or_else(|| crate::time::iso(0), |s| reiso(&s))) };
+    Ok(Thread {
+        thread_id: r.get("thread_id")?,
+        conversation_id: r.get("conversation_id")?,
+        root_message_id: r.get("root_message_id")?,
+        title: text(r, "title")?,
+        created_by: text(r, "created_by")?,
+        status: text(r, "status")?.unwrap_or("open".into()),
+        tags: match text(r, "tags")?.filter(|s| !s.is_empty()) {
+            Some(t) => parse(&t)?,
+            None => json!([]),
+        },
+        reply_count: r.get::<_, Option<i64>>("reply_count")?.unwrap_or(0),
+        locked: r.get::<_, Option<i64>>("locked")? == Some(1),
+        answer_message_id: text(r, "answer_message_id")?,
+        created_at: date("created_at")?,
+        last_message_at: date("last_message_at")?,
     })
-    .optional()
+}
+
+pub fn thread(db: &Connection, thread_id: &str) -> rusqlite::Result<Option<Thread>> {
+    db.query_row("SELECT * FROM threads WHERE thread_id = ?", [thread_id], row_to_thread).optional()
+}
+
+pub fn thread_by_root(db: &Connection, root_message_id: &str) -> rusqlite::Result<Option<Thread>> {
+    db.query_row("SELECT * FROM threads WHERE root_message_id = ?", [root_message_id], row_to_thread).optional()
+}
+
+/// `listThreadMessages`: a page of replies, oldest first.
+pub fn thread_messages(db: &Connection, thread_id: &str, limit: i64, before: Option<&str>) -> rusqlite::Result<Vec<Message>> {
+    let mut rows = match before {
+        Some(b) => collect(db, "SELECT * FROM messages WHERE thread_id = ? AND created_at < ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&thread_id, &b, &limit])?,
+        None => collect(db, "SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, message_id DESC LIMIT ?", &[&thread_id, &limit])?,
+    };
+    rows.reverse();
+    Ok(rows)
 }
 
 /// `bumpThreadOnReply`.
