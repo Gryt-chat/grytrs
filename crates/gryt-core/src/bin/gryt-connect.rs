@@ -45,6 +45,8 @@ struct Args {
     video_send: Option<String>,
     /// Take video from the hub, put frames back together and say what came.
     video_recv: bool,
+    /// Send the clip as a camera, on track 0, rather than as a shared window.
+    video_camera: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -77,6 +79,7 @@ fn parse() -> Result<Args, String> {
         reason: None,
         video_send: None,
         video_recv: false,
+        video_camera: false,
     };
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -106,6 +109,7 @@ fn parse() -> Result<Args, String> {
             "--reason" => out.reason = Some(args.next().ok_or("--reason wants text")?),
             "--video-send" => out.video_send = Some(args.next().ok_or("--video-send wants a clip file")?),
             "--video-recv" => out.video_recv = true,
+            "--video-camera" => out.video_camera = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -366,20 +370,23 @@ async fn main() {
             let (video_send, video_recv) = (args.video_send.clone(), args.video_recv);
             let tx_joined = tx_share.clone();
             let announce = video_send.is_some();
+            let camera = args.video_camera;
             tokio::spawn(async move {
                 match gryt_core::sfu::join(&g).await {
                     Ok((udp, link)) => {
                         println!("sfu      joined, udp session {}", udp.session);
                         // What the window sends once the SFU has it: without it the server keeps us out of the channel.
                         let _ = tx_joined.send(Command::VoiceJoined(true));
-                        if announce {
+                        if announce && camera {
+                            let _ = tx_joined.send(Command::CameraState(true));
+                        } else if announce {
                             let _ = tx_joined.send(Command::ScreenState { shares: vec![("gryt-video:1".into(), "Test clip".into())] });
                         }
                         println!("  addrs  {}", udp.addrs.join(", "));
                         println!("  start  {}", udp.start_line(gryt_core::sfu::PERIOD_FRAMES));
                         match (&link.video, video_send.is_some() || video_recv) {
                             (Some(offer), true) => {
-                                tokio::spawn(video(offer.clone(), video_send, video_recv));
+                                tokio::spawn(video(offer.clone(), video_send, video_recv, if camera { 0 } else { 1 }));
                             }
                             (None, true) => println!("video    the SFU offers no video session; is VIDEO_TRANSPORT on?"),
                             _ => {}
@@ -783,8 +790,8 @@ fn read_clip(path: &str) -> Result<Vec<(bool, Vec<u8>)>, String> {
     }
 }
 
-/// Sends a clip at 30 fps on track 1, and/or takes what others send. Prints a line a second.
-async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool) {
+/// Sends a clip at 30 fps on `track`, and/or takes what others send. Prints a line a second.
+async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool, track: u8) {
     use gryt_core::video_assembly::Assembler;
     use gryt_core::video_link::{Incoming, VideoLink};
     use gryt_core::video_wire::{Codec, Header};
@@ -811,7 +818,7 @@ async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool
                     at = 0;
                 }
                 let (key, data) = &clip[at % clip.len()];
-                let head = Header { keyframe: *key, track: 1, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32) };
+                let head = Header { keyframe: *key, track, codec: Codec::H264 as u8, frame: n as u16, piece: 0, pieces: 1, layer: 0, timestamp: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as u32) };
                 match link.send_frame(head, data).await {
                     Ok(p) => pieces += p,
                     Err(e) => return println!("video    send: {e}"),

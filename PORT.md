@@ -942,6 +942,17 @@ here, ahead of everything else, against the TSX.
       hover bar has its own volume slider, 0 to 200 through `sliderToGain`,
       which goes to the engine's `gains` under the share sound's id.
       Checked: a click at a quarter set 0.029 on the sharer's share id.
+      The focused view has the share's volume too, as Gryt's: a mute button
+      that goes to 0 and back to 100, and an 80 px slider. A camera tile
+      focuses as well, titled `Your Camera` or `<name>'s Camera`, with no
+      volume or stop watching; in the strip it draws from its second view on
+      macOS and shows the avatar on Windows. Checked against
+      `gryt-connect --video-send <clip>` through a local SFU, and with
+      `--video-camera`, which sends the clip on track 0 as a camera: the
+      share's mute read `Unmute stream` and a slider click turned it back,
+      focus held through both, and the camera focused as `Tess's Camera` and
+      left focus from the strip. Not here: `onPopout`, a share or camera in
+      a window of its own (GRYT-2332).
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
