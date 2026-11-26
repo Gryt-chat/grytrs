@@ -130,7 +130,34 @@ where
 
 /// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
-    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg });
+    let udp = match (cfg.audio_udp_port, cfg.ice_advertise_ips.is_empty()) {
+        (0, _) => None,
+        (_, true) => {
+            eprintln!("🎙️ Native audio off: it needs ICE_ADVERTISE_IP to tell clients where to connect");
+            None
+        }
+        (port, false) => match crate::udp::Udp::listen(port, cfg.ice_advertise_ips.clone()) {
+            Ok(u) => {
+                eprintln!("🎙️ Native audio on UDP {port} for {:?}", cfg.ice_advertise_ips);
+                Some(u)
+            }
+            Err(e) => {
+                eprintln!("❌ Native audio UDP stopped: {e}");
+                None
+            }
+        },
+    };
+    let audio = Arc::new(crate::hub::Hub::new(crate::hub::AUDIO));
+    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg, audio, udp });
+    if let Some(u) = &sfu.udp {
+        tokio::spawn(u.clone().serve());
+        let w = Arc::downgrade(&sfu);
+        let _ = sfu.audio.changed.set(Box::new(move |room| {
+            if let Some(s) = w.upgrade() {
+                crate::signal::send_senders(&s, "audio_senders", room, &s.audio.senders(room));
+            }
+        }));
+    }
     let cfg = &sfu.cfg;
     let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
     let control_listener = tokio::net::TcpListener::bind(&control_addr).await.map_err(|e| {
