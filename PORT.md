@@ -3084,8 +3084,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       line saying there's nothing to run here and joining somebody else's
       works as normal.
       Checked with `usersettings servers/my-servers`.
-- [ ] `createServer`, `embeddedServerLogs`. The runner is in, the UI isn't
-      yet. `embedded_server.rs` is `embeddedServerManager.ts`, and Core's
+- [ ] `createServer`, `embeddedServerLogs`. The create step is in
+      `create_server.rs`; My servers and its logs are next. `embedded_server.rs` is `embeddedServerManager.ts`, and Core's
       `embedded_config.rs` is `embeddedServerConfig.ts`: each server is a
       folder under `gryt-rs/gryt-servers/<id>` with Electron's `config.env`,
       line for line, and its data in `data/`. `gryt-server` and `gryt-sfu`
@@ -3104,6 +3104,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       port gave Gryt's sentence. Two things differ from Gryt. Only the default
       route's address is advertised, since std can't list interfaces. And an
       exit names the last error line rather than `exitDetail`'s pick.
+      With both binaries beside it, Add a server opens on Gryt's two doors,
+      then On this computer or Gryt Cloud, then the create form with the
+      name, a free port offered and checked 400ms after typing, and Let
+      others on my network find it. Create starts it, puts it in the rail and opens it.
+      `gq.mjs adddialog step|name|port|lan|create` drives it. Checked: a
+      server made from the dialog joined as owner, took a message, stopped, started and still had it. A taken port showed
+      Something else is using this port. Not done: the server picture and
+      the Windows firewall line.
 - [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field
@@ -3135,7 +3143,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       to" and its name. Checked against a second throwaway server set to
       admit by request. Approving the request in its database let the
       next ask in.
-      Not done: the Create step is blocked with `createServer`. Added servers live in memory, and every session uses
+      Added servers live in memory, and every session uses
       `--secure` as given at start.
 
 ## Client — the shell around it

@@ -1,11 +1,12 @@
-//! `AddNewServer`. Gryt goes straight to its join step on a build with no
-//! server bundled, which this port is, so there's no choose or create step.
+//! `AddNewServer`. With no `gryt-server` beside this binary it goes straight to
+//! the join step, as Gryt does on a build with no server bundled.
 
 use crate::identity_prompts::{backdrop, popup};
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, App, Context, Entity, MouseButton, Window};
 use crate::theme::{rgb, rgba};
 use gryt_core::add_server::{self as a, Join};
+use gryt_core::hosted_servers as h;
 use gryt_core::invite_dialog::Lookup;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,17 @@ pub struct AddServer {
     pub awaiting: bool,
     /// The code field as last drawn, so typing in it clears the error.
     pub typed_code: String,
+    pub step: Step,
+    pub draft: crate::create_server::Draft,
+}
+
+/// Which screen: the two doors, how to run it, the create form, or join.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    Choose,
+    Create,
+    Host,
+    Join,
 }
 
 type Field = Entity<crate::composer::Composer>;
@@ -70,6 +82,8 @@ pub fn open(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
         join_error: String::new(),
         awaiting: false,
         typed_code: String::new(),
+        step: if crate::embedded_server::available() { Step::Choose } else { Step::Join },
+        draft: Default::default(),
     });
     window.focus(&c.add_address.read(cx).focus_handle.clone(), cx);
     probe_official();
@@ -201,6 +215,7 @@ fn land_answers(c: &mut Client) {
 /// one found and looks the new one up after `LOOKUP_DEBOUNCE_MS`.
 pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     land_answers(c);
+    crate::create_server::sync(c, cx);
     let Some(opened) = c.shared.lock().expect("ui state").add_server.as_ref().map(|s| s.opened) else { return };
     let typed = c.invite_code.read(cx).text().to_string();
     if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut().filter(|s| s.typed_code != typed) {
@@ -490,6 +505,68 @@ pub fn press_join(c: &mut Client, cx: &mut Context<Client>) {
 /// `AddNewServer`, 30rem.
 pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<AnyElement> {
     let s = view.add_server.as_ref()?;
+    let official = OFFICIAL.lock().expect("official").clone();
+    let show_official = official.is_some() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed) && !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST);
+    let (title, description, body) = match s.step {
+        Step::Choose => (h::CHOOSE_TITLE, h::CHOOSE_DESCRIPTION, crate::create_server::choose(show_official, cx)),
+        Step::Create => (h::CREATE_TITLE, h::CREATE_DESCRIPTION, crate::create_server::create_step(cx)),
+        Step::Host => (h::HOST_TITLE, h::HOST_DESCRIPTION, crate::create_server::host_step(view, c, cx)),
+        Step::Join => (a::TITLE, a::DESCRIPTION, join_step(s, official.filter(|_| show_official), c, cx)),
+    };
+    let back = match s.step {
+        Step::Choose => None,
+        Step::Host => Some(Step::Create),
+        _ if crate::embedded_server::available() => Some(Step::Choose),
+        _ => None,
+    };
+    let busy = s.joining || s.draft.creating;
+    let mut p = popup(480.0).relative();
+    if let Some(to) = back {
+        p = p.child(
+            div().absolute().top_2().left_2().child(
+                ui::icon_button("add-server-back", ui::Tone::Ghost, ui::Size::Medium)
+                    .aria_label("Back")
+                    .child(icons::icon(icons::CARET_LEFT_BOLD, 16.0, t::MUTED))
+                    .when(busy, |b| b.opacity(0.5))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        if !busy {
+                            crate::create_server::go(this, to, cx);
+                        }
+                        cx.notify();
+                    })),
+            ),
+        );
+    }
+    let p = p
+        .child(
+            div().absolute().top_2().right_2().child(
+                ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
+                    .aria_label("Close")
+                    .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        let busy = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining || s.draft.creating);
+                        if !busy {
+                            close(this);
+                        }
+                        cx.notify();
+                    })),
+            ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .items_center()
+                .child(div().text_size(px(t::TEXT_XL)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(title))
+                .child(div().text_size(px(t::TEXT_SM)).text_center().child(description)),
+        )
+        .child(body);
+    Some(backdrop("add-server", p))
+}
+
+/// The join step: the address field, what it found, and Join.
+fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::Info>>, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let already_member = c.servers.iter().any(|x| x.host == s.host);
     let (action, _) = action(s, c, cx);
     let asks = matches!(&s.lookup, Some(Lookup::Info(i)) if i.join_policy.as_deref() == Some("request"));
@@ -497,11 +574,8 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
     let mut body = div().flex().flex_col().gap_4().child(c.add_address.clone());
     // Only while the field is empty: after that the preview answers the same
     // question about the server they picked.
-    let official = OFFICIAL.lock().expect("official").clone();
-    if let Some(info) = official.filter(|_| s.host.is_empty() && !OFFICIAL_HIDDEN.load(Ordering::Relaxed)) {
-        if !c.servers.iter().any(|x| x.host == a::OFFICIAL_SERVER_HOST) {
-            body = body.child(official_offer(info, cx));
-        }
+    if let Some(info) = official.filter(|_| s.host.is_empty()) {
+        body = body.child(official_offer(info, cx));
     }
     if !s.host.is_empty() {
         body = body.child(preview(s, already_member));
@@ -540,33 +614,7 @@ pub fn dialog(view: &Shared, c: &Client, cx: &mut Context<Client>) -> Option<Any
         ),
     );
 
-    let p = popup(480.0)
-        .relative()
-        .child(
-            div().absolute().top_2().right_2().child(
-                ui::icon_button("add-server-x", ui::Tone::Ghost, ui::Size::Medium)
-                    .aria_label("Close")
-                    .child(icons::icon(icons::X_REGULAR, 16.0, t::MUTED))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        let joining = this.shared.lock().expect("ui state").add_server.as_ref().is_some_and(|s| s.joining);
-                        if !joining {
-                            close(this);
-                        }
-                        cx.notify();
-                    })),
-            ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .items_center()
-                .child(div().text_size(px(t::TEXT_XL)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(a::TITLE))
-                .child(div().text_size(px(t::TEXT_SM)).text_center().child(a::DESCRIPTION)),
-        )
-        .child(body);
-    Some(backdrop("add-server", p))
+    body.into_any_element()
 }
 
 /// The debug verb's `refused`: what a join turned away for want of a code
