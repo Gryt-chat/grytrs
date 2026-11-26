@@ -398,15 +398,25 @@ fn token_error(conn: &Conn, data: Value) {
 pub fn refresh(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = state.db.as_ref() else { return token_error(conn, "Failed to refresh token".into()) };
     let db = db.lock().unwrap();
-    if let Err(e) = refresh_with(state, conn, &db, p, now_ms()) {
-        eprintln!("token:refresh failed: {e}");
-        token_error(conn, "Failed to refresh token".into());
+    match refresh_with(state, conn, &db, p, now_ms()) {
+        Ok(true) => {
+            drop(db);
+            crate::members::sync_all_clients(state);
+            crate::members::broadcast_member_list(state);
+        }
+        Ok(false) => {}
+        Err(e) => {
+            eprintln!("token:refresh failed: {e}");
+            token_error(conn, "Failed to refresh token".into());
+        }
     }
 }
 
-fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64) -> rusqlite::Result<()> {
+/// True when the member lists need sending: a socket this admits, or a record it changed.
+fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64) -> rusqlite::Result<bool> {
     let token_version = members::server_config(db)?.map_or(0, |c| c.token_version);
     let host = conn.host.as_deref();
+    let mut moderation = None;
     let renewed = if js::truthy(p.get("refreshToken")) {
         let record = match p["refreshToken"].as_str() {
             Some(id) => members::refresh_token(db, id)?,
@@ -414,20 +424,21 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
         };
         let Some(record) = record.filter(|r| !r.revoked) else {
             token_error(conn, json!({ "error": "refresh_token_invalid", "message": "Refresh token is invalid or revoked. Please rejoin." }));
-            return Ok(());
+            return Ok(false);
         };
         // Both sides are toISOString text, so comparing them compares the times.
         if !record.expires_at.is_empty() && record.expires_at < iso(now) {
             token_error(conn, json!({ "error": "refresh_token_expired", "message": "Refresh token expired. Please rejoin." }));
-            return Ok(());
+            return Ok(false);
         }
         let user = match members::check_session(db, &record.gryt_user_id, &record.server_user_id, now)? {
             Ok(u) => u,
             Err((error, message)) => {
                 token_error(conn, json!({ "error": error, "message": message }));
-                return Ok(());
+                return Ok(false);
             }
         };
+        moderation = Some(user.moderation(now));
         TokenPayload {
             gryt_user_id: record.gryt_user_id,
             server_user_id: record.server_user_id,
@@ -440,49 +451,58 @@ fn refresh_with(state: &State, conn: &Conn, db: &Connection, p: &Value, now: i64
         let decoded = p["accessToken"].as_str().and_then(|t| tokens::verify_access_token(t, &state.cfg.jwt_secret, now / 1000, false));
         let Some(decoded) = decoded else {
             token_error(conn, "Invalid access token".into());
-            return Ok(());
+            return Ok(false);
         };
         if Some(decoded.server_host.as_str()) != host {
             token_error(conn, "Invalid access token for this server".into());
-            return Ok(());
+            return Ok(false);
         }
         if decoded.token_version != token_version {
             conn.emit("token:revoked", json!({ "reason": "token_version_mismatch", "message": "Session stale. Please rejoin." }));
-            return Ok(());
+            return Ok(false);
         }
         let user = match members::check_session(db, &decoded.gryt_user_id, &decoded.server_user_id, now)? {
             Ok(u) => u,
             Err((error, message)) => {
                 token_error(conn, json!({ "error": error, "message": message }));
-                return Ok(());
+                return Ok(false);
             }
         };
         // Without this, a client refreshing in time would renew forever.
         if decoded.user_token_version.unwrap_or(0) != user.token_version {
             conn.emit("token:revoked", json!({ "reason": "user_token_version_mismatch", "message": "Your session was ended. Please sign in again." }));
-            return Ok(());
+            return Ok(false);
         }
         TokenPayload { token_version, user_token_version: Some(user.token_version), ..decoded }
     } else {
         token_error(conn, "Invalid refresh payload".into());
-        return Ok(());
+        return Ok(false);
     };
     let secret = &state.cfg.jwt_secret;
     let access = tokens::access_token(&renewed, secret, now / 1000);
     let mut clients = state.clients.lock().unwrap();
     let c = clients.entry(conn.id.clone()).or_default();
+    let fields = |c: &Client| (c.gryt_user_id.clone(), c.server_user_id.clone(), c.nickname.clone(), c.is_server_muted, c.is_server_deafened);
+    let (verified, before) = (c.permissions.is_some(), fields(c));
     c.access_token = Some(access.clone());
     c.gryt_user_id = Some(renewed.gryt_user_id.clone());
     c.server_user_id = Some(renewed.server_user_id.clone());
     c.nickname = Some(renewed.nickname.clone());
+    if let Some((muted, deafened)) = moderation {
+        (c.is_server_muted, c.is_server_deafened) = (muted, deafened);
+    }
+    // `refreshNeedsBroadcast`: a rotation alone isn't a membership change.
+    let changed = !verified || before != fields(c);
+    if changed {
+        c.permissions = Some(crate::permissions::effective_standing(db, &renewed.server_user_id, Some(&renewed.gryt_user_id)).permissions);
+    }
     drop(clients);
-    // shortcut: the member-list rebroadcast a changed name needs comes with slice 4.
     conn.emit("token:refreshed", json!({
         "accessToken": access,
         "fileToken": tokens::file_token(&renewed, secret, now / 1000),
         "fileKey": tokens::file_url_key(&renewed, secret, now),
     }));
-    Ok(())
+    Ok(changed)
 }
 
 /// `server:leave`: the row stays, since their messages are attributed to it; the picture goes.
