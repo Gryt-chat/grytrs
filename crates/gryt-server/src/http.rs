@@ -383,6 +383,13 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
+    if req.method() == Method::POST && mounted(req.uri().path(), "/api/server").is_some_and(|rest| rest.trim_end_matches('/').eq_ignore_ascii_case("/icon")) {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::server_icon::post(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
     let upload = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/uploads")).flatten().map(|rest| rest.trim_end_matches('/').to_ascii_lowercase());
     if let Some(rest) = upload {
         use crate::upload_media::Purpose;
