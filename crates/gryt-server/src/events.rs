@@ -37,6 +37,7 @@ impl Handler for State {
             "poll:vote" => crate::edits::vote(self, conn, &payload),
             "chat:pin" => crate::edits::pin(self, conn, &payload),
             "chat:pins" => crate::edits::pins(self, conn, &payload),
+            "chat:search" => crate::search::search_messages(self, conn, &payload),
             "chat:typing" => crate::typing::typing(self, conn, &payload),
             "chat:stop_typing" => crate::typing::stop_typing(self, conn, &payload),
             "read:list" => crate::unread::read_list(self, conn),

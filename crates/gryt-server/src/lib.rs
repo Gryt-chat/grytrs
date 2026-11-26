@@ -21,6 +21,7 @@ mod join;
 mod members;
 mod moderation;
 pub mod mentions;
+mod search;
 mod send;
 mod session;
 pub mod spam;
