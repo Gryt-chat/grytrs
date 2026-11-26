@@ -1,5 +1,6 @@
 //! The push relay in Rust: `packages/push`, slice by slice (PUSH.md).
 
+pub mod apns;
 pub mod app;
 pub mod caps;
 pub mod config;
@@ -9,6 +10,7 @@ pub mod js;
 pub mod json;
 pub mod limits;
 pub mod log;
+pub mod metrics;
 pub mod notification;
 pub mod pem;
 pub mod server;
