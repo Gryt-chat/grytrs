@@ -28,6 +28,8 @@ sha1 = "0.11"
 # The spam filter folds text as TS does: NFKC and Unicode classes. Both already built for gpui.
 regex = "1.13"
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# WHATWG URL parsing for status-card links, as `new URL` reads them. Already built for gpui.
+url = "2.5"
 
 # Our own crate: the DM and person key binding checks the client already makes, as @gryt/crypto.
 gryt-core = { path = "../gryt-core" }
