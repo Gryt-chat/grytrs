@@ -10445,6 +10445,25 @@ fn start_last_view(cx: &mut Context<Client>) {
     .detach();
 }
 
+/// `tick` drains the voice engine but runs from `render`, which a hidden window skips. In a call
+/// it runs on this timer too, so the call settles and the queue empties with the window away.
+fn start_engine_drain(cx: &mut Context<Client>) {
+    cx.spawn(async move |this, cx| loop {
+        cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+        let alive = this.update(cx, |client, cx| {
+            let in_call = client.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
+            if client.real_voice && in_call {
+                client.tick();
+                cx.notify();
+            }
+        });
+        if alive.is_err() {
+            break;
+        }
+    })
+    .detach();
+}
+
 /// `CallStatsRecorder`'s once a second: whether any server has you in voice, and that server's socket ping.
 fn start_call_stats(cx: &mut Context<Client>) {
     cx.spawn(async move |this, cx| loop {
@@ -14205,6 +14224,7 @@ fn main() {
                 away::start(window.is_window_active());
                 start_away(cx);
                 start_call_stats(cx);
+                start_engine_drain(cx);
                 start_last_view(cx);
                 cx.observe_window_activation(window, |this: &mut Client, window, _| {
                     if window.is_window_active() {
