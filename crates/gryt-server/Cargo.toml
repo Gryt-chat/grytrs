@@ -13,6 +13,11 @@ bytes = "1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
 # The client half, TLS included, is gryt-core's, so registering with the SFU builds nothing new.
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "connect", "rustls-tls-webpki-roots"] }
+# The few outbound GETs `fetch` makes in TS (GitHub releases, SFU health and metrics), over the
+# same rustls the SFU connection uses. Nothing new in the tree.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 # Insertion order, as JSON.stringify writes it.
 serde_json = { version = "1", features = ["preserve_order"] }

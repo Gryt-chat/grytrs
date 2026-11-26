@@ -2414,12 +2414,15 @@ dependencies = [
  "rand_core 0.6.4",
  "regex",
  "rusqlite",
+ "rustls",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "url",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
