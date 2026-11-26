@@ -799,6 +799,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "hosting" => crate::embedded_server::debug(rest).to_string(),
         // adddialog [address] [refused] | join | off: the add-server dialog with
         // that typed in, `refused` as a join turned away for want of a code
+        // | step choose|create|host|join | name <text> | port <n> | lan | create: the create steps
         "adddialog" => send(Request::AddServerDialog(rest.trim().into())),
         // press <gpui keystroke>: a key press through the window, e.g. "ctrl-k"
         "press" => send(Request::Press(rest.trim().into())),

@@ -16,6 +16,7 @@ mod call_bubbles;
 mod mls_desktop;
 mod sealed_files;
 mod embedded_server;
+mod create_server;
 mod google_fonts;
 mod lightbox;
 mod linked_devices;
@@ -1567,6 +1568,8 @@ struct Client {
     invite_note: gpui::Entity<composer::Composer>,
     add_address: gpui::Entity<composer::Composer>,
     add_note: gpui::Entity<composer::Composer>,
+    host_name: gpui::Entity<composer::Composer>,
+    host_port: gpui::Entity<composer::Composer>,
     profile_name: gpui::Entity<composer::Composer>,
     profile_activity: gpui::Entity<composer::Composer>,
     watch_label: gpui::Entity<composer::Composer>,
@@ -2170,6 +2173,25 @@ impl Client {
                         add_server::close(self);
                     } else if rest.trim() == "join" {
                         add_server::press_join(self, cx);
+                    } else if let Some(step) = rest.trim().strip_prefix("step ") {
+                        let to = match step.trim() {
+                            "create" => add_server::Step::Create,
+                            "host" => add_server::Step::Host,
+                            "join" => add_server::Step::Join,
+                            _ => add_server::Step::Choose,
+                        };
+                        create_server::go(self, to, cx);
+                    } else if let Some(name) = rest.trim().strip_prefix("name ") {
+                        self.host_name.update(cx, |f, cx| f.set_text(name.to_string(), window, cx));
+                    } else if let Some(port) = rest.trim().strip_prefix("port ") {
+                        self.host_port.update(cx, |f, cx| f.set_text(port.to_string(), window, cx));
+                        add_server::sync(self, cx);
+                    } else if rest.trim() == "lan" {
+                        if let Some(s) = self.shared.lock().expect("ui state").add_server.as_mut() {
+                            s.draft.lan = !s.draft.lan;
+                        }
+                    } else if rest.trim() == "create" {
+                        create_server::press_create(self, cx);
                     } else {
                         add_server::open(self, window, cx);
                         let address = rest.split_whitespace().find(|w| *w != "refused").unwrap_or_default().to_string();
@@ -14109,6 +14131,12 @@ fn main() {
                     f.max_utf16 = Some(gryt_core::invite_dialog::NOTE_MAX);
                     f
                 });
+                let host_name = cx.new(|cx| {
+                    let mut f = composer::Composer::field(cx, target.clone(), gryt_core::hosted_servers::DEFAULT_NAME);
+                    f.max_utf16 = Some(gryt_core::hosted_servers::NAME_MAX);
+                    f
+                });
+                let host_port = cx.new(|cx| composer::Composer::field(cx, target.clone(), "5000"));
                 // Enter saves, as both boxes bind it there.
                 let profile_field = |placeholder: &'static str, max: usize, what: &'static str, cx: &mut App| {
                     let post = debug_tx.clone();
@@ -14341,6 +14369,8 @@ fn main() {
                     invite_note,
                     add_address,
                     add_note,
+                    host_name,
+                    host_port,
                     profile_name,
                     profile_activity,
                     watch_label,
