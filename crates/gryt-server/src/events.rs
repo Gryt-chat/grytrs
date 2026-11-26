@@ -37,6 +37,10 @@ impl Handler for State {
             "poll:vote" => crate::edits::vote(self, conn, &payload),
             "chat:pin" => crate::edits::pin(self, conn, &payload),
             "chat:pins" => crate::edits::pins(self, conn, &payload),
+            "thread:create" => crate::threads::create(self, conn, &payload),
+            "thread:fetch" => crate::threads::fetch(self, conn, &payload),
+            "thread:status:set" => crate::threads::set_status(self, conn, &payload),
+            "thread:tags:set" => crate::threads::set_tags(self, conn, &payload),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {
