@@ -111,7 +111,7 @@ fn chat_error(conn: &Conn, v: Value) {
     conn.emit("chat:error", v);
 }
 
-fn auth_with(state: &State, db: &Connection, conn: &Conn, p: &Value, perm: Option<&str>) -> rusqlite::Result<Option<(TokenPayload, Standing)>> {
+pub(crate) fn auth_with(state: &State, db: &Connection, conn: &Conn, p: &Value, perm: Option<&str>) -> rusqlite::Result<Option<(TokenPayload, Standing)>> {
     let Some(a) = crate::send::require_auth(db, state, conn, p, crate::time::now_ms())? else { return Ok(None) };
     let st = permissions::effective_standing(db, &a.server_user_id, Some(&a.gryt_user_id));
     if let Some(perm) = perm.filter(|perm| !st.has(perm)) {
@@ -362,7 +362,7 @@ pub(crate) fn list(state: &State, conn: &Conn, p: &Value) {
 }
 
 /// `requireOutranks`: never yourself, and only somebody ranked below you.
-fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Standing, target: &str, action: &str) -> bool {
+pub(crate) fn outranks(db: &Connection, conn: &Conn, me: &TokenPayload, st: &Standing, target: &str, action: &str) -> bool {
     let refuse = |m: String| conn.emit("server:error", json!({ "error": "forbidden", "message": m }));
     if target == me.server_user_id {
         refuse(format!("Cannot {action} yourself."));
