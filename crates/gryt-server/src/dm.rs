@@ -254,6 +254,18 @@ fn is_bot(user: &members::User) -> bool {
     user.gryt_user_id.starts_with(crate::auth::identity::BOT_SUB_PREFIX)
 }
 
+/// `dropMlsGroupForConversation`: a DM id comes from the pair, so a group left behind would
+/// be handed to the next conversation those two open.
+pub(crate) fn drop_mls_group(db: &Connection, conversation_id: &str) -> rusqlite::Result<()> {
+    let group: Option<String> = db.query_row("SELECT group_id FROM mls_groups WHERE conversation_id = ?", [conversation_id], |r| r.get(0)).optional()?;
+    if let Some(g) = group {
+        for table in ["mls_log", "mls_welcomes", "mls_groups"] {
+            db.execute(&format!("DELETE FROM {table} WHERE group_id = ?"), [&g])?;
+        }
+    }
+    Ok(())
+}
+
 /// `purgeOrphanedConversations`: nobody active left in it, so nothing of it is kept.
 fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
     let ids: Vec<String> = db
@@ -264,12 +276,7 @@ fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
-        let group: Option<String> = db.query_row("SELECT group_id FROM mls_groups WHERE conversation_id = ?", [&id], |r| r.get(0)).optional()?;
-        if let Some(g) = group {
-            for table in ["mls_log", "mls_welcomes", "mls_groups"] {
-                db.execute(&format!("DELETE FROM {table} WHERE group_id = ?"), [&g])?;
-            }
-        }
+        drop_mls_group(db, &id)?;
         for table in ["messages", "conversation_members", "conversations"] {
             db.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?"), [&id])?;
         }
