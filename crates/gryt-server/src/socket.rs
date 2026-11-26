@@ -1,6 +1,7 @@
 //! The server half of Engine.IO v4 and Socket.IO v5, WebSocket transport only.
 //! The TS server runs socket.io 4.8 with pingInterval 15 s and pingTimeout 10 s.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -8,6 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use rand_core::{OsRng, RngCore};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -75,13 +77,33 @@ pub fn open_packet(sid: &str) -> String {
     format!("0{v}")
 }
 
+/// One connected socket, as a handler sees it.
+pub struct Conn {
+    pub id: String,
+    /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.
+    pub host: Option<String>,
+    out: mpsc::UnboundedSender<String>,
+}
+
+impl Conn {
+    pub fn emit(&self, event: &str, data: Value) {
+        let _ = self.out.send(format!("42{}", json!([event, data])));
+    }
+}
+
+pub trait Handler: Send + Sync + 'static {
+    /// Awaited before the next frame is read, so one socket's events run in order.
+    fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) -> impl Future<Output = ()> + Send;
+}
+
 /// One engine session, from the open packet until either side goes away.
-pub async fn run<S: AsyncRead + AsyncWrite + Unpin>(mut ws: WebSocketStream<S>) {
+pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocketStream<S>, host: Option<String>, handler: Arc<H>) {
     let engine_sid = random_id();
     if ws.send(Message::text(open_packet(&engine_sid))).await.is_err() {
         return;
     }
-    let mut socket_sid: Option<String> = None;
+    let (out, mut outbox) = mpsc::unbounded_channel();
+    let mut conn: Option<Conn> = None;
     let connect_deadline = tokio::time::sleep(CONNECT_TIMEOUT);
     tokio::pin!(connect_deadline);
     let mut next_ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
@@ -95,7 +117,10 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin>(mut ws: WebSocketStream<S>) 
             }
         };
         tokio::select! {
-            _ = &mut connect_deadline, if socket_sid.is_none() => break,
+            _ = &mut connect_deadline, if conn.is_none() => break,
+            Some(frame) = outbox.recv() => {
+                if ws.send(Message::text(frame)).await.is_err() { break }
+            }
             _ = pong_wait => break,
             _ = next_ping.tick(), if pong_due.is_none() => {
                 if ws.send(Message::text("2")).await.is_err() { break }
@@ -112,10 +137,13 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin>(mut ws: WebSocketStream<S>) 
                         pong_due = None;
                         next_ping.reset();
                     }
-                    Some(Inbound::Connect(_auth)) if socket_sid.is_none() => {
-                        let sid = random_id();
-                        if ws.send(Message::text(format!("40{}", json!({ "sid": sid })))).await.is_err() { break }
-                        socket_sid = Some(sid);
+                    Some(Inbound::Connect(_auth)) if conn.is_none() => {
+                        let id = random_id();
+                        if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
+                        conn = Some(Conn { id, host: host.clone(), out: out.clone() });
+                    }
+                    Some(Inbound::Event { name, args, .. }) if conn.is_some() => {
+                        handler.event(conn.as_ref().expect("checked"), &name, args).await;
                     }
                     // v4 clients never ping; engine.io closes on "invalid heartbeat direction".
                     Some(Inbound::Close | Inbound::Disconnect | Inbound::Ping) | None => break,
