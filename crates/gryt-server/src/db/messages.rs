@@ -310,9 +310,23 @@ pub fn image_job_failed(db: &Connection, file_id: &str) -> rusqlite::Result<bool
 
 /// `purgeUserContent`: everything they wrote, and their name off every reaction. Returns what went.
 /// shortcut: the files those messages carried wait for the media sweep until uploads are ported.
-pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<Vec<(String, String)>> {
-    let deleted: Vec<(String, String)> =
-        db.prepare("SELECT conversation_id, message_id FROM messages WHERE sender_server_id = ?")?.query_map([sid], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+/// `purgeUserContent`: their messages and reactions, and the files nothing else carries now.
+pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(String, String)>, Vec<String>)> {
+    let rows: Vec<(String, String, Option<String>)> = db
+        .prepare("SELECT conversation_id, message_id, attachments FROM messages WHERE sender_server_id = ?")?
+        .query_map([sid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut files: Vec<String> = Vec::new();
+    for raw in rows.iter().filter_map(|r| r.2.as_deref()) {
+        if let Ok(serde_json::Value::Array(list)) = serde_json::from_str(raw) {
+            for id in list.iter().filter_map(serde_json::Value::as_str) {
+                if !files.iter().any(|f| f == id) {
+                    files.push(id.into());
+                }
+            }
+        }
+    }
+    let deleted: Vec<(String, String)> = rows.into_iter().map(|(c, m, _)| (c, m)).collect();
     db.execute("DELETE FROM messages WHERE sender_server_id = ?", [sid])?;
     // The LIKE only narrows it: the parse decides, since an id can contain this one.
     let candidates: Vec<(String, String, String)> = db
@@ -340,5 +354,21 @@ pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<Vec<(S
             db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![value, c, m])?;
         }
     }
-    Ok(deleted)
+    let still = referenced_by_messages(db)?;
+    files.retain(|f| !still.contains(f));
+    Ok((deleted, files))
+}
+
+/// `getAllReferencedAttachmentIds`: what messages, cards and MLS messages still carry.
+pub fn referenced_by_messages(db: &Connection) -> rusqlite::Result<std::collections::HashSet<String>> {
+    let mut ids = std::collections::HashSet::new();
+    for raw in db.prepare("SELECT attachments FROM messages WHERE attachments IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))? {
+        // A row that won't parse throws in TS, and so fails whatever asked.
+        let list: Vec<String> = serde_json::from_str(&raw?).map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        ids.extend(list);
+    }
+    for id in db.prepare("SELECT file_id FROM message_attachments UNION SELECT file_id FROM mls_attachments")?.query_map([], |r| r.get::<_, String>(0))? {
+        ids.insert(id?);
+    }
+    Ok(ids)
 }

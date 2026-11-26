@@ -14,7 +14,7 @@ use crate::socket::Conn;
 const MESSAGE_MAX_LEN: usize = 4000;
 
 /// Who hears about a change here: `recipientClientIds`, with no block filter.
-fn recipients(state: &State, db: &Connection, conversation_id: &str, is_dm: bool) -> rusqlite::Result<Vec<Conn>> {
+pub(crate) fn recipients(state: &State, db: &Connection, conversation_id: &str, is_dm: bool) -> rusqlite::Result<Vec<Conn>> {
     if is_dm { dm_recipients(state, db, &crate::dm::member_ids(db, conversation_id)?, None) } else { channel_recipients(state, db, conversation_id, None) }
 }
 
@@ -110,11 +110,14 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
     });
 }
 
-/// `deleteMessageEverywhere`: the row, then `chat:deleted`, then the thread counters.
-/// shortcut: the files it carried stay until the media sweep is ported (slice 6).
+/// `deleteMessageEverywhere`: the row and the files only it carried, then `chat:deleted`, then the thread counters.
 fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
     if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
         return Ok(false);
+    }
+    let files: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &files) {
+        eprintln!("attachment cleanup after delete failed {e}");
     }
     let to = recipients(state, db, conversation_id, is_dm)?;
     for r in &to {
