@@ -1,6 +1,6 @@
 //! `routes/emojis.ts`: the server's custom emoji. The list and each picture are open to anyone;
 //! adding, staging, renaming and deleting take `manage_emojis`. shortcut: an emoji is processed
-//! only through the image worker, and the two imports aren't ported yet.
+//! only through the image worker.
 
 use bytes::Bytes;
 use hyper::body::Incoming;
@@ -350,6 +350,12 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     let segments: Vec<String> = rest.trim_start_matches('/').trim_end_matches('/').split('/').filter(|s| !s.is_empty()).map(crate::http::percent_decode).collect();
     let cannot = || crate::http::cannot(&parts.method, &format!("/api/emojis{rest}"));
     let get = matches!(parts.method, Method::GET | Method::HEAD);
+    if get && let Some(res) = crate::emoji_imports::get(state, &segments, parts.uri.query()).await {
+        return res;
+    }
+    if parts.method == Method::POST && segments.len() == 2 && segments[0] == "bttv" && segments[1] == "import" {
+        return crate::emoji_imports::bttv_import(state, &parts.headers, body).await;
+    }
     match (get, &parts.method, segments.as_slice()) {
         (true, _, []) => return list(state),
         (true, _, [img, name]) if img.eq_ignore_ascii_case("img") => return image(state, name),
