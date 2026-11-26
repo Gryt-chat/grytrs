@@ -76,6 +76,9 @@ pub(crate) struct Client {
     /// A random palette name per connection, as TS gives one.
     pub color: &'static str,
     pub voice: Voice,
+    /// Held on the connection, not stored: it stops being true when the app closes.
+    pub activity: Option<String>,
+    pub rich_activity: Option<Value>,
 }
 
 /// The connection's voice state, at TS's defaults until voice signalling lands.

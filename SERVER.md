@@ -128,6 +128,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    push until push is ported. `dm:key:publish`, `mls:person:publish` and the
    three `device:approve:` events match TS; the binding checks are
    gryt-core's (`dm_binding`, `person_key`), the ones the client makes.
+   `presence:activity` (with the rich card and its link checks),
+   `profile:update` and `avatar:updated` match TS.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of

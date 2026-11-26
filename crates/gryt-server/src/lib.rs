@@ -17,6 +17,7 @@ mod http;
 mod js;
 pub mod permissions;
 mod polls;
+mod presence;
 pub mod profanity;
 mod join;
 mod keys;
