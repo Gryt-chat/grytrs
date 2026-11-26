@@ -24,7 +24,7 @@ use crate::{Config, cors, socket, time};
 
 /// A body that can be one buffer or a file streamed from disk.
 pub(crate) type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
-type Res = Response<Body>;
+pub(crate) type Res = Response<Body>;
 
 pub(crate) fn full(b: impl Into<Bytes>) -> Body {
     use http_body_util::BodyExt;
@@ -177,7 +177,7 @@ fn header<'a>(req: &'a Request<Incoming>, name: &str) -> Option<&'a str> {
     req.headers().get(name).and_then(|v| v.to_str().ok())
 }
 
-fn json(status: StatusCode, body: &Value) -> Res {
+pub(crate) fn json(status: StatusCode, body: &Value) -> Res {
     let mut res = Response::new(full(body.to_string()));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
@@ -186,6 +186,12 @@ fn json(status: StatusCode, body: &Value) -> Res {
 
 /// The routes that wait on something go here; the rest answer at once.
 async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
+    if req.method() != Method::OPTIONS
+        && let Some(mut res) = limit(&req, state, peer)
+    {
+        cors::apply(res.headers_mut(), header(&req, "origin"), &state.cfg.cors_origins, header(&req, "host"));
+        return res;
+    }
     let raw = req.uri().path().trim_end_matches('/').to_string();
     // Express matches the route without case; the id keeps its own.
     let id = raw.get(..19).filter(|p| p.eq_ignore_ascii_case("/api/uploads/files/")).map(|_| &raw[19..]).filter(|id| !id.is_empty() && !id.contains('/'));
@@ -201,6 +207,37 @@ async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socke
         return res;
     }
     handle(req, state, peer)
+}
+
+/// `requestIp`: through `GRYT_TRUSTED_PROXY_HOPS`, as the socket's address is.
+fn request_ip(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> String {
+    let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    crate::address::client_ip(&peer.ip().to_string(), &forwarded, state.cfg.trusted_proxy_hops)
+}
+
+/// Whether `path` is under Express's mount `at`: the prefix, without case, then `/` or the end.
+fn mounted<'a>(path: &'a str, at: &str) -> Option<&'a str> {
+    path.get(..at.len()).filter(|p| p.eq_ignore_ascii_case(at)).map(|_| &path[at.len()..]).filter(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The limits Express puts in front of the routers, in its order.
+fn limit(req: &Request<Incoming>, state: &State, peer: std::net::SocketAddr) -> Option<Res> {
+    let path = req.uri().path();
+    let ip = || request_ip(req, state, peer);
+    if mounted(path, "/api/uploads/files").is_some()
+        && let Some(res) = crate::api::limited(state, &ip(), "http:file", &crate::api::FILE)
+    {
+        return Some(res);
+    }
+    // Reads and writes share a mount; Express skips the write budget on what starts `/files`.
+    if mounted(path, "/api/uploads").is_some_and(|rest| !rest.starts_with("/files")) {
+        return crate::api::limited(state, &ip(), "http:upload", &crate::api::CHAT_UPLOAD);
+    }
+    let get = matches!(req.method(), &Method::GET | &Method::HEAD);
+    if get && path.trim_end_matches('/').eq_ignore_ascii_case("/info") {
+        return crate::api::limited(state, &ip(), "http:public", &crate::api::PUBLIC);
+    }
+    None
 }
 
 /// `%XX` decoding, as Express decodes a route parameter.
@@ -241,12 +278,37 @@ fn handle(mut req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socket
         }
         (&Method::GET | &Method::HEAD, "/health") => health(state),
         (&Method::GET | &Method::HEAD, "/info") => info(state, header(&req, "authorization"), host.as_deref()),
-        _ => json(StatusCode::NOT_FOUND, &json!({ "error": "not_found" })),
+        (&Method::DELETE, "/api/uploads/avatar") => crate::uploads::delete_avatar(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown")),
+        (&Method::DELETE, "/api/uploads/banner") => crate::uploads::delete_banner(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown")),
+        _ => cannot(req.method(), req.uri().path()),
     };
     cors::apply(res.headers_mut(), origin.as_deref(), &cfg.cors_origins, host.as_deref());
     if path == "/info" {
         res.headers_mut().insert("access-control-allow-origin", HeaderValue::from_static("*"));
     }
+    res
+}
+
+/// Express's own 404, from `finalhandler`: "Cannot GET /path" as a small HTML page.
+fn cannot(method: &Method, path: &str) -> Res {
+    let b = path.as_bytes();
+    let mut url = String::new();
+    for (i, &c) in b.iter().enumerate() {
+        let hex2 = |j: usize| b.get(j).is_some_and(u8::is_ascii_hexdigit);
+        let ok = matches!(c, 0x21 | 0x23..=0x3B | 0x3D | 0x3F..=0x5F | 0x61..=0x7A | 0x7C | 0x7E) && (c != b'%' || (hex2(i + 1) && hex2(i + 2)));
+        if ok { url.push(c as char) } else { url.push_str(&format!("%{c:02X}")) }
+    }
+    let msg = format!("Cannot {method} {url}");
+    let escaped: String = msg.chars().map(|c| match c { '&' => "&amp;".into(), '<' => "&lt;".into(), '>' => "&gt;".into(), '"' => "&quot;".into(), '\'' => "&#39;".into(), c => c.to_string() }).collect();
+    let body = format!("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{escaped}</pre>\n</body>\n</html>\n");
+    let len = body.len();
+    let mut res = Response::new(full(if method == Method::HEAD { String::new() } else { body }));
+    *res.status_mut() = StatusCode::NOT_FOUND;
+    let h = res.headers_mut();
+    h.insert("content-security-policy", HeaderValue::from_static("default-src 'none'"));
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert(CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert("content-length", HeaderValue::from(len));
     res
 }
 
@@ -291,7 +353,7 @@ fn writable(state: &State, conn: &Mutex<rusqlite::Connection>) -> bool {
 
 /// The TS server's answer when it can't read its config, which is all there is before slice 2.
 /// `^Bearer\s+(.+)$` without case, trimmed.
-fn bearer(header: Option<&str>) -> Option<&str> {
+pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
     let h = header?;
     let rest = h.get(..6).filter(|p| p.eq_ignore_ascii_case("bearer")).map(|_| &h[6..])?;
     let token = crate::js::trim(rest);
