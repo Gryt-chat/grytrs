@@ -262,7 +262,7 @@ fn sockets_of(state: &State, sids: &[String]) -> Vec<Conn> {
 }
 
 /// `announceDevices`: whoever shares a DM with them adds the new device the next time they send.
-fn announce_devices(state: &State, db: &Connection, sid: &str) -> rusqlite::Result<()> {
+pub(crate) fn announce_devices(state: &State, db: &Connection, sid: &str) -> rusqlite::Result<()> {
     let mut people = vec![sid.to_string()];
     let mut stmt = db.prepare(
         "SELECT o.server_user_id FROM conversations c JOIN conversation_members m ON m.conversation_id = c.conversation_id
