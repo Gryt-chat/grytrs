@@ -7,6 +7,7 @@ const { createRequire } = require("node:module");
 const [serverDir, out] = process.argv.slice(2);
 const req = createRequire(path.join(path.resolve(serverDir), "package.json"));
 const { canonicalizeMentions } = req("./src/services/mentionSyntax.ts");
+const { findMentions } = req("./src/services/mentions.ts");
 const vectors = req("./src/services/mention-vectors.json");
 
 const roles = {
@@ -56,4 +57,13 @@ for (const c of cases) {
   const got = canonicalizeMentions(c.text, { everyone: c.rights.everyone, roles: new Map(Object.entries(c.rights.roles)), channels: c.rights.channels });
   c.out = { text: got.text, everyone: got.everyone, here: got.here, roleIds: got.roleIds, forNicknames: got.forNicknames };
 }
-fs.writeFileSync(out, JSON.stringify({ cases }, null, 1) + "\n");
+const members = [
+  { serverUserId: "u_ada", nickname: "Ada" }, { serverUserId: "u_adam", nickname: "Adam" }, { serverUserId: "u_ann", nickname: "Ann Lee" },
+  { serverUserId: "u_blank", nickname: "" }, { serverUserId: "u_kare", nickname: "Kåre" }, { serverUserId: "u_dup", nickname: "ada" },
+  { serverUserId: "u_emoji", nickname: "😀x" }, { serverUserId: "u_i", nickname: "İz" },
+];
+const finds = [
+  "@Ada hi", "@Adam and @Ada and @ada", "mail ada@Ada.com then @Ada", "@Adamant @Ada_x @Ada! @Ann Lee @Ann", "x@Ada @Ada", "@kåre @KÅRE",
+  "@😀x @😀xy", "@İz and @iz", "@Ada@Adam", "", "no mentions", "@Ann Lee@Ada",
+].map((text) => ({ text, out: findMentions(text, members) }));
+fs.writeFileSync(out, JSON.stringify({ cases, members, finds }, null, 1) + "\n");
