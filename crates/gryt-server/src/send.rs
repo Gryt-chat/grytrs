@@ -118,9 +118,27 @@ fn channel_recipients(state: &State, db: &Connection, channel_id: &str, sender: 
     Ok(out)
 }
 
+/// `mentionRights`: what the sender may ping here. A DM has no channel to reach everyone in.
+fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, gryt: &str, is_dm: bool, text: &str) -> rusqlite::Result<crate::mentions::Rights> {
+    let at = text.contains('@');
+    let roles = if at {
+        crate::db::roles::list_role_definitions(db)?.into_iter().map(|r| (r.role_id, r.name, r.mentionable)).collect()
+    } else {
+        Vec::new()
+    };
+    let everyone = !is_dm && at && permissions::may_in_channel(db, conversation_id, Some(sid), "mention_everyone", Some(gryt));
+    let channels = if !is_dm && text.contains('#') {
+        let visible = permissions::visible_channel_ids(db, Some(sid), Some(gryt));
+        crate::db::channels::list_channels(db)?.into_iter().filter(|c| visible.contains(&c.channel_id)).map(|c| (c.channel_id, c.name)).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(crate::mentions::Rights { everyone, roles, channels })
+}
+
 /// `chat:send`. shortcut: a channel and plain text with an optional reply for now. DMs,
-/// sealed DMs, threads, files and polls are refused until their PRs; mentions, the
-/// profanity filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
+/// sealed DMs, threads, files and polls are refused until their PRs; mention notices,
+/// the profanity filter, the spam filter and the rate limit aren't applied yet (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
     let refuse = |e: Value| match &nonce {
@@ -238,6 +256,12 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         return Ok(());
     };
     let reply_to = payload.get("replyToMessageId").and_then(Value::as_str);
+    // Before the profanity pass, whose offsets are into the stored text.
+    let canonical = match text {
+        "" => None,
+        t => Some(crate::mentions::canonicalize(t, &mention_rights(db, conversation_id, sid, gryt, is_dm, t)?)),
+    };
+    let text = canonical.as_ref().map_or(text, |c| c.text.as_str());
 
     let id = message_id.clone().unwrap_or_else(members::random_uuid);
     let created_at = crate::time::iso(now);

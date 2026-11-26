@@ -1,0 +1,2823 @@
+{
+ "cases": [
+  {
+   "text": "@everyone standup in 5",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "[@everyone](mention:everyone) standup in 5",
+    "everyone": true,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "  standup in 5"
+   }
+  },
+  {
+   "text": "@everyone standup in 5",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "@everyone standup in 5",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@everyone standup in 5"
+   }
+  },
+  {
+   "text": "[@everyone](mention:everyone) hi",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "@everyone hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@everyone hi"
+   }
+  },
+  {
+   "text": "@here anyone?",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "[@here](mention:here) anyone?",
+    "everyone": false,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": "  anyone?"
+   }
+  },
+  {
+   "text": "[@Mods](role:mods) hi",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": false
+     }
+    },
+    "channels": []
+   },
+   "out": {
+    "text": "@Mods hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@Mods hi"
+   }
+  },
+  {
+   "text": "[@Mods](role:mods) hi",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     }
+    },
+    "channels": []
+   },
+   "out": {
+    "text": "[@Mods](role:mods) hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "  hi"
+   }
+  },
+  {
+   "text": "[@Old name](role:mods) hi",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": false
+     }
+    },
+    "channels": []
+   },
+   "out": {
+    "text": "[@Mods](role:mods) hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "  hi"
+   }
+  },
+  {
+   "text": "@mods hi",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     }
+    },
+    "channels": []
+   },
+   "out": {
+    "text": "[@Mods](role:mods) hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "  hi"
+   }
+  },
+  {
+   "text": "@Mods hi",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": false
+     }
+    },
+    "channels": []
+   },
+   "out": {
+    "text": "@Mods hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@Mods hi"
+   }
+  },
+  {
+   "text": "[@Gone](role:gone) hi",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "@Gone hi",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@Gone hi"
+   }
+  },
+  {
+   "text": "hi `@everyone` and\n```\n@here\n```",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "hi `@everyone` and\n```\n@here\n```",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "hi `@everyone` and\n```\n@here\n```"
+   }
+  },
+  {
+   "text": "go to #general now",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     }
+    ]
+   },
+   "out": {
+    "text": "go to [#channel](channel:chan_a) now",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "go to [#channel](channel:chan_a) now"
+   }
+  },
+  {
+   "text": "#general-chat is quieter",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     }
+    ]
+   },
+   "out": {
+    "text": "[#channel](channel:chan_b) is quieter",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[#channel](channel:chan_b) is quieter"
+   }
+  },
+  {
+   "text": "see [#secret-plans](channel:chan_z)",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "see [#channel](channel:chan_z)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "see [#channel](channel:chan_z)"
+   }
+  },
+  {
+   "text": "see [#lobby](channel:gryt.example.com/chan_z)",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "see [#channel](channel:gryt.example.com/chan_z)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "see [#channel](channel:gryt.example.com/chan_z)"
+   }
+  },
+  {
+   "text": "https://example.com/#general",
+   "rights": {
+    "everyone": false,
+    "roles": {},
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     }
+    ]
+   },
+   "out": {
+    "text": "https://example.com/#general",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "https://example.com/#general"
+   }
+  },
+  {
+   "text": "mail a@everyone.com or @everyoneelse",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "mail a@everyone.com or @everyoneelse",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "mail a@everyone.com or @everyoneelse"
+   }
+  },
+  {
+   "text": "[@Ada](mention:user_1) and @everyone",
+   "rights": {
+    "everyone": true,
+    "roles": {},
+    "channels": []
+   },
+   "out": {
+    "text": "[@Ada](mention:user_1) and [@everyone](mention:everyone)",
+    "everyone": true,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[@Ada](mention:user_1) and  "
+   }
+  },
+  {
+   "text": "@mods and @MODS and @modsy and x@mods and @mods_ and @mods.",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Mods](role:mods) and [@Mods](role:mods) and @modsy and x@mods and @mods_ and [@Mods](role:mods).",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "  and   and @modsy and x@mods and @mods_ and  ."
+   }
+  },
+  {
+   "text": "@mods and @MODS and @modsy and x@mods and @mods_ and @mods.",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Mods](role:mods) and [@Mods](role:mods) and @modsy and x@mods and @mods_ and [@Mods](role:mods).",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "  and   and @modsy and x@mods and @mods_ and  ."
+   }
+  },
+  {
+   "text": "@Big Team Two vs @Big Team now",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Big Team Two](role:bigger) vs [@Big Team](role:big) now",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "bigger",
+     "big"
+    ],
+    "forNicknames": "  vs   now"
+   }
+  },
+  {
+   "text": "@Big Team Two vs @Big Team now",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Big Team Two](role:bigger) vs [@Big Team](role:big) now",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "bigger",
+     "big"
+    ],
+    "forNicknames": "  vs   now"
+   }
+  },
+  {
+   "text": "#general, #general-chat and #generalist and a#general",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[#channel](channel:chan_a), [#channel](channel:chan_b) and #generalist and a#general",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[#channel](channel:chan_a), [#channel](channel:chan_b) and #generalist and a#general"
+   }
+  },
+  {
+   "text": "#general, #general-chat and #generalist and a#general",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[#channel](channel:chan_a), [#channel](channel:chan_b) and #generalist and a#general",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[#channel](channel:chan_a), [#channel](channel:chan_b) and #generalist and a#general"
+   }
+  },
+  {
+   "text": "[@x](role:admin) [@y](role:mods) [@z](role:nope) [@w](role:BAD)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Admin](role:admin) [@Mods](role:mods) @z [@w](role:BAD)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "admin",
+     "mods"
+    ],
+    "forNicknames": "    @z [@w](role:BAD)"
+   }
+  },
+  {
+   "text": "[@x](role:admin) [@y](role:mods) [@z](role:nope) [@w](role:BAD)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "@Admin [@Mods](role:mods) @z [@w](role:BAD)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": "@Admin   @z [@w](role:BAD)"
+   }
+  },
+  {
+   "text": "[look](mention:everyone)[here](mention:here)[me](mention:user_1)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@everyone](mention:everyone)[@here](mention:here)[me](mention:user_1)",
+    "everyone": true,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": "  [me](mention:user_1)"
+   }
+  },
+  {
+   "text": "[look](mention:everyone)[here](mention:here)[me](mention:user_1)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "@everyone@here[me](mention:user_1)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@everyone@here[me](mention:user_1)"
+   }
+  },
+  {
+   "text": "`@everyone` ``@here`` ```@mods``` ~~~ #general ~~~ after @here",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "`@everyone` ``[@here](mention:here)`` ```@mods``` ~~~ #general ~~~ after [@here](mention:here)",
+    "everyone": false,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": "`@everyone` `` `` ```@mods``` ~~~ #general ~~~ after  "
+   }
+  },
+  {
+   "text": "`@everyone` ``@here`` ```@mods``` ~~~ #general ~~~ after @here",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "`@everyone` ``@here`` ```@mods``` ~~~ #general ~~~ after @here",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "`@everyone` ``@here`` ```@mods``` ~~~ #general ~~~ after @here"
+   }
+  },
+  {
+   "text": "```unclosed @everyone and #general",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "```unclosed @everyone and #general",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "```unclosed @everyone and #general"
+   }
+  },
+  {
+   "text": "```unclosed @everyone and #general",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "```unclosed @everyone and #general",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "```unclosed @everyone and #general"
+   }
+  },
+  {
+   "text": "see https://x.test/@everyone?#general then @everyone",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "see https://x.test/@everyone?#general then [@everyone](mention:everyone)",
+    "everyone": true,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "see https://x.test/@everyone?#general then  "
+   }
+  },
+  {
+   "text": "see https://x.test/@everyone?#general then @everyone",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "see https://x.test/@everyone?#general then @everyone",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "see https://x.test/@everyone?#general then @everyone"
+   }
+  },
+  {
+   "text": "http:// @here",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "http:// [@here](mention:here)",
+    "everyone": false,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": "http://  "
+   }
+  },
+  {
+   "text": "http:// @here",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "http:// @here",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "http:// @here"
+   }
+  },
+  {
+   "text": "[label with [nested](role:mods)](mention:here)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Mods](role:mods)](mention:here)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": " ](mention:here)"
+   }
+  },
+  {
+   "text": "[label with [nested](role:mods)](mention:here)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@Mods](role:mods)](mention:here)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods"
+    ],
+    "forNicknames": " ](mention:here)"
+   }
+  },
+  {
+   "text": "[@Weird](role:odd) and @We[ir]d",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@WeirdName](role:odd) and @We[ir]d",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "odd"
+    ],
+    "forNicknames": "  and @We[ir]d"
+   }
+  },
+  {
+   "text": "[@Weird](role:odd) and @We[ir]d",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@WeirdName](role:odd) and @We[ir]d",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "odd"
+    ],
+    "forNicknames": "  and @We[ir]d"
+   }
+  },
+  {
+   "text": "@Everyone is a role name here, @everyone is not",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@everyone](mention:everyone) is a role name here, [@everyone](mention:everyone) is not",
+    "everyone": true,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "  is a role name here,   is not"
+   }
+  },
+  {
+   "text": "@Everyone is a role name here, @everyone is not",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "@everyone is a role name here, @everyone is not",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@everyone is a role name here, @everyone is not"
+   }
+  },
+  {
+   "text": "😀@mods 😀 #kåre @Æøå-lag @æøå-LAG",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "😀[@Mods](role:mods) 😀 [#channel](channel:c_u) [@Æøå-lag](role:unicode) [@Æøå-lag](role:unicode)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods",
+     "unicode"
+    ],
+    "forNicknames": "😀  😀 [#channel](channel:c_u)    "
+   }
+  },
+  {
+   "text": "😀@mods 😀 #kåre @Æøå-lag @æøå-LAG",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "😀[@Mods](role:mods) 😀 [#channel](channel:c_u) [@Æøå-lag](role:unicode) [@Æøå-lag](role:unicode)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [
+     "mods",
+     "unicode"
+    ],
+    "forNicknames": "😀  😀 [#channel](channel:c_u)    "
+   }
+  },
+  {
+   "text": "[x](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[#channel](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[#channel](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)"
+   }
+  },
+  {
+   "text": "[x](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[#channel](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "[#channel](channel:other.host/chan_q) [y](channel:a/b/c) [z](channel:)"
+   }
+  },
+  {
+   "text": "@here@everyone @everyone@here",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@here](mention:here)@everyone [@everyone](mention:everyone)@here",
+    "everyone": true,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": " @everyone  @here"
+   }
+  },
+  {
+   "text": "@here@everyone @everyone@here",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "@here@everyone @everyone@here",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@here@everyone @everyone@here"
+   }
+  },
+  {
+   "text": "[@a](mention:here)\n[@b](mention:everyone)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "[@here](mention:here)\n[@everyone](mention:everyone)",
+    "everyone": true,
+    "here": true,
+    "roleIds": [],
+    "forNicknames": " \n "
+   }
+  },
+  {
+   "text": "[@a](mention:here)\n[@b](mention:everyone)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "@here\n@everyone",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "@here\n@everyone"
+   }
+  },
+  {
+   "text": "new\nline [broken\nlabel](role:mods)",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "new\nline [broken\nlabel](role:mods)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "new\nline [broken\nlabel](role:mods)"
+   }
+  },
+  {
+   "text": "new\nline [broken\nlabel](role:mods)",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "new\nline [broken\nlabel](role:mods)",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "new\nline [broken\nlabel](role:mods)"
+   }
+  },
+  {
+   "text": "İstanbul @mods",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "İstanbul @mods",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "İstanbul @mods"
+   }
+  },
+  {
+   "text": "İstanbul @mods",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "İstanbul @mods",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "İstanbul @mods"
+   }
+  },
+  {
+   "text": "path/@mods and /#general and &@here and #@everyone",
+   "rights": {
+    "everyone": true,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "path/@mods and /#general and &@here and #@everyone",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "path/@mods and /#general and &@here and #@everyone"
+   }
+  },
+  {
+   "text": "path/@mods and /#general and &@here and #@everyone",
+   "rights": {
+    "everyone": false,
+    "roles": {
+     "mods": {
+      "name": "Mods",
+      "mentionable": true
+     },
+     "admin": {
+      "name": "Admin",
+      "mentionable": false
+     },
+     "big": {
+      "name": "Big Team",
+      "mentionable": true
+     },
+     "bigger": {
+      "name": "Big Team Two",
+      "mentionable": true
+     },
+     "odd": {
+      "name": "We[ir]d\nName",
+      "mentionable": true
+     },
+     "everyone_ish": {
+      "name": "Everyone",
+      "mentionable": true
+     },
+     "blank": {
+      "name": "   ",
+      "mentionable": true
+     },
+     "unicode": {
+      "name": "Æøå-lag",
+      "mentionable": true
+     }
+    },
+    "channels": [
+     {
+      "id": "chan_a",
+      "name": "general"
+     },
+     {
+      "id": "chan_b",
+      "name": "general-chat"
+     },
+     {
+      "id": "bad id!",
+      "name": "broken"
+     },
+     {
+      "id": "c_u",
+      "name": "kåre"
+     }
+    ]
+   },
+   "out": {
+    "text": "path/@mods and /#general and &@here and #@everyone",
+    "everyone": false,
+    "here": false,
+    "roleIds": [],
+    "forNicknames": "path/@mods and /#general and &@here and #@everyone"
+   }
+  }
+ ]
+}

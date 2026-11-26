@@ -13,6 +13,7 @@ mod js;
 pub mod permissions;
 mod join;
 mod members;
+pub mod mentions;
 mod send;
 mod session;
 pub mod socket;
