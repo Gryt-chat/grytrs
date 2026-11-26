@@ -2427,6 +2427,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "icu_normalizer",
+ "image",
  "libc",
  "openmls",
  "openmls_rust_crypto",
