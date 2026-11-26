@@ -219,8 +219,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    endpoints, discovery from the page's head, and both endpoints checked. Link
    history for a device being linked is in (`link_history.rs`), with
    body-parser's raw reader beside the JSON one. Custom emoji can be listed, read,
-   renamed and deleted (`emojis.rs`); adding them (upload, staging and the two
-   imports) is next. One
+   renamed and deleted (`emojis.rs`), and uploaded one at a time, in batches or
+   as a zip (`zip.rs`, fflate's reader), processed through the image worker.
+   Without a worker an upload is refused for now. Staging and the two imports
+   are next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines

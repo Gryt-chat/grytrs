@@ -134,8 +134,8 @@ pub(crate) fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes
 }
 
 /// `storeAvatarImage`, after the form is read.
-fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &(std::path::PathBuf, u64, String, String)) -> Res {
-    let (path, size, mime, name) = file;
+fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_post::Upload) -> Res {
+    let crate::upload_post::Upload { path, size, mime, name, .. } = file;
     let lower = mime.to_lowercase();
     let video = VIDEO_TYPES.contains(&lower.as_str()) && matches!(purpose, Purpose::Avatar | Purpose::Banner);
     if video && !crate::upload_post::VIDEO.load(Ordering::Relaxed) {
@@ -213,8 +213,8 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Ok(f) => f,
         Err(res) => return res,
     };
-    let Some(file) = &form.file else { return error(StatusCode::BAD_REQUEST, "file_required", "file is required") };
+    let Some(file) = form.file() else { return error(StatusCode::BAD_REQUEST, "file_required", "file is required") };
     let res = store(&state, purpose, &p.server_user_id, file);
-    let _ = tokio::fs::remove_file(&file.0).await;
+    form.discard().await;
     res
 }
