@@ -80,7 +80,6 @@ enum Shape {
 }
 
 /// What a handler that checks on its first line checks: the key, the rule and how a refusal goes.
-/// shortcut: join's limits and invite cooldowns come with the join work.
 fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
     use Shape::*;
     Some(match event {
