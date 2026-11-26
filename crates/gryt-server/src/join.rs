@@ -130,25 +130,42 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     {
         *c = Client::default();
     }
+    let mut bot_name = None;
     if proved.cert.tier == Tier::Bot {
-        // shortcut: no bot registry yet, so every bot gets the answer for an unknown one; slice 9.
-        return refuse(conn, json!({ "error": "bot_join_disabled", "message": "This server does not accept bots that have not been set up by an admin.", "canReapply": false }));
-    }
-    if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
+        let Some(db) = &state.db else { return refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." })) };
+        let declared = if ch.nickname.is_empty() { "Bot" } else { js::trim(&ch.nickname) };
+        let outcome = crate::bots::admit(&db.lock().unwrap(), &gryt_user_id, ch.bot.as_ref(), declared);
+        let (admitted, broadcast) = match outcome {
+            Ok(o) => o,
+            Err(e) => {
+                eprintln!("server:verify failed: {e}");
+                return refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." }));
+            }
+        };
+        if broadcast {
+            crate::details::broadcast_ui_update(state);
+        }
+        match admitted {
+            Ok(name) => bot_name = Some(name),
+            Err(refusal) => {
+                eprintln!("Bot join refused for {gryt_user_id}: {}", refusal["error"].as_str().unwrap_or_default());
+                return refuse(conn, refusal);
+            }
+        }
+    } else if !state.cfg.identity_tiers.contains(&proved.cert.tier.as_str()) {
         return refuse(conn, json!({ "error": "identity_tier_refused", "tier": proved.cert.tier.as_str(), "message": "This server requires a Gryt account to join." }));
     }
-    let nickname = [Some(ch.nickname.as_str()), proved.cert.preferred_username.as_deref()]
-        .into_iter()
-        .flatten()
-        .find(|n| !n.is_empty())
-        .map_or("User", js::trim);
-    if looks_like_a_bot_name(nickname) {
+    // Whatever was approved, not what the bot sent this time: it's the label people trust.
+    let nickname = bot_name.as_deref().unwrap_or_else(|| {
+        [Some(ch.nickname.as_str()), proved.cert.preferred_username.as_deref()].into_iter().flatten().find(|n| !n.is_empty()).map_or("User", js::trim)
+    });
+    if bot_name.is_none() && looks_like_a_bot_name(nickname) {
         return refuse(conn, json!({ "error": "nickname_reserved", "message": "Names that start with \"bot\" are reserved. Pick another.", "canReapply": true }));
     }
     let newcomer = std::cell::Cell::new(false);
     let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
         let db = db.lock().unwrap();
-        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer).map_err(|e| eprintln!("server:verify failed: {e}"))
+        admit(state, conn, &db, &proved, nickname, bot_name.is_some(), ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now, &newcomer).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
     match admitted {
         Ok(false) => {}
@@ -169,7 +186,8 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
 /// Once per process: a server set up this way hits it on every connection.
 static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, note: Option<&str>, now: i64, newcomer: &std::cell::Cell<bool>) -> rusqlite::Result<bool> {
+#[allow(clippy::too_many_arguments)]
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, bot: bool, invite: &str, note: Option<&str>, now: i64, newcomer: &std::cell::Cell<bool>) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -201,11 +219,13 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         r["canReapply"] = true.into();
         refuse(conn, r);
     };
-    if !active && let Some(wait) = cooldowns.lock().unwrap().locked(&key, &conn.ip, now) {
+    // A bot's admission is its registration; an invite as well would lock it out by default.
+    let gate = !active && !bot;
+    if gate && let Some(wait) = cooldowns.lock().unwrap().locked(&key, &conn.ip, now) {
         too_many(Some(wait));
         return Ok(false);
     }
-    if !active && !invite.is_empty() {
+    if gate && !invite.is_empty() {
         // Before spending a use, and keyed on the code so it holds across every machine with the link.
         let arrivals = crate::rate::check_as(state, "invite:arrivals", Some(invite), None, &crate::rate::invite_arrivals());
         if !arrivals.allowed {
@@ -236,7 +256,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         // Kept as typed, so another case spends a use but grants no role, as in TS (GRYT-2306).
         used_invite = Some(invite);
         cooldowns.lock().unwrap().clear(&key, &conn.ip);
-    } else if !active {
+    } else if gate {
         let lan = cfg.as_ref().is_some_and(|c| c.lan_open) && crate::address::is_private(&conn.ip);
         if lan && !conn.own_address && !WARNED_LAN_PROXY.swap(true, std::sync::atomic::Ordering::Relaxed) {
             eprintln!("\"Allow anyone on LAN to join\" is on, but this request came through a proxy and GRYT_TRUSTED_PROXY_HOPS is 0, so {} is the proxy's address. The invite requirement still applies. Set GRYT_TRUSTED_PROXY_HOPS to the number of proxies in front of this server.", conn.ip);
@@ -282,7 +302,8 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
     let is_owner = owner.as_deref() == Some(gryt_user_id);
     let setup_required = is_owner && !cfg.is_configured;
-    if let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
+    // A bot's permissions live on its registration, so a roles row would be a second place to widen them.
+    if !bot && let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
         eprintln!("Failed to ensure role row: {e}");
     }
     let host = conn.host.as_deref().filter(|h| !h.is_empty()).unwrap_or("unknown");
