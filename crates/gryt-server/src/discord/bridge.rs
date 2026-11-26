@@ -1,5 +1,5 @@
 //! `discord/bridge.ts`: the bot's login, the one Discord server it keeps, and its status.
-//! shortcut: slash commands, the copy and live sync attach in their own slices.
+//! shortcut: the copy and live sync attach in their own slices.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -107,7 +107,11 @@ async fn settle(state: &State, rest: &Rest, cache: &Arc<Mutex<Cache>>) {
         }
     }
     match keep {
-        Some(g) => set_status(state, "linked", Some(Some(g))),
+        Some(g) => {
+            set_status(state, "linked", Some(Some(g)));
+            let app = state.db.as_ref().and_then(|d| super::db::get(&d.lock().unwrap()).ok().flatten()).map(|b| b.application_id).unwrap_or_default();
+            super::commands::register(rest, &app, g.id()).await;
+        }
         None => set_status(state, if linked.is_some() { "removed" } else { "waiting_for_invite" }, None),
     }
 }
@@ -165,6 +169,10 @@ async fn run(state: Arc<State>, token: String, cache: Arc<Mutex<Cache>>) {
                 }
             }
             "GUILD_CREATE" => settle(&state, &rest, &cache).await,
+            "INTERACTION_CREATE" => {
+                let (state, rest) = (state.clone(), rest.clone());
+                tokio::spawn(async move { super::commands::interaction(&state, &rest, &d).await });
+            }
             "GUILD_DELETE" if d["unavailable"] != Value::Bool(true) => {
                 let linked = state.db.as_ref().and_then(|db| super::db::get(&db.lock().unwrap()).ok().flatten()).and_then(|b| b.guild_id);
                 if linked.as_deref() == d["id"].as_str() {

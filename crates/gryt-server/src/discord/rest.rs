@@ -49,7 +49,11 @@ impl Rest {
         let url = format!("{}{route}", base());
         let auth = format!("Bot {}", self.token);
         let text = body.map(Value::to_string);
-        let mut headers = vec![("authorization", auth.as_str()), ("user-agent", "DiscordBot (https://gryt.chat, 1)")];
+        let mut headers = vec![("user-agent", "DiscordBot (https://gryt.chat, 1)")];
+        // Interaction replies and webhook-token routes carry their own token, so discord.js sends no bot token.
+        if !route.starts_with("/interactions/") && !route.starts_with("/webhooks/") {
+            headers.push(("authorization", auth.as_str()));
+        }
         if text.is_some() {
             headers.push(("content-type", "application/json"));
         }

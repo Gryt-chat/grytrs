@@ -3,6 +3,7 @@
 
 pub(crate) mod bridge;
 pub(crate) mod cache;
+pub(crate) mod commands;
 pub(crate) mod db;
 pub(crate) mod gateway;
 pub(crate) mod rest;

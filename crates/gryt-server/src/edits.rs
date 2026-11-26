@@ -111,7 +111,7 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
 }
 
 /// `deleteMessageEverywhere`: the row and the files only it carried, then `chat:deleted`, then the thread counters.
-fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
+pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id: &str, message_id: &str, message: &Message, is_dm: bool) -> rusqlite::Result<bool> {
     if db.execute("DELETE FROM messages WHERE conversation_id = ? AND message_id = ?", [conversation_id, message_id])? == 0 {
         return Ok(false);
     }
