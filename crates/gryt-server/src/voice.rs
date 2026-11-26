@@ -975,3 +975,11 @@ pub(crate) fn on_sync(state: &State, rooms: &[Value]) {
         crate::members::announce(state);
     }
 }
+
+/// `pushVoiceCapabilities`: everyone in voice, after a change that can move what they may do.
+pub(crate) fn push_all_capabilities(state: &State) {
+    let Some(sfu) = state.sfu.get() else { return };
+    for (user, t) in sfu.active_users() {
+        push_capabilities(state, &t.room_id, &user, false);
+    }
+}

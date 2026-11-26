@@ -36,6 +36,8 @@ pub struct Config {
     pub trusted_cert_issuers: Vec<String>,
     pub service: Service,
     pub refresh_token_ttl_days: i64,
+    /// `GRYT_TRUSTED_PROXY_HOPS`: zero unless set, since any client can write x-forwarded-for.
+    pub trusted_proxy_hops: usize,
     /// `getServerIdFromEnv`: the raw `PORT`, not the parsed one.
     pub server_id: String,
     /// Told to members only: a build number lets anyone scan for a known hole.
@@ -129,6 +131,7 @@ impl Config {
                 .filter(|d| (1..=30).contains(d))
                 .unwrap_or(30),
             refresh_token_ttl_days: get("REFRESH_TOKEN_TTL_DAYS").and_then(crate::js::parse_int).filter(|d| *d != 0).unwrap_or(7),
+            trusted_proxy_hops: get("GRYT_TRUSTED_PROXY_HOPS").and_then(crate::js::parse_int).filter(|h| *h > 0).unwrap_or(0) as usize,
         }
     }
 

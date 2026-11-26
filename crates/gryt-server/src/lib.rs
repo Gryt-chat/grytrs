@@ -1,5 +1,6 @@
 //! Gryt's server in Rust. See SERVER.md for the plan and what has to match the TS one.
 
+mod address;
 mod admin;
 pub mod auth;
 pub mod card;
@@ -23,6 +24,7 @@ mod polls;
 mod presence;
 pub mod profanity;
 mod join;
+mod join_requests;
 mod keys;
 mod members;
 mod moderation;

@@ -310,3 +310,26 @@ mod tests {
         assert_eq!(host("  "), None);
     }
 }
+
+/// `broadcastServerUiUpdate`: every caller can move somebody's standing, so the cached
+/// permissions are read again first. shortcut: sent at once, where TS's awaits send them later.
+pub(crate) fn broadcast_ui_update(state: &State) {
+    if let Some(db) = &state.db {
+        let db = db.lock().unwrap();
+        for c in state.clients.lock().unwrap().values_mut() {
+            let sid = c.server_user_id.as_deref().filter(|s| !s.is_empty() && !s.starts_with("temp_"));
+            c.permissions = sid.map(|s| permissions::effective_standing(&db, s, c.gryt_user_id.as_deref()).permissions);
+        }
+    }
+    let mut sockets: Vec<Conn> = state.sockets.lock().unwrap().values().cloned().collect();
+    sockets.sort_by_key(|c| c.seq);
+    for s in sockets {
+        crate::session::send_info(state, &s);
+        if state.clients.lock().unwrap().get(&s.id).is_some_and(|c| c.gryt_user_id.as_deref().is_some_and(|g| !g.is_empty())) {
+            send_details(state, &s);
+        }
+    }
+    crate::members::sync_all_clients(state);
+    crate::members::broadcast_member_list(state);
+    crate::voice::push_all_capabilities(state);
+}

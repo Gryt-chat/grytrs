@@ -143,7 +143,7 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     }
     let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
         let db = db.lock().unwrap();
-        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), now).map_err(|e| eprintln!("server:verify failed: {e}"))
+        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), p.get("note").and_then(Value::as_str), now).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
     match admitted {
         Ok(false) => {}
@@ -157,7 +157,10 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, now: i64) -> rusqlite::Result<bool> {
+/// Once per process: a server set up this way hits it on every connection.
+static WARNED_LAN_PROXY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, note: Option<&str>, now: i64) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -194,13 +197,28 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         // Kept as typed, so another case spends a use but grants no role, as in TS (GRYT-2306).
         used_invite = Some(invite);
     } else if !active {
-        // shortcut: no join requests or LAN-open yet; those come next in slice 8.
-        let owner = members::claim_server_owner(db, gryt_user_id, now)?;
-        let claiming = owner.as_deref() == Some(gryt_user_id);
-        claimed_owner = Some(owner);
-        if !claiming && cfg.as_ref().map_or("invite", |c| c.join_policy) != "open" {
-            refuse(conn, json!({ "error": "invite_required", "message": "Invite required to join this server.", "canReapply": true }));
-            return Ok(false);
+        let lan = cfg.as_ref().is_some_and(|c| c.lan_open) && crate::address::is_private(&conn.ip);
+        if lan && !conn.own_address && !WARNED_LAN_PROXY.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("\"Allow anyone on LAN to join\" is on, but this request came through a proxy and GRYT_TRUSTED_PROXY_HOPS is 0, so {} is the proxy's address. The invite requirement still applies. Set GRYT_TRUSTED_PROXY_HOPS to the number of proxies in front of this server.", conn.ip);
+        }
+        if !(lan && conn.own_address) {
+            // Ahead of the policy: the first person in arrives without an invite.
+            let owner = members::claim_server_owner(db, gryt_user_id, now)?;
+            let claiming = owner.as_deref() == Some(gryt_user_id);
+            claimed_owner = Some(owner);
+            let policy = cfg.as_ref().map_or("invite", |c| c.join_policy);
+            // shortcut: no per-address limit on asking until the rate limits are ported.
+            if !claiming && policy == "request" {
+                // A denial hears what a pending ask hears, or it confirms a moderator looked.
+                if crate::join_requests::ask(db, gryt_user_id, nickname, note, now)?.status != "approved" {
+                    refuse(conn, json!({ "error": "approval_pending", "message": "This server admits people by request. Yours is with the moderators.", "canReapply": true }));
+                    return Ok(false);
+                }
+                crate::join_requests::clear(db, gryt_user_id)?;
+            } else if !claiming && policy != "open" {
+                refuse(conn, json!({ "error": "invite_required", "message": "Invite required to join this server.", "canReapply": true }));
+                return Ok(false);
+            }
         }
     }
     let cfg = match cfg {
