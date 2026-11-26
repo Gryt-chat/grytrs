@@ -58,7 +58,7 @@ fn set(r: &mut Response<Body>, name: &'static str, value: &str) {
 }
 
 /// Express's `req.query`: a key given twice is an array, which reads as no string at all.
-fn query(raw: Option<&str>) -> HashMap<String, Option<String>> {
+pub(crate) fn query(raw: Option<&str>) -> HashMap<String, Option<String>> {
     let mut out: HashMap<String, Option<String>> = HashMap::new();
     for (k, v) in url::form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
         out.entry(k.into_owned()).and_modify(|e| *e = None).or_insert(Some(v.into_owned()));
