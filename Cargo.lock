@@ -2405,6 +2405,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "p256",
+ "rand_core 0.6.4",
  "rusqlite",
  "sha2 0.10.9",
  "tokio",

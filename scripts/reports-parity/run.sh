@@ -1,0 +1,18 @@
+#!/bin/sh
+# TS and Rust reports services on fresh data dirs, the same requests against both, then a diff.
+# Usage: run.sh <reports checkout with node_modules> <gryt-reports binary> <scratch dir> [ts port] [rust port]
+set -u
+TS_DIR=$1 BIN=$2 OUT=$3 TS_PORT=${4:-5200} RS_PORT=${5:-5201}
+HERE=$(cd "$(dirname "$0")" && pwd)
+rm -rf "$OUT/ts-data" "$OUT/rs-data" "$OUT/keys.json"
+export REPORTS_APP_KEYS="mobile:k1,desktop:k2" REPORTS_CORS_ORIGINS="https://app.example" HOST=127.0.0.1
+(cd "$TS_DIR" && DATA_DIR="$OUT/ts-data" PORT=$TS_PORT exec node --experimental-strip-types src/index.ts) > "$OUT/ts.log" 2>&1 &
+TS=$!
+DATA_DIR="$OUT/rs-data" PORT=$RS_PORT "$BIN" > "$OUT/rs.log" 2>&1 &
+RS=$!
+sleep 3
+node "$HERE/drive.mjs" "$TS_PORT" "$OUT/ts-data" "$OUT/keys.json" > "$OUT/ts.json"
+node "$HERE/drive.mjs" "$RS_PORT" "$OUT/rs-data" "$OUT/keys.json" > "$OUT/rs.json"
+kill $TS $RS
+diff "$OUT/ts.json" "$OUT/rs.json" > "$OUT/diff.txt"
+echo "diff lines: $(grep -c '^[<>]' "$OUT/diff.txt")"
