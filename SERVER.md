@@ -125,7 +125,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    its ack) match TS; leaving a group last purges it as TS does. Friends,
    blocks and contact settings match TS too, but `user:block` doesn't end a
    call or re-hide voice peers until slice 7, and friend requests send no
-   push until push is ported.
+   push until push is ported. `dm:key:publish`, `mls:person:publish` and the
+   three `device:approve:` events match TS; the binding checks are
+   gryt-core's (`dm_binding`, `person_key`), the ones the client makes.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of

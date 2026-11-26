@@ -1,0 +1,289 @@
+//! Key bindings and device approval: `socket/handlers/dmKeys.ts`, `mlsPersonKey.ts` and
+//! `services/personKeyBinding.ts`. The binding checks are gryt-core's, which the client makes too.
+//! shortcut: no rate limits until slice 8, and the approval ask sends no push yet.
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::auth::jws;
+use crate::http::State;
+use crate::socket::Conn;
+
+const MAX_BINDING_BYTES: usize = 4096;
+const SEEN_WRITE_EVERY_MS: i64 = 60 * 60 * 1000;
+
+/// Three non-empty base64url segments. A shape, not a verification.
+fn compact_jwt(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+}
+
+fn claims(jwt: &str) -> Option<Value> {
+    jws::b64url_decode(jwt.split('.').nth(1).unwrap_or("")).and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+fn claimed_scope(jwt: &str) -> Option<String> {
+    claims(jwt)?.get("scope")?.as_str().map(String::from)
+}
+
+/// `dmBindingIdentity`: which identity key signed a DM key binding, or None when it doesn't verify.
+fn dm_binding_identity(binding: &str) -> Option<String> {
+    gryt_core::dm_binding::verify(binding, &claimed_scope(binding)?).ok().map(|v| v.identity_thumbprint)
+}
+
+/// `checkPersonKeyBinding`: signed by the identity that signed this member's DM key, for the same scope.
+fn check_person_binding(binding: &str, dm_binding: Option<&str>) -> Result<(), (&'static str, String)> {
+    let refuse = |e: &'static str, m: &str| Err((e, m.to_string()));
+    if binding.len() > MAX_BINDING_BYTES || !compact_jwt(binding) {
+        return refuse("invalid_binding", "That isn't a person key binding.");
+    }
+    let Some(scope) = claimed_scope(binding) else { return refuse("invalid_binding", "That person key binding names no scope.") };
+    let person = gryt_core::person_key::verify_binding(binding, &scope).map_err(|m| ("invalid_binding", m))?;
+    let Some((dm_binding, dm_scope)) = dm_binding.and_then(|b| Some((b, claimed_scope(b)?))) else {
+        return refuse("no_dm_key", "Publish your DM key first. The person key is checked against the identity that signed it.");
+    };
+    let Ok(dm) = gryt_core::dm_binding::verify(dm_binding, &dm_scope) else {
+        return refuse("no_dm_key", "Your DM key binding here doesn't verify, so there's nothing to check the person key against.");
+    };
+    if person.identity_thumbprint != dm.identity_thumbprint {
+        return refuse("wrong_identity", "The person key binding is signed by a different identity key than your DM key binding.");
+    }
+    if person.scope != dm.scope {
+        return refuse("wrong_identity", "The person key binding was signed for a different server than your DM key binding.");
+    }
+    Ok(())
+}
+
+/// `provesAccountKey`: signed by the account key this device's certificate names, over this binding.
+fn proves_account_key(proof: Option<&Value>, binding: &str, account_key: Option<&str>) -> bool {
+    let (Some(account_key), Some(proof)) = (account_key.filter(|k| !k.is_empty()), proof.and_then(Value::as_str)) else { return false };
+    if proof.len() > MAX_BINDING_BYTES {
+        return false;
+    }
+    let Ok(header) = jws::es256_header(proof) else { return false };
+    let Some(jwk) = header.get("jwk").and_then(Value::as_object).filter(|j| !j.contains_key("d")) else { return false };
+    let Ok(key) = jws::import_p256(jwk) else { return false };
+    let Ok(payload) = jws::verify_es256(proof, &key, &jws::Checks::default(), crate::time::now_ms() / 1000) else { return false };
+    let is_text = |k: &str| jwk.get(k).is_some_and(Value::is_string);
+    payload.get("binding").and_then(Value::as_str) == Some(binding) && ["crv", "kty", "x", "y"].iter().all(|k| is_text(k)) && crate::auth::identity::thumbprint(jwk) == account_key
+}
+
+struct Keys {
+    dm_key_binding: Option<String>,
+    person_key_binding: Option<String>,
+    dm_key_seen_at: Option<i64>,
+    dm_key_holder: Option<String>,
+    account_key: Option<String>,
+}
+
+fn keys(db: &Connection, sid: &str) -> rusqlite::Result<Option<Keys>> {
+    let text = |v: Option<String>| v.filter(|s| !s.is_empty());
+    db.query_row("SELECT dm_key_binding, person_key_binding, dm_key_seen_at, dm_key_holder, account_key FROM users WHERE server_user_id = ?", [sid], |r| {
+        Ok(Keys { dm_key_binding: r.get(0)?, person_key_binding: r.get(1)?, dm_key_seen_at: r.get(2)?, dm_key_holder: text(r.get(3)?), account_key: text(r.get(4)?) })
+    })
+    .optional()
+}
+
+fn socket_user(state: &State, conn: &Conn) -> Option<String> {
+    state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty())
+}
+
+/// Publish, replace or (with null) withdraw the DM key binding. Nothing here reads it:
+/// verifying would vouch for what every member has to check themselves.
+pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
+    let reply = |v: Value| {
+        if let Some(id) = ack {
+            conn.ack(id, v);
+        }
+    };
+    let (Some(sid), Some(db)) = (socket_user(state, conn), &state.db) else { return };
+    let changed = {
+        let db = db.lock().unwrap();
+        let Ok(Some(user)) = keys(&db, &sid) else { return };
+        let binding = match p.get("binding") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(b)) if b.len() <= MAX_BINDING_BYTES && compact_jwt(b) => Some(b.as_str()),
+            _ => return,
+        };
+        let device = p.get("deviceName").and_then(Value::as_str).map(|d| crate::js::slice(d, 64)).filter(|d| !d.is_empty());
+        let now = crate::time::now_ms();
+        let seen = |at: i64, holder: Option<&str>| db.execute("UPDATE users SET dm_key_seen_at = ?, dm_key_holder = ? WHERE server_user_id = ?", params![at, holder, sid]).map(drop);
+        let result = (|| -> rusqlite::Result<bool> {
+            if user.dm_key_binding.as_deref() == binding {
+                if binding.is_some() && (now - user.dm_key_seen_at.unwrap_or(0) > SEEN_WRITE_EVERY_MS || device.is_some_and(|d| Some(d) != user.dm_key_holder.as_deref())) {
+                    seen(now, device.or(user.dm_key_holder.as_deref()))?;
+                }
+                reply(json!({ "ok": true, "changed": false }));
+                return Ok(false);
+            }
+            // One identity per account: only a device proving the account key replaces another key.
+            if let (Some(b), Some(old)) = (binding, user.dm_key_binding.as_deref().filter(|o| !o.is_empty())) {
+                let (had, sent) = (dm_binding_identity(old), dm_binding_identity(b));
+                if had.is_some() && sent != had {
+                    if p.get("replace") != Some(&Value::Bool(true)) {
+                        reply(json!({ "ok": false, "error": "other_identity", "message": "Your account already has a different key here. Link this device from one you use." }));
+                        return Ok(false);
+                    }
+                    if !proves_account_key(p.get("account"), b, user.account_key.as_deref()) {
+                        reply(json!({ "ok": false, "error": "handover_required", "message": "This device can't show it has your account's key." }));
+                        return Ok(false);
+                    }
+                }
+            }
+            db.execute("UPDATE users SET dm_key_binding = ? WHERE server_user_id = ?", params![binding, sid])?;
+            if binding.is_some() {
+                close_ask(state, &sid, &conn.id);
+                seen(now, device)?;
+            }
+            reply(json!({ "ok": true, "changed": true }));
+            Ok(true)
+        })();
+        result.unwrap_or_else(|e| {
+            eprintln!("dm:key:publish failed {e}");
+            false
+        })
+    };
+    if changed {
+        crate::members::broadcast_member_list(state);
+    }
+}
+
+/// Publish, replace or (with null) withdraw the MLS person key binding.
+pub(crate) fn person_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) {
+    let reply = |v: Value| {
+        if let Some(id) = ack {
+            conn.ack(id, v);
+        }
+    };
+    let fail = |e: &str, m: &str| reply(json!({ "ok": false, "error": e, "message": m }));
+    if !p.is_object() && !p.is_array() {
+        return fail("invalid_payload", "Invalid payload");
+    }
+    let Some(db) = &state.db else { return fail("failed", "Could not store the person key binding") };
+    let changed = {
+        let db = db.lock().unwrap();
+        let result = (|| -> rusqlite::Result<bool> {
+            let Some(auth) = crate::send::require_auth(&db, state, conn, p, crate::time::now_ms())? else {
+                fail("unauthenticated", "Sign in to this server first.");
+                return Ok(false);
+            };
+            let binding = match p.get("binding") {
+                Some(Value::Null) => None,
+                Some(Value::String(b)) => Some(b.as_str()),
+                _ => {
+                    fail("invalid_payload", "binding has to be a string, or null to withdraw it.");
+                    return Ok(false);
+                }
+            };
+            let Some(user) = keys(&db, &auth.server_user_id)? else {
+                fail("unknown_member", "User not found. Please rejoin.");
+                return Ok(false);
+            };
+            if let Some(b) = binding
+                && let Err((e, m)) = check_person_binding(b, user.dm_key_binding.as_deref())
+            {
+                fail(e, &m);
+                return Ok(false);
+            }
+            if user.person_key_binding.as_deref() == binding {
+                reply(json!({ "ok": true, "changed": false }));
+                return Ok(false);
+            }
+            db.execute("UPDATE users SET person_key_binding = ? WHERE server_user_id = ?", params![binding, auth.server_user_id])?;
+            reply(json!({ "ok": true, "changed": true }));
+            Ok(true)
+        })();
+        result.unwrap_or_else(|e| {
+            eprintln!("mls:person:publish failed {e}");
+            fail("failed", "Could not store the person key binding");
+            false
+        })
+    };
+    if changed {
+        crate::members::broadcast_member_list(state);
+    }
+}
+
+/// The ticket's own expiry. Read, not verified: devices verify it.
+fn ticket_expires_at(ticket: &str) -> i64 {
+    claims(ticket).and_then(|c| c.get("exp")?.as_f64()).map_or(0, |e| (e * 1000.0) as i64)
+}
+
+/// `openApproveAsks`: the asks whose device is still connected and whose ticket hasn't run out.
+fn open_asks(state: &State, sid: &str) -> Vec<(String, String)> {
+    let clients = state.clients.lock().unwrap();
+    let mut asks = state.approve_asks.lock().unwrap();
+    let Some(list) = asks.get_mut(sid) else { return Vec::new() };
+    let now = crate::time::now_ms();
+    list.retain(|(ask, ticket)| clients.get(ask).and_then(|c| c.server_user_id.as_deref()) == Some(sid) && ticket_expires_at(ticket) > now);
+    let out = list.clone();
+    if out.is_empty() {
+        asks.remove(sid);
+    }
+    out
+}
+
+/// Drops an answered ask and tells the account's devices, so their cards go away.
+fn close_ask(state: &State, sid: &str, ask_id: &str) {
+    let removed = state.approve_asks.lock().unwrap().get_mut(sid).is_some_and(|l| {
+        let before = l.len();
+        l.retain(|(a, _)| a != ask_id);
+        l.len() != before
+    });
+    if removed {
+        for c in crate::dm::sockets_of(state, sid) {
+            c.emit("device:approve:closed", json!({ "askId": ask_id }));
+        }
+    }
+}
+
+/// A device waiting to be approved: your other devices here show a prompt.
+pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
+    let Some(sid) = socket_user(state, conn) else { return };
+    let Some(ticket) = p.get("ticket").and_then(Value::as_str).filter(|t| t.len() <= 2048 && compact_jwt(t)) else { return };
+    open_asks(state, &sid);
+    {
+        let mut asks = state.approve_asks.lock().unwrap();
+        let list = asks.entry(sid.clone()).or_default();
+        match list.iter_mut().find(|(a, _)| *a == conn.id) {
+            Some(entry) => entry.1 = ticket.into(),
+            None => list.push((conn.id.clone(), ticket.into())),
+        }
+    }
+    for c in crate::dm::sockets_of(state, &sid).into_iter().filter(|c| c.id != conn.id) {
+        c.emit("device:approve:asked", json!({ "askId": conn.id, "ticket": ticket }));
+    }
+}
+
+/// The asks still waiting, for a device that wasn't connected when they were made.
+pub(crate) fn approve_pending(state: &State, conn: &Conn, ack: Option<u64>) {
+    let Some(id) = ack else { return };
+    let asks = socket_user(state, conn).map(|sid| open_asks(state, &sid)).unwrap_or_default();
+    let list: Vec<Value> = asks.into_iter().filter(|(a, _)| *a != conn.id).map(|(a, t)| json!({ "askId": a, "ticket": t })).collect();
+    conn.ack(id, json!(list));
+}
+
+/// "Not me": tells the waiting device, which must be on the same account.
+pub(crate) fn approve_deny(state: &State, conn: &Conn, p: &Value) {
+    let Some(sid) = socket_user(state, conn) else { return };
+    let Some(ask_id) = p.get("askId").and_then(Value::as_str) else { return };
+    let same = state.clients.lock().unwrap().get(ask_id).and_then(|c| c.server_user_id.clone()) == Some(sid.clone());
+    if !same {
+        return;
+    }
+    if let Some(c) = state.sockets.lock().unwrap().get(ask_id) {
+        c.emit("device:approve:denied", json!({}));
+    }
+    close_ask(state, &sid, ask_id);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_compact_jwt_is_three_base64url_parts() {
+        assert!(super::compact_jwt("a.b-_.C9"));
+        assert!(!super::compact_jwt("a.b"));
+        assert!(!super::compact_jwt("a..c"));
+        assert!(!super::compact_jwt("a.b.c="));
+    }
+}

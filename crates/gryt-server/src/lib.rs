@@ -19,6 +19,7 @@ pub mod permissions;
 mod polls;
 pub mod profanity;
 mod join;
+mod keys;
 mod members;
 mod moderation;
 pub mod mentions;
