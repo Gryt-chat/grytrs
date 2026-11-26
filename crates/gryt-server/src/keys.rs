@@ -263,7 +263,7 @@ pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
     let db = db.lock().unwrap();
     let conversation = format!("device:{sid}");
     let preview = || crate::push::message_preview(state, &db, Some("New device"), None, "Wants to open your messages. Tap to check it's you.", &conversation, None);
-    let push = crate::push::Push { kind: "approve", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: true };
+    let push = crate::push::Push { kind: "approve", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: true, sealed_for: None };
     crate::push::notify(state, &db, std::slice::from_ref(&sid), &push);
 }
 

@@ -206,7 +206,7 @@ pub(crate) fn request(state: &State, conn: &Conn, p: &Value) {
             }
             let conversation = format!("friend:{me_sid}");
             let preview = || crate::push::message_preview(state, db, nickname.as_deref(), None, "Wants to be friends", &conversation, None);
-            let push = crate::push::Push { kind: "friend", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: false };
+            let push = crate::push::Push { kind: "friend", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: false, sealed_for: None };
             crate::push::notify(state, db, &[them_sid.to_string()], &push);
         }
         Ok(())

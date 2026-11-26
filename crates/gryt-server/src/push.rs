@@ -2,13 +2,13 @@
 //! `db/sqlite/pushDevices.ts` and `socket/handlers/push.ts`. The relay gets a capability and a
 //! kind, and a preview only sealed to the phone's own key.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use base64::Engine;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use sha2::Digest;
 
@@ -64,6 +64,7 @@ pub(crate) struct Device {
     pub loud: HashSet<String>,
     pub everyone: bool,
     pub preview_key: Option<String>,
+    pub mls_device_id: Option<String>,
 }
 
 fn ids(raw: &str) -> HashSet<String> {
@@ -77,7 +78,7 @@ fn ids(raw: &str) -> HashSet<String> {
 fn devices(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Device>> {
     let cutoff = crate::time::iso(crate::time::now_ms() - STALE_DAYS * 86_400_000);
     db.execute("DELETE FROM push_devices WHERE server_user_id = ? AND updated_at < ?", [server_user_id, &cutoff])?;
-    db.prepare("SELECT capability, muted, loud, everyone, preview_key FROM push_devices WHERE server_user_id = ?")?
+    db.prepare("SELECT capability, muted, loud, everyone, preview_key, mls_device_id FROM push_devices WHERE server_user_id = ?")?
         .query_map([server_user_id], |r| {
             Ok(Device {
                 capability: r.get(0)?,
@@ -85,9 +86,20 @@ fn devices(db: &Connection, server_user_id: &str) -> rusqlite::Result<Vec<Device
                 loud: ids(&r.get::<_, String>(2)?),
                 everyone: r.get::<_, Option<i64>>(3)? == Some(1),
                 preview_key: r.get(4)?,
+                mls_device_id: r.get(5)?,
             })
         })?
         .collect()
+}
+
+/// `dmPreviewKeys`: by MLS device id, the newest a phone of these accounts registered.
+pub(crate) fn dm_preview_keys(db: &Connection, people: &[String]) -> rusqlite::Result<HashMap<String, (String, String)>> {
+    if people.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let marks = vec!["?"; people.len()].join(", ");
+    let sql = format!("SELECT mls_device_id, dm_preview_key, dm_preview_sig FROM push_devices WHERE server_user_id IN ({marks}) AND dm_preview_key IS NOT NULL ORDER BY updated_at");
+    db.prepare(&sql)?.query_map(rusqlite::params_from_iter(people), |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect()
 }
 
 /// `loudPushAccounts`: whoever has a phone at "All messages" in this conversation.
@@ -188,6 +200,8 @@ pub(crate) struct Push<'a> {
     pub preview: Option<&'a dyn Fn() -> Preview>,
     /// Push even with a session open: a device asking to be approved is that session.
     pub even_if_present: bool,
+    /// Lines a DM sender sealed to each phone's own key, by MLS device id. Used instead of `preview`.
+    pub sealed_for: Option<&'a HashMap<String, String>>,
 }
 
 /// `pushNotify`: fire and forget, after delivery.
@@ -219,10 +233,11 @@ pub(crate) fn notify(state: &State, db: &Connection, people: &[String], push: &P
                 }
                 last.insert(key, now);
             }
-            let sealed = match (&device.preview_key, push.preview) {
+            let from_sender = device.mls_device_id.as_ref().and_then(|d| push.sealed_for?.get(d)).cloned();
+            let sealed = from_sender.or_else(|| match (&device.preview_key, push.preview) {
                 (Some(k), Some(make)) => built.get_or_insert_with(|| Some(make())).as_ref().and_then(|p| seal(k, &device.capability, p)),
                 _ => None,
-            };
+            });
             let body = match sealed {
                 Some(s) => json!({ "kind": push.kind, "preview": s }),
                 None => json!({ "kind": push.kind }),
@@ -300,6 +315,12 @@ pub(crate) fn register(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) 
     if everyone.is_some_and(|e| !e.is_boolean()) || preview_key.is_some_and(|k| !k.as_str().is_some_and(|k| shaped(k, 43, 43))) {
         return no(conn, ack, "invalid_payload");
     }
+    // An X25519 key and an Ed25519 signature. Stored only; senders verify them.
+    let text = |k: &str, min, max| p.get(k).and_then(Value::as_str).filter(|v| shaped(v, min, max));
+    let dm_preview = match (text("mlsDeviceId", 1, 64), text("dmPreviewKey", 43, 43), text("dmPreviewSig", 86, 86)) {
+        (Some(d), Some(k), Some(s)) => Some((d, k, s)),
+        _ => None,
+    };
     let Some(db) = &state.db else { return no(conn, ack, "failed") };
     let db = db.lock().unwrap();
     let saved = (|| -> rusqlite::Result<bool> {
@@ -308,10 +329,16 @@ pub(crate) fn register(state: &State, conn: &Conn, p: &Value, ack: Option<u64>) 
         // Muted wins over All, so naming one conversation in both stays quiet.
         let loud: Vec<&String> = loud.iter().filter(|id| !muted.contains(id)).collect();
         let at = crate::time::iso_now();
+        // Only this account's own device, so a phone can't take another's DM lines.
+        let own = match dm_preview {
+            Some(d) => db.query_row("SELECT 1 FROM mls_devices WHERE server_user_id = ? AND device_id = ?", [sid, d.0], |_| Ok(())).optional()?.map(|_| d),
+            None => None,
+        };
         db.execute(
-            "INSERT INTO push_devices (server_user_id, install_id, capability, muted, loud, everyone, preview_key, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
-             ON CONFLICT(server_user_id, install_id) DO UPDATE SET capability = excluded.capability, muted = excluded.muted, loud = excluded.loud, everyone = excluded.everyone, preview_key = excluded.preview_key, updated_at = excluded.updated_at",
-            params![sid, install, capability, json!(muted).to_string(), json!(loud).to_string(), i64::from(everyone == Some(&Value::Bool(true))), preview_key.and_then(Value::as_str), at],
+            "INSERT INTO push_devices (server_user_id, install_id, capability, muted, loud, everyone, preview_key, mls_device_id, dm_preview_key, dm_preview_sig, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)
+             ON CONFLICT(server_user_id, install_id) DO UPDATE SET capability = excluded.capability, muted = excluded.muted, loud = excluded.loud, everyone = excluded.everyone, preview_key = excluded.preview_key, mls_device_id = excluded.mls_device_id,
+             dm_preview_key = excluded.dm_preview_key, dm_preview_sig = excluded.dm_preview_sig, updated_at = excluded.updated_at",
+            params![sid, install, capability, json!(muted).to_string(), json!(loud).to_string(), i64::from(everyone == Some(&Value::Bool(true))), preview_key.and_then(Value::as_str), own.map(|d| d.0), own.map(|d| d.1), own.map(|d| d.2), at],
         )?;
         db.execute(
             "DELETE FROM push_devices WHERE server_user_id = ?1 AND install_id NOT IN (SELECT install_id FROM push_devices WHERE server_user_id = ?1 ORDER BY updated_at DESC, install_id LIMIT ?2)",
