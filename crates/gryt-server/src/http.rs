@@ -18,6 +18,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use crate::auth::identity::Challenges;
+use crate::auth::server_key::ServerKey;
 use crate::db::{self, WriteProbe};
 use crate::{Config, cors, socket, time};
 
@@ -34,6 +35,18 @@ pub(crate) struct State {
     pub challenges: Challenges,
     /// `clientsInfo`: who each socket has proved it is, by socket id.
     pub clients: Mutex<HashMap<String, Client>>,
+    /// Loaded on first use and kept; a failure isn't kept, so the next call tries again.
+    server_key: Mutex<Option<Arc<ServerKey>>>,
+}
+
+impl State {
+    pub fn server_key(&self) -> Result<Arc<ServerKey>, String> {
+        let mut k = self.server_key.lock().unwrap();
+        if k.is_none() {
+            *k = Some(Arc::new(ServerKey::load(&self.cfg.data_dir)?));
+        }
+        Ok(k.clone().unwrap())
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -47,7 +60,7 @@ pub(crate) struct Client {
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding
 /// app can pick port 0 and read back what it got.
 pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Connection>) -> std::io::Result<()> {
-    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default() });
+    let cfg = Arc::new(State { cfg, db: db.map(Mutex::new), probed: Mutex::new((None, true)), challenges: Challenges::default(), clients: Mutex::default(), server_key: Mutex::default() });
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _peer)) => stream,

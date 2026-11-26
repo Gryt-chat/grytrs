@@ -2,6 +2,7 @@
 
 pub mod identity;
 pub mod jws;
+pub mod server_key;
 pub mod tokens;
 
 #[cfg(test)]
