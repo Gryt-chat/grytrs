@@ -7,4 +7,16 @@ publish = false
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "gryt-reports"
+path = "src/main.rs"
+
 [dependencies]
+# All already in the workspace for gryt-server; the reports service adds nothing to the tree.
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+url = "2.5"
