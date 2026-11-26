@@ -179,14 +179,63 @@ fn header<'a>(req: &'a Request<Incoming>, name: &str) -> Option<&'a str> {
 }
 
 pub(crate) fn json(status: StatusCode, body: &Value) -> Res {
-    let mut res = Response::new(full(body.to_string()));
+    let text = body.to_string();
+    let tag = etag(text.as_bytes());
+    let mut res = Response::new(full(text));
     *res.status_mut() = status;
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    res.headers_mut().insert("etag", HeaderValue::from_str(&tag).expect("base64 and hex"));
     res
 }
 
-/// The routes that wait on something go here; the rest answer at once.
+/// Express's weak ETag on every `res.send`: the length in hex and a cut SHA-1.
+fn etag(body: &[u8]) -> String {
+    use base64::Engine;
+    use sha1::Digest;
+    let hash = base64::engine::general_purpose::STANDARD.encode(sha1::Sha1::digest(body));
+    format!("W/\"{:x}-{}\"", body.len(), &hash[..27])
+}
+
+/// `req.fresh` for a GET or HEAD whose 2xx JSON matches the request's validators: a 304.
+fn conditional(method: &Method, none_match: Option<&str>, modified_since: bool, cache_control: Option<&str>, mut res: Res) -> Res {
+    let tag = res.headers().get("etag").and_then(|v| v.to_str().ok()).filter(|t| t.starts_with("W/")).map(String::from);
+    let (Some(tag), true) = (tag, matches!(*method, Method::GET | Method::HEAD) && res.status().is_success()) else { return res };
+    if none_match.is_none() && !modified_since {
+        return res;
+    }
+    // `/(?:^|,)\s*?no-cache\s*?(?:,|$)/`
+    if cache_control.is_some_and(|c| c.split(',').any(|part| crate::js::trim(part) == "no-cache")) {
+        return res;
+    }
+    if let Some(m) = none_match.filter(|m| *m != "*") {
+        let hit = m.split(',').map(|t| t.trim_start_matches(' ').trim_end_matches(' ')).any(|t| t == tag || format!("W/{t}") == tag || format!("W/{tag}") == t);
+        if !hit {
+            return res;
+        }
+    }
+    // JSON carries no Last-Modified, so a date to compare with is always stale.
+    if modified_since {
+        return res;
+    }
+    *res.status_mut() = StatusCode::NOT_MODIFIED;
+    *res.body_mut() = full(Bytes::new());
+    for h in ["content-type", "content-length", "transfer-encoding"] {
+        res.headers_mut().remove(h);
+    }
+    res
+}
+
 async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
+    let method = req.method().clone();
+    let none_match = header(&req, "if-none-match").map(String::from);
+    let modified_since = header(&req, "if-modified-since").is_some_and(|v| !v.is_empty());
+    let cache_control = header(&req, "cache-control").map(String::from);
+    let res = route_inner(req, state, peer).await;
+    conditional(&method, none_match.as_deref().filter(|v| !v.is_empty()), modified_since, cache_control.as_deref(), res)
+}
+
+/// The routes that wait on something go here; the rest answer at once.
+async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net::SocketAddr) -> Res {
     if req.method() != Method::OPTIONS
         && let Some(mut res) = limit(&req, state, peer)
     {
