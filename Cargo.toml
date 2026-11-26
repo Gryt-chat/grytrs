@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/gryt-core", "crates/gryt-desktop", "crates/gryt-server", "crates/gryt-sfu"]
+members = ["crates/gryt-core", "crates/gryt-desktop", "crates/gryt-server", "crates/gryt-sfu", "crates/gryt-reports"]
 resolver = "3"
 
 # GPUI's layout and text shaping are unusable unoptimised. Dependencies build
