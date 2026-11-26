@@ -1,0 +1,376 @@
+//! `index.ts`: polls `image_jobs`, runs each job, writes the result back to `files`, and answers
+//! `/health` with the capabilities the server reads before it quarantines anything.
+
+use std::collections::HashSet;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rusqlite::Connection;
+use rusqlite::types::Value;
+
+use crate::reencode::{MAX_QUARANTINE_BYTES, Use, output_keys, use_of_key};
+use crate::storage::Store;
+use crate::{db, jail, legacy};
+
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub concurrency: usize,
+    pub poll_ms: u64,
+    pub health_port: u16,
+    pub health_host: Option<String>,
+    pub backfill_ms: u64,
+    pub backfill_batch: usize,
+    pub version: String,
+    pub production: bool,
+    pub image_jail: Option<String>,
+}
+
+/// What the Node worker reports unstamped: its package.json, which release.yml never bumps.
+const PACKAGE_VERSION: &str = "1.0.6";
+const MAX_HEALTH_CONNECTIONS: usize = 16;
+
+fn clamp_int(v: Option<String>, fallback: i64, min: i64, max: i64) -> i64 {
+    match v.and_then(|s| s.trim().parse::<f64>().ok()).filter(|n| n.is_finite()) {
+        Some(n) => (n.floor() as i64).clamp(min, max),
+        None => fallback,
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Config {
+        let env = |k: &str| std::env::var(k).ok();
+        Config {
+            data_dir: env("DATA_DIR").unwrap_or_else(|| "./data".into()).into(),
+            concurrency: clamp_int(env("IMAGE_WORKER_CONCURRENCY"), 2, 1, 8) as usize,
+            poll_ms: clamp_int(env("IMAGE_WORKER_POLL_MS"), 1000, 250, 10_000) as u64,
+            health_port: clamp_int(env("HEALTH_PORT"), 8080, 1, 65535) as u16,
+            // Loopback by default: the payload carries the version and counters. Empty is every interface.
+            health_host: match env("HEALTH_HOST").map(|h| h.trim().to_string()) {
+                None => Some("127.0.0.1".into()),
+                Some(h) if h.is_empty() => None,
+                Some(h) => Some(h),
+            },
+            backfill_ms: clamp_int(env("IMAGE_WORKER_BACKFILL_MS"), 60_000, 5_000, 3_600_000) as u64,
+            backfill_batch: clamp_int(env("IMAGE_WORKER_BACKFILL_BATCH"), 20, 1, 200) as usize,
+            version: env("IMAGE_WORKER_VERSION")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .map_or_else(|| PACKAGE_VERSION.into(), |v| v.strip_prefix('v').unwrap_or(&v).to_string()),
+            production: env("NODE_ENV").as_deref() == Some("production"),
+            image_jail: env("IMAGEJAIL_SOCKET"),
+        }
+    }
+}
+
+pub struct Worker {
+    pub cfg: Config,
+    db: Mutex<Connection>,
+    store: Store,
+    in_flight: AtomicUsize,
+    processed: AtomicUsize,
+    errors: AtomicUsize,
+    coloured: AtomicUsize,
+    rethumbed: AtomicUsize,
+    image_jail_works: AtomicBool,
+    /// The backfills select on what's missing, so a file whose object is gone would match forever.
+    unreadable: Mutex<HashSet<String>>,
+}
+
+fn s(v: &str) -> Value {
+    Value::Text(v.into())
+}
+
+fn n(v: impl Into<i64>) -> Value {
+    Value::Integer(v.into())
+}
+
+fn opt(v: Option<Value>) -> Value {
+    v.unwrap_or(Value::Null)
+}
+
+impl Worker {
+    pub fn new(cfg: Config, store: Store) -> rusqlite::Result<Arc<Worker>> {
+        let db = Mutex::new(db::open(&cfg.data_dir)?);
+        Ok(Arc::new(Worker {
+            cfg,
+            db,
+            store,
+            in_flight: AtomicUsize::new(0),
+            processed: AtomicUsize::new(0),
+            errors: AtomicUsize::new(0),
+            coloured: AtomicUsize::new(0),
+            rethumbed: AtomicUsize::new(0),
+            image_jail_works: AtomicBool::new(false),
+            unreadable: Mutex::new(HashSet::new()),
+        }))
+    }
+
+    fn db<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+        let db = self.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        f(&db).map_err(|e| e.to_string())
+    }
+
+    pub fn run_one(&self, job_id: &str) {
+        let result = (|| -> Result<(), String> {
+            let Some(job) = self.db(|d| db::job(d, job_id))? else { return Ok(()) };
+            if job.status != "queued" {
+                return Ok(());
+            }
+            self.db(|d| db::set_job_status(d, job_id, "processing", None))?;
+            if job.raw_content_type.to_ascii_lowercase().starts_with("video/") {
+                return self.video_job(job_id, &job);
+            }
+            if let Some(u) = use_of_key(&job.raw_s3_key) {
+                return self.quarantine_job(job_id, &job.file_id, &job.raw_s3_key, job.raw_bytes, u);
+            }
+            let max = self.db(db::upload_max_bytes)?;
+            let r = legacy::process(&self.store, &job.file_id, &job.raw_s3_key, &job.raw_content_type, job.raw_bytes, max)?;
+            let mut updates = Vec::new();
+            if let (Some(k), Some(m), Some(sz)) = (&r.new_key, r.new_mime, r.new_size) {
+                updates.extend([("s3_key", s(k)), ("mime", s(m)), ("size", n(sz as i64))]);
+            }
+            if let Some(t) = &r.thumb_key {
+                updates.push(("thumbnail_key", s(t)));
+            }
+            if let Some(c) = &r.colour {
+                updates.push(("dominant_color", s(c)));
+            }
+            self.db(|d| db::update_file(d, &job.file_id, &updates))?;
+            self.db(|d| db::set_job_status(d, job_id, "done", None))?;
+            self.processed.fetch_add(1, Ordering::Relaxed);
+            eprintln!("[ImageWorker] Job {job_id} done (file={}, compressed={}, thumb={})", job.file_id, r.new_key.is_some(), r.thumb_key.is_some());
+            Ok(())
+        })();
+        if let Err(msg) = result {
+            eprintln!("[ImageWorker] Job {job_id} failed: {msg}");
+            self.errors.fetch_add(1, Ordering::Relaxed);
+            if let Err(e) = self.db(|d| db::set_job_status(d, job_id, "error", Some(Some(&msg)))) {
+                eprintln!("Failed to update job status {e}");
+            }
+        }
+    }
+
+    /// Written out again or not at all. The original goes only once the row points elsewhere.
+    fn quarantine_job(&self, job_id: &str, file_id: &str, raw_key: &str, raw_bytes: i64, u: Use) -> Result<(), String> {
+        if raw_bytes > MAX_QUARANTINE_BYTES as i64 {
+            return Err("File is too large to process".into());
+        }
+        let bytes = self.store.get(raw_key, MAX_QUARANTINE_BYTES)?;
+        let out = jail::reencode_in_jail(&bytes, u, self.cfg.image_jail.as_deref(), self.cfg.production)?;
+        let (key, thumb_key) = output_keys(u, file_id, out.ext, "avif");
+        self.store.put(&key, &out.body, out.mime)?;
+        if let Some(t) = &out.thumb {
+            self.store.put(&thumb_key, t, "image/avif")?;
+        }
+        let thumbed = out.thumb.is_some();
+        let updates = [
+            ("s3_key", s(&key)),
+            ("mime", s(out.mime)),
+            ("size", n(out.body.len() as i64)),
+            ("width", n(out.width)),
+            ("height", n(out.height)),
+            ("thumbnail_key", if thumbed { s(&thumb_key) } else { Value::Null }),
+            ("thumbnail_px", if thumbed { opt(out.thumb_px.map(n)) } else { Value::Null }),
+            ("dominant_color", opt(out.colour.as_deref().map(s))),
+        ];
+        self.db(|d| db::update_file(d, file_id, &updates))?;
+        self.db(|d| db::set_job_status(d, job_id, "done", None))?;
+        if let Err(e) = self.store.delete(raw_key) {
+            eprintln!("[ImageWorker] Could not delete {raw_key} {e}");
+        }
+        self.processed.fetch_add(1, Ordering::Relaxed);
+        eprintln!("[ImageWorker] Job {job_id} done (file={file_id}, {}, {} {}x{})", u.name(), out.mime, out.width, out.height);
+        Ok(())
+    }
+
+    /// Video is the next slice. Until then a poster job ends as it would with no ffmpeg, and a
+    /// quarantined video fails, which the server never sends without `video-v1`.
+    fn video_job(&self, job_id: &str, job: &db::Job) -> Result<(), String> {
+        if matches!(use_of_key(&job.raw_s3_key), Some(Use::Banner | Use::Avatar | Use::Upload)) {
+            return Err(if job.raw_bytes > MAX_QUARANTINE_BYTES as i64 { "Video is too large to process" } else { "This worker can't transcode video yet" }.into());
+        }
+        let reason = poster_missing(self.cfg.production);
+        self.db(|d| db::set_job_status(d, job_id, "done", Some(Some(&reason))))?;
+        self.processed.fetch_add(1, Ordering::Relaxed);
+        eprintln!("[ImageWorker] Job {job_id} done (file={}, poster=no, {reason})", job.file_id);
+        Ok(())
+    }
+
+    pub fn tick(self: &Arc<Self>) {
+        let cap = self.cfg.concurrency;
+        if self.in_flight.load(Ordering::Relaxed) >= cap {
+            return;
+        }
+        let Ok(ids) = self.db(|d| db::queued_job_ids(d, cap - self.in_flight.load(Ordering::Relaxed))) else { return };
+        for id in ids {
+            if self.in_flight.load(Ordering::Relaxed) >= cap {
+                break;
+            }
+            self.in_flight.fetch_add(1, Ordering::Relaxed);
+            let me = self.clone();
+            std::thread::spawn(move || {
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.run_one(&id))).is_err() {
+                    me.errors.fetch_add(1, Ordering::Relaxed);
+                    let _ = me.db(|d| db::set_job_status(d, &id, "error", Some(Some("The upload could not be decoded"))));
+                }
+                me.in_flight.fetch_sub(1, Ordering::Relaxed);
+            });
+        }
+    }
+
+    fn unreadable(&self, id: &str) -> bool {
+        self.unreadable.lock().is_ok_and(|u| u.contains(id))
+    }
+
+    fn mark_unreadable(&self, id: &str) {
+        if let Ok(mut u) = self.unreadable.lock() {
+            u.insert(id.to_string());
+        }
+    }
+
+    /// Writes only the colour: re-deriving the object or thumbnail is the job path's business.
+    pub fn backfill_colours(&self) {
+        let Ok(pending) = self.db(|d| db::files_missing_colour(d, self.cfg.backfill_batch)) else { return };
+        for (file_id, key, _) in pending {
+            if self.unreadable(&file_id) {
+                continue;
+            }
+            if self.in_flight.load(Ordering::Relaxed) >= self.cfg.concurrency {
+                return;
+            }
+            match self.store.get(&key, MAX_QUARANTINE_BYTES).map(|b| legacy::colour_of(&b)) {
+                Ok(Some(c)) => {
+                    if self.db(|d| db::update_file(d, &file_id, &[("dominant_color", s(&c))])).is_ok() {
+                        self.coloured.fetch_add(1, Ordering::Relaxed);
+                        eprintln!("[ImageWorker] Backfilled colour {c} for file {file_id}");
+                    }
+                }
+                Ok(None) => self.mark_unreadable(&file_id),
+                Err(e) => {
+                    self.mark_unreadable(&file_id);
+                    eprintln!("[ImageWorker] Could not colour {file_id}: {e}");
+                }
+            }
+        }
+    }
+
+    /// From the stored avatar, not by upscaling the old thumbnail. The size comes from the server.
+    pub fn upgrade_avatar_thumbnails(&self) {
+        let Ok(Some(px)) = self.db(|d| Ok(db::avatar_thumb_px(d))) else {
+            eprintln!("[ImageWorker] Server publishes no avatar thumbnail size — skipping thumbnail upgrade");
+            return;
+        };
+        let Ok(avatars) = self.db(|d| db::undersized_avatar_thumbs(d, px, 500)) else { return };
+        for (file_id, key, thumb_key, _) in avatars {
+            if self.unreadable(&file_id) {
+                continue;
+            }
+            let thumb = self.store.get(&key, MAX_QUARANTINE_BYTES).and_then(|b| {
+                std::panic::catch_unwind(|| legacy::thumbnail_cover(&b, px)).unwrap_or_else(|_| Err("decoder panicked".into()))
+            });
+            match thumb.and_then(|t| self.store.put(&thumb_key, &t, "image/avif")).and_then(|_| self.db(|d| db::update_file(d, &file_id, &[("thumbnail_px", n(px))]))) {
+                Ok(()) => {
+                    self.rethumbed.fetch_add(1, Ordering::Relaxed);
+                    eprintln!("[ImageWorker] Rebuilt avatar thumbnail for {file_id} at {px}px");
+                }
+                Err(e) => {
+                    self.mark_unreadable(&file_id);
+                    eprintln!("[ImageWorker] Could not rebuild thumbnail for {file_id}: {e}");
+                }
+            }
+        }
+    }
+
+    /// Set only once the jail has re-encoded a test picture: a socket that exists says nothing.
+    pub fn check_jails(&self) {
+        let Some(socket) = self.cfg.image_jail.as_deref().filter(|s| Path::new(s).exists()) else { return };
+        let mut sample = Vec::new();
+        let _ = image::RgbImage::from_pixel(8, 8, image::Rgb([0x88, 0x88, 0x88])).write_to(&mut std::io::Cursor::new(&mut sample), image::ImageFormat::Png);
+        match jail::reencode_in_jail(&sample, Use::Emoji, Some(socket), self.cfg.production) {
+            Ok(_) => {
+                self.image_jail_works.store(true, Ordering::Relaxed);
+                eprintln!("[ImageWorker] Image jail: a test picture went through, so uploads can be quarantined");
+            }
+            Err(e) => eprintln!("[ImageWorker] Image jail failed a test picture, so uploads won't be quarantined: {e}"),
+        }
+    }
+
+    /// The server quarantines uploads only once this says the worker clears them.
+    pub fn health(&self, path: &str) -> String {
+        if path == "/version" {
+            return serde_json::json!({ "name": "image-worker", "version": self.cfg.version }).to_string();
+        }
+        let clears = !self.cfg.production || self.image_jail_works.load(Ordering::Relaxed);
+        serde_json::json!({
+            "status": "ok",
+            "version": self.cfg.version,
+            "processed": self.processed.load(Ordering::Relaxed),
+            "coloured": self.coloured.load(Ordering::Relaxed),
+            "rethumbed": self.rethumbed.load(Ordering::Relaxed),
+            "errors": self.errors.load(Ordering::Relaxed),
+            "inFlight": self.in_flight.load(Ordering::Relaxed),
+            "capabilities": if clears { vec!["quarantine-v1"] } else { vec![] },
+        })
+        .to_string()
+    }
+
+    pub fn serve_health(self: &Arc<Self>) -> std::io::Result<()> {
+        let port = self.cfg.health_port;
+        // Node's empty host is every interface: IPv6 with IPv4 mapped, or IPv4 where there's no IPv6.
+        let listener = match self.cfg.health_host.as_deref() {
+            Some(h) => std::net::TcpListener::bind((h, port))?,
+            None => std::net::TcpListener::bind(("::", port)).or_else(|_| std::net::TcpListener::bind(("0.0.0.0", port)))?,
+        };
+        eprintln!("[ImageWorker] Health server on {}:{}", self.cfg.health_host.as_deref().unwrap_or("*"), self.cfg.health_port);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let open = Arc::new(AtomicUsize::new(0));
+            for conn in listener.incoming().flatten() {
+                if open.fetch_add(1, Ordering::Relaxed) >= MAX_HEALTH_CONNECTIONS {
+                    open.fetch_sub(1, Ordering::Relaxed);
+                    continue;
+                }
+                let (me, open) = (me.clone(), open.clone());
+                std::thread::spawn(move || {
+                    me.answer(conn);
+                    open.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+        });
+        Ok(())
+    }
+
+    fn answer(&self, mut conn: std::net::TcpStream) {
+        let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = [0u8; 2048];
+        let Ok(len) = conn.read(&mut buf) else { return };
+        let head = String::from_utf8_lossy(&buf[..len]);
+        let path = head.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_string();
+        let body = self.health(&path);
+        let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    }
+}
+
+/// `frameCommand`'s reasons for having no poster, in its order.
+fn poster_missing(production: bool) -> String {
+    let jail = std::env::var("FFJAIL_SOCKET").ok().filter(|s| !s.is_empty());
+    if jail.is_none() && production && std::env::var("GRYT_ALLOW_HOST_FFMPEG").as_deref() != Ok("1") {
+        return "no ffmpeg jail, and GRYT_ALLOW_HOST_FFMPEG=1 isn't set".into();
+    }
+    if let Some(socket) = jail {
+        if jail::find_executable("ffjail").is_none() {
+            return "ffjail is not installed".into();
+        }
+        if !Path::new(&socket).exists() {
+            return "the ffmpeg jail isn't running".into();
+        }
+    } else if jail::find_executable("ffmpeg").is_none() {
+        return "ffmpeg is not installed".into();
+    } else if cfg!(target_os = "linux") && jail::find_executable("prlimit").is_none() {
+        return "prlimit is not installed, so ffmpeg would have no memory cap".into();
+    }
+    "this worker can't make video posters yet".into()
+}
