@@ -109,14 +109,14 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    gets it (readers, not blockers) and the stored row. Mentions are
    rewritten as TS stores them (`mentions.rs`, checked on the shared vectors
    and more), recorded in `mentions` and announced with `mention:new` as TS
-   does, without the push. Still to come, in this order: the profanity
-   filter (TS uses the `obscenity`
-   word list), the spam filter (on by default in TS, and quick to time a
-   sender out), threads, files, DMs and sealed DMs, polls,
-   then push, plugins, Discord and automatic roles. Until each lands, Rust
-   refuses that kind of message with `not_supported`, or for the filters
-   stores the text as sent. TS's fallback that shows an unsaved message
-   when the write fails isn't ported.
+   does, without the push. Thread replies bump the thread and send
+   `thread:updated`. Still to come: files, DMs and sealed DMs, polls, then
+   push, plugins, Discord and automatic roles. Until each lands, Rust
+   refuses that kind of message with `not_supported`. The profanity and
+   spam filters wait on GRYT-2292 and GRYT-2293 (porting `obscenity`, and
+   two Unicode dependencies); until then Rust stores text as sent and
+   filters nothing. TS's fallback that shows an unsaved message when the
+   write fails isn't ported.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
 8. Editing roles and permissions, moderation, invites and the join policy,

@@ -154,21 +154,7 @@ pub fn thread_summaries(db: &Connection, conversation_id: &str, root_ids: &[Stri
         return Ok(Vec::new());
     }
     let ids: Vec<String> = threads.iter().map(|t| t["thread_id"].as_str().unwrap().to_string()).collect();
-    let mut stmt = db.prepare(&format!(
-        "SELECT thread_id, sender_server_id, MAX(created_at) AS at FROM messages WHERE thread_id IN ({}) GROUP BY thread_id, sender_server_id ORDER BY at DESC",
-        in_list(ids.len())
-    ))?;
-    let mut repliers: HashMap<String, Vec<Value>> = HashMap::new();
-    for row in stmt.query_map(params_from_iter(ids.iter()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, Sql>(1)?)))? {
-        let (thread, sender) = row?;
-        let list = repliers.entry(thread).or_default();
-        if list.len() < 3 {
-            list.push(match sender {
-                Sql::Text(s) => s.into(),
-                _ => Value::Null,
-            });
-        }
-    }
+    let mut repliers = recent_repliers(db, &ids)?;
     Ok(threads
         .into_iter()
         .map(|mut t| {
@@ -176,6 +162,62 @@ pub fn thread_summaries(db: &Connection, conversation_id: &str, root_ids: &[Stri
             Value::Object(t)
         })
         .collect())
+}
+
+/// `listRecentRepliers`: up to three senders per thread, newest first.
+pub fn recent_repliers(db: &Connection, thread_ids: &[String]) -> rusqlite::Result<HashMap<String, Vec<Value>>> {
+    let mut out: HashMap<String, Vec<Value>> = HashMap::new();
+    if thread_ids.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = db.prepare(&format!(
+        "SELECT thread_id, sender_server_id, MAX(created_at) AS at FROM messages WHERE thread_id IN ({}) GROUP BY thread_id, sender_server_id ORDER BY at DESC",
+        in_list(thread_ids.len())
+    ))?;
+    for row in stmt.query_map(params_from_iter(thread_ids.iter()), |r| Ok((r.get::<_, String>(0)?, r.get::<_, Sql>(1)?)))? {
+        let (thread, sender) = row?;
+        let list = out.entry(thread).or_default();
+        if list.len() < 3 {
+            list.push(match sender {
+                Sql::Text(s) => s.into(),
+                _ => Value::Null,
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub struct Thread {
+    pub thread_id: String,
+    pub conversation_id: String,
+    pub root_message_id: String,
+    pub status: String,
+    pub reply_count: i64,
+    pub locked: bool,
+    pub last_message_at: String,
+}
+
+pub fn thread(db: &Connection, thread_id: &str) -> rusqlite::Result<Option<Thread>> {
+    db.query_row("SELECT * FROM threads WHERE thread_id = ?", [thread_id], |r| {
+        Ok(Thread {
+            thread_id: r.get("thread_id")?,
+            conversation_id: r.get("conversation_id")?,
+            root_message_id: r.get("root_message_id")?,
+            status: text(r, "status")?.unwrap_or("open".into()),
+            reply_count: r.get::<_, Option<i64>>("reply_count")?.unwrap_or(0),
+            locked: r.get::<_, Option<i64>>("locked")? == Some(1),
+            last_message_at: text(r, "last_message_at")?.filter(|s| !s.is_empty()).map_or_else(|| crate::time::iso(0), |s| reiso(&s)),
+        })
+    })
+    .optional()
+}
+
+/// `bumpThreadOnReply`.
+pub fn bump_thread(db: &Connection, thread_id: &str, at: &str) -> rusqlite::Result<Option<Thread>> {
+    if db.execute("UPDATE threads SET reply_count = reply_count + 1, last_message_at = ? WHERE thread_id = ?", [at, thread_id])? == 0 {
+        return Ok(None);
+    }
+    thread(db, thread_id)
 }
 
 /// What a message's attachments resolve to: (mime, size, original_name, width, height, thumbnail, deleted, quarantine).
