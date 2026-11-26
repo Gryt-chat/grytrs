@@ -1,5 +1,5 @@
 //! The bot registry's admin side: `db/sqlite/bots.ts` and the `server:bots:` handlers in `admin.ts`.
-//! shortcut: no rate limits until those are ported, and a bot joining comes with slice 9.
+//! shortcut: a bot joining comes with slice 9.
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};

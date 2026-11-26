@@ -1,5 +1,5 @@
 //! Moderation from `socket/handlers/admin.ts`: kick, ban, unban, the ban list, mute, deafen,
-//! the audit log, and which invite a member came in on. shortcut: no rate limits until those are ported.
+//! the audit log, and which invite a member came in on.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};

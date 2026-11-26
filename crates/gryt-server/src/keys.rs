@@ -1,6 +1,6 @@
 //! Key bindings and device approval: `socket/handlers/dmKeys.ts`, `mlsPersonKey.ts` and
 //! `services/personKeyBinding.ts`. The binding checks are gryt-core's, which the client makes too.
-//! shortcut: no rate limits until slice 8, and the approval ask sends no push yet.
+//! shortcut: the approval ask sends no push yet.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -97,6 +97,9 @@ pub(crate) fn dm_publish(state: &State, conn: &Conn, p: &Value, ack: Option<u64>
         }
     };
     let (Some(sid), Some(db)) = (socket_user(state, conn), &state.db) else { return };
+    if crate::rate::over(state, conn, "dm:key:publish", &crate::rate::DM_KEY) {
+        return;
+    }
     let changed = {
         let db = db.lock().unwrap();
         let Ok(Some(user)) = keys(&db, &sid) else { return };
@@ -241,6 +244,9 @@ fn close_ask(state: &State, sid: &str, ask_id: &str) {
 pub(crate) fn approve_ask(state: &State, conn: &Conn, p: &Value) {
     let Some(sid) = socket_user(state, conn) else { return };
     let Some(ticket) = p.get("ticket").and_then(Value::as_str).filter(|t| t.len() <= 2048 && compact_jwt(t)) else { return };
+    if crate::rate::over(state, conn, "device:approve:ask", &crate::rate::DM_KEY) {
+        return;
+    }
     open_asks(state, &sid);
     {
         let mut asks = state.approve_asks.lock().unwrap();

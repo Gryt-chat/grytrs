@@ -1,5 +1,4 @@
 //! Roles from `socket/handlers/admin.ts`: who holds which, what a role is, and where joiners land.
-//! shortcut: no rate limits until those are ported.
 
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};

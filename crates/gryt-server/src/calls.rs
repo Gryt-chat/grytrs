@@ -1,5 +1,5 @@
 //! Ringing a DM: `socket/handlers/calls.ts` and `socket/utils/callRings.ts`. There's no
-//! `call:accept`: answering is joining the SFU room. shortcut: no rate limits until slice 8.
+//! `call:accept`: answering is joining the SFU room.
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -86,6 +86,9 @@ fn unreachable(db: &Connection, sid: &str, group: bool) -> rusqlite::Result<std:
 pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
     if !valid(p) {
         return call_error(conn, json!({ "error": "invalid_payload", "message": "Invalid payload" }));
+    }
+    if let Some(r) = crate::rate::limited(state, conn, "call:ring", &crate::rate::RING) {
+        return call_error(conn, r);
     }
     let Some(db) = &state.db else { return };
     let result = (|| -> rusqlite::Result<()> {
@@ -180,6 +183,13 @@ pub(crate) fn ring(state: &State, conn: &Conn, p: &Value) {
 fn answer(state: &State, conn: &Conn, p: &Value, cancel: bool) {
     if !valid(p) {
         return call_error(conn, json!({ "error": "invalid_payload", "message": "Invalid payload" }));
+    }
+    // A refused cancel goes unanswered, as in TS.
+    if let Some(r) = crate::rate::limited(state, conn, if cancel { "call:cancel" } else { "call:decline" }, &crate::rate::CALL_ANSWER) {
+        if !cancel {
+            call_error(conn, r);
+        }
+        return;
     }
     let Some(db) = &state.db else { return };
     let auth = match crate::send::require_auth(&db.lock().unwrap(), state, conn, p, crate::time::now_ms()) {

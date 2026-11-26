@@ -1,7 +1,6 @@
 //! The MLS delivery service: `socket/handlers/mls.ts` and `db/sqlite/mls.ts`. Every blob is
 //! opaque here; the columns beside it are what ordering, routing and retention read.
 //! Every request answers through its ack, `{ ok: true, ... }` or `{ ok: false, error, message }`.
-//! shortcut: no rate limits until slice 8.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};

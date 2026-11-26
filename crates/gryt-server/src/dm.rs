@@ -292,7 +292,7 @@ fn run(state: &State, conn: &Conn, failed: &str, f: impl FnOnce(&Connection) -> 
     }
 }
 
-/// The caller's own side comes from the verified token. shortcut: no rate limits until slice 8.
+/// The caller's own side comes from the verified token.
 pub(crate) fn open(state: &State, conn: &Conn, p: &Value) {
     if !has_str(p, &["accessToken", "targetServerUserId"]) {
         return err(conn, "invalid_payload", "Invalid payload");
@@ -564,6 +564,9 @@ pub(crate) fn history_ask(state: &State, conn: &Conn, p: &Value, ack: Option<u64
     };
     let Some(db) = &state.db else { return reply(false) };
     if !has_str(p, &["accessToken", "conversationId"]) {
+        return reply(false);
+    }
+    if crate::rate::over(state, conn, "dm:history:ask", &crate::rate::DM_HISTORY_ASK) {
         return reply(false);
     }
     let db = db.lock().unwrap();
