@@ -8,9 +8,10 @@
 //! Rank decides who may be acted on and permissions decide what the action
 //! is. The server enforces both again, so nothing here is the only check.
 //!
-//! Three gaps. The search draws its text rather than taking the caret. The
-//! actions menu is a `Menu` with Kick and Ban behind a confirm, and this
-//! port has neither. And the invite's code-and-uses hint has no tooltip.
+//! Two gaps. The search draws its text rather than taking the caret, and
+//! the invite's code-and-uses hint has no tooltip.
+
+use std::rc::Rc;
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};
@@ -18,7 +19,30 @@ use crate::theme::{rgb};
 use gryt_core::member_facts::{self as mf, RoleSummary};
 use gryt_core::server_roles as sr;
 
-use crate::{emoji, icons, theme as t, ui, Client, Shared};
+use crate::{emoji, icons, theme as t, toasts, ui, Client, Shared};
+
+impl Client {
+    /// `send`: `server:roles:add` or `server:roles:remove`. No toast here; the one on
+    /// `server:role:updated` is the confirmation.
+    pub fn member_role(&self, add: bool, server_user_id: &str, role: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        let refused = if st.failed {
+            Some(sr::NOT_CONNECTED)
+        } else if st.token.is_empty() {
+            Some(sr::JOIN_FIRST)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            return toasts::push(&mut st, toasts::line("member-role", why, toasts::Tone::Bad, crate::now_ms()));
+        }
+        let _ = self.commands.send(gryt_core::session::Command::MemberRole {
+            add,
+            server_user_id: server_user_id.to_string(),
+            role: role.to_string(),
+        });
+    }
+}
 
 pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let roles: Vec<RoleSummary> = view
@@ -211,24 +235,19 @@ fn row(
                 }))
                 .children(
                     held.iter()
-                        .map(|r| role_chip(&name_of(r), r == sr::OWNER_ROLE))
+                        .map(|r| role_chip(&m.id, r, &name_of(r), cx))
                         .collect::<Vec<_>>(),
                 )
                 .children(sr::shows_picker(&held, &offered).then(|| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .h(px(32.0))
-                        .px(px(10.0))
-                        .rounded(px(t::radius_control()))
-                        .bg(rgb(t::NEUTRAL_3))
-                        .border_1()
-                        .border_color(rgb(t::NEUTRAL_6))
-                        .text_size(px(t::TEXT_XS))
-                        .text_color(rgb(t::MUTED))
-                        .child(sr::GIVE_A_ROLE)
-                        .child(icons::icon(icons::CARET_DOWN_FILL, 10.0, t::MUTED))
+                    let options = offered
+                        .iter()
+                        .map(|r| {
+                            let (member, role) = (m.id.clone(), r.id.clone());
+                            let pick: crate::select::Pick = Rc::new(move |c: &mut Client| c.member_role(true, &member, &role));
+                            (r.name.clone(), false, pick)
+                        })
+                        .collect();
+                    crate::select::select_small(give_id(&m.id), sr::GIVE_A_ROLE, options, cx)
                 }))
                 // Rank decides who may be acted on: no menu where somebody
                 // is not outranked, whatever permissions are held.
@@ -360,7 +379,18 @@ fn chip(label: &str, colour: u32) -> AnyElement {
         .into_any_element()
 }
 
-fn role_chip(label: &str, owner: bool) -> AnyElement {
+/// The select keys its open state by a `&'static str`, so each member's is made once.
+fn give_id(member: &str) -> &'static str {
+    static IDS: std::sync::Mutex<std::collections::BTreeMap<String, &'static str>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    IDS.lock()
+        .expect("give ids")
+        .entry(member.to_string())
+        .or_insert_with(|| Box::leak(format!("roles-give-{member}").into_boxed_str()))
+}
+
+fn role_chip(member: &str, role: &str, label: &str, cx: &mut Context<Client>) -> AnyElement {
+    let owner = !sr::can_remove(role, false);
+    let (member, role) = (member.to_string(), role.to_string());
     div()
         .flex()
         .flex_none()
@@ -375,6 +405,18 @@ fn role_chip(label: &str, owner: bool) -> AnyElement {
         .child(label.to_string())
         // The owner's chip has no remove: ownership lives in the server's
         // configuration rather than in this list.
-        .children((!owner).then(|| icons::icon(icons::X_BOLD, 10.0, t::MUTED)))
+        .children((!owner).then(|| {
+            div()
+                .id(gpui::SharedString::from(format!("roles-take-{member}-{role}")))
+                .cursor_pointer()
+                .child(icons::icon(icons::X_BOLD, 10.0, t::MUTED))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.member_role(false, &member, &role);
+                        cx.notify();
+                    }),
+                )
+        }))
         .into_any_element()
 }

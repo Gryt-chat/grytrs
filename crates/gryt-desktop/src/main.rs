@@ -2955,6 +2955,12 @@ impl Client {
                         _ => println!("hook usage: create|load|delete|copy|blur|name|channel|fake"),
                     }
                 }
+                R::Role(rest) if matches!(rest.split_whitespace().next(), Some("give" | "take")) => {
+                    match rest.split_whitespace().collect::<Vec<_>>()[..] {
+                        [verb, member, role] => self.member_role(verb == "give", member, role),
+                        _ => println!("role usage: give|take <server user id> <role id>"),
+                    }
+                }
                 R::Role(rest) => {
                     let which = rest.trim();
                     let mut st = self.shared.lock().expect("ui state");
@@ -12647,6 +12653,17 @@ fn spawn_session(
                         return true;
                     }
                     match event {
+                        // `useServerPermissions` reads the latest details, so a role given or taken shows at once.
+                        Event::InfoUpdated => {
+                            if let Some(info) = s.info() {
+                                st.role = info.role.clone();
+                                st.permissions_known = info.permissions.is_some();
+                                st.permissions = info.permissions.clone().unwrap_or_default();
+                                st.catalogue = info.permission_catalogue.clone();
+                                st.roles = info.roles.clone();
+                                st.is_owner = info.is_owner;
+                            }
+                        }
                         Event::Ready => {
                             came_up.set(true);
                             st.grace.reconnected();
@@ -13334,6 +13351,19 @@ fn spawn_session(
                             if toast {
                                 toasts::push(&mut st, toasts::line("overview-saved", so::SAVED, toasts::Tone::Good, now_ms()));
                             }
+                        }
+                        // `ServerRolesTab` toasts it, so only while that tab is open.
+                        Event::MemberRoleUpdated(one) => {
+                            let held = one.held();
+                            if st.server_settings_open && st.server_settings_tab == "roles" {
+                                let names: Vec<String> = held
+                                    .iter()
+                                    .map(|r| st.roles.iter().find(|d| &d.id == r).map(|d| d.name.clone()).unwrap_or_else(|| r.clone()))
+                                    .collect();
+                                let line = toasts::line("member-role", gryt_core::server_roles::updated(&names), toasts::Tone::Good, now_ms());
+                                toasts::push(&mut st, line);
+                            }
+                            st.member_roles.insert(one.server_user_id.clone(), held);
                         }
                         Event::MemberRoles(list) => {
                             // A whole list replaces; one member patches.
