@@ -134,7 +134,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    Reports match TS: `chat:report` (MLS copies too), `user:report`, the
    queue and both resolve events, with the kick and ban they can end in
    (`moderation::evict`, `moderation::ban`). GRYT-2300 to 2302 are TS bugs
-   copied as they are.
+   copied as they are. `call:ring`, `call:decline` and `call:cancel` match
+   TS, with the 30 s timeout and the ring ending with the caller's last
+   socket; answering by joining the room, and a block withdrawing a ring,
+   come with voice in slice 7.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of

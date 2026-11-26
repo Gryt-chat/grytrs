@@ -46,6 +46,31 @@ fn is_friend_of(db: &Connection, recipient: &members::User, sender: &members::Us
     exists("SELECT 1 FROM messages WHERE conversation_id = ? AND (sender_server_id = ? OR mls_sender_server_id = ?) LIMIT 1", &[&dm, r, r])
 }
 
+fn calls_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
+    let rule: Option<String> = db.query_row("SELECT calls FROM contact_prefs WHERE gryt_user_id = ?", [gryt_user_id], |r| r.get(0)).optional()?;
+    Ok(rule.filter(|r| ["everyone", "friends", "nobody"].contains(&r.as_str())).unwrap_or("friends".into()))
+}
+
+/// `mayCall`: a call has to pass the recipient's message setting and their call setting.
+pub fn may_call(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
+    let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
+    let s = members::user_by_server_id(db, sender)?;
+    for rule in [messages_rule(db, &r.gryt_user_id)?, calls_rule(db, &r.gryt_user_id)?] {
+        let ok = match rule.as_str() {
+            "everyone" => true,
+            "nobody" => false,
+            _ => match &s {
+                Some(s) => is_friend_of(db, &r, s)?,
+                None => false,
+            },
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// `mayMessage`: the recipient's own setting, which nobody gets past, owner included.
 pub fn may_message(db: &Connection, sender: &str, recipient: &str) -> rusqlite::Result<bool> {
     let Some(r) = members::user_by_server_id(db, recipient)? else { return Ok(false) };
