@@ -6,7 +6,9 @@ use std::path::Path;
 
 use rusqlite::{Connection, ErrorCode};
 
+pub mod channels;
 pub mod members;
+pub mod roles;
 
 const SCHEMA: &str = include_str!("schema.sql");
 const SEED: &str = include_str!("seed.sql");

@@ -87,11 +87,15 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `server:info`, `/info` and `session:restore` are done, and match TS
    byte for byte on a shared database. `server:identify` uses the TS key
    file, so a client's pin holds on either server. Rotating the key is an
-   admin command and comes in slice 9.
+   admin command and comes in slice 9. Who may see and do what is read the
+   way TS reads it: roles, owner and bot standing, and channel and folder
+   scopes, each checked against the TS services over a scripted database.
+   TS caches the channel rules for 15 seconds and Rust reads them each time.
 5. Writing: send, edit, delete, reactions, typing and read state.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
-8. Roles, permissions, moderation, invites and the join policy, plus the
-   HTTP and socket rate limits.
+8. Editing roles and permissions, moderation, invites and the join policy,
+   plus the HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord
-   import, bots and webhooks, the admin commands, and carrying a linked identity over on join.
+   import, bots and webhooks, the admin commands, and carrying a linked
+   identity over on join.
