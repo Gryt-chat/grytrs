@@ -273,3 +273,159 @@ mod tests {
         assert_eq!(super::toggle(&super::toggle(&once, &json!("👍"), "u"), &json!("🎉"), "u"), vec![json!({ "src": "🎉", "amount": 1, "users": ["u"] })]);
     }
 }
+
+/// `applyVote`: the voter's new picks replace their old ones; an empty list takes the vote back.
+fn apply_vote(poll: &Value, voter: &str, picks: &[Value], now_ms: i64, voter_roles: &[String]) -> Result<Value, &'static str> {
+    let closed = poll["ends_at"].as_str().filter(|s| !s.is_empty()).and_then(crate::time::parse_iso).is_some_and(|t| t <= now_ms);
+    if closed {
+        return Err("poll_closed");
+    }
+    if let Some(allowed) = poll["allowed_roles"].as_array()
+        && !allowed.iter().any(|r| r.as_str().is_some_and(|r| voter_roles.iter().any(|v| v == r)))
+    {
+        return Err("poll_not_allowed");
+    }
+    let count = poll["options"].as_array().map_or(0, Vec::len) as f64;
+    let mut unique: Vec<i64> = Vec::new();
+    for p in picks {
+        let Some(n) = p.as_f64().filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n < count) else { return Err("poll_choice") };
+        if !unique.contains(&(n as i64)) {
+            unique.push(n as i64);
+        }
+    }
+    unique.sort_unstable();
+    if poll["multi"] != true && unique.len() > 1 {
+        return Err("poll_choice");
+    }
+    let mut next = poll.clone();
+    let votes = next["votes"].as_object_mut().ok_or("poll_missing")?;
+    if unique.is_empty() {
+        votes.shift_remove(voter);
+    } else {
+        votes.insert(voter.into(), json!(unique));
+    }
+    Ok(next)
+}
+
+pub(crate) fn vote(state: &State, conn: &Conn, p: &Value) {
+    let truthy = |k: &str| crate::js::truthy(p.get(k));
+    if !p.is_object() || !truthy("conversationId") || !truthy("messageId") || !p["choices"].is_array() || !truthy("accessToken") {
+        return conn.emit("chat:error", "Invalid vote payload".into());
+    }
+    run(state, conn, "Failed to vote", |db| {
+        let now = crate::time::now_ms();
+        let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, now)? else { return Ok(()) };
+        let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        if !permissions::may_in_channel(db, &conversation_id, Some(&sid), "add_reactions", Some(&gryt)) {
+            conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to vote here.", "permission": "add_reactions" }));
+            return Ok(());
+        }
+        let roles = permissions::effective_standing(db, &sid, Some(&gryt)).role_ids;
+        // The handler holds the database lock, so two votes on one poll can't interleave.
+        let message = msgs::message_by_id(db, &conversation_id, &message_id)?;
+        let stored = message.as_ref().and_then(|m| m.get("poll")).filter(|p| p.get("votes").is_some() && p["options"].is_array());
+        let result = match stored {
+            None => Err("poll_missing"),
+            Some(poll) => apply_vote(poll, &sid, p["choices"].as_array().unwrap(), now, &roles),
+        };
+        let next = match result {
+            Ok(next) => next,
+            Err(code) => {
+                conn.emit("chat:error", json!({ "error": code, "message": crate::polls::refusal(code) }));
+                return Ok(());
+            }
+        };
+        db.execute("UPDATE messages SET poll = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![next.to_string(), conversation_id, message_id])?;
+        let clients = state.clients.lock().unwrap().clone();
+        for r in recipients(state, db, &conversation_id, is_dm)? {
+            let mut one = Message::new();
+            one.insert("poll".into(), next.clone());
+            let viewer = clients.get(&r.id).and_then(|c| c.server_user_id.clone());
+            let poll = crate::chat::poll_for_viewer(one, viewer.as_deref(), now).remove("poll");
+            r.emit("poll:updated", json!({ "conversation_id": conversation_id, "message_id": message_id, "poll": poll }));
+        }
+        Ok(())
+    });
+}
+
+const MAX_PINS: i64 = 50;
+
+pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
+    let truthy = |k: &str| crate::js::truthy(p.get(k));
+    if !p.is_object() || !truthy("conversationId") || !truthy("messageId") || !p["pinned"].is_boolean() || !truthy("accessToken") {
+        return conn.emit("chat:error", "Invalid pin payload".into());
+    }
+    run(state, conn, "Failed to pin message", |db| {
+        let Some((sid, gryt, is_dm)) = authorise(db, state, conn, p, crate::time::now_ms())? else { return Ok(()) };
+        let (conversation_id, message_id) = (crate::js::string(&p["conversationId"]), crate::js::string(&p["messageId"]));
+        // In a DM either side may, since there's nobody else to ask.
+        if !is_dm && !permissions::may_in_channel(db, &conversation_id, Some(&sid), "manage_messages", Some(&gryt)) {
+            conn.emit("chat:error", json!({ "error": "forbidden", "message": "You do not have permission to pin messages here.", "permission": "manage_messages" }));
+            return Ok(());
+        }
+        let Some(message) = msgs::message_by_id(db, &conversation_id, &message_id)? else {
+            conn.emit("chat:error", "Message not found".into());
+            return Ok(());
+        };
+        let pinned = p["pinned"] == true;
+        // Already as asked: answer with the state anyway, so a second click isn't an error.
+        let already = message.contains_key("pinned_at") == pinned;
+        if !already && pinned {
+            let count: i64 = db.query_row("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND pinned_at IS NOT NULL", [&conversation_id], |r| r.get(0))?;
+            if count >= MAX_PINS {
+                conn.emit("chat:error", json!({ "error": "too_many_pins", "message": format!("A conversation can have {MAX_PINS} pins. Unpin one first.") }));
+                return Ok(());
+            }
+        }
+        let updated = if already {
+            Some(message)
+        } else {
+            let (at, by) = if pinned { (Some(crate::time::iso_now()), Some(sid.clone())) } else { (None, None) };
+            let changed = db.execute("UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![at, by, conversation_id, message_id])?;
+            (changed > 0).then(|| msgs::message_by_id(db, &conversation_id, &message_id)).transpose()?.flatten()
+        };
+        let Some(updated) = updated else {
+            conn.emit("chat:error", "Failed to pin message".into());
+            return Ok(());
+        };
+        let event = json!({
+            "conversation_id": conversation_id, "message_id": message_id,
+            "pinned_at": updated.get("pinned_at").cloned().unwrap_or(Value::Null), "pinned_by": updated.get("pinned_by").cloned().unwrap_or(Value::Null),
+        });
+        for r in recipients(state, db, &conversation_id, is_dm)? {
+            r.emit("chat:pinned", event.clone());
+        }
+        Ok(())
+    });
+}
+
+/// `chat:pins`: the pinned messages, newest pin first, without anyone the reader blocked.
+pub(crate) fn pins(state: &State, conn: &Conn, p: &Value) {
+    let client = state.clients.lock().unwrap().get(&conn.id).cloned();
+    let Some(db) = &state.db else { return conn.emit("chat:error", "Failed to fetch pins".into()) };
+    let db = db.lock().unwrap();
+    let sid = client.as_ref().and_then(|c| c.server_user_id.clone()).filter(|s| !s.is_empty() && !s.starts_with("temp_"));
+    let gryt = client.as_ref().and_then(|c| c.gryt_user_id.clone());
+    let Some(sid) = sid.filter(|s| permissions::effective_standing(&db, s, gryt.as_deref()).has("read_messages")) else {
+        let identified = client.as_ref().and_then(|c| c.server_user_id.as_deref()).is_some_and(|s| !s.is_empty() && !s.starts_with("temp_"));
+        return crate::chat::refuse_read(conn, identified, "chat:error");
+    };
+    let Some(conversation_id) = p.get("conversationId").and_then(Value::as_str) else { return conn.emit("chat:error", "Invalid pins payload".into()) };
+    let result = (|| -> rusqlite::Result<()> {
+        if let Err(refusal) = crate::chat::conversation_access(&db, conversation_id, &sid)? {
+            conn.emit("chat:error", refusal);
+            return Ok(());
+        }
+        let hidden = msgs::blocked_server_ids_for(&db, &sid)?;
+        let pinned: Vec<Message> = msgs::pinned_messages(&db, conversation_id, MAX_PINS)?.into_iter().filter(|m| !hidden.contains(m["sender_server_id"].as_str().unwrap_or(""))).collect();
+        let now = crate::time::now_ms();
+        let items: Vec<Message> = crate::chat::enrich_senders(&db, pinned)?.into_iter().map(|m| crate::chat::poll_for_viewer(m, Some(&sid), now)).collect();
+        let items = crate::chat::enrich_attachments(&db, items)?;
+        conn.emit("chat:pins", json!({ "conversation_id": conversation_id, "items": items }));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("chat:pins failed: {e}");
+        conn.emit("chat:error", "Failed to fetch pins".into());
+    }
+}
