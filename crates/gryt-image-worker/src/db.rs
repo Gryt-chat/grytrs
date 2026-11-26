@@ -91,6 +91,12 @@ pub fn undersized_avatar_thumbs(db: &Connection, px: u32, limit: usize) -> rusql
     q.query_map(params![px, limit.clamp(1, 500) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
 }
 
+/// `getChatVideoMode`: "original" when the column is missing, as on a server that predates it.
+pub fn chat_video_mode(db: &Connection) -> crate::video::ChatMode {
+    let v: Option<String> = db.query_row("SELECT chat_video_mode FROM server_config WHERE id = 'config'", [], |r| r.get(0)).ok().flatten();
+    crate::video::ChatMode::parse(v.as_deref())
+}
+
 /// `getUploadMaxBytes`. A missing table is an error, as it is there.
 pub fn upload_max_bytes(db: &Connection) -> rusqlite::Result<i64> {
     let v: Option<Option<i64>> = db.query_row("SELECT upload_max_bytes FROM server_config WHERE id = 'config'", [], |r| r.get(0)).optional()?;
