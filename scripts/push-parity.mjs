@@ -1,5 +1,5 @@
 // The TS push relay and gryt-push side by side against fake Google and Apple, with throwaway keys.
-// Usage: node scripts/push-parity.mjs <push repo clone> <gryt-push> <apns_fixture> <work dir> [base port]
+// Usage: node scripts/push-parity.mjs <push repo clone> <gryt-push debug binary> <work dir> [base port]
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
@@ -10,10 +10,10 @@ import net from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const [src, rsBin, fixtureBin, work, baseArg] = process.argv.slice(2);
-if (!work) throw new Error("usage: node scripts/push-parity.mjs <push src> <gryt-push> <apns_fixture> <work dir> [base port]");
+const [src, rsBin, work, baseArg] = process.argv.slice(2);
+if (!work) throw new Error("usage: node scripts/push-parity.mjs <push src> <gryt-push> <work dir> [base port]");
 const base = Number(baseArg || 5220);
-const P = { ts: base, tsMetrics: base + 1, rs: base + 2, rsMetrics: base + 3, fakeTs: base + 4, fakeRs: base + 5 };
+const P = { ts: base, tsMetrics: base + 1, rs: base + 2, rsMetrics: base + 3, fakeTs: base + 4, fakeRs: base + 5, appleTs: base + 6, appleRs: base + 7 };
 // Only ever clears a folder this script made, which it marks.
 const mark = join(work, ".push-parity");
 if (existsSync(work) && readdirSync(work).length && !existsSync(mark)) throw new Error(`${work} isn't empty and isn't a parity folder`);
@@ -89,7 +89,43 @@ function fakeFcm(port) {
   return new Promise((r) => server.listen(port, "127.0.0.1", () => r({ seen, server })));
 }
 
-const env = (port, metrics, fake, dir) => ({
+// ── Fake Apple: HTTP/2 in the clear, answering by the hex-coded word the device token starts with ──
+const hexOf = (word) => Buffer.from(word).toString("hex");
+const APPLE = { ok: [200, ""], gone: [410, '{"reason":"Unregistered"}'], bad: [400, '{"reason":"BadDeviceToken"}'], topic: [400, '{"reason":"DeviceTokenNotForTopic"}'], jwt: [403, '{"reason":"InvalidProviderToken"}'], many: [429, '{"reason":"TooManyRequests"}'], odd: [500, "nope"], nul: [500, "null"], num: [400, '{"reason":5}'] };
+function fakeApple(port) {
+  const seen = [];
+  const jwts = [];
+  let sessions = 0;
+  const server = http2.createServer();
+  server.on("session", () => sessions++);
+  server.on("stream", (stream, headers) => {
+    const chunks = [];
+    stream.on("data", (c) => chunks.push(c));
+    stream.on("end", () => {
+      const token = headers[":path"].split("/").pop();
+      const word = Object.keys(APPLE).concat(["drop", "slow"]).find((k) => token.startsWith(hexOf(k)));
+      const auth = headers.authorization ?? "";
+      if (!jwts.includes(auth)) jwts.push(auth);
+      seen.push({
+        method: headers[":method"],
+        scheme: headers[":scheme"],
+        path: headers[":path"],
+        headers: Object.fromEntries(["apns-topic", "apns-push-type", "apns-priority", "content-type"].map((k) => [k, headers[k]])),
+        auth: { scheme: auth.split(" ")[0], jwt: jwt(auth.replace(/^bearer /, ""), ec.publicKey, true), nth: jwts.indexOf(auth) + 1 },
+        body: Buffer.concat(chunks).toString(),
+        session: sessions,
+      });
+      if (word === "drop") return stream.session.destroy();
+      if (word === "slow") return;
+      const [status, body] = APPLE[word] ?? [200, ""];
+      stream.respond({ ":status": status });
+      stream.end(body);
+    });
+  });
+  return new Promise((r) => server.listen(port, "127.0.0.1", () => r({ seen, server, sessions: () => sessions })));
+}
+
+const env = (port, metrics, fake, dir, apple) => ({
   PATH: process.env.PATH,
   HOST: "127.0.0.1",
   PORT: String(port),
@@ -103,6 +139,10 @@ const env = (port, metrics, fake, dir) => ({
   LIMIT_REGISTRATIONS_PER_HOUR_PER_IP: "5",
   LIMIT_PUSHES_PER_MINUTE_PER_DEVICE: "3",
   LIMIT_PUSHES_PER_MINUTE_PER_IP: "40",
+  APNS_KEY: pem(ec.privateKey).replace(/\n/g, "\\n"),
+  APNS_KEY_ID: "KEYID12345",
+  APNS_TEAM_ID: "TEAM000000",
+  PUSH_APNS_ORIGIN: apple ? `http://127.0.0.1:${apple}` : "",
 });
 
 // `index.ts` with the fake's URLs passed to FcmSender, which is all it doesn't read from the env.
@@ -120,7 +160,7 @@ const log = { info: (...a) => console.log(new Date().toISOString(), ...a), warn:
 const config = loadConfig();
 const store = Store.open(config.dataDir);
 const senders = {};
-if (config.apns) { const apns = new ApnsSender(config.apns); senders.ios = (t, e, a) => apns.send(t, e, a); }
+if (config.apns) { const o = process.env.PUSH_APNS_ORIGIN; const apns = new ApnsSender(config.apns, ...(o ? [{ production: o, sandbox: o }] : [])); senders.ios = (t, e, a) => apns.send(t, e, a); }
 if (config.fcm) { const fcm = new FcmSender(config.fcm, fetch, process.env.PUSH_FCM_TOKEN_URL, process.env.PUSH_FCM_ORIGIN); senders.android = (t, a, o) => fcm.send(t, a, o); }
 const { handle, prune } = createHandler(config, store, senders, log);
 prune();
@@ -133,9 +173,9 @@ if (config.metricsPort) createServer(createMetricsHandler(store)).listen(config.
 `);
 
 function start(which, dir, extra = {}) {
-  const [port, metrics, fake] = which === "ts" ? [P.ts, P.tsMetrics, P.fakeTs] : [P.rs, P.rsMetrics, P.fakeRs];
+  const [port, metrics, fake, apple] = which === "ts" ? [P.ts, P.tsMetrics, P.fakeTs, P.appleTs] : [P.rs, P.rsMetrics, P.fakeRs, P.appleRs];
   const cmd = which === "ts" ? [process.execPath, ["--no-warnings", launcher]] : [rsBin, []];
-  const child = spawn(cmd[0], cmd[1], { env: { ...env(port, metrics, fake, dir), ...extra }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(cmd[0], cmd[1], { env: { ...env(port, metrics, fake, dir, apple), ...extra }, stdio: ["ignore", "pipe", "pipe"] });
   child.log = "";
   child.stdout.on("data", (d) => (child.log += d));
   child.stderr.on("data", (d) => (child.log += d));
@@ -242,7 +282,7 @@ for (const t of ["dead", "badtok", "fail", "auth", "nulljs", "detstr", "unreg", 
 reg("android dead twin", { platform: "android", token: tokenOk("dead") }, { save: "dead2" });
 reg("android half", { platform: "android", token: tokenOk("half") }, { save: "half" });
 reg("half-closed register", { platform: "android", token: tokenOk("halfreg") }, { halfClose: true });
-reg("ios unavailable", { platform: "ios", token: "ab".repeat(32) });
+reg("ios plain", { platform: "ios", token: "ab".repeat(32) });
 reg("ios bad token first", { platform: "ios", token: "zz" });
 reg("platform missing", { token: tokenOk("x") });
 reg("platform upper", { platform: "IOS", token: tokenOk("x") });
@@ -330,6 +370,28 @@ push("after 401", "ok", { kind: "friend" });
 push("nulljs", "nulljs", { kind: "dm" });
 push("detstr", "detstr", { kind: "dm" });
 push("unreg 403", "unreg", { kind: "dm" });
+const iosToken = (word) => hexOf(word).padEnd(64, "0");
+for (const w of ["ok", "gone", "bad", "topic", "jwt", "many", "odd", "nul", "num", "drop", "slow"]) reg(`ios ${w}`, { platform: "ios", token: iosToken(w) }, { save: `ios-${w}` });
+reg("ios ok twin", { platform: "ios", token: iosToken("ok") + "ab" }, { save: "ios-ok2" });
+reg("ios sandbox", { platform: "ios", token: iosToken("ok") + "cd", env: "sandbox" }, { save: "ios-sand" });
+reg("ios long", { platform: "ios", token: iosToken("ok") + "e".repeat(136) }, { save: "ios-long" });
+reg("ios too long", { platform: "ios", token: iosToken("ok") + "e".repeat(137) });
+push("ios", "ios-ok", { kind: "dm" });
+push("ios preview", "ios-ok", { kind: "mention", preview });
+push("ios sandbox", "ios-sand", { kind: "message" });
+push("ios long token", "ios-long", { kind: "friend" });
+for (const w of ["gone", "bad", "topic"]) {
+  push(`ios ${w}`, `ios-${w}`, { kind: "dm" });
+  push(`ios ${w} again`, `ios-${w}`, { kind: "dm" });
+}
+push("ios bad jwt", "ios-jwt", { kind: "dm" });
+push("ios after bad jwt", "ios-ok2", { kind: "approve" });
+for (const w of ["many", "odd", "nul", "num"]) push(`ios ${w}`, `ios-${w}`, { kind: "dm" });
+push("ios dropped connection", "ios-drop", { kind: "dm" });
+push("ios after drop", "ios-ok2", { kind: "dm" });
+push("ios after drop again", "ios-ok2", { kind: "friend" });
+push("ios slow", "ios-slow", { kind: "dm" });
+push("ios after slow", "ios-sand", { kind: "dm" });
 for (let i = 0; i < 41; i++) push(`per ip ${i}`, null, { kind: "dm" }, { auth: () => "Bearer p_" + "v".repeat(43), ip: [["x-forwarded-for", "7.7.7.7"]] });
 add("unregister no auth", { method: "DELETE", path: "/v1/push" });
 add("unregister unknown", { method: "DELETE", path: "/v1/push", auth: () => "Bearer p_" + "w".repeat(43) });
@@ -367,6 +429,7 @@ const normalise = (r, which, spec) => {
 };
 
 const [fakeTs, fakeRs] = await Promise.all([fakeFcm(P.fakeTs), fakeFcm(P.fakeRs)]);
+const [appleTs, appleRs] = await Promise.all([fakeApple(P.appleTs), fakeApple(P.appleRs)]);
 const [tsDir, rsDir] = [join(work, "ts"), join(work, "rs")];
 let ts = await start("ts", tsDir);
 let rs = await start("rs", rsDir);
@@ -396,6 +459,15 @@ const fakeView = (seen, which) => {
 same("fcm request count", fakeTs.seen.length, fakeRs.seen.length);
 const [viewTs, viewRs] = [fakeView(fakeTs.seen, "ts"), fakeView(fakeRs.seen, "rs")];
 for (let i = 0; i < Math.max(viewTs.length, viewRs.length); i++) same(`fcm request ${i}`, viewTs[i], viewRs[i]);
+// What each fake Apple was sent, and how many connections it took to send it.
+const appleView = (seen, which) => {
+  const names = Object.fromEntries(Object.entries(caps[which]).map(([k, c]) => [tagOf(c), `<tag:${k}>`]));
+  return seen.map((s) => ({ ...s, body: s.body.replace(/[0-9a-f]{16}/g, (t) => names[t] ?? t) }));
+};
+same("apns request count", appleTs.seen.length, appleRs.seen.length);
+const [aTs, aRs] = [appleView(appleTs.seen, "ts"), appleView(appleRs.seen, "rs")];
+for (let i = 0; i < Math.max(aTs.length, aRs.length); i++) same(`apns request ${i}`, aTs[i], aRs[i]);
+same("apns connections", appleTs.sessions(), appleRs.sessions());
 same("fcm tokens fetched", fakeTs.seen.filter((s) => s.to === "token").length, fakeRs.seen.filter((s) => s.to === "token").length);
 
 // The metrics port.
@@ -442,7 +514,7 @@ await Promise.all([stop(ts), stop(rs)]);
 for (const [label, extra] of [
   ["broken service account", { FCM_SERVICE_ACCOUNT: '{"private_key":"SECRET-MATERIAL' }],
   ["broken apns key", { APNS_KEY: "-----BEGIN PRIVATE KEY-----\\nSECRET-MATERIAL\\n-----END PRIVATE KEY-----", APNS_KEY_ID: "K", APNS_TEAM_ID: "T" }],
-  ["apns without ids", { APNS_KEY: pem(ec.privateKey).replace(/\n/g, "\\n") }],
+  ["apns without ids", { APNS_KEY_ID: "" }],
 ]) {
   const outcome = (which) => {
     const [cmd, args] = which === "ts" ? [process.execPath, ["--no-warnings", launcher]] : [rsBin, []];
@@ -455,52 +527,8 @@ for (const [label, extra] of [
   if (b.leaks) same(`boot ${label} rs leaks`, false, true);
 }
 
-for (const f of [fakeTs, fakeRs]) f.server.close();
-
-// APNs up to the wire: TS against a fake HTTP/2 Apple, Rust through the fixture example.
-const apple = [];
-const replies = { ok: [200, ""], gone: [410, '{"reason":"Unregistered"}'], bad: [400, '{"reason":"BadDeviceToken"}'], topic: [400, '{"reason":"DeviceTokenNotForTopic"}'], odd: [500, "nope"], other: [403, '{"reason":"InvalidProviderToken"}'], nul: [500, "null"] };
-const h2 = http2.createServer();
-h2.on("stream", (stream, headers) => {
-  const chunks = [];
-  stream.on("data", (c) => chunks.push(c));
-  stream.on("end", () => {
-    const token = headers[":path"].split("/").pop();
-    const [status, body] = replies[Object.keys(replies).find((k) => token.startsWith(Buffer.from(k).toString("hex")))] ?? [200, ""];
-    apple.push({ path: headers[":path"], method: headers[":method"], headers: Object.fromEntries(["authorization", "apns-topic", "apns-push-type", "apns-priority", "content-type"].map((k) => [k, headers[k]])), body: Buffer.concat(chunks).toString(), status, reply: body });
-    stream.respond({ ":status": status });
-    stream.end(body);
-  });
-});
-await new Promise((r) => h2.listen(P.fakeTs, "127.0.0.1", r));
-const { ApnsSender } = await import(join(src, "src/apns.ts"));
-const apnsCfg = { keyPem: pem(ec.privateKey), keyId: "KEYID12345", teamId: "TEAM000000", topic: "chat.gryt.app" };
-const origin = `http://127.0.0.1:${P.fakeTs}`;
-const sender = new ApnsSender(apnsCfg, { production: origin, sandbox: origin });
-const sends = [];
-for (const [k, env] of [["ok", "production"], ["gone", "sandbox"], ["bad", "production"], ["topic", "production"], ["odd", "production"], ["other", "sandbox"], ["nul", "production"]]) {
-  const token = Buffer.from(k).toString("hex").padEnd(64, "0");
-  const alert = { title: "Gryt", body: "New \"direct\" message", tag: "0123456789abcdef", ...(k === "ok" || k === "odd" ? { preview } : {}) };
-  const result = await sender.send(token, env, alert);
-  sends.push({ token, env, alert, result });
-}
-sender.close();
-h2.close();
-const fixture = spawnSync(fixtureBin, [], {
-  input: JSON.stringify({ key_pem: apnsCfg.keyPem, key_id: apnsCfg.keyId, team_id: apnsCfg.teamId, topic: apnsCfg.topic, now_ms: Date.now(), sends: sends.map((s, i) => ({ ...s, status: apple[i]?.status, reply: apple[i]?.reply })) }),
-});
-const rsApns = String(fixture.stdout).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-same("apns count", sends.length, rsApns.length);
-const tokenView = (h) => ({ ...h, authorization: jwt(h.authorization.replace(/^bearer /, ""), ec.publicKey, true), scheme: h.authorization.split(" ")[0] });
-sends.forEach((s, i) => {
-  const r = rsApns[i] ?? {};
-  same(`apns ${i} path`, apple[i]?.path, r.path);
-  same(`apns ${i} origin`, s.env === "sandbox" ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com", r.origin);
-  same(`apns ${i} headers`, tokenView(apple[i].headers), r.headers && tokenView(r.headers));
-  same(`apns ${i} body`, apple[i]?.body, r.body);
-  same(`apns ${i} result`, s.result, r.result);
-});
+for (const f of [fakeTs, fakeRs, appleTs, appleRs]) f.server.close();
 
 writeFileSync(join(work, "compared.json"), JSON.stringify(record, null, 1));
-console.log(`${cases.length} cases, ${fakeTs.seen.length} upstream requests, ${sends.length} APNs sends: ${diffs} diffs`);
+console.log(`${cases.length} cases, ${fakeTs.seen.length} FCM and ${appleTs.seen.length} APNs requests: ${diffs} diffs`);
 process.exit(diffs ? 1 : 0);
