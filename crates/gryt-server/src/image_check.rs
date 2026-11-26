@@ -1,0 +1,233 @@
+//! `validateImage` from `utils/imageValidation.ts`: what a picture really is, its size from the
+//! header with the same pixel cap, and one full decode. The bounds are gryt-image-worker's `decode.rs`.
+
+use std::io::Cursor;
+
+use image::codecs::gif::GifDecoder;
+use image::codecs::webp::WebPDecoder;
+use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+
+/// sharp's `limitInputPixels`; with `animated` it counts every frame.
+pub(crate) const MAX_INPUT_PIXELS: u64 = 100_000_000;
+pub(crate) const UNREADABLE: &str = "Image appears to be corrupt or unreadable.";
+const HEIC: &str = "HEIC photos aren't supported yet. Send it as a JPEG or PNG.";
+const SVG: &str = "SVG images are not accepted. Please upload a PNG, JPEG, GIF, WebP or AVIF.";
+
+pub(crate) struct Checked {
+    pub width: u64,
+    /// With `animated`, every frame stacked, as sharp's metadata reports it. GRYT-2366.
+    pub height: u64,
+    pub pages: Option<u64>,
+}
+
+fn looks_svg(b: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&b[..b.len().min(1024)]).to_ascii_lowercase();
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    (t.starts_with("<?xml") || t.starts_with("<svg") || t.starts_with("<!--")) && head.contains("<svg")
+}
+
+/// The children of an ISO-BMFF box body, as (type, body). Stops at the first box that doesn't fit.
+fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+    std::iter::from_fn(move || {
+        let size = u32::from_be_bytes(b.get(..4)?.try_into().ok()?) as usize;
+        let kind: [u8; 4] = b.get(4..8)?.try_into().ok()?;
+        let (head, size) = if size == 1 { (16, usize::try_from(u64::from_be_bytes(b.get(8..16)?.try_into().ok()?)).ok()?) } else { (8, if size == 0 { b.len() } else { size }) };
+        let body = b.get(head..size)?;
+        b = &b[size..];
+        Some((kind, body))
+    })
+}
+
+fn ipco(b: &[u8]) -> Option<&[u8]> {
+    boxes(b).find(|(k, _)| k == b"ftyp")?;
+    let meta = boxes(b).find(|(k, _)| k == b"meta")?.1.get(4..)?;
+    Some(boxes(boxes(meta).find(|(k, _)| k == b"iprp")?.1).find(|(k, _)| k == b"ipco")?.1)
+}
+
+/// An iPhone photo: HEVC-coded HEIF, which reads fine and has no decoder.
+fn is_heic(b: &[u8]) -> bool {
+    ipco(b).is_some_and(|p| boxes(p).any(|(k, _)| k == *b"hvcC"))
+}
+
+/// The largest `ispe`, read before dav1d sees the file: image's decoder decodes it on open.
+fn avif_extent(b: &[u8]) -> Option<(u32, u32)> {
+    boxes(ipco(b)?)
+        .filter(|(k, _)| k == b"ispe")
+        .filter_map(|(_, v)| Some((u32::from_be_bytes(v.get(4..8)?.try_into().ok()?), u32::from_be_bytes(v.get(8..12)?.try_into().ok()?))))
+        .max_by_key(|(w, h)| u64::from(*w) * u64::from(*h))
+}
+
+/// libjpeg calls a scan that ends before its EOI marker truncated, and sharp's `failOn` with it;
+/// zune-jpeg fills the rest in grey. Past the first SOS, 0xFF is only ever stuffed or a marker.
+fn jpeg_complete(b: &[u8]) -> bool {
+    let mut i = 2;
+    while i + 2 <= b.len() {
+        if b[i] != 0xff || b[i + 1] == 0xff {
+            i += 1;
+            continue;
+        }
+        let marker = b[i + 1];
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        let Some(len) = b.get(i + 2..i + 4).map(|l| usize::from(u16::from_be_bytes([l[0], l[1]]))) else { return false };
+        if marker == 0xda {
+            return b.get(i + 2 + len..).is_some_and(|scan| scan.windows(2).any(|w| w == [0xff, 0xd9]));
+        }
+        i += 2 + len;
+    }
+    false
+}
+
+fn riff(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+    std::iter::from_fn(move || {
+        let kind: [u8; 4] = b.get(..4)?.try_into().ok()?;
+        let len = u32::from_le_bytes(b.get(4..8)?.try_into().ok()?) as usize;
+        let body = b.get(8..8 + len).unwrap_or(&b[8..]);
+        b = b.get(8 + len + (len & 1)..).unwrap_or(&[]);
+        Some((kind, body))
+    })
+}
+
+/// Chunks that end exactly where their parent does, as libwebp's demuxer wants of an animation.
+fn riff_whole(mut b: &[u8]) -> bool {
+    while !b.is_empty() {
+        let Some(len) = b.get(4..8).map(|l| u32::from_le_bytes(l.try_into().unwrap()) as usize) else { return false };
+        let Some(end) = len.checked_add(8 + (len & 1)) else { return false };
+        b = match b.get(end..) {
+            Some(rest) => rest,
+            None if len + 8 == b.len() => &[],
+            None => return false,
+        };
+    }
+    true
+}
+
+fn webp_animation_whole(b: &[u8]) -> bool {
+    let size = b.get(4..8).map_or(0, |l| u32::from_le_bytes(l.try_into().unwrap()) as usize);
+    size + 8 == b.len() && riff_whole(&b[12..]) && riff(&b[12..]).filter(|(k, _)| k == b"ANMF").all(|(_, f)| f.get(16..).is_some_and(riff_whole))
+}
+
+/// Image descriptors whose data ends, counted from the container without decoding any.
+fn gif_frames(b: &[u8]) -> u64 {
+    let Some(&flags) = b.get(10) else { return 0 };
+    let mut i = 13 + if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
+    let skip_blocks = |mut i: usize| {
+        while let Some(&n) = b.get(i) {
+            i += 1 + usize::from(n);
+            if n == 0 {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let mut n = 0;
+    while let Some(&tag) = b.get(i) {
+        match tag {
+            0x21 => match skip_blocks(i + 2) {
+                Some(next) => i = next,
+                None => break,
+            },
+            0x2c => {
+                let Some(&f) = b.get(i + 9) else { break };
+                i += 10 + if f & 0x80 != 0 { 3 << ((f & 7) + 1) } else { 0 } + 1;
+                match skip_blocks(i) {
+                    Some(next) => i = next,
+                    None => break,
+                }
+                n += 1;
+            }
+            _ => break,
+        }
+    }
+    n
+}
+
+/// The first picture, decoded in full under the decoders' allocation cap.
+fn decode_first(b: &[u8], fmt: ImageFormat) -> image::ImageResult<()> {
+    match fmt {
+        ImageFormat::Gif => {
+            let mut d = GifDecoder::new(Cursor::new(b))?;
+            d.set_limits(Limits::default())?;
+            d.into_frames().next().transpose()?;
+        }
+        ImageFormat::WebP => {
+            let mut d = WebPDecoder::new(Cursor::new(b))?;
+            d.set_limits(Limits::default())?;
+            DynamicImage::from_decoder(d)?;
+        }
+        _ => {
+            let mut r = ImageReader::with_format(Cursor::new(b), fmt);
+            r.limits(Limits::default());
+            DynamicImage::from_decoder(r.into_decoder()?)?;
+        }
+    }
+    Ok(())
+}
+
+fn dimensions(b: &[u8], fmt: ImageFormat) -> image::ImageResult<(u32, u32)> {
+    let mut r = ImageReader::with_format(Cursor::new(b), fmt);
+    r.limits(Limits::default());
+    Ok(r.into_decoder()?.dimensions())
+}
+
+pub(crate) fn validate(b: &[u8], animated: bool) -> Result<Checked, &'static str> {
+    if looks_svg(b) {
+        return Err(SVG);
+    }
+    if is_heic(b) {
+        return Err(HEIC);
+    }
+    let fmt = match image::guess_format(b) {
+        _ if b.starts_with(&[0xff, 0xd8]) => ImageFormat::Jpeg,
+        Ok(f @ (ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Avif | ImageFormat::Tiff)) => f,
+        _ => return Err(UNREADABLE),
+    };
+    let (w, h) = match fmt {
+        ImageFormat::Avif => avif_extent(b).ok_or(UNREADABLE)?,
+        _ => dimensions(b, fmt).map_err(|_| UNREADABLE)?,
+    };
+    let pages = match fmt {
+        ImageFormat::Gif => Some(gif_frames(b)),
+        ImageFormat::WebP => Some(riff(b.get(12..).unwrap_or(&[])).filter(|(k, _)| k == b"ANMF").count() as u64).filter(|n| *n > 0),
+        ImageFormat::Avif | ImageFormat::Tiff => Some(1),
+        _ => None,
+    };
+    let stacked = if animated { pages.unwrap_or(1).max(1) } else { 1 };
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) * stacked > MAX_INPUT_PIXELS {
+        return Err(UNREADABLE);
+    }
+    if (fmt == ImageFormat::Jpeg && !jpeg_complete(b)) || (fmt == ImageFormat::WebP && pages.is_some() && !webp_animation_whole(b)) {
+        return Err(UNREADABLE);
+    }
+    decode_first(b, fmt).map_err(|_| UNREADABLE)?;
+    Ok(Checked { width: w.into(), height: u64::from(h) * stacked, pages })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+    use serde_json::{Value, json};
+
+    /// `image_corpus.json` is `validateImage` run on the TS server's own sharp.
+    #[test]
+    fn matches_sharp_on_the_corpus() {
+        let d: Value = serde_json::from_str(include_str!("image_corpus.json")).unwrap();
+        let mut diffs = Vec::new();
+        for case in d.as_array().unwrap() {
+            let input = base64::engine::general_purpose::STANDARD.decode(case["input"].as_str().unwrap()).unwrap();
+            let got = match validate(&input, case["animated"] == true) {
+                Ok(c) => json!({ "valid": true, "width": c.width, "height": c.height, "pages": c.pages }),
+                Err(reason) => json!({ "valid": false, "reason": reason }),
+            };
+            let want = &case["out"];
+            let same = want["valid"] == got["valid"] && want["reason"] == got["reason"] && want["width"] == got["width"] && want["height"] == got["height"] && want.get("pages").unwrap_or(&Value::Null) == &got["pages"];
+            if !same && case.get("rust") != Some(&got) {
+                diffs.push(format!("{} animated={}: want {want} got {got}", case["name"], case["animated"]));
+            }
+        }
+        assert!(diffs.is_empty(), "{} diffs:\n{}", diffs.len(), diffs.join("\n"));
+    }
+}
