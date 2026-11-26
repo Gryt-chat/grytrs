@@ -1,0 +1,558 @@
+//! `embeddedServerConfig.ts`: every server Gryt runs on this machine is a folder,
+//! `gryt-servers/<id>`, holding `config.env` and its data under `data/`.
+
+use std::collections::HashMap;
+use std::net::{TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
+
+pub const SERVERS_DIR: &str = "gryt-servers";
+pub const DEFAULT_MEDIA_PORT: u16 = 3478;
+const DEFAULT_SFU_CONTROL_PORT: u16 = 9092;
+const DEFAULT_SFU_METRICS_PORT: u16 = 9091;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub id: String,
+    pub server_name: String,
+    pub server_port: u16,
+    pub sfu_port: u16,
+    pub media_port: u16,
+    pub control_port: u16,
+    pub metrics_port: u16,
+    pub data_dir: PathBuf,
+    pub config_path: PathBuf,
+    pub jwt_secret: String,
+    pub lan_discoverable: bool,
+    pub external_host: String,
+    pub advertised_addresses: Vec<String>,
+    pub custom_advertised_addresses: Vec<String>,
+}
+
+pub fn server_dir(root: &Path, id: &str) -> PathBuf {
+    root.join(id)
+}
+
+fn config_path(root: &Path, id: &str) -> PathBuf {
+    server_dir(root, id).join("config.env")
+}
+
+/// `parseEnv`: `KEY=value` lines, trimmed, with `#` comments skipped. The last one wins.
+pub fn parse_env(raw: &str) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    for line in raw.split('\n') {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            env.insert(k.to_string(), v.to_string());
+        }
+    }
+    env
+}
+
+/// `setEnvValue`: replaces the first `KEY=` line, or appends one.
+pub fn set_env_value(raw: &str, key: &str, value: &str) -> String {
+    let prefix = format!("{key}=");
+    let line = format!("{key}={value}");
+    let mut lines: Vec<String> = raw.split('\n').map(String::from).collect();
+    if let Some(l) = lines.iter_mut().find(|l| l.starts_with(&prefix)) {
+        let cr = if l.ends_with('\r') { "\r" } else { "" };
+        *l = format!("{line}{cr}");
+        return lines.join("\n");
+    }
+    format!("{}\n{line}\n", raw.trim_end())
+}
+
+fn random_hex(bytes: usize) -> String {
+    let mut b = vec![0u8; bytes];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// `makeServerId`: a slug of the name, then a random suffix, since two called "My Server" is normal.
+pub fn make_server_id(name: &str, suffix: &str) -> String {
+    let mut slug = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            slug.push(c);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    // Trimmed before the cut, as JS does, so a cut can still end on a dash.
+    let slug: String = slug.trim_matches('-').chars().take(24).collect();
+    format!("{}-{suffix}", if slug.is_empty() { "server" } else { &slug })
+}
+
+pub fn list_server_ids(root: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|id| config_path(root, id).exists())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Wildcard and loopback are separate bindings that can both succeed, so both are tried.
+fn port_is_free(port: u16) -> bool {
+    TcpListener::bind(("0.0.0.0", port)).is_ok() && TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
+
+fn udp_port_is_free(port: u16) -> bool {
+    UdpSocket::bind(("0.0.0.0", port)).is_ok()
+}
+
+/// `isPortAvailable`, for a port somebody typed.
+pub fn is_port_available(port: i64) -> bool {
+    (1..=65535).contains(&port) && port_is_free(port as u16)
+}
+
+fn find_free_port() -> std::io::Result<u16> {
+    for _ in 0..10 {
+        let port = TcpListener::bind(("0.0.0.0", 0))?.local_addr()?.port();
+        if port_is_free(port) {
+            return Ok(port);
+        }
+    }
+    Err(std::io::Error::other("No free port"))
+}
+
+/// Walks upward: these are numbers somebody types into a router, and 5001 beats 54162.
+fn find_friendly_port_from(preferred: u16, avoid: &[u16]) -> std::io::Result<u16> {
+    for port in (preferred as u32..preferred as u32 + 50).take_while(|p| *p <= 65535) {
+        let port = port as u16;
+        if !avoid.contains(&port) && port_is_free(port) {
+            return Ok(port);
+        }
+    }
+    for _ in 0..10 {
+        let port = find_free_port()?;
+        if !avoid.contains(&port) {
+            return Ok(port);
+        }
+    }
+    Err(std::io::Error::other("No free port"))
+}
+
+/// Nothing in the run free keeps the documented port, so the SFU fails to bind and says so.
+fn find_free_media_port_from(preferred: u16) -> u16 {
+    let start = if preferred > 0 { preferred } else { DEFAULT_MEDIA_PORT };
+    (start as u32..start as u32 + 50).take_while(|p| *p <= 65535).map(|p| p as u16).find(|p| udp_port_is_free(*p)).unwrap_or(start)
+}
+
+/// `suggestServerPort`: a free port to offer in the create form.
+pub fn suggest_server_port() -> Option<u16> {
+    find_friendly_port_from(5000, &[]).ok()
+}
+
+fn parse_ipv4(ip: &str) -> Option<[u8; 4]> {
+    let parts: Vec<&str> = ip.split('.').collect();
+    if parts.len() != 4 || parts.iter().any(|p| p.is_empty() || p.len() > 3 || !p.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    let mut out = [0u8; 4];
+    for (o, p) in out.iter_mut().zip(parts) {
+        *o = p.parse().ok()?;
+    }
+    Some(out)
+}
+
+fn is_private_lan_ip(ip: &str) -> bool {
+    matches!(parse_ipv4(ip), Some([10, ..]) | Some([192, 168, ..])) || matches!(parse_ipv4(ip), Some([172, b, ..]) if (16..=31).contains(&b))
+}
+
+fn is_cgnat_or_tailscale_ip(ip: &str) -> bool {
+    matches!(parse_ipv4(ip), Some([100, b, ..]) if (64..=127).contains(&b))
+}
+
+/// Advertised as where to send voice, so `0.0.0.0`, loopback, link-local and multicast are out.
+fn is_dialable_ipv4(ip: &str) -> bool {
+    match parse_ipv4(ip) {
+        Some([a, b, ..]) => a != 0 && a != 127 && !(a == 169 && b == 254) && a < 224,
+        None => false,
+    }
+}
+
+fn is_hostname(v: &str) -> bool {
+    let label = |l: &str| {
+        let b = l.as_bytes();
+        !b.is_empty() && b.len() <= 63 && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-') && b[0] != b'-' && b[b.len() - 1] != b'-'
+    };
+    v.len() <= 253 && v.contains('.') && v.bytes().any(|c| c.is_ascii_alphabetic()) && v.split('.').all(label)
+}
+
+/// `getAdvertisedAddresses`, private LAN first.
+// shortcut: only the address of the default route, since std can't list interfaces; read them all when a machine on two LANs needs it.
+pub fn advertised_addresses() -> Vec<String> {
+    let found = UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| s.connect(("8.8.8.8", 80)).and_then(|()| s.local_addr()));
+    match found {
+        Ok(std::net::SocketAddr::V4(a)) => {
+            let ip = a.ip().to_string();
+            (is_dialable_ipv4(&ip) && !is_cgnat_or_tailscale_ip(&ip)).then_some(ip).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `getLanIp`.
+pub fn lan_ip() -> String {
+    let all = advertised_addresses();
+    all.iter().find(|ip| is_private_lan_ip(ip)).or(all.first()).cloned().unwrap_or_else(|| "127.0.0.1".into())
+}
+
+fn split_addresses(v: Option<&String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in v.map(String::as_str).unwrap_or("").split(',').map(str::trim).filter(|a| !a.is_empty()) {
+        if !out.iter().any(|o| o == a) {
+            out.push(a.to_string());
+        }
+    }
+    out
+}
+
+fn host_of(host_port: &str) -> String {
+    let t = host_port.trim();
+    let t = ["http://", "https://", "ws://", "wss://"].iter().find_map(|p| t.strip_prefix(p)).unwrap_or(t);
+    t.split(['/', ':']).next().unwrap_or("").to_lowercase()
+}
+
+/// `customAddressesFrom`. Older configs had no field of their own, so only the deliberate ones are kept.
+fn custom_addresses_from(env: &HashMap<String, String>) -> Vec<String> {
+    if env.contains_key("EMBEDDED_SERVER_CUSTOM_ADDRESSES") {
+        return split_addresses(env.get("EMBEDDED_SERVER_CUSTOM_ADDRESSES"));
+    }
+    split_addresses(env.get("SFU_PUBLIC_HOST"))
+        .iter()
+        .map(|h| host_of(h))
+        .filter(|h| is_hostname(h) || (is_dialable_ipv4(h) && !is_private_lan_ip(h) && !is_cgnat_or_tailscale_ip(h)))
+        .collect()
+}
+
+fn dedupe(v: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in v {
+        if !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+/// `withAdvertisedAddresses`: rewritten on every load, since this machine's address moves.
+pub fn with_advertised_addresses(raw: &str, sfu_port: u16, detected: &[String]) -> String {
+    let env = parse_env(raw);
+    let custom: Vec<String> = custom_addresses_from(&env).into_iter().filter(|a| is_hostname(a) || is_dialable_ipv4(a)).collect();
+    let effective = dedupe(detected.iter().cloned().chain(custom.iter().cloned()));
+    let fallback = if effective.is_empty() { vec!["127.0.0.1".to_string()] } else { effective.clone() };
+    let next = set_env_value(raw, "EMBEDDED_SERVER_CUSTOM_ADDRESSES", &custom.join(","));
+    let next = set_env_value(&next, "SFU_PUBLIC_HOST", &fallback.iter().map(|a| format!("{a}:{sfu_port}")).collect::<Vec<_>>().join(","));
+    set_env_value(&next, "ICE_ADVERTISE_IP", &effective.iter().filter(|a| is_dialable_ipv4(a)).cloned().collect::<Vec<_>>().join(","))
+}
+
+/// `parseInt(v, 10)`: leading digits, so "5000abc" is 5000.
+fn parse_int(v: &str) -> Option<i64> {
+    let t = v.trim();
+    let (sign, digits) = t.strip_prefix('-').map_or((1, t), |d| (-1, d));
+    let end = digits.bytes().position(|b| !b.is_ascii_digit()).unwrap_or(digits.len());
+    digits[..end].parse::<i64>().ok().map(|n| sign * n)
+}
+
+fn port_in(env: &HashMap<String, String>, key: &str) -> Option<u16> {
+    env.get(key).and_then(|v| parse_int(v)).filter(|p| (1..=65535).contains(p)).map(|p| p as u16)
+}
+
+/// `loadConfig`, writing the advertised addresses back when they've moved.
+pub fn load_config(root: &Path, id: &str) -> Option<Config> {
+    let path = config_path(root, id);
+    let original = std::fs::read_to_string(&path).ok()?;
+    let sfu_port = port_in(&parse_env(&original), "SFU_PORT").unwrap_or(5005);
+    let detected = advertised_addresses();
+    let raw = with_advertised_addresses(&original, sfu_port, &detected);
+    if raw != original {
+        let _ = std::fs::write(&path, &raw);
+    }
+    let env = parse_env(&raw);
+    let custom = custom_addresses_from(&env);
+    let server_port = port_in(&env, "PORT").unwrap_or(5000);
+    let get = |k: &str| env.get(k).filter(|v| !v.is_empty()).cloned();
+    Some(Config {
+        id: id.to_string(),
+        server_name: get("SERVER_NAME").unwrap_or_else(|| "My Server".into()),
+        server_port,
+        sfu_port,
+        media_port: port_in(&env, "ICE_UDP_MUX_PORT").unwrap_or(DEFAULT_MEDIA_PORT),
+        control_port: port_in(&env, "SFU_CONTROL_PORT").unwrap_or(DEFAULT_SFU_CONTROL_PORT),
+        metrics_port: port_in(&env, "SFU_METRICS_PORT").unwrap_or(DEFAULT_SFU_METRICS_PORT),
+        data_dir: get("DATA_DIR").map(PathBuf::from).unwrap_or_else(|| root.join(id).join("data")),
+        config_path: path,
+        jwt_secret: get("JWT_SECRET").unwrap_or_default(),
+        lan_discoverable: env.get("SERVER_DISCOVERABLE").is_none_or(|v| v.to_lowercase() != "false"),
+        external_host: get("EXTERNAL_HOST").unwrap_or_else(|| format!("http://127.0.0.1:{server_port}")),
+        advertised_addresses: dedupe(detected.into_iter().chain(custom.iter().cloned())),
+        custom_advertised_addresses: custom,
+    })
+}
+
+pub fn list_server_configs(root: &Path) -> Vec<Config> {
+    list_server_ids(root).iter().filter_map(|id| load_config(root, id)).collect()
+}
+
+/// One SFU serves every server here, so a new one takes the ports the first one has.
+fn existing(root: &Path) -> Option<Config> {
+    list_server_configs(root).into_iter().next()
+}
+
+/// `generateConfig`: the same `config.env` Electron writes, line for line.
+pub fn generate_config(root: &Path, server_name: &str, lan_discoverable: bool, requested_port: Option<u16>) -> std::io::Result<Config> {
+    let first = existing(root);
+    let id = make_server_id(server_name, &random_hex(3));
+    let data_dir = root.join(&id).join("data");
+    std::fs::create_dir_all(&data_dir)?;
+    let server_port = match requested_port.filter(|p| is_port_available(*p as i64)) {
+        Some(p) => p,
+        None => find_friendly_port_from(5000, &[])?,
+    };
+    let sfu_port = match &first {
+        Some(c) => c.sfu_port,
+        None => find_friendly_port_from(5005, &[])?,
+    };
+    let media_port = first.as_ref().map_or_else(|| find_free_media_port_from(DEFAULT_MEDIA_PORT), |c| c.media_port);
+    let (control_port, metrics_port) = first.as_ref().map_or((DEFAULT_SFU_CONTROL_PORT, DEFAULT_SFU_METRICS_PORT), |c| (c.control_port, c.metrics_port));
+    let advertised = advertised_addresses();
+    let lan = advertised.first().cloned().unwrap_or_else(|| "127.0.0.1".into());
+    let public = if advertised.is_empty() { format!("{lan}:{sfu_port}") } else { advertised.iter().map(|a| format!("{a}:{sfu_port}")).collect::<Vec<_>>().join(",") };
+    let lines = [
+        "# Gryt Embedded Server Configuration (auto-generated)".to_string(),
+        format!("SERVER_NAME={server_name}"),
+        format!("SERVER_INSTANCE_ID={id}"),
+        "HOST=0.0.0.0".into(),
+        format!("PORT={server_port}"),
+        format!("DATA_DIR={}", data_dir.display()),
+        "STORAGE_BACKEND=filesystem".into(),
+        "S3_BUCKET=uploads".into(),
+        format!("JWT_SECRET={}", random_hex(32)),
+        format!("SFU_PORT={sfu_port}"),
+        format!("SFU_WS_HOST=ws://127.0.0.1:{sfu_port}"),
+        format!("ICE_UDP_MUX_PORT={media_port}"),
+        format!("SFU_CONTROL_PORT={control_port}"),
+        format!("SFU_METRICS_PORT={metrics_port}"),
+        "EMBEDDED_SERVER_CUSTOM_ADDRESSES=".into(),
+        format!("SFU_PUBLIC_HOST={public}"),
+        format!("ICE_ADVERTISE_IP={}", advertised.join(",")),
+        "STUN_SERVERS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302".into(),
+        "CORS_ORIGIN=*".into(),
+        format!("EXTERNAL_HOST=http://127.0.0.1:{server_port}"),
+        "GRYT_IDENTITY_TIERS=account,local".into(),
+        format!("SERVER_DISCOVERABLE={lan_discoverable}"),
+        "VOICE_MAX_USERS=20".into(),
+    ];
+    std::fs::write(config_path(root, &id), lines.join("\n") + "\n")?;
+    load_config(root, &id).ok_or_else(|| std::io::Error::other("config.env vanished"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PortRole {
+    Server,
+    Sfu,
+    Media,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PortConflict {
+    pub role: PortRole,
+    pub port: u16,
+    pub udp: bool,
+}
+
+/// `checkPortsAvailable`: reported rather than moved, since a moved port looks healthy and nobody outside reaches it.
+/// The SFU's ports are pinned to the one already running, and not probed then.
+pub fn check_ports_available(root: &Path, id: &str, pinned_sfu: Option<u16>, pinned_media: Option<u16>) -> Vec<PortConflict> {
+    let path = config_path(root, id);
+    let Ok(original) = std::fs::read_to_string(&path) else { return Vec::new() };
+    let env = parse_env(&original);
+    let server_port = port_in(&env, "PORT").unwrap_or(5000);
+    let sfu_port = port_in(&env, "SFU_PORT").unwrap_or(5005);
+    let raw_media = port_in(&env, "ICE_UDP_MUX_PORT");
+    let (next_sfu, next_media) = (pinned_sfu.unwrap_or(sfu_port), pinned_media.unwrap_or(raw_media.unwrap_or(DEFAULT_MEDIA_PORT)));
+    let mut raw = original.clone();
+    if next_sfu != sfu_port {
+        raw = set_env_value(&raw, "SFU_PORT", &next_sfu.to_string());
+        raw = set_env_value(&raw, "SFU_WS_HOST", &format!("ws://127.0.0.1:{next_sfu}"));
+    }
+    if raw_media != Some(next_media) {
+        raw = set_env_value(&raw, "ICE_UDP_MUX_PORT", &next_media.to_string());
+    }
+    raw = with_advertised_addresses(&raw, next_sfu, &advertised_addresses());
+    if raw != original {
+        let _ = std::fs::write(&path, &raw);
+    }
+    let mut out = Vec::new();
+    if !port_is_free(server_port) {
+        out.push(PortConflict { role: PortRole::Server, port: server_port, udp: false });
+    }
+    if pinned_sfu.is_none() && !port_is_free(next_sfu) {
+        out.push(PortConflict { role: PortRole::Sfu, port: next_sfu, udp: false });
+    }
+    if pinned_media.is_none() && !udp_port_is_free(next_media) {
+        out.push(PortConflict { role: PortRole::Media, port: next_media, udp: true });
+    }
+    out
+}
+
+/// `describePortConflicts`.
+pub fn describe_port_conflicts(conflicts: &[PortConflict]) -> String {
+    let parts: Vec<String> = conflicts
+        .iter()
+        .map(|c| {
+            let label = match c.role {
+                PortRole::Server => "the server",
+                PortRole::Sfu => "voice signalling",
+                PortRole::Media => "voice and video",
+            };
+            format!("{} {} ({label})", if c.udp { "UDP" } else { "TCP" }, c.port)
+        })
+        .collect();
+    let list = match parts.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
+    format!("Something else on this machine is using {list}. Close it, or change the port under Open these ports in My servers.")
+}
+
+/// `claimSfuLocalPorts`, just before the SFU starts: a taken control or metrics port moves,
+/// since nothing off this machine dials either. `running` is the SFU already up.
+pub fn claim_sfu_local_ports(root: &Path, id: &str, running: Option<(u16, u16)>) -> Option<Config> {
+    let current = load_config(root, id)?;
+    let (control, metrics) = match running {
+        Some(r) => r,
+        None => {
+            let avoid = [current.server_port, current.sfu_port];
+            let control = find_friendly_port_from(current.control_port, &[avoid[0], avoid[1], current.metrics_port]).ok()?;
+            (control, find_friendly_port_from(current.metrics_port, &[avoid[0], avoid[1], control]).ok()?)
+        }
+    };
+    let raw = std::fs::read_to_string(&current.config_path).ok()?;
+    let next = set_env_value(&set_env_value(&raw, "SFU_CONTROL_PORT", &control.to_string()), "SFU_METRICS_PORT", &metrics.to_string());
+    if next == raw {
+        return Some(current);
+    }
+    std::fs::write(&current.config_path, next).ok()?;
+    load_config(root, id)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// `levelOf`: none of the processes print a level, so this is pattern matching and sometimes wrong.
+pub fn level_of(text: &str) -> LogLevel {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    if t.starts_with(['✖', '✗', '✕']) || word_at(&lower, &["error"]) {
+        return LogLevel::Error;
+    }
+    if t.starts_with('⚠') || word_at(&lower, &["warning", "warn"]) {
+        return LogLevel::Warn;
+    }
+    if t.starts_with(['✔', '✓', 'ℹ']) || word_at(&lower, &["info"]) {
+        return LogLevel::Info;
+    }
+    let has = |words: &[&str]| words.iter().any(|w| has_word(&lower, w));
+    let eaddr = lower.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w.starts_with("eaddr"));
+    if has(&["panic", "fatal", "error", "failed", "refused", "denied", "enoent"]) || eaddr || lower.contains("address already in use") || lower.contains("bind:") {
+        return LogLevel::Error;
+    }
+    if has(&["warn", "warning", "deprecated", "retrying"]) {
+        return LogLevel::Warn;
+    }
+    if has(&["debug", "trace", "verbose"]) {
+        return LogLevel::Debug;
+    }
+    LogLevel::Info
+}
+
+/// `^WORD\b`.
+fn word_at(s: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| s.starts_with(w) && !s[w.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// `\bword\b`, with `\w` as JS has it.
+fn has_word(s: &str, word: &str) -> bool {
+    let is_w = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    s.match_indices(word).any(|(i, _)| !s[..i].ends_with(is_w) && !s[i + word.len()..].starts_with(is_w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_slug_the_name() {
+        assert_eq!(make_server_id("My Server", "a1b2c3"), "my-server-a1b2c3");
+        assert_eq!(make_server_id("  ÆØÅ!!  ", "000000"), "server-000000");
+        assert_eq!(make_server_id("The quick brown fox jumps over", "ffffff"), "the-quick-brown-fox-jump-ffffff");
+    }
+
+    #[test]
+    fn env_values_replace_or_append() {
+        assert_eq!(set_env_value("A=1\nB=2\n", "B", "3"), "A=1\nB=3\n");
+        assert_eq!(set_env_value("A=1\n", "C", "x"), "A=1\nC=x\n");
+        assert_eq!(set_env_value("AB=1\n", "A", "2"), "AB=1\nA=2\n");
+        assert_eq!(parse_env("# c\nX=a=b\n  Y = 1 \n").get("X").map(String::as_str), Some("a=b"));
+    }
+
+    #[test]
+    fn advertised_addresses_keep_the_deliberate_ones() {
+        let raw = "SFU_PORT=5005\nSFU_PUBLIC_HOST=192.168.1.4:5005,voice.example.com:5005,203.0.113.9:5005\n";
+        let out = parse_env(&with_advertised_addresses(raw, 5005, &["10.0.0.2".into()]));
+        assert_eq!(out["EMBEDDED_SERVER_CUSTOM_ADDRESSES"], "voice.example.com,203.0.113.9");
+        assert_eq!(out["SFU_PUBLIC_HOST"], "10.0.0.2:5005,voice.example.com:5005,203.0.113.9:5005");
+        assert_eq!(out["ICE_ADVERTISE_IP"], "10.0.0.2,203.0.113.9");
+        let none = parse_env(&with_advertised_addresses("EMBEDDED_SERVER_CUSTOM_ADDRESSES=0.0.0.0\n", 5005, &[]));
+        assert_eq!((none["SFU_PUBLIC_HOST"].as_str(), none["ICE_ADVERTISE_IP"].as_str()), ("127.0.0.1:5005", ""));
+    }
+
+    #[test]
+    fn conflicts_read_as_one_sentence() {
+        let c = |role, port, udp| PortConflict { role, port, udp };
+        assert_eq!(
+            describe_port_conflicts(&[c(PortRole::Server, 5000, false), c(PortRole::Sfu, 5005, false), c(PortRole::Media, 3478, true)]),
+            "Something else on this machine is using TCP 5000 (the server), TCP 5005 (voice signalling) and UDP 3478 (voice and video). Close it, or change the port under Open these ports in My servers."
+        );
+    }
+
+    #[test]
+    fn levels_from_the_text() {
+        assert_eq!(level_of("✖ boom"), LogLevel::Error);
+        assert_eq!(level_of("Error: listen EADDRINUSE"), LogLevel::Error);
+        assert_eq!(level_of("bind: address already in use"), LogLevel::Error);
+        assert_eq!(level_of("WARN slow"), LogLevel::Warn);
+        assert_eq!(level_of("retrying in 5s"), LogLevel::Warn);
+        assert_eq!(level_of("gryt-server listening on 0.0.0.0:5000"), LogLevel::Info);
+        assert_eq!(level_of("errors=0"), LogLevel::Info);
+        assert_eq!(level_of("debug: x"), LogLevel::Debug);
+    }
+
+    #[test]
+    fn a_generated_config_loads_back() {
+        let root = std::env::temp_dir().join(format!("gryt-embedded-{}", random_hex(4)));
+        let c = generate_config(&root, "Test Server", false, None).unwrap();
+        assert!(c.id.starts_with("test-server-") && c.data_dir.is_dir());
+        let env = parse_env(&std::fs::read_to_string(&c.config_path).unwrap());
+        assert_eq!((env["SERVER_NAME"].as_str(), env["SERVER_DISCOVERABLE"].as_str(), env["JWT_SECRET"].len()), ("Test Server", "false", 64));
+        assert_eq!(list_server_ids(&root), [c.id.clone()]);
+        let second = generate_config(&root, "Two", true, None).unwrap();
+        assert_eq!((second.sfu_port, second.media_port), (c.sfu_port, c.media_port));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
