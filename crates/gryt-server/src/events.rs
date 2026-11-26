@@ -21,6 +21,9 @@ impl Handler for State {
         if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name) {
             return;
         }
+        if crate::rate::refused(self, conn, name) {
+            return;
+        }
         match name {
             "server:join" => join::join(self, conn, &payload),
             "server:verify" => join::verify(self, conn, &payload),

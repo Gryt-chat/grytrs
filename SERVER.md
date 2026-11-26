@@ -180,8 +180,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    admin has begun (`channels_admin.rs`): channels and the sidebar (list,
    upsert, delete, reorder), with a channel leaving a folder keeping its scope
    and whoever can no longer see a voice channel taken out of it, and so are
-   permission templates and the channel and folder scope editors. What's left
-   of slice 8 is the rate limits.
+   permission templates and the channel and folder scope editors. The rate
+   limiter is in (`rate.rs`) and guards the admin events; the other handlers'
+   limits and the HTTP one finish slice 8.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,

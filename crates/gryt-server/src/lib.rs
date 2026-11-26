@@ -35,6 +35,7 @@ mod moderation;
 mod mls;
 pub mod mls_wire;
 pub mod mentions;
+mod rate;
 mod reports;
 mod roles_admin;
 mod search;
