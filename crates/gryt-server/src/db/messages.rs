@@ -308,8 +308,6 @@ pub fn image_job_failed(db: &Connection, file_id: &str) -> rusqlite::Result<bool
         .map(|s| s.flatten().as_deref() == Some("error"))
 }
 
-/// `purgeUserContent`: everything they wrote, and their name off every reaction. Returns what went.
-/// shortcut: the files those messages carried wait for the media sweep until uploads are ported.
 /// `purgeUserContent`: their messages and reactions, and the files nothing else carries now.
 pub fn purge_user_content(db: &Connection, sid: &str) -> rusqlite::Result<(Vec<(String, String)>, Vec<String>)> {
     let rows: Vec<(String, String, Option<String>)> = db

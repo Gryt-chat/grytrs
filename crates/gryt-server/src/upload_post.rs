@@ -1,0 +1,467 @@
+//! `POST /api/uploads`: `routes/uploads.ts`, `services/storeUploadedFile.ts`,
+//! `routes/uploadStorage.ts`, `utils/sniffMedia.ts` and the chat half of quarantine.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+use hyper::{Request, StatusCode};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+
+use crate::http::{Res, State, json};
+use crate::multipart::{Event, Parser};
+
+const DEFAULT_UPLOAD_MAX: i64 = 25 * 1024 * 1024;
+const VIDEO_MAX_SIDE: i64 = 32_768;
+
+static CLEARS: AtomicBool = AtomicBool::new(false);
+static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
+
+/// `refreshWorkerCapabilities`: what the image worker's `/health` says it can do. Any doubt is no.
+async fn refresh_worker() {
+    let caps: Vec<Value> = match std::env::var("IMAGE_WORKER_URL").ok().filter(|u| !u.is_empty()) {
+        None => Vec::new(),
+        Some(url) => match crate::fetch::get(&format!("{}/health", url.strip_suffix('/').unwrap_or(&url)), &[], Duration::from_secs(5)).await {
+            Ok(r) if r.ok() => serde_json::from_str::<Value>(&r.body).ok().and_then(|b| b["capabilities"].as_array().cloned()).unwrap_or_default(),
+            _ => Vec::new(),
+        },
+    };
+    let has = |c: &str| caps.iter().any(|v| v == c);
+    let clears = has("quarantine-v1");
+    if clears != CLEARS.swap(clears, Ordering::Relaxed) {
+        eprintln!("[uploads] Quarantine through the image worker {}", if clears { "on" } else { "off" });
+    }
+    CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
+}
+
+/// `startWorkerCapabilityPolling`: once now, then every minute.
+pub(crate) fn start() {
+    tokio::spawn(async {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            refresh_worker().await;
+        }
+    });
+}
+
+/// `sniffMedia`: what the first bytes say, for the formats the worker reads.
+fn sniff(b: &[u8]) -> Option<&'static str> {
+    let at = |i: usize, s: &[u8]| b.get(i..i + s.len()) == Some(s);
+    if at(0, &[0xff, 0xd8, 0xff]) {
+        return Some("image/jpeg");
+    }
+    if at(0, b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        return Some("image/gif");
+    }
+    if b.len() >= 12 && at(0, b"RIFF") && at(8, b"WEBP") {
+        return Some("image/webp");
+    }
+    if b.len() >= 12 && at(4, b"ftyp") {
+        return match &b[8..12] {
+            b"avif" | b"avis" => Some("image/avif"),
+            b"heic" | b"heix" | b"mif1" => None,
+            b"qt  " => Some("video/quicktime"),
+            _ => Some("video/mp4"),
+        };
+    }
+    at(0, &[0x1a, 0x45, 0xdf, 0xa3]).then_some("video/webm")
+}
+
+/// `mime.extension`: the type's first extension in mime-db, parameters ignored.
+fn extension(mime: &str) -> Option<&'static str> {
+    let t = crate::js::trim(mime).split([';', ' ', '\t']).next()?.to_ascii_lowercase();
+    include_str!("mime_ext.txt").lines().filter(|l| !l.starts_with('#')).find_map(|l| l.split_once(' ').filter(|(k, _)| *k == t).map(|(_, e)| e))
+}
+
+/// `storageForUpload`. A sealed upload can't be checked, so its type and name aren't kept.
+struct Storage {
+    key: String,
+    mime: String,
+    name: Option<String>,
+    image: bool,
+    svg: bool,
+    video: bool,
+    job: bool,
+}
+
+fn storage(sealed: bool, id: &str, mime: &str, name: &str) -> Storage {
+    if sealed {
+        return Storage { key: format!("uploads/{id}.bin"), mime: "application/octet-stream".into(), name: None, image: false, svg: false, video: false, job: false };
+    }
+    let lower = mime.to_lowercase();
+    let image = lower.starts_with("image/") && lower != "image/svg+xml";
+    Storage {
+        key: format!("uploads/{id}.{}", extension(mime).unwrap_or("bin")),
+        mime: if mime.is_empty() { "application/octet-stream".into() } else { mime.into() },
+        name: (!name.is_empty()).then(|| name.into()),
+        image,
+        svg: lower == "image/svg+xml",
+        video: lower.starts_with("video/"),
+        job: image || lower.starts_with("video/"),
+    }
+}
+
+fn megabytes(n: i64) -> String {
+    format!("{:.1}", n as f64 / (1024.0 * 1024.0))
+}
+
+fn error(status: StatusCode, code: &str, message: &str) -> Res {
+    json(status, &json!({ "error": code, "message": message }))
+}
+
+/// `refusedForStorage`: a lapsed plan refuses, and so does a server at its plan's storage.
+fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
+    if mode != "active" {
+        return Ok(Some(error(StatusCode::FORBIDDEN, mode, crate::details::plan_message(mode))));
+    }
+    let Some(limit) = crate::storage_admin::plan_storage_bytes().as_i64() else { return Ok(None) };
+    let used: i64 = db.query_row("SELECT COALESCE(SUM(size), 0) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0))?;
+    if used < limit {
+        return Ok(None);
+    }
+    let gb = limit as f64 / 1024f64.powi(3);
+    let size = if gb >= 10.0 { format!("{}", gb.round()) } else { format!("{gb:.1}") };
+    Ok(Some(json(StatusCode::PAYLOAD_TOO_LARGE, &json!({
+        "error": "storage_full",
+        "message": format!("This server has used all of its {size} GB of storage. Delete old files, or ask the owner to upgrade."),
+        "used": used,
+        "limit": limit,
+    }))))
+}
+
+/// What multer leaves on `req.file` and `req.body`.
+#[derive(Default)]
+struct Form {
+    file: Option<(PathBuf, u64, String, String)>,
+    fields: Vec<(String, String)>,
+}
+
+impl Form {
+    /// The field as a plain string, or None where `append-field` would make it anything else.
+    fn text(&self, key: &str) -> Option<&str> {
+        let under = |n: &str| n == key || n.strip_prefix(key).is_some_and(brackets);
+        let mut hits = self.fields.iter().filter(|(n, _)| under(n));
+        match (hits.next(), hits.next()) {
+            (Some((n, v)), None) if n == key => Some(v),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `append-field` reads this as a path under the key: `[a]`, `[0]`, and `[]` at the end.
+fn brackets(mut s: &str) -> bool {
+    if !s.starts_with('[') {
+        return false;
+    }
+    while !s.is_empty() {
+        if s == "[]" {
+            return true;
+        }
+        let Some(close) = s.strip_prefix('[').and_then(|r| r.find(']')).filter(|c| *c > 0) else { return false };
+        s = &s[close + 2..];
+        if !s.is_empty() && !s.starts_with('[') {
+            return false;
+        }
+    }
+    true
+}
+
+/// A refusal multer hands to `next(err)`, as `apiErrorHandler` answers it.
+fn multer_error(code: &str) -> Res {
+    if code == "LIMIT_FILE_SIZE" {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", "File too large.");
+    }
+    let message = match code {
+        "LIMIT_UNEXPECTED_FILE" => "Unexpected field",
+        "LIMIT_FIELD_VALUE" => "Field value too long",
+        _ => "Field name missing",
+    };
+    error(StatusCode::INTERNAL_SERVER_ERROR, code, message)
+}
+
+/// multer's `decodeFormDataName`: the three escapes a browser puts in a filename.
+fn form_name(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let code = rest.get(i + 1..i + 3).map(str::to_ascii_uppercase);
+        match code.as_deref() {
+            Some("0A") => out.push('\n'),
+            Some("0D") => out.push('\r'),
+            Some("22") => out.push('"'),
+            _ => {
+                out.push('%');
+                rest = &rest[i + 1..];
+                continue;
+            }
+        }
+        rest = &rest[i + 3..];
+    }
+    out + rest
+}
+
+fn temp_path() -> PathBuf {
+    let mut b = [0u8; 16];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    std::env::temp_dir().join(b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
+/// multer's `single("file")` to disk: the whole body is read, even after a refusal, so the
+/// client isn't cut off mid-send. `max` of zero or less is no limit.
+async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
+    let raw_type = req.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
+    let has_body = req.headers().contains_key("transfer-encoding") || req.headers().get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| crate::polls::js_number(&Value::String(v.into())).is_finite());
+    let parsed = raw_type.as_deref().and_then(crate::multipart::content_type);
+    let Some((_, sub, params)) = parsed.filter(|(t, _, _)| has_body && t == "multipart") else { return Ok(Form::default()) };
+    if sub != "form-data" {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_file", &format!("Unsupported content type: {}", raw_type.unwrap_or_default())));
+    }
+    let Some(boundary) = params.iter().find(|(n, _)| n == "boundary").map(|(_, v)| v.clone()) else {
+        return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Multipart: Boundary not found"));
+    };
+    let limit = if max > 0 { max as usize + 1 } else { usize::MAX };
+    let mut parser = Parser::new(&boundary, limit);
+    let mut body = req.into_body();
+    let mut form = Form::default();
+    let mut failed: Option<Res> = None;
+    let mut open: Option<tokio::fs::File> = None;
+    let mut writing = false;
+    let mut events = Vec::new();
+    while let Some(frame) = body.frame().await {
+        let Ok(frame) = frame else {
+            failed.get_or_insert_with(|| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Request aborted"));
+            break;
+        };
+        let Ok(chunk) = frame.into_data() else { continue };
+        if failed.is_some() {
+            continue;
+        }
+        if let Err(e) = parser.push(&chunk, &mut events) {
+            failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", e));
+        }
+        for e in events.drain(..) {
+            if failed.is_some() {
+                break;
+            }
+            match e {
+                Event::Field(None, _, _) | Event::File { field: None, .. } => failed = Some(multer_error("MISSING_FIELD_NAME")),
+                Event::Field(Some(_), _, true) => failed = Some(multer_error("LIMIT_FIELD_VALUE")),
+                Event::Field(Some(n), v, false) => form.fields.push((n, v)),
+                Event::File { filename, .. } if filename.is_empty() => writing = false,
+                Event::File { field: Some(f), filename, mime } => {
+                    if f != "file" || form.file.is_some() {
+                        failed = Some(multer_error("LIMIT_UNEXPECTED_FILE"));
+                        continue;
+                    }
+                    let path = temp_path();
+                    match tokio::fs::File::create(&path).await {
+                        Ok(file) => open = Some(file),
+                        Err(e) => failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
+                    }
+                    let name = form_name(&filename);
+                    form.file = Some((path, 0, mime, name));
+                    writing = true;
+                }
+                Event::Data(bytes, hit) if writing => {
+                    if let (Some(f), Some(file)) = (&mut open, &mut form.file) {
+                        if let Err(e) = f.write_all(&bytes).await {
+                            failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()));
+                        }
+                        file.1 += bytes.len() as u64;
+                    }
+                    if hit {
+                        failed = Some(multer_error("LIMIT_FILE_SIZE"));
+                    }
+                }
+                Event::Data(..) => {}
+                Event::FileEnd => {
+                    if writing && let Some(mut f) = open.take() {
+                        let _ = f.flush().await;
+                    }
+                    writing = false;
+                }
+            }
+        }
+    }
+    if failed.is_none() && !parser.complete {
+        failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Unexpected end of form"));
+    }
+    drop(open);
+    match failed {
+        Some(res) => {
+            if let Some((path, ..)) = &form.file {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+            Err(res)
+        }
+        None => Ok(form),
+    }
+}
+
+/// `positiveInt` over `parseDimField`: a string that reads as a number over zero, rounded.
+fn dimension(v: Option<&str>) -> Option<i64> {
+    let n = crate::polls::js_number(&Value::String(v?.into()));
+    (n.is_finite() && n > 0.0).then(|| (n + 0.5).floor() as i64)
+}
+
+/// `storeUploadedFile`, for a file already on disk. shortcut: an SVG and an image the
+/// server would decode itself are refused until those are ported, and a video's size is
+/// what the client claims until its headers are read.
+fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) -> rusqlite::Result<Res> {
+    let (path, size, mime, name) = form.file.as_ref().expect("checked by the caller");
+    let sealed = form.text("sealed") == Some("1");
+    let id = crate::db::members::random_uuid();
+    let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
+    let s = storage(sealed, &id, sniffed.unwrap_or(mime), name);
+    if max > 0 && *size as i64 > max {
+        return Ok(error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &format!("File too large. Max {}MB.", megabytes(max))));
+    }
+    let quarantined = s.job && CLEARS.load(Ordering::Relaxed) && (s.image || (s.video && CHAT_VIDEO.load(Ordering::Relaxed)));
+    if s.svg {
+        return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't take an SVG yet."));
+    }
+    if s.image && !quarantined {
+        return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet."));
+    }
+    let key = if quarantined { format!("quarantine/{}", s.key) } else { s.key.clone() };
+    if let Err(e) = put(&state.cfg.data_dir, &key, path, &s.mime) {
+        eprintln!("[uploads] could not store {id}: {e}");
+        return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()));
+    }
+    let (mut width, mut height) = (None, None);
+    if s.video {
+        let (w, h) = (dimension(form.text("width")), dimension(form.text("height")));
+        let fits = |n: Option<i64>| n.is_some_and(|n| n <= VIDEO_MAX_SIDE);
+        if fits(w) && fits(h) {
+            (width, height) = (w, h);
+        }
+    }
+    let now = crate::time::iso_now();
+    db.execute(
+        "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?)",
+        rusqlite::params![id, key, s.mime, *size as i64, width, height, s.name, uploader, now],
+    )?;
+    if s.job {
+        let queued = db.execute(
+            "INSERT INTO image_jobs (job_id, file_id, status, raw_s3_key, raw_content_type, raw_bytes, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
+            rusqlite::params![crate::db::members::random_uuid(), id, key, s.mime, *size as i64, now, now],
+        );
+        if let Err(e) = queued {
+            eprintln!("Failed to queue image job {e}");
+        }
+    }
+    if quarantined && let Some(me) = state.this.get().and_then(std::sync::Weak::upgrade) {
+        let id = id.clone();
+        tokio::spawn(async move { settle(me, id).await });
+    }
+    Ok(json(StatusCode::CREATED, &json!({ "fileId": id, "key": key, "thumbnailKey": null, "processing": quarantined })))
+}
+
+fn head(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut b = Vec::with_capacity(16);
+    std::fs::File::open(path).ok()?.take(16).read_to_end(&mut b).ok()?;
+    Some(b)
+}
+
+/// `putObject` from a temp file: a copy, since the temp folder is often another filesystem.
+fn put(data_dir: &Path, key: &str, from: &Path, mime: &str) -> std::io::Result<()> {
+    let to = crate::storage::path(data_dir, key);
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(from, &to)?;
+    let mut meta = to.into_os_string();
+    meta.push(".meta");
+    std::fs::write(meta, json!({ "contentType": mime }).to_string())
+}
+
+/// `settleChatAttachment`: once the worker has written it out or refused it, each message
+/// carrying it goes out again. Ten minutes, then it's left in quarantine.
+async fn settle(state: Arc<State>, id: String) {
+    let until = crate::time::now_ms() + 600_000;
+    loop {
+        let verdict = {
+            let Some(db) = &state.db else { return };
+            let db = db.lock().unwrap();
+            let key: Option<String> = db.query_row("SELECT s3_key FROM files WHERE file_id = ?", [&id], |r| r.get(0)).ok();
+            match key {
+                None => Some(true),
+                Some(k) if !k.starts_with("quarantine/") => Some(true),
+                Some(_) if crate::db::messages::image_job_failed(&db, &id).unwrap_or(false) => Some(true),
+                Some(_) if crate::time::now_ms() >= until => Some(false),
+                Some(_) => None,
+            }
+        };
+        match verdict {
+            Some(true) => break,
+            Some(false) => return,
+            None => tokio::time::sleep(Duration::from_secs(1)).await,
+        }
+    }
+    let Some(db) = &state.db else { return };
+    if let Err(e) = crate::storage_admin::resend_with_file(&state, &db.lock().unwrap(), &id) {
+        eprintln!("[uploads] Could not settle attachment {id} {e}");
+    }
+}
+
+/// The route: token, `attach_files`, the storage check, then the form.
+pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String) -> Res {
+    let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
+    let checked = {
+        let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+        let db = db.lock().unwrap();
+        (|| {
+            let p = crate::api::bearer(&state, &db, auth.as_deref(), &host)?;
+            crate::api::may(&db, &p, "attach_files")?;
+            let cfg = crate::db::members::server_config(&db).ok().flatten();
+            if let Some(res) = refused_for_storage(&db, cfg.as_ref().map_or("active", |c| c.plan_mode)).unwrap_or(None) {
+                return Err(res);
+            }
+            Ok((p, cfg.and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX)))
+        })()
+    };
+    let (p, max) = match checked {
+        Ok(v) => v,
+        Err(res) => return res,
+    };
+    let form = match read_form(req, max).await {
+        Ok(f) => f,
+        Err(res) => return res,
+    };
+    let Some((path, ..)) = &form.file else { return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" })) };
+    let res = {
+        let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+        let db = db.lock().unwrap();
+        store(&state, &db, &form, &p.server_user_id, max).unwrap_or_else(|e| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))
+    };
+    let _ = tokio::fs::remove_file(path).await;
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Form, extension, sniff};
+
+    #[test]
+    fn reads_types_as_mime_types_and_sniff_media_do() {
+        assert_eq!(extension("image/PNG; charset=x"), Some("png"));
+        assert_eq!(extension("video/quicktime"), Some("qt"));
+        assert_eq!(extension("application/x-nope"), None);
+        assert_eq!(sniff(b"\0\0\0\x20ftypheic0000"), None);
+        assert_eq!(sniff(b"\0\0\0\x20ftypisom0000"), Some("video/mp4"));
+        assert_eq!(sniff(b"RIFF0000WEBPVP8 "), Some("image/webp"));
+        let form = Form { file: None, fields: vec![("sealed".into(), "1".into()), ("width".into(), "1".into()), ("width".into(), "2".into()), ("height[x]".into(), "3".into())] };
+        assert_eq!((form.text("sealed"), form.text("width"), form.text("height")), (Some("1"), None, None));
+    }
+}

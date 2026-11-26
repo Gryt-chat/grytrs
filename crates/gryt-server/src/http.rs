@@ -148,6 +148,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     }
     crate::sfu::start(&cfg);
     crate::media::start(&cfg);
+    crate::upload_post::start();
     loop {
         let (stream, peer) = match listener.accept().await {
             Ok(pair) => pair,
@@ -203,6 +204,13 @@ async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socke
         let range = header(&req, "range").map(String::from);
         let head = req.method() == Method::HEAD;
         let mut res = crate::uploads::read(state.clone(), percent_decode(id), req.uri().query().map(String::from), host.clone().unwrap_or("unknown".into()), range, head).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if req.method() == Method::POST && mounted(req.uri().path(), "/api/uploads").is_some_and(|rest| rest.is_empty() || rest == "/") {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::upload_post::post(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
