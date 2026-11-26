@@ -6,6 +6,7 @@ mod chat;
 pub mod config;
 mod cors;
 pub mod db;
+mod dm;
 mod files;
 mod details;
 mod events;
