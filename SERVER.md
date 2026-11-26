@@ -81,8 +81,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    handler now, and `server:join` hands out the challenge.
    `db/members.rs` has the rows a join touches. Done: a node client joined
    the TS server and refreshed on this one against the same `gryt.db`, and
-   back again. Until slice 8, anyone new needs an open server or to be first,
-   and until slice 9 every bot is refused and a link joins as a new member.
+   back again. A link carries the local identity it proves over to the
+   account (`identity_carry.rs`), renamed or merged into the account's row as
+   `mergeGuest.ts` does.
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
    `server:info`, `/info` and `session:restore` are done, and match TS
@@ -258,5 +259,4 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    apps show, the log, sync, add requests and GroupInfo. MLS sends push, with
    the line a sender sealed to each phone, whose key `mls:devices` hands out. The retention sweep is in (`mls_retention.rs`): at boot and
    hourly, as `jobs/mlsRetention.ts`. Then the rest of DMs, link history, push, Discord
-   import, bots and webhooks, the admin commands, and carrying a linked
-   identity over on join.
+   import, bots and webhooks, and the admin commands.
