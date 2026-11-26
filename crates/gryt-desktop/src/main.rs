@@ -1412,6 +1412,9 @@ pub struct Overview {
     pub uploading_icon: bool,
     pub clearing_icon: bool,
     pub saving: bool,
+    pub saves: gryt_core::server_overview::Saves,
+    /// Counts the answers that set the text fields, which refill when it moves.
+    pub filled: u64,
 }
 
 #[derive(Clone)]
@@ -1576,6 +1579,8 @@ struct Client {
     watch_label: gpui::Entity<composer::Composer>,
     /// Saving on blur, which `onBlur={handleSave}` does there.
     _profile_blur: Vec<gpui::Subscription>,
+    pub overview_fields: server_overview::Fields,
+    _overview_blur: Vec<gpui::Subscription>,
     bug_message: gpui::Entity<composer::Composer>,
     discord_query: gpui::Entity<composer::Composer>,
     create_desc: gpui::Entity<composer::Composer>,
@@ -2979,7 +2984,24 @@ impl Client {
                             o.emoji_max_mb = e.to_string();
                         }
                         ["saving"] => o.saving = !o.saving,
-                        _ => println!("overview usage: media|emoji|join|profanity|censor|sensitivity|limits|saving"),
+                        // The handlers the switches, pickers and fields call.
+                        ["toggle", id] => {
+                            drop(st);
+                            self.toggle_overview(id);
+                        }
+                        ["pick", which, value] => {
+                            drop(st);
+                            self.pick_overview(which, value);
+                        }
+                        ["field", which, ref text @ ..] => {
+                            drop(st);
+                            let text = text.join(" ");
+                            if let Some(f) = self.overview_fields.get(which).cloned() {
+                                f.update(cx, |f, cx| f.set_text_quietly(text, cx));
+                                self.save_overview_field(which, cx);
+                            }
+                        }
+                        _ => println!("overview usage: media|emoji|join|profanity|censor|sensitivity|limits|saving|toggle <id>|pick <which> <value>|field <which> <text>"),
                     }
                 }
                 R::Settings(rest) => match rest.split_whitespace().collect::<Vec<_>>()[..] {
@@ -5658,6 +5680,9 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
         st.server_settings_tab = if tab.is_empty() { "overview".into() } else { tab.into() };
+        if st.server_settings_tab == "overview" {
+            let _ = self.commands.send(Command::GetServerSettings);
+        }
         // The server refuses this without the permission, so asking without it
         // would be an error toast on every open.
         if st.permissions.iter().any(|p| p == "view_server_status") {
@@ -5719,23 +5744,8 @@ impl Client {
                 send(self, Command::ListInvites);
             }
             "webhooks" => self.refresh_webhooks(cx),
+            "overview" => self.ask_overview(cx),
             _ => {}
-        }
-    }
-
-    /// Every switch saves on change there, and flips back where the server
-    /// refuses. Nothing is sent here: `server:settings:update` is the
-    /// Overview tab's own row and this draws the form.
-    pub fn toggle_overview(&self, which: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        let o = &mut st.overview;
-        match which {
-            "ov-video" => o.video_profiles = !o.video_profiles,
-            "ov-emoji" => o.external_emojis = Some(!o.external_emojis.unwrap_or(false)),
-            "ov-spam" => o.spam_filter = !o.spam_filter,
-            "ov-lan" => o.lan_open = !o.lan_open,
-            "ov-discoverable" => o.discoverable = !o.discoverable,
-            other => println!("overview unknown switch: {other}"),
         }
     }
 
@@ -12228,7 +12238,7 @@ impl Render for Client {
             // another server moves.
             .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, cx)))
             // Both are above the card, since both are opened from one.
-            .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.settings_scroll, cx)))
+            .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
@@ -13125,6 +13135,10 @@ fn spawn_session(
                                 );
                             }
                             st.status = format!("refused: {why}");
+                            if st.overview.saves.refused(refusal.error.as_deref()) {
+                                st.overview.saving = false;
+                                let _ = auto_tx.send(Command::GetServerSettings);
+                            }
                             // The waiting state already says it; the rail is greyed.
                             if st.awaiting_approval && refusal.error.as_deref() == Some("approval_pending") {
                                 // Reachable and answering, so no ring.
@@ -13291,6 +13305,34 @@ fn spawn_session(
                             }
                             dm_feeds::store().set_host(&host, held);
                             settle_new_message(&mut st);
+                        }
+                        Event::ServerSettings(s) => {
+                            use gryt_core::server_overview as so;
+                            let toast = st.overview.saves.answered(&s);
+                            let o = &mut st.overview;
+                            o.profanity = s.profanity;
+                            o.censor = s.censor;
+                            o.system_channel = s.system_channel.clone();
+                            o.lan_open = s.lan_open;
+                            o.join = s.join;
+                            o.discoverable = s.discoverable;
+                            o.spam_filter = s.spam_filter;
+                            o.sensitivity = s.sensitivity;
+                            o.video_profiles = s.video_profiles;
+                            o.external_emojis = s.external_emojis;
+                            o.media = s.media;
+                            if !toast {
+                                o.display_name = s.display_name.clone();
+                                o.description = s.description.clone();
+                                o.avatar_max_mb = so::bytes_to_mb(s.avatar_max_bytes);
+                                o.upload_max_mb = so::bytes_to_mb(s.upload_max_bytes);
+                                o.emoji_max_mb = so::bytes_to_mb(s.emoji_max_bytes);
+                                o.filled += 1;
+                            }
+                            o.saving = o.saves.saving();
+                            if toast {
+                                toasts::push(&mut st, toasts::line("overview-saved", so::SAVED, toasts::Tone::Good, now_ms()));
+                            }
                         }
                         Event::MemberRoles(list) => {
                             // A whole list replaces; one member patches.
@@ -14298,6 +14340,29 @@ fn main() {
                     this.away_flip(away::focus(window.is_window_active()));
                 })
                 .detach();
+                let overview_field = |placeholder: &'static str, rows: usize, cx: &mut App| {
+                    cx.new(|cx| {
+                        let mut f = composer::Composer::field(cx, target.clone(), placeholder);
+                        f.min_rows = rows;
+                        f
+                    })
+                };
+                use gryt_core::server_overview as so;
+                let overview_fields = server_overview::Fields {
+                    name: overview_field(so::DISPLAY_NAME_PLACEHOLDER, 0, cx),
+                    description: overview_field(so::DESCRIPTION_PLACEHOLDER, 3, cx),
+                    avatar: overview_field("e.g. 5", 0, cx),
+                    upload: overview_field("e.g. 25", 0, cx),
+                    emoji: overview_field("e.g. 5", 0, cx),
+                    seen: Default::default(),
+                };
+                let _overview_blur = ["name", "description", "avatar", "upload", "emoji"]
+                    .into_iter()
+                    .map(|which| {
+                        let focus = overview_fields.get(which).expect("field").read(cx).focus_handle.clone();
+                        cx.on_blur(&focus, window, move |this: &mut Client, _, cx| this.save_overview_field(which, cx))
+                    })
+                    .collect();
                 let name_focus = profile_name.read(cx).focus_handle.clone();
                 let activity_focus = profile_activity.read(cx).focus_handle.clone();
                 let _profile_blur = vec![
@@ -14376,6 +14441,8 @@ fn main() {
                     profile_activity,
                     watch_label,
                     _profile_blur,
+                    overview_fields,
+                    _overview_blur,
                     bug_message,
                     discord_query,
                     create_desc,

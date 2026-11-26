@@ -46,6 +46,7 @@ fn glyph(value: &str) -> &'static str {
 pub fn dialog(
     view: &Shared,
     emoji: &crate::emoji_upload::Fields<'_>,
+    overview: &crate::server_overview::Fields,
     scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> Option<AnyElement> {
@@ -125,7 +126,7 @@ pub fn dialog(
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .child(rail(view, &tabs, open.map(|t| t.value), cx))
-                .child(page(view, known, open, emoji, scroll, cx)),
+                .child(page(view, known, open, emoji, overview, scroll, cx)),
         );
     }
 
@@ -282,6 +283,7 @@ fn page(
     known: bool,
     open: Option<ss::Tab>,
     emoji: &crate::emoji_upload::Fields<'_>,
+    overview: &crate::server_overview::Fields,
     scroll: &gpui::ScrollHandle,
     cx: &mut Context<Client>,
 ) -> AnyElement {
@@ -307,7 +309,7 @@ fn page(
     }
     match open.map(|t| t.value) {
         Some("overview") => {
-            return page.child(crate::server_overview::tab(view, cx)).into_any_element()
+            return page.child(crate::server_overview::tab(view, overview, cx)).into_any_element()
         }
         Some("roles") => {
             return page.child(crate::server_roles::tab(view, cx)).into_any_element()
