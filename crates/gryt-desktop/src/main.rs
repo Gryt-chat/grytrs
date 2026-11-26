@@ -4101,6 +4101,10 @@ impl Client {
         self.servers.push(Server { host, shared, commands: tx });
         push_contact_prefs(self.servers.last().expect("just pushed"));
         let _ = self.servers.last().expect("just pushed").commands.send(Command::SetBackground(away::current()));
+        // The first one has nothing to stay put on: the window was on the no-servers placeholder.
+        if self.servers.len() == 1 {
+            self.switch_to(0);
+        }
         self.servers.len() - 1
     }
 
