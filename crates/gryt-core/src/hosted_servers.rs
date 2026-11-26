@@ -65,3 +65,33 @@ pub const CREATING: &str = "Creating\u{2026}";
 pub fn port_field(typed: &str) -> String {
     typed.chars().filter(char::is_ascii_digit).take(5).collect()
 }
+
+/// `MyServersSettings` with a server bundled.
+pub const MY_SERVERS_INTRO: &str = "Servers Gryt runs on this machine. They are yours: each one holds its own messages and members, and is only reachable while it is running and this machine is on.";
+pub const NONE_YET: &str = "You are not running one yet.";
+pub const HOST_A_SERVER: &str = "Host a server";
+pub const HOST_ANOTHER: &str = "Host another server";
+pub const RUNNING: &str = "Running";
+pub const STARTING: &str = "Starting\u{2026}";
+pub const STOPPED: &str = "Stopped";
+pub const ON_YOUR_NETWORK: &str = "On your network";
+pub const START: &str = "Start";
+pub const STOP: &str = "Stop";
+pub const OPEN: &str = "Open";
+pub const AUTO_START: &str = "Start automatically with app";
+pub const SERVER_LOGS: &str = "Server logs";
+
+/// `EmbeddedServerLogs`.
+pub const LOG_SOURCES: [(&str, &str); 4] = [("all", "All"), ("server", "Server"), ("sfu", "SFU"), ("worker", "Worker")];
+pub const LOG_LEVELS: [(&str, &str); 4] = [("debug", "Debug"), ("info", "Info"), ("warn", "Warnings"), ("error", "Errors")];
+pub const CLEAR: &str = "Clear";
+pub const LOGS_EMPTY: &str = "Nothing yet. Start the server and its output shows up here.";
+pub const LOGS_FILTERED: &str = "Nothing at this level from this source.";
+/// The chip on each line, `SOURCE_LABEL`.
+pub fn source_label(source: &str) -> &'static str {
+    match source {
+        "sfu" => "SFU",
+        "worker" => "Media worker",
+        _ => "Server",
+    }
+}
