@@ -96,7 +96,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    reports as off until it handles them: polls (slice 5), the Discord
    bridge (9) and folder scope edits (8). Every domain event passes the
    plan-mode gate first, as in TS. `members:list` and `server:clients` go
-   out after a join, a restore and a disconnect, deduped like TS but without
+   out after a join, a restore, a disconnect and a refresh that changes the
+   socket's member record, deduped like TS but without
    its 100 and 200 ms debounce, and `members:fetch` matches TS row for row.
    Held voice and presence activity come with voice and presence.
    `chat:fetch` matches TS on a shared database for latest, before, after
