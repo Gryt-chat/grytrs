@@ -47,6 +47,7 @@ mod members;
 mod moderation;
 mod oembed;
 mod mls;
+mod mls_retention;
 mod multipart;
 pub mod mls_wire;
 pub mod mentions;

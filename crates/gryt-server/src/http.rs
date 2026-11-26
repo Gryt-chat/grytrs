@@ -151,6 +151,7 @@ pub async fn serve(listener: TcpListener, cfg: Config, db: Option<rusqlite::Conn
     crate::upload_post::start();
     crate::link_preview::start();
     crate::emoji_queue::start(&cfg);
+    crate::mls_retention::start(&cfg);
     crate::discord_import::resume(&cfg);
     crate::link_history::clear_on_start(&cfg);
     loop {
