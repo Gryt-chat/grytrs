@@ -49,6 +49,7 @@ pub mod dm_privacy;
 pub mod dm_rows;
 pub mod doctor;
 pub mod edit_mentions;
+pub mod embedded_config;
 pub mod embeds;
 pub mod emoji_files;
 pub mod emoji_query;

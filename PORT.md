@@ -3084,8 +3084,26 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       line saying there's nothing to run here and joining somebody else's
       works as normal.
       Checked with `usersettings servers/my-servers`.
-- [ ] `createServer`, `embeddedServerLogs`. Blocked. Both are about the
-      server Gryt can run on this machine, and the port has none.
+- [ ] `createServer`, `embeddedServerLogs`. The runner is in, the UI isn't
+      yet. `embedded_server.rs` is `embeddedServerManager.ts`, and Core's
+      `embedded_config.rs` is `embeddedServerConfig.ts`: each server is a
+      folder under `gryt-rs/gryt-servers/<id>` with Electron's `config.env`,
+      line for line, and its data in `data/`. `gryt-server` and `gryt-sfu`
+      run as child processes from beside this binary, not in process. The log view needs each server's output on its own, and the
+      server prints with `eprintln!`. gryt-server also keeps 48 process-wide
+      statics (mDNS among them), so two servers in one process would share
+      them. And it's what Electron does. One SFU serves every server, gets
+      `AUDIO_UDP_PORT` and `VIDEO_TRANSPORT=true` on the media port for the
+      port's own voice, and stops with the last server. No media worker yet.
+      `node scripts/gq.mjs hosting` lists them, and `hosting create|start|
+      stop|dismiss|clear|autostart|logs` drive them. Checked: a folder made
+      by Electron's `generateConfig` and run by the TS server first opened
+      unchanged under the Rust server, with the same identity key, owner and
+      messages. A new one wrote the same `config.env` keys and shared the
+      first one's SFU ports. Stop and start kept its messages, and a taken
+      port gave Gryt's sentence. Two things differ from Gryt. Only the default
+      route's address is advertised, since std can't list interfaces. And an
+      exit names the last error line rather than `exitDetail`'s pick.
 - [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field
