@@ -11,8 +11,14 @@ impl Handler for State {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
         match name {
             "server:join" => join::join(self, conn, &payload),
+            "server:verify" => join::verify(self, conn, &payload),
+            "token:refresh" => join::refresh(self, conn, &payload),
             // socket.io drops an event nobody listens for, and so do we.
             _ => {}
         }
+    }
+
+    fn disconnected(&self, conn: &Conn) {
+        self.clients.lock().unwrap().remove(&conn.id);
     }
 }
