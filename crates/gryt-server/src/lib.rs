@@ -36,6 +36,7 @@ pub mod socket;
 mod time;
 mod typing;
 mod unread;
+mod voice;
 
 pub use config::Config;
 pub use http::serve;

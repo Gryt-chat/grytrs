@@ -12,7 +12,7 @@ const RING_TTL_MS: i64 = 30_000;
 
 pub struct Ring {
     conversation_id: String,
-    from: String,
+    pub(crate) from: String,
     to: Vec<String>,
     timer: Option<tokio::task::AbortHandle>,
 }
@@ -38,6 +38,13 @@ fn end_ring(state: &State, conversation_id: &str) -> Option<Ring> {
         t.abort();
     }
     Some(ring)
+}
+
+/// `endRingsFor({ conversationId, answeredBy })`: answering is joining the room.
+pub(crate) fn answered(state: &State, conversation_id: &str, by: &str) {
+    if let Some(ring) = end_ring(state, conversation_id) {
+        withdraw(state, &ring, "answered", Some(by));
+    }
 }
 
 /// `endRingsFor({ callerGone })`: only the rings they started, once their last socket is gone.
