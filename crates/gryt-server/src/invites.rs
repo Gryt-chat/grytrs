@@ -1,5 +1,5 @@
 //! Invites: the admin handlers in `socket/handlers/admin.ts`, `db/sqlite/invites.ts`, and the
-//! role an invite hands out (`services/inviteRoles.ts`). shortcut: no wrong-invite cooldowns until join gets its limits.
+//! role an invite hands out (`services/inviteRoles.ts`).
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
