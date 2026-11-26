@@ -4,6 +4,7 @@ mod address;
 mod admin;
 mod api;
 pub mod auth;
+mod auto_roles;
 mod bots;
 pub mod card;
 mod calls;

@@ -385,7 +385,7 @@ fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfi
     } else if is_owner && !roles.iter().any(|r| r == "owner") {
         members::add_member_role(db, &user.server_user_id, "owner", now)?;
     }
-    // shortcut: auto roles come with the rest of roles in slice 8.
+    crate::auto_roles::apply(db, &user.server_user_id, Some(&user.gryt_user_id), now);
     Ok(())
 }
 
