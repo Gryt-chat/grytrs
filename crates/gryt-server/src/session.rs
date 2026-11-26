@@ -77,6 +77,7 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
         conn.emit("token:revoked", json!({ "reason": "user_token_version_mismatch", "message": "Your session was ended. Please sign in again." }));
         return Ok(false);
     }
+    let (muted, deafened) = user.moderation(crate::time::now_ms());
     state.clients.lock().unwrap().insert(
         conn.id.clone(),
         Client {
@@ -84,6 +85,10 @@ fn restore_with(state: &State, conn: &Conn, db: &Connection, token: &str, p: Tok
             server_user_id: Some(p.server_user_id.clone()),
             nickname: Some(p.nickname.clone()),
             access_token: Some(token.into()),
+            is_server_muted: muted,
+            is_server_deafened: deafened,
+            seq: conn.seq,
+            ..Client::default()
         },
     );
     let keyed = TokenPayload { token_version: version, user_token_version: Some(user.token_version), ..p };

@@ -51,10 +51,33 @@ impl State {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Client {
+    pub seq: u64,
     pub gryt_user_id: Option<String>,
     pub server_user_id: Option<String>,
     pub nickname: Option<String>,
     pub access_token: Option<String>,
+    /// Mute and deafen belong to the user, so join and restore copy them from the row.
+    pub is_server_muted: bool,
+    pub is_server_deafened: bool,
+    pub voice: Voice,
+}
+
+/// The connection's voice state, at TS's defaults until voice signalling lands.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Voice {
+    pub is_muted: bool,
+    pub is_deafened: bool,
+    pub is_afk: bool,
+    pub stream_id: String,
+    pub has_joined_channel: bool,
+    pub voice_channel_id: String,
+    pub is_connected_to_voice: bool,
+    pub camera_enabled: bool,
+    pub camera_stream_id: String,
+    pub screen_share_enabled: bool,
+    pub screen_share_video_stream_id: String,
+    pub screen_share_audio_stream_id: String,
+    pub screen_shares: Vec<Value>,
 }
 
 /// Accepts until the listener fails for good. Bind it yourself, so an embedding

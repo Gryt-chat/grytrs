@@ -16,12 +16,17 @@ impl Handler for State {
 
     async fn event(&self, conn: &Conn, name: &str, args: Vec<Value>) {
         let payload = args.into_iter().next().unwrap_or(Value::Null);
+        // Every domain handler in TS sits behind this; the three base events don't.
+        if !matches!(name, "server:info" | "server:identify" | "session:restore") && crate::details::refused_by_plan(self, conn, name) {
+            return;
+        }
         match name {
             "server:join" => join::join(self, conn, &payload),
             "server:verify" => join::verify(self, conn, &payload),
             "token:refresh" => join::refresh(self, conn, &payload),
             "server:info" => session::send_info(self, conn),
             "server:identify" => identify(self, conn, &payload),
+            "server:details" => crate::details::send_details(self, conn),
             "session:restore" => {
                 let restored = self.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.access_token.is_some());
                 if let Some(token) = session::token_of(Some(&payload)).filter(|_| !restored) {

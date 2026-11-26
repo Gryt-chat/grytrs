@@ -41,6 +41,17 @@ pub struct Config {
     pub mls_retention_days: i64,
     /// Advisory in the server proof: a relay passes a genuine one on unchanged.
     pub external_host: Option<String>,
+    /// `SFU_PUBLIC_HOST || SFU_WS_HOST`, split on commas. The first is the one clients use.
+    pub sfu_hosts: Vec<String>,
+    /// Not trimmed, as TS doesn't trim them.
+    pub stun_hosts: Vec<String>,
+    pub voice_seat_limit: Option<i64>,
+    pub plan_video_max: Option<String>,
+    /// `parseInt(MAX_MEMBERS || "100")`, which is NaN, so null, for junk.
+    pub max_members: Option<i64>,
+    pub voice_channel_id: Option<String>,
+    pub voice_channel_name: Option<String>,
+    pub additional_channels: Option<String>,
 }
 
 impl Config {
@@ -64,6 +75,18 @@ impl Config {
         Self {
             host: get("HOST").unwrap_or("127.0.0.1").to_string(),
             external_host: get("EXTERNAL_HOST").map(String::from),
+            sfu_hosts: get("SFU_PUBLIC_HOST").or(get("SFU_WS_HOST")).unwrap_or("").split(',').map(str::trim).filter(|h| !h.is_empty()).map(String::from).collect(),
+            stun_hosts: if env.get("DISABLE_STUN").is_some_and(|v| v.to_lowercase() == "true") {
+                Vec::new()
+            } else {
+                get("STUN_SERVERS").unwrap_or("").split(',').filter(|h| !h.is_empty()).map(String::from).collect()
+            },
+            voice_seat_limit: crate::js::parse_int(get("VOICE_MAX_USERS").unwrap_or("0")).filter(|n| *n > 0),
+            plan_video_max: get("GRYT_PLAN_VIDEO_MAX").map(String::from),
+            max_members: crate::js::parse_int(get("MAX_MEMBERS").unwrap_or("100")),
+            voice_channel_id: get("VOICE_CHANNEL_ID").map(String::from),
+            voice_channel_name: get("VOICE_CHANNEL_NAME").map(String::from),
+            additional_channels: get("ADDITIONAL_CHANNELS").map(String::from),
             data_dir: get("DATA_DIR").unwrap_or("./data").into(),
             // Number("abc") is NaN in the TS server and the listen fails; here it is the default.
             port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(5000),

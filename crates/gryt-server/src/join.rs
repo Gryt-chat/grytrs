@@ -206,6 +206,7 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let access = tokens::access_token(&payload, secret, now / 1000);
     let file = tokens::file_token(&payload, secret, now / 1000);
     let refresh = members::create_refresh_token(db, &user.gryt_user_id, &user.server_user_id, state.cfg.refresh_token_ttl_days, now)?;
+    let (muted, deafened) = user.moderation(crate::time::now_ms());
     state.clients.lock().unwrap().insert(
         conn.id.clone(),
         Client {
@@ -213,6 +214,10 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
             server_user_id: Some(user.server_user_id.clone()),
             nickname: Some(user.nickname.clone()),
             access_token: Some(access.clone()),
+            is_server_muted: muted,
+            is_server_deafened: deafened,
+            seq: conn.seq,
+            ..Client::default()
         },
     );
     if let Some(key) = &proved.cert.account_key {

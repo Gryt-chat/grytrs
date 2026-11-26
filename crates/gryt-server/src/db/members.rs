@@ -23,6 +23,12 @@ pub struct ServerConfig {
     pub is_configured: bool,
     pub discoverable: bool,
     pub link_history_enabled: bool,
+    pub avatar_max_bytes: Option<i64>,
+    pub upload_max_bytes: Option<i64>,
+    pub video_profiles_enabled: bool,
+    pub external_emojis_enabled: bool,
+    pub plan_video_max: Option<String>,
+    pub plan_mode: &'static str,
 }
 
 /// `String(v || "").trim().toLowerCase()`, then `^[a-z0-9][a-z0-9_-]{0,31}$` or `member`.
@@ -59,6 +65,16 @@ fn row_to_config(r: &Row) -> rusqlite::Result<ServerConfig> {
         // `!== 0`, so NULL reads as on.
         discoverable: r.get::<_, Option<i64>>("discoverable")? != Some(0),
         link_history_enabled: r.get::<_, Option<i64>>("link_history")? != Some(0),
+        avatar_max_bytes: r.get("avatar_max_bytes")?,
+        upload_max_bytes: r.get("upload_max_bytes")?,
+        video_profiles_enabled: r.get::<_, Option<i64>>("video_profiles")? != Some(0),
+        external_emojis_enabled: r.get::<_, Option<i64>>("external_emojis")? == Some(1),
+        plan_video_max: text("plan_video_max")?,
+        plan_mode: match text("plan_mode")?.as_deref() {
+            Some("read_only") => "read_only",
+            Some("paused") => "paused",
+            _ => "active",
+        },
     })
 }
 
@@ -106,6 +122,17 @@ pub struct User {
     pub bio: Option<String>,
     pub pronouns: Option<String>,
     pub status_line: Option<String>,
+    pub is_server_muted: bool,
+    pub is_server_deafened: bool,
+    pub server_mute_expires_at: Option<String>,
+}
+
+impl User {
+    /// `effectiveModerationState`: an expired mute reads as unmuted. shortcut: compares ISO text, as bans do.
+    pub fn moderation(&self, now_ms: i64) -> (bool, bool) {
+        let expired = self.server_mute_expires_at.as_deref().is_some_and(|e| e <= iso(now_ms).as_str());
+        (self.is_server_muted && !expired, self.is_server_deafened)
+    }
 }
 
 fn row_to_user(r: &Row) -> rusqlite::Result<User> {
@@ -123,6 +150,9 @@ fn row_to_user(r: &Row) -> rusqlite::Result<User> {
         bio: text("bio")?,
         pronouns: text("pronouns")?,
         status_line: text("status_line")?,
+        is_server_muted: r.get::<_, Option<i64>>("is_server_muted")? == Some(1),
+        is_server_deafened: r.get::<_, Option<i64>>("is_server_deafened")? == Some(1),
+        server_mute_expires_at: text("server_mute_expires_at")?,
     })
 }
 
@@ -175,6 +205,9 @@ pub fn upsert_user(db: &Connection, gryt_user_id: &str, nickname: &str, invite_c
         bio: None,
         pronouns: None,
         status_line: None,
+        is_server_muted: false,
+        is_server_deafened: false,
+        server_mute_expires_at: None,
     })
 }
 
