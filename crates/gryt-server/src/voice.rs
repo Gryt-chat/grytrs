@@ -1,6 +1,6 @@
 //! Joining and leaving voice: `socket/handlers/voice.ts`, with `voiceCapabilities.ts`,
 //! `voiceRooms.ts`, `screenShares.ts` and `blockedInVoice.ts`'s hidden peers.
-//! The reconnect stash and the SFU sync are `voiceStash.ts` and `setupSFUSync`. shortcut: no rate limits until slice 8.
+//! The reconnect stash and the SFU sync are `voiceStash.ts` and `setupSFUSync`.
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
