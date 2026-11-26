@@ -19,20 +19,29 @@ impl Reply {
 
 /// `fetch(url, { signal: AbortSignal.timeout(..) })`: the whole exchange inside `timeout`.
 pub(crate) async fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Reply, String> {
-    tokio::time::timeout(timeout, fetch(url, headers)).await.map_err(|_| "timed out".to_string())?
+    tokio::time::timeout(timeout, fetch("GET", url, headers, None)).await.map_err(|_| "timed out".to_string())?
 }
 
-async fn fetch(url: &str, headers: &[(&str, &str)]) -> Result<Reply, String> {
+/// A POST with a body, the same way.
+pub(crate) async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeout: Duration) -> Result<Reply, String> {
+    tokio::time::timeout(timeout, fetch("POST", url, headers, Some(body))).await.map_err(|_| "timed out".to_string())?
+}
+
+async fn fetch(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Result<Reply, String> {
     let u = url::Url::parse(url).map_err(|e| e.to_string())?;
     let host = u.host_str().ok_or("no host")?.trim_matches(['[', ']']).to_string();
     let port = u.port_or_known_default().ok_or("no port")?;
     let authority = u.port().map_or(host.clone(), |p| format!("{host}:{p}"));
     let path = u.query().map_or(u.path().to_string(), |q| format!("{}?{q}", u.path()));
-    let mut head = format!("GET {path} HTTP/1.1\r\nhost: {authority}\r\nconnection: close\r\n");
+    let mut head = format!("{method} {path} HTTP/1.1\r\nhost: {authority}\r\nconnection: close\r\n");
     for (k, v) in headers {
         head += &format!("{k}: {v}\r\n");
     }
+    if let Some(b) = body {
+        head += &format!("content-length: {}\r\n", b.len());
+    }
     head += "\r\n";
+    head += body.unwrap_or("");
     let tcp = tokio::net::TcpStream::connect((host.as_str(), port)).await.map_err(|e| e.to_string())?;
     match u.scheme() {
         "http" => exchange(tcp, &head).await,

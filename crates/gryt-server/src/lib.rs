@@ -27,6 +27,7 @@ mod js;
 pub mod permissions;
 mod polls;
 mod presence;
+mod push;
 pub mod profanity;
 mod join;
 mod join_requests;

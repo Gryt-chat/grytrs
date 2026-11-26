@@ -208,7 +208,7 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: DM, mention and thread push wait for push (SERVER.md).
+/// `chat:send`.
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = nonce_of(payload);
     let refuse = |e: Value| match &nonce {
@@ -284,7 +284,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         refuse(json!({ "error": "automated_channel", "message": "This is an automated channel — only bots and the system can post here." }));
         return Ok(());
     }
-    let mut thread_id = None;
+    let (mut thread_id, mut thread_root) = (None, None);
     if let Some(t) = payload.get("threadId").and_then(Value::as_str).filter(|t| !t.is_empty()) {
         if is_dm {
             refuse(json!({ "error": "threads_not_allowed", "message": "Threads are not available in direct messages." }));
@@ -298,6 +298,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             refuse(json!({ "error": "thread_closed", "message": "This thread is closed to new replies." }));
             return Ok(());
         }
+        thread_root = Some(thread.root_message_id);
         thread_id = Some(thread.thread_id);
     }
     if members::user_by_server_id(db, sid)?.is_none_or(|u| u.gryt_user_id != gryt) {
@@ -538,21 +539,82 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             r.emit("thread:updated", u.clone());
         }
     }
+    // What a phone shows, built only if one with a preview key is about to be pushed.
+    let body = if sealed.is_some() { "New direct message".into() } else { crate::push::preview_text(enriched["text"].as_str(), files.len()) };
+    let preview = || crate::push::message_preview(state, db, Some(&user.nickname), (!is_dm).then_some(conversation_id), &body, conversation_id, thread_id.is_none().then_some(id.as_str()));
+    let everyone = |_: &crate::push::Device| true;
+    let pushed = |what: &str, r: rusqlite::Result<()>| {
+        if let Err(e) = r {
+            eprintln!("{what} push failed {id}: {e}");
+        }
+    };
+    if is_dm {
+        pushed("dm", (|| {
+            let blockers = msgs::blockers_of_sender(db, sid)?;
+            let others: Vec<String> = dm_members.iter().filter(|m| *m != sid && !blockers.contains(*m)).cloned().collect();
+            crate::push::notify(state, db, &others, &crate::push::Push { kind: "dm", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
+            Ok(())
+        })());
+    }
     if let Some(c) = &canonical {
         // After delivery, so a failure here can't stop the message, as in TS.
-        if let Err(e) = notify_mentions(state, db, c, &enriched, &recipients, sid) {
-            eprintln!("recording mentions failed {id}: {e}");
+        match notify_mentions(state, db, c, &enriched, &recipients, sid) {
+            // Direct and role mentions wake a phone; @everyone and @here only one that doesn't suppress them.
+            Ok(kinds) if !is_dm => pushed("mention", (|| {
+                let blockers = msgs::blockers_of_sender(db, sid)?;
+                let (mut woken, mut crowd) = (Vec::new(), Vec::new());
+                for (who, kind) in kinds {
+                    if blockers.contains(&who) || (kind == "user" && !permissions::may_view_channel(db, conversation_id, &who, None)?) {
+                        continue;
+                    }
+                    if kind == "user" || kind == "role" { woken.push(who) } else { crowd.push(who) }
+                }
+                crate::push::notify(state, db, &woken, &crate::push::Push { kind: "mention", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
+                crate::push::notify(state, db, &crowd, &crate::push::Push { kind: "mention", conversation_id, accept: &|d| d.everyone, preview: Some(&preview), even_if_present: false });
+                Ok(())
+            })()),
+            Ok(_) => {}
+            Err(e) => eprintln!("recording mentions failed {id}: {e}"),
         }
+    }
+    // After the mention push, so a mention takes the conversation's quiet window and reads as one.
+    if !is_dm {
+        pushed("message", (|| {
+            let blockers = msgs::blockers_of_sender(db, sid)?;
+            let mut loud = Vec::new();
+            for who in crate::push::loud_accounts(db, conversation_id)? {
+                if who != sid && !blockers.contains(&who) && permissions::may_view_channel(db, conversation_id, &who, None)? {
+                    loud.push(who);
+                }
+            }
+            crate::push::notify(state, db, &loud, &crate::push::Push { kind: "message", conversation_id, accept: &|d| d.loud.contains(conversation_id), preview: Some(&preview), even_if_present: false });
+            Ok(())
+        })());
+    }
+    // Everyone who wrote in the thread hears about a reply, and nobody else.
+    if let (Some(t), Some(root), false) = (&thread_id, &thread_root, is_dm) {
+        pushed("thread", (|| {
+            let blockers = msgs::blockers_of_sender(db, sid)?;
+            let wrote: Vec<String> = db.prepare("SELECT DISTINCT sender_server_id AS id FROM messages WHERE thread_id = ? OR message_id = ?")?.query_map([t, root], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let mut told = Vec::new();
+            for who in wrote {
+                if who != sid && !blockers.contains(&who) && who != "system" && permissions::may_view_channel(db, conversation_id, &who, None)? {
+                    told.push(who);
+                }
+            }
+            crate::push::notify(state, db, &told, &crate::push::Push { kind: "message", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
+            Ok(())
+        })());
     }
     Ok(())
 }
 
 /// Who a message pings, most specific kind first, and `mention:new` to those reading now.
-/// shortcut: no push until push is ported; the row is what an offline member sees.
-fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str) -> rusqlite::Result<()> {
+/// Returns who got which kind, for the pushes.
+fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonical, msg: &Value, recipients: &[Conn], sender: &str) -> rusqlite::Result<Vec<(String, &'static str)>> {
     let mass = c.everyone || c.here || !c.role_ids.is_empty();
     if !(msg["text"].as_str().is_some_and(|t| t.contains('@')) || mass) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let users = members::all_users(db)?;
     let mentionable: Vec<(String, String)> = users.iter().map(|u| (u.server_user_id.clone(), u.nickname.clone())).collect();
@@ -581,7 +643,7 @@ fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonica
         }
         batches.extend([("role", role), ("here", here), ("everyone", everyone)]);
     }
-    let mut kind_of: Vec<(String, &str)> = Vec::new();
+    let mut kind_of: Vec<(String, &'static str)> = Vec::new();
     let (conversation, message) = (msg["conversation_id"].as_str().unwrap_or(""), msg["message_id"].as_str().unwrap_or(""));
     for (kind, ids) in batches {
         let fresh: Vec<String> = ids.into_iter().filter(|id| !id.is_empty() && id != sender && !kind_of.iter().any(|(k, _)| k == id)).collect();
@@ -603,7 +665,7 @@ fn notify_mentions(state: &State, db: &Connection, c: &crate::mentions::Canonica
         let Some(kind) = sid_of(r).and_then(|s| kind_of.iter().find(|(k, _)| *k == s).map(|(_, v)| *v)) else { continue };
         r.emit("mention:new", json!({ "conversationId": conversation, "messageId": message, "createdAt": msg["created_at"], "threadId": msg["thread_id"], "kind": kind }));
     }
-    Ok(())
+    Ok(kind_of)
 }
 
 #[cfg(test)]

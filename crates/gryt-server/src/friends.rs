@@ -1,5 +1,5 @@
 //! Friends, blocks and contact settings: `socket/handlers/friends.ts`, `blocks.ts` and
-//! `contactPrefs.ts`. shortcut: no push until it's ported.
+//! `contactPrefs.ts`. 
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -204,6 +204,10 @@ pub(crate) fn request(state: &State, conn: &Conn, p: &Value) {
             for c in sockets_of(state, them_sid) {
                 c.emit("friend:request:incoming", json!({ "serverUserId": me_sid, "nickname": nickname }));
             }
+            let conversation = format!("friend:{me_sid}");
+            let preview = || crate::push::message_preview(state, db, nickname.as_deref(), None, "Wants to be friends", &conversation, None);
+            let push = crate::push::Push { kind: "friend", conversation_id: &conversation, accept: &|_| true, preview: Some(&preview), even_if_present: false };
+            crate::push::notify(state, db, &[them_sid.to_string()], &push);
         }
         Ok(())
     });
