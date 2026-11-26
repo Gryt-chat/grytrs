@@ -240,6 +240,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `mls:keypackages:claim`), and the rest of `mls.ts`: groups (create,
    replace), commits with their Welcomes, sends with the placeholder line older
    apps show, the log, sync, add requests and GroupInfo. Push for MLS sends
-   comes with push, and the retention sweep with the jobs. Then the rest of DMs, link history, push, Discord
+   comes with push. The retention sweep is in (`mls_retention.rs`): at boot and
+   hourly, as `jobs/mlsRetention.ts`. Then the rest of DMs, link history, push, Discord
    import, bots and webhooks, the admin commands, and carrying a linked
    identity over on join.
