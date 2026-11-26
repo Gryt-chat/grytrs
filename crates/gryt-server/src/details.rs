@@ -217,7 +217,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
     let mut name = state.cfg.server_name.clone().unwrap_or("Unknown Server".into());
     let mut description = state.cfg.description.clone().unwrap_or("A Gryt server".into());
     let (mut icon, mut avatar_max, mut upload_max) = (None, DEFAULT_AVATAR_MAX_BYTES, DEFAULT_UPLOAD_MAX_BYTES);
-    let (mut external_emojis, mut plan_mode, mut stored_video_max) = (false, "active", None);
+    let (mut external_emojis, mut plan_mode, mut stored_video_max, mut video_profiles) = (false, "active", None, true);
     let (mut is_owner, mut role, mut role_ids, mut perms) = (false, members::FALLBACK_ROLE_ID.to_string(), Vec::new(), Vec::new());
     let mut role_defs = Vec::new();
     // Each step keeps what the ones before it set, as the TS try block does.
@@ -231,6 +231,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
             external_emojis = c.external_emojis_enabled;
             plan_mode = c.plan_mode;
             stored_video_max = c.plan_video_max.clone();
+            video_profiles = c.video_profiles_enabled;
         }
         is_owner = cfg.as_ref().and_then(|c| c.owner_gryt_user_id.as_deref()).is_some_and(|o| !o.is_empty() && Some(o) == gryt);
         if !sid.is_empty() && !sid.starts_with("temp_") {
@@ -257,8 +258,8 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("permissions", json!(perms)),
         ("permission_catalogue", json!(PERMISSIONS)),
         ("roles", role_defs.iter().map(|r| json!({ "id": r.role_id, "name": r.name, "color": r.color, "rank": r.rank, "permissions": r.permissions, "isSystem": r.is_system, "mentionable": r.mentionable })).collect()),
-        // shortcut: advertised false until Rust handles them: polls in slice 5, Discord in 9, folder scope edits in 8.
-        ("polls", false.into()),
+        // shortcut: the Discord flags stay false until the bridge is ported.
+        ("polls", true.into()),
         ("discord_bridge", false.into()),
         ("discord_offer", false.into()),
         ("discord_live", false.into()),
@@ -271,9 +272,8 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("voice_enabled", sfu_host.is_some().into()),
         ("avatar_max_bytes", avatar_max.into()),
         ("upload_max_bytes", upload_max.into()),
-        // No image worker yet (slice 6), which is what TS reports without one too.
-        ("uploads_checked", false.into()),
-        ("video_profiles", false.into()),
+        ("uploads_checked", crate::upload_post::worker_clears().into()),
+        ("video_profiles", (crate::upload_post::VIDEO.load(std::sync::atomic::Ordering::Relaxed) && video_profiles).into()),
         ("external_emojis", external_emojis.into()),
         ("video_max", video_max.unwrap_or(Value::Null)),
         ("plan_mode", plan_mode.into()),
@@ -290,7 +290,7 @@ pub(crate) fn send_details(state: &State, conn: &Conn) {
         ("version", state.cfg.server_version.clone().into()),
         // Plugins are JavaScript, so none load here.
         ("plugins", json!([])),
-        ("folder_permissions", false.into()),
+        ("folder_permissions", true.into()),
     ] {
         info.insert(k.into(), v);
     }
