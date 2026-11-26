@@ -40,6 +40,7 @@ mod media;
 mod media_metadata;
 mod members;
 mod moderation;
+mod oembed;
 mod mls;
 mod multipart;
 pub mod mls_wire;

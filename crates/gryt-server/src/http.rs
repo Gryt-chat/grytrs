@@ -284,6 +284,15 @@ async fn route_inner(req: Request<Incoming>, state: &Arc<State>, peer: std::net:
         return res;
     }
     if matches!(*req.method(), Method::GET | Method::HEAD)
+        && mounted(req.uri().path(), "/api/oembed").is_some_and(|rest| rest.is_empty() || rest == "/")
+    {
+        let origin = header(&req, "origin").map(String::from);
+        let host = header(&req, "host").map(String::from);
+        let mut res = crate::oembed::get(state, header(&req, "authorization"), host.as_deref().unwrap_or("unknown"), req.uri().query()).await;
+        cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
+        return res;
+    }
+    if matches!(*req.method(), Method::GET | Method::HEAD)
         && mounted(req.uri().path(), "/api/media/metadata").is_some_and(|rest| rest.is_empty() || rest == "/")
     {
         let origin = header(&req, "origin").map(String::from);
