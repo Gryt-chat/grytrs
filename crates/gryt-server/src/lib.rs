@@ -9,6 +9,7 @@ pub mod db;
 mod dm;
 mod edits;
 mod files;
+mod forum;
 mod details;
 mod events;
 mod http;

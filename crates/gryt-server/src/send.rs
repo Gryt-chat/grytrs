@@ -160,7 +160,7 @@ fn announce_conversation(state: &State, db: &Connection, conversation_id: &str, 
 }
 
 /// `attemptedMentions`: who a message tried to name, counting what went out as plain text.
-fn attempted_mentions(db: &Connection, text: &str, rights: Option<&crate::mentions::Rights>) -> rusqlite::Result<(f64, f64, f64, bool)> {
+pub(crate) fn attempted_mentions(db: &Connection, text: &str, rights: Option<&crate::mentions::Rights>) -> rusqlite::Result<(f64, f64, f64, bool)> {
     let Some(r) = rights.filter(|_| text.contains('@')) else { return Ok((0.0, 0.0, 0.0, rights.is_some_and(|r| r.everyone))) };
     let all = crate::mentions::Rights { everyone: true, roles: r.roles.clone(), channels: r.channels.clone() };
     let tried = crate::mentions::canonicalize(text, &all);
@@ -173,7 +173,7 @@ fn attempted_mentions(db: &Connection, text: &str, rights: Option<&crate::mentio
 const SPAM_EXEMPT: &[&str] = &["kick_members", "ban_members", "mute_members", "manage_messages", "manage_roles", "manage_server"];
 
 /// `droppedAsSpam`: the time the sender's mute ends if this send tripped the filter.
-fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerConfig>, user: &members::User, gryt: &str, send: &crate::spam::Send, is_dm: bool, now: i64) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn dropped_as_spam(state: &State, db: &Connection, cfg: Option<&members::ServerConfig>, user: &members::User, gryt: &str, send: &crate::spam::Send, is_dm: bool, now: i64) -> rusqlite::Result<Option<i64>> {
     if cfg.is_some_and(|c| !c.spam_filter_enabled) {
         return Ok(None);
     }
