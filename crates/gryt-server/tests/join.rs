@@ -294,5 +294,5 @@ async fn a_send_reaches_readers_once_and_a_resend_only_echoes() {
     let poll = json!({ "conversationId": "general", "accessToken": token, "poll": { "question": "q" }, "nonce": "n2" });
     ws.send(Message::text(format!("42{}", json!(["chat:send", poll])))).await.unwrap();
     let refusal: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
-    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("not_supported"), &json!({ "nonce": "n2" })));
+    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("poll_options"), &json!({ "nonce": "n2" })));
 }
