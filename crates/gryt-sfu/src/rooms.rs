@@ -91,6 +91,12 @@ impl Manager {
         self.state.lock().unwrap().rooms.values().map(|r| r.peers.len()).sum()
     }
 
+    /// `GetConnectionsInRoom`, with each peer's user: (client id, user id, connection).
+    pub fn connections(&self, room_id: &str) -> Vec<(String, String, Conn)> {
+        let s = self.state.lock().unwrap();
+        s.rooms.get(room_id).map(|r| r.peers.iter().map(|(c, p)| (c.clone(), p.user_id.clone(), p.conn.clone())).collect()).unwrap_or_default()
+    }
+
     pub fn register_server(&self, server_id: &str, secret: &str, room_id: &str) -> Result<(), String> {
         if secret.is_empty() {
             return Err(format!("server {server_id} registered with an empty secret"));

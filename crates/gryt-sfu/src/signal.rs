@@ -8,11 +8,43 @@ use serde_json::{Value, json};
 
 use crate::config::Config;
 use crate::conn::{self, Conn, Ended, Read, Reader};
+use crate::hub::Hub;
 use crate::rooms::Manager;
+use crate::udp::Udp;
 
 pub struct Sfu {
     pub cfg: Config,
     pub rooms: Manager,
+    pub audio: Arc<Hub>,
+    /// The own transport; without it room_joined carries no offer.
+    pub udp: Option<Arc<Udp>>,
+}
+
+/// `sendSenders`: which sender id is which user, to everyone in the room, then whether anyone
+/// in it is still without a session.
+pub fn send_senders(sfu: &Sfu, event: &str, room_id: &str, senders: &std::collections::HashMap<String, u32>) {
+    let conns = sfu.rooms.connections(room_id);
+    let users: std::collections::BTreeMap<String, &str> = conns.iter().filter_map(|(c, u, _)| senders.get(c).map(|id| (id.to_string(), u.as_str()))).collect();
+    let msg = json!({ "senders": users }).to_string();
+    for (_, _, conn) in &conns {
+        conn.send(event, msg.clone());
+    }
+    webrtc_audio_wanted(sfu, room_id, senders);
+}
+
+fn webrtc_audio_wanted(sfu: &Sfu, room_id: &str, senders: &std::collections::HashMap<String, u32>) {
+    let conns = sfu.rooms.connections(room_id);
+    let wanted = conns.iter().any(|(c, _, _)| !senders.contains_key(c));
+    for (_, _, conn) in &conns {
+        conn.send_json("webrtc_audio_wanted", &json!({ "wanted": wanted }));
+    }
+}
+
+/// `roomChanged`: a join or leave, when the transport is on.
+fn room_changed(sfu: &Sfu, room_id: &str) {
+    if sfu.udp.is_some() {
+        webrtc_audio_wanted(sfu, room_id, &sfu.audio.senders(room_id));
+    }
 }
 
 fn client_id() -> String {
@@ -140,7 +172,12 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     if sfu.cfg.max_ingest_kbps != 0 {
         joined.insert("max_ingest_kbps".into(), sfu.cfg.max_ingest_kbps.into());
     }
+    if let Some(udp) = &sfu.udp {
+        // No WebTransport here, so its fields are empty and the UDP session is the only way in.
+        joined.insert("audio_transport".into(), json!({ "urls": [], "certHash": "", "ticket": "", "udp": udp.offer(&sfu.audio, &c.id, &room_id) }));
+    }
     c.send_json("room_joined", &Value::Object(joined));
+    room_changed(sfu, &room_id);
     let mut last_still_here: Option<std::time::Instant> = None;
     let ended = loop {
         let raw = match reader.next().await {
@@ -157,7 +194,12 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             sfu.rooms.still_here(&room_id);
         }
     };
+    if let Some(udp) = &sfu.udp {
+        sfu.audio.drop_peer(&c.id);
+        udp.forget(&c.id);
+    }
     sfu.rooms.remove_peer(&room_id, &c.id);
+    room_changed(sfu, &room_id);
     ended
 }
 

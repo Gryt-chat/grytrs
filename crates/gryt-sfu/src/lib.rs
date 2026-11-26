@@ -3,10 +3,13 @@
 pub mod config;
 pub mod conn;
 pub mod http;
+pub mod hub;
 pub mod readiness;
 pub mod rooms;
+pub mod seal;
 pub mod signal;
 pub mod token;
+pub mod udp;
 
 /// Set at build time for a release; "dev" otherwise, as the Go SFU reports.
 pub const VERSION: &str = match option_env!("GRYT_SFU_VERSION") {
