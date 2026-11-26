@@ -25,7 +25,7 @@ pub fn member_ids(db: &Connection, conversation_id: &str) -> rusqlite::Result<Ve
 }
 
 /// "everyone", "friends" or "nobody", with no row or an unknown word reading as friends.
-fn messages_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
+pub(crate) fn messages_rule(db: &Connection, gryt_user_id: &str) -> rusqlite::Result<String> {
     let rule: Option<String> = db.query_row("SELECT messages FROM contact_prefs WHERE gryt_user_id = ?", [gryt_user_id], |r| r.get(0)).optional()?;
     Ok(rule.filter(|r| ["everyone", "friends", "nobody"].contains(&r.as_str())).unwrap_or("friends".into()))
 }
@@ -174,7 +174,7 @@ fn dms_off(db: &Connection, conn: &Conn) -> bool {
     off
 }
 
-fn either_has_blocked(db: &Connection, a: &str, b: &str) -> rusqlite::Result<bool> {
+pub(crate) fn either_has_blocked(db: &Connection, a: &str, b: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT 1 FROM blocks WHERE (blocker_gryt_user_id = ? AND blocked_gryt_user_id = ?) OR (blocker_gryt_user_id = ? AND blocked_gryt_user_id = ?) LIMIT 1",
         [a, b, b, a],
@@ -190,7 +190,7 @@ fn kind(db: &Connection, conversation_id: &str) -> rusqlite::Result<Option<Strin
         .map(|k| k.map(|k| if k.as_deref() == Some("group") { "group".into() } else { "dm".into() }))
 }
 
-fn sockets_of(state: &State, server_user_id: &str) -> Vec<Conn> {
+pub(crate) fn sockets_of(state: &State, server_user_id: &str) -> Vec<Conn> {
     let clients = state.clients.lock().unwrap();
     let mut out: Vec<Conn> = state.sockets.lock().unwrap().values().filter(|c| clients.get(&c.id).and_then(|c| c.server_user_id.as_deref()) == Some(server_user_id)).cloned().collect();
     out.sort_by_key(|c| c.seq);

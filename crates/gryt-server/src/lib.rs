@@ -10,6 +10,7 @@ mod dm;
 mod edits;
 mod files;
 mod forum;
+mod friends;
 mod details;
 mod events;
 mod http;

@@ -122,7 +122,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `read:list`, `read:set`, `mentions:list` and `mentions:seen` match TS,
    and so does `chat:search` (messages and files, FTS snippets included).
    The `dm:` events (open, list, the four group ones, `dm:history:ask` with
-   its ack) match TS; leaving a group last purges it as TS does.
+   its ack) match TS; leaving a group last purges it as TS does. Friends,
+   blocks and contact settings match TS too, but `user:block` doesn't end a
+   call or re-hide voice peers until slice 7, and friend requests send no
+   push until push is ported.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
