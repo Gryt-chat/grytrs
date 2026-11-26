@@ -22,6 +22,30 @@ pub fn len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
+/// `.slice(0, n)` in UTF-16 units. Stops short of a pair it would split, which JS keeps half of.
+pub fn slice(s: &str, n: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in s.char_indices() {
+        units += c.len_utf16();
+        if units > n {
+            return &s[..i];
+        }
+    }
+    s
+}
+
+/// `String(v)` for what JSON can hold. shortcut: numbers print Rust's way, which differs past 1e21.
+pub fn string(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e21).map(|f| format!("{:.0}", f + 0.0)).unwrap_or_else(|| n.to_string()),
+        Value::Array(a) => a.iter().map(|e| if e.is_null() { String::new() } else { string(e) }).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".into(),
+    }
+}
+
 /// `parseInt(s, 10)`, or None where it gives NaN.
 pub fn parse_int(s: &str) -> Option<i64> {
     let t = trim(s);
@@ -44,5 +68,9 @@ mod tests {
         assert_eq!(trim("\u{85}a"), "\u{85}a");
         assert_eq!(len("😀a"), 3);
         assert_eq!([" 3d", "-2", "x", ""].map(parse_int), [Some(3), Some(-2), None, None]);
+        assert_eq!((slice("😀ab", 1), slice("😀ab", 3), slice("ab", 9)), ("", "😀a", "ab"));
+        let v: Value = serde_json::from_str(r#"[5, 1.5, true, null, [1, null, "x"], {}, -0]"#).unwrap();
+        let got: Vec<String> = v.as_array().unwrap().iter().map(string).collect();
+        assert_eq!(got, ["5", "1.5", "true", "null", "1,,x", "[object Object]", "0"]);
     }
 }
