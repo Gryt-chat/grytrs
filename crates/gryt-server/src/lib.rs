@@ -15,6 +15,7 @@ mod http;
 mod js;
 pub mod permissions;
 mod polls;
+pub mod profanity;
 mod join;
 mod members;
 mod moderation;

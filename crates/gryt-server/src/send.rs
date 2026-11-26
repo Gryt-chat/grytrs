@@ -10,6 +10,7 @@ use crate::db::messages::{self as msgs, Message};
 use crate::db::members;
 use crate::http::State;
 use crate::permissions;
+use crate::profanity::{CensorStyle, Outcome, ProfanityMode};
 use crate::socket::Conn;
 
 const NONCE_MAX_LEN: usize = 128;
@@ -207,8 +208,8 @@ pub(crate) fn mention_rights(db: &Connection, conversation_id: &str, sid: &str, 
     Ok(crate::mentions::Rights { everyone, roles, channels })
 }
 
-/// `chat:send`. shortcut: DM, mention and thread push wait for push; the profanity
-/// filter and the rate limit aren't applied yet (SERVER.md).
+/// `chat:send`. shortcut: DM, mention and thread push wait for push, and the rate limit for
+/// slice 8 (SERVER.md).
 pub(crate) fn send(state: &State, conn: &Conn, payload: &Value) {
     let nonce = payload.get("nonce").and_then(Value::as_str).filter(|n| !n.is_empty() && crate::js::len(n) <= NONCE_MAX_LEN).map(String::from);
     let refuse = |e: Value| match &nonce {
@@ -403,7 +404,28 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     let canonical = rights.as_ref().map(|r| crate::mentions::canonicalize(text, r));
     let typed = text;
     let fallback = poll.as_ref().map(crate::polls::fallback_text);
-    let text = fallback.as_deref().or(canonical.as_ref().map(|c| c.text.as_str())).unwrap_or(text);
+    let mut stored = fallback.clone().or(canonical.as_ref().map(|c| c.text.clone())).unwrap_or(text.to_string());
+    // With no config row TS reads off and grawlix; a row's own defaults are censor and emoji.
+    let (mode, style) = cfg.as_ref().map_or((ProfanityMode::Off, CensorStyle::Grawlix), |c| (c.profanity_mode, c.censor_style));
+    let mut profanity_matches = None;
+    if mode != ProfanityMode::Off && !stored.is_empty() {
+        match crate::profanity::process(&stored, mode, style) {
+            Outcome::Reject => {
+                refuse("Message blocked: contains profanity.".into());
+                return Ok(());
+            }
+            // Censoring would only reach the fallback, not the options people see.
+            Outcome::Pass { text: t, .. } if poll.is_some() && t != stored => {
+                refuse("Poll blocked: contains profanity.".into());
+                return Ok(());
+            }
+            Outcome::Pass { text: t, matches } => {
+                stored = t;
+                profanity_matches = matches.map(|m| m.iter().map(|s| json!({ "startIndex": s.start_index, "endIndex": s.end_index })).collect::<Vec<_>>());
+            }
+        }
+    }
+    let text = stored.as_str();
 
     // Read before the insert: an empty one-to-one is in nobody's list but its opener's.
     let was_empty = is_dm && crate::dm::is_empty(db, conversation_id)?;
@@ -468,7 +490,11 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
     }
     created.insert("created_at".into(), json!(created_at));
     // No viewer on the live copy, so nobody's own picks ride on it.
-    let live = crate::chat::poll_for_viewer(with_sender(created, Some(&user)), None, now);
+    let mut with = with_sender(created, Some(&user));
+    if let Some(m) = profanity_matches {
+        with.insert("profanity_matches".into(), Value::Array(m));
+    }
+    let live = crate::chat::poll_for_viewer(with, None, now);
     let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![live])?.pop().unwrap_or_default());
     // The root's "N replies" and the thread's sort ride on this. GRYT-981.
     let thread_update = match &thread_id {

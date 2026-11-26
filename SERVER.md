@@ -120,8 +120,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    its files for the media sweep (slice 6).
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
-   strikes and audit row included. The profanity filter is the port of
-   `obscenity` agreed in GRYT-2292; until it lands Rust stores text as sent. TS's fallback that shows an unsaved message when the
+   strikes and audit row included. The profanity filter is a port of
+   `obscenity` (`profanity/`, MIT notice beside it) and censors, flags or
+   blocks exactly as TS does. TS's fallback that shows an unsaved message when the
    write fails isn't ported.
 6. Uploads and file tokens on disk, plus the image-worker calls.
 7. Voice signalling to the Go SFU.
