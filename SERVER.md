@@ -184,7 +184,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    limiter is in (`rate.rs`) and guards every socket event TS limits, join's
    per-address, per-invite and join-request limits included, and the
    wrong-invite cooldown is in (`cooldown.rs`). The HTTP limiter comes with
-   the routes.
+   the routes. `server:leave`, `server:user:replace`, `diagnostics:ping`,
+   `presence:heartbeat` and the system channel's joined and left lines
+   (`system_messages.rs`) are in.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,

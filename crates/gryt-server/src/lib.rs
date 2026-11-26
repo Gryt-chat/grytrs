@@ -45,6 +45,7 @@ mod sfu;
 mod session;
 mod settings;
 pub mod spam;
+mod system_messages;
 mod threads;
 pub mod socket;
 mod time;
