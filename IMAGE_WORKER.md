@@ -126,15 +126,42 @@ The differences, all known:
 ## Slices
 
 1. **Pictures.** Quarantine re-encodes and thumbnails, the legacy path, both backfills, the image
-   jail entry and client, `/health`. **Done.** A poster job finishes with no poster and the same
-   reason the Node worker gives without ffmpeg, and a quarantined video fails. The server never sends
-   one, since `video-v1` isn't offered.
-2. **Video.** `videoPoster.ts` and `transcode.ts`: the ffmpeg arguments, the ffjail client for
-   ffmpeg (the same `run` as the image jail), the `prlimit` fallback and `GRYT_ALLOW_HOST_FFMPEG`,
-   the poster JPEG, banner and avatar transcodes, and chat video with its three modes. Then
-   `video-v1` and `chatvideo-v1` on `/health`. ffmpeg stays the decoder, so parity is the
-   arguments, the outcomes and the poster. The poster JPEG needs an encoder, and image's JPEG
-   encoder is in the tree.
+   jail entry and client, `/health`. **Done.** Until slice 2, a poster job finished with no poster and
+   a quarantined video failed, which the server never sends without `video-v1`.
+2. **Video.** `video.rs`: the ffmpeg arguments, the ffjail client for ffmpeg (the same `run` as
+   the image jail), the `prlimit` fallback and `GRYT_ALLOW_HOST_FFMPEG`, the poster JPEG, banner
+   and avatar transcodes, and chat video with its three modes. `/health` lists `video-v1` and
+   `chatvideo-v1` once ffjail has run a test command, as in the Node worker. **Done.** ffmpeg stays
+   the decoder, so parity is the arguments, the outcomes and the poster. See "Video parity".
+
+## Video parity
+
+`scripts/video-parity`: the same job queue (a poster, banner, avatar and chat job per file) with
+the Node worker on one copy and this one on the other, and ffprobe on every output. 23 clips: H.264
+(with AAC, MP3 or Opus, or silent), VP9, AV1, HEVC in MOV, 10-bit H.264, a clip rotated by display
+matrix, portrait, 321x181, 0.5 s, one frame, 8K, ten minutes, and the refused ones: AVI, FLV,
+audio only, truncated twice, random bytes, empty. Run in all three chat modes, 92 jobs each.
+
+| | Same |
+|---|---|
+| Job status and error text | 92 / 92 |
+| `files` rows, size included | 92 / 92 |
+| Output container, codecs, dimensions, frame rate, duration, packets | 48 / 48 |
+| Output bytes | 48 / 48 in `original`, 47 / 48 in `balanced` and `small` |
+| Poster dimensions | 64 / 64 |
+
+The one file that differs in bytes is the ten-minute clip, with the same size and the same probe.
+Probably SVT-AV1's threaded encode, since the arguments and ffmpeg are the same.
+
+Posters aren't the same bytes. libvips writes 4:2:0 JPEG and image's encoder writes 4:4:4, so ours
+is about 1.8x bigger (11.7 KB against 6.4 KB at 320x180). PSNR against the Node poster is 24.5 to
+29.5 dB, on a synthetic pattern that is all fine detail.
+
+What the parity run didn't check: ffmpeg inside the jail. ffjail is Linux only (chroot, seccomp,
+RLIMIT_AS), so on the Mac ffmpeg ran directly with an empty environment, and there was no `prlimit`
+either. The jail's argument list, `JAIL_FAILED` handling and the `-version` test run are ported and
+unit-tested, but they haven't run against a real ffjail. Peak memory under the 1 GB and 1.5 GB caps
+is unmeasured as well.
 
 ## Not in these slices
 
