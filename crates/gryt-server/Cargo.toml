@@ -18,6 +18,8 @@ tokio-tungstenite = { version = "0.30.0", default-features = false, features = [
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
+# Sealing a push preview to the phone's key, as `pushPreview.ts` does. Built for openmls already.
+aes-gcm = "0.10"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 # Insertion order, as JSON.stringify writes it.
 serde_json = { version = "1", features = ["preserve_order"] }
