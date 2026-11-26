@@ -93,3 +93,103 @@ fn the_write_probe_tells_busy_from_broken() {
     let timeout: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0)).unwrap();
     assert_eq!(timeout, 5000);
 }
+
+mod members_tests {
+    use super::scratch;
+    use crate::db::members::*;
+    use crate::db::open;
+    use serde_json::Value;
+
+    const NOW: i64 = 1_795_651_200_123;
+
+    fn corpus() -> Value {
+        serde_json::from_str(include_str!("members_corpus.json")).unwrap()
+    }
+
+    #[test]
+    fn card_styles_normalise_like_ts() {
+        for c in corpus()["card"].as_array().unwrap() {
+            let got = crate::card::fields(c["stored"].as_str(), None, None, None)["cardStyle"].clone();
+            assert_eq!(got.to_string(), c["out"].to_string(), "{}", c["stored"]);
+        }
+    }
+
+    #[test]
+    fn file_url_keys_match_ts() {
+        let d = corpus();
+        for c in d["fileUrlKeys"].as_array().unwrap() {
+            let p = &c["payload"];
+            let payload = crate::auth::tokens::TokenPayload {
+                gryt_user_id: p["grytUserId"].as_str().unwrap().into(),
+                server_user_id: p["serverUserId"].as_str().unwrap().into(),
+                nickname: p["nickname"].as_str().unwrap().into(),
+                server_host: p["serverHost"].as_str().unwrap().into(),
+                token_version: p["tokenVersion"].as_i64().unwrap(),
+                user_token_version: p["userTokenVersion"].as_i64(),
+            };
+            let got = crate::auth::tokens::file_url_key(&payload, d["secret"].as_str().unwrap(), c["nowMs"].as_i64().unwrap());
+            assert_eq!(got, c["out"]);
+        }
+    }
+
+    #[test]
+    fn the_first_claim_owns_the_server() {
+        let db = open(&scratch()).unwrap();
+        assert_eq!(server_config(&db).unwrap(), None);
+        assert_eq!(claim_server_owner(&db, "a", NOW).unwrap().as_deref(), Some("a"));
+        assert_eq!(claim_server_owner(&db, "b", NOW).unwrap().as_deref(), Some("a"));
+        let c = server_config(&db).unwrap().unwrap();
+        assert_eq!((c.join_policy, c.default_role_account.as_str(), c.token_version, c.is_configured), ("invite", "member", 0, false));
+        db.execute_batch("UPDATE server_config SET join_policy = 'OPEN', default_role_local = ' Guest '").unwrap();
+        let c = server_config(&db).unwrap().unwrap();
+        assert_eq!((c.join_policy, c.default_role_local.as_str()), ("open", "guest"));
+        db.execute_batch("UPDATE server_config SET join_policy = 'later', default_role_local = 'no spaces'").unwrap();
+        let c = server_config(&db).unwrap().unwrap();
+        assert_eq!((c.join_policy, c.default_role_local.as_str()), ("invite", "member"));
+    }
+
+    #[test]
+    fn a_rejoin_keeps_the_stored_nickname_and_reactivates() {
+        let db = open(&scratch()).unwrap();
+        let u = upsert_user(&db, "key:a", "Kari", Some("inv"), NOW).unwrap();
+        assert!(u.server_user_id.starts_with("user_") && u.server_user_id.len() == 41);
+        db.execute("UPDATE users SET is_active = 0, avatar_file_id = '', bio = 'hei' WHERE gryt_user_id = 'key:a'", []).unwrap();
+        let again = upsert_user(&db, "key:a", "Unknown", None, NOW).unwrap();
+        assert_eq!((again.nickname.as_str(), again.is_active, again.bio.as_deref()), ("Kari", true, Some("hei")));
+        assert_eq!(user_by_server_id(&db, &u.server_user_id).unwrap().unwrap(), again);
+        let invite: Option<String> = db.query_row("SELECT joined_with_invite_code FROM users", [], |r| r.get(0)).unwrap();
+        assert_eq!(invite.as_deref(), Some("inv"));
+    }
+
+    #[test]
+    fn roles_are_replaced_whole_and_added_once() {
+        let db = open(&scratch()).unwrap();
+        set_member_roles(&db, "u", &["member", "mod", "member", ""], NOW).unwrap();
+        add_member_role(&db, "u", "mod", NOW + 1).unwrap();
+        add_member_role(&db, "u", "owner", NOW + 1).unwrap();
+        db.execute("INSERT INTO roles VALUES ('u', 'Bad Role', ?, ?)", [crate::time::iso(NOW + 2), crate::time::iso(NOW + 2)]).unwrap();
+        assert_eq!(member_roles(&db, "u").unwrap(), ["member", "mod", "owner", "member"]);
+        set_member_roles(&db, "u", &["owner"], NOW).unwrap();
+        assert_eq!(member_roles(&db, "u").unwrap(), ["owner"]);
+    }
+
+    #[test]
+    fn an_expired_ban_lets_them_back_in() {
+        let db = open(&scratch()).unwrap();
+        let ban = "INSERT INTO bans (gryt_user_id, banned_by_server_user_id, created_at, expires_at) VALUES (?, 'mod', '', ?)";
+        db.execute(ban, rusqlite::params!["forever", None::<String>]).unwrap();
+        db.execute(ban, rusqlite::params!["later", crate::time::iso(NOW + 1)]).unwrap();
+        db.execute(ban, rusqlite::params!["over", crate::time::iso(NOW)]).unwrap();
+        let banned: Vec<bool> = ["forever", "later", "over", "never"].iter().map(|u| is_banned(&db, u, NOW).unwrap()).collect();
+        assert_eq!(banned, [true, true, false, false]);
+    }
+
+    #[test]
+    fn refresh_tokens_last_the_configured_days() {
+        let db = open(&scratch()).unwrap();
+        let id = create_refresh_token(&db, "key:a", "user_1", 7, NOW).unwrap();
+        let t = refresh_token(&db, &id).unwrap().unwrap();
+        assert_eq!((t.expires_at.as_str(), t.revoked), ("2026-12-03T00:00:00.123Z", false));
+        assert_eq!(refresh_token(&db, "nope").unwrap(), None);
+    }
+}
