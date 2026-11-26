@@ -87,6 +87,8 @@ pub struct Conn {
     pub host: Option<String>,
     /// Connection order, which is the order TS lists clients in.
     pub seq: u64,
+    /// `socket.handshake.issued`, in ms: a socket that came after a drop may be the same app back.
+    pub connected_at: i64,
     out: mpsc::UnboundedSender<Option<String>>,
 }
 
@@ -167,7 +169,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        let c = conn.insert(Conn { id, host: host.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), out: out.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), out: out.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, ack }) if conn.is_some() => {

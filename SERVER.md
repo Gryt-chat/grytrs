@@ -123,9 +123,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    and so does `chat:search` (messages and files, FTS snippets included).
    The `dm:` events (open, list, the four group ones, `dm:history:ask` with
    its ack) match TS; leaving a group last purges it as TS does. Friends,
-   blocks and contact settings match TS too, but `user:block` doesn't end a
-   call or re-hide voice peers until slice 7, and friend requests send no
-   push until push is ported. `dm:key:publish`, `mls:person:publish` and the
+   blocks and contact settings match TS too, and friend requests send no push
+   until push is ported. `dm:key:publish`, `mls:person:publish` and the
    three `device:approve:` events match TS; the binding checks are
    gryt-core's (`dm_binding`, `person_key`), the ones the client makes.
    `presence:activity` (with the rich card and its link checks),
@@ -136,8 +135,7 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    (`moderation::evict`, `moderation::ban`). GRYT-2300 to 2302 are TS bugs
    copied as they are. `call:ring`, `call:decline` and `call:cancel` match
    TS, with the 30 s timeout and the ring ending with the caller's last
-   socket; answering by joining the room, and a block withdrawing a ring,
-   come with voice in slice 7.
+   socket, being answered by joining the room, and a block withdrawing it.
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
@@ -153,9 +151,13 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `voice:` handlers are in too (`voice.rs`): the room request and grant with
    capabilities, joined and left with peer events and DM call members, stream,
    mute state, camera, screen shares, framing, the doctor room, the device
-   switch, and answering a ring by joining. Still to come in 7c: the reconnect
-   stash and recovery grace, the SFU sync and peer events, capability pushes,
-   `voice:disconnect:user`, and voice cleanup on disconnect, kick and block.
+   switch, and answering a ring by joining. 7c adds the rest: a dropped
+   socket's call is held and shown in the member list, the SFU's peer and
+   sync events settle it (recovery, the held call dropped, a stale member
+   taken out after the grace), capabilities are pushed when a peer arrives,
+   and `voice:disconnect:user`, kicks, bans, signing out elsewhere and a
+   block ending a one-to-one call all take people out of voice. Pushing
+   capabilities after a role or permission edit comes with slice 8.
 8. Editing roles and permissions, moderation, invites and the join policy,
    plus the HTTP and socket rate limits.
 9. Everything else, area by area: MLS and DMs, link history, push, Discord
