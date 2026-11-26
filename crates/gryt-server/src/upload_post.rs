@@ -144,17 +144,36 @@ pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Resu
     }))))
 }
 
-/// What multer leaves on `req.file` and `req.body`.
+/// One file multer kept: its field, the temp file, its size, its type and its name.
+pub(crate) struct Upload {
+    pub field: String,
+    pub path: PathBuf,
+    pub size: u64,
+    pub mime: String,
+    pub name: String,
+}
+
+/// What multer leaves on `req.files` and `req.body`.
 #[derive(Default)]
 pub(crate) struct Form {
-    /// The temp file, its size, its type and its name.
-    pub file: Option<(PathBuf, u64, String, String)>,
+    pub files: Vec<Upload>,
     pub fields: Vec<(String, String)>,
 }
 
 impl Form {
+    /// `req.file` under `single("file")`.
+    pub(crate) fn file(&self) -> Option<&Upload> {
+        self.files.first()
+    }
+
+    pub(crate) async fn discard(&self) {
+        for f in &self.files {
+            let _ = tokio::fs::remove_file(&f.path).await;
+        }
+    }
+
     /// The field as a plain string, or None where `append-field` would make it anything else.
-    fn text(&self, key: &str) -> Option<&str> {
+    pub(crate) fn text(&self, key: &str) -> Option<&str> {
         let under = |n: &str| n == key || n.strip_prefix(key).is_some_and(brackets);
         let mut hits = self.fields.iter().filter(|(n, _)| under(n));
         match (hits.next(), hits.next()) {
@@ -223,9 +242,14 @@ fn temp_path() -> PathBuf {
     std::env::temp_dir().join(b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-/// multer's `single("file")` to disk: the whole body is read, even after a refusal, so the
-/// client isn't cut off mid-send. `max` of zero or less is no limit.
+/// multer's `single("file")` to disk.
 pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
+    read_fields(req, max, &[("file", Some(1))]).await
+}
+
+/// multer's `fields(...)`: each field with its `maxCount`, None for no cap. The whole body is
+/// read, even after a refusal, so the client isn't cut off mid-send. `max` of zero or less is no limit.
+pub(crate) async fn read_fields(req: Request<Incoming>, max: i64, allowed: &[(&str, Option<usize>)]) -> Result<Form, Res> {
     let raw_type = req.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
     let has_body = req.headers().contains_key("transfer-encoding") || req.headers().get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| crate::polls::js_number(&Value::String(v.into())).is_finite());
     let parsed = raw_type.as_deref().and_then(crate::multipart::content_type);
@@ -266,7 +290,8 @@ pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, 
                 Event::Field(Some(n), v, false) => form.fields.push((n, v)),
                 Event::File { filename, .. } if filename.is_empty() => writing = false,
                 Event::File { field: Some(f), filename, mime } => {
-                    if f != "file" || form.file.is_some() {
+                    let cap = allowed.iter().find(|(n, _)| *n == f).map(|(_, c)| *c);
+                    if cap.is_none_or(|c| c.is_some_and(|c| form.files.iter().filter(|u| u.field == f).count() >= c)) {
                         failed = Some(multer_error("LIMIT_UNEXPECTED_FILE"));
                         continue;
                     }
@@ -276,15 +301,15 @@ pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, 
                         Err(e) => failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
                     }
                     let name = form_name(&filename);
-                    form.file = Some((path, 0, mime, name));
+                    form.files.push(Upload { field: f, path, size: 0, mime, name });
                     writing = true;
                 }
                 Event::Data(bytes, hit) if writing => {
-                    if let (Some(f), Some(file)) = (&mut open, &mut form.file) {
+                    if let (Some(f), Some(file)) = (&mut open, form.files.last_mut()) {
                         if let Err(e) = f.write_all(&bytes).await {
                             failed = Some(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()));
                         }
-                        file.1 += bytes.len() as u64;
+                        file.size += bytes.len() as u64;
                     }
                     if hit {
                         failed = Some(multer_error("LIMIT_FILE_SIZE"));
@@ -306,9 +331,7 @@ pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, 
     drop(open);
     match failed {
         Some(res) => {
-            if let Some((path, ..)) = &form.file {
-                let _ = tokio::fs::remove_file(path).await;
-            }
+            form.discard().await;
             Err(res)
         }
         None => Ok(form),
@@ -325,7 +348,7 @@ fn dimension(v: Option<&str>) -> Option<i64> {
 /// server would decode itself are refused until those are ported, and a video's size is
 /// what the client claims until its headers are read.
 fn store(state: &State, db: &Connection, form: &Form, uploader: &str, max: i64) -> rusqlite::Result<Res> {
-    let (path, size, mime, name) = form.file.as_ref().expect("checked by the caller");
+    let Upload { path, size, mime, name, .. } = form.file().expect("checked by the caller");
     let sealed = form.text("sealed") == Some("1");
     let id = crate::db::members::random_uuid();
     let sniffed = if sealed { None } else { head(path).and_then(|b| sniff(&b)) };
@@ -403,7 +426,11 @@ pub(crate) enum Verdict {
 /// `settleQuarantine`: the worker's answer on a quarantined file, checked each second for ten
 /// minutes. A file that's gone counts as refused.
 pub(crate) async fn settle_quarantine(state: &State, id: &str) -> Verdict {
-    let until = crate::time::now_ms() + 600_000;
+    settle_within(state, id, 600_000).await
+}
+
+async fn settle_within(state: &State, id: &str, wait_ms: i64) -> Verdict {
+    let until = crate::time::now_ms() + wait_ms;
     loop {
         {
             let Some(db) = &state.db else { return Verdict::Refused };
@@ -419,6 +446,51 @@ pub(crate) async fn settle_quarantine(state: &State, id: &str) -> Verdict {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
+}
+
+/// `reencodeThroughWorker`: a picture the server needs back, decoded in the worker's jail. The
+/// worker's copy comes back as its bytes, type and extension; the temporary file is dropped.
+pub(crate) async fn reencode(state: &State, bytes: &[u8], mime: &str, use_: &str) -> Result<(Vec<u8>, String, String), String> {
+    let id = crate::db::members::random_uuid();
+    let key = format!("quarantine/{use_}/{id}");
+    {
+        let Some(db) = &state.db else { return Err("no database".into()) };
+        let db = db.lock().unwrap();
+        let to = crate::storage::path(&state.cfg.data_dir, &key);
+        std::fs::create_dir_all(to.parent().expect("a key has a folder")).map_err(|e| e.to_string())?;
+        std::fs::write(&to, bytes).map_err(|e| e.to_string())?;
+        let mut meta = to.into_os_string();
+        meta.push(".meta");
+        std::fs::write(meta, json!({ "contentType": mime }).to_string()).map_err(|e| e.to_string())?;
+        let now = crate::time::iso_now();
+        db.execute(
+            "INSERT INTO files (file_id, s3_key, mime, size, width, height, thumbnail_key, thumbnail_px, original_name, dominant_color, uploaded_by_server_user_id, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?)",
+            rusqlite::params![id, key, mime, bytes.len() as i64, now],
+        )
+        .and_then(|_| {
+            db.execute(
+                "INSERT INTO image_jobs (job_id, file_id, status, raw_s3_key, raw_content_type, raw_bytes, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
+                rusqlite::params![crate::db::members::random_uuid(), id, key, mime, bytes.len() as i64, now, now],
+            )
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    let verdict = settle_within(state, &id, 120_000).await;
+    let result = (|| {
+        if verdict != Verdict::Ready {
+            return Err(if verdict == Verdict::Refused { "The image could not be processed." } else { "The image worker took too long." }.to_string());
+        }
+        let db = state.db.as_ref().ok_or("no database")?.lock().unwrap();
+        let (key, done_mime): (String, Option<String>) = db.query_row("SELECT s3_key, mime FROM files WHERE file_id = ?", [&id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "The image could not be processed.".to_string())?;
+        let body = std::fs::read(crate::storage::path(&state.cfg.data_dir, &key)).map_err(|e| e.to_string())?;
+        let ext = key.rsplit('.').next().filter(|e| !e.is_empty()).unwrap_or("bin").to_string();
+        Ok((body, done_mime.unwrap_or_else(|| mime.to_string()), ext))
+    })();
+    // The caller stores its own copy, under its own key.
+    if let Some(db) = &state.db {
+        let _ = crate::media::delete_now(&db.lock().unwrap(), &state.cfg.data_dir, std::slice::from_ref(&id));
+    }
+    result
 }
 
 /// `settleChatAttachment`: once the worker has written it out or refused it, each message
@@ -457,13 +529,15 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Ok(f) => f,
         Err(res) => return res,
     };
-    let Some((path, ..)) = &form.file else { return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" })) };
+    if form.file().is_none() {
+        return json(StatusCode::BAD_REQUEST, &json!({ "error": "file is required" }));
+    }
     let res = {
         let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
         let db = db.lock().unwrap();
         store(&state, &db, &form, &p.server_user_id, max).unwrap_or_else(|e| error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()))
     };
-    let _ = tokio::fs::remove_file(path).await;
+    form.discard().await;
     res
 }
 
@@ -479,7 +553,7 @@ mod tests {
         assert_eq!(sniff(b"\0\0\0\x20ftypheic0000"), None);
         assert_eq!(sniff(b"\0\0\0\x20ftypisom0000"), Some("video/mp4"));
         assert_eq!(sniff(b"RIFF0000WEBPVP8 "), Some("image/webp"));
-        let form = Form { file: None, fields: vec![("sealed".into(), "1".into()), ("width".into(), "1".into()), ("width".into(), "2".into()), ("height[x]".into(), "3".into())] };
+        let form = Form { files: Vec::new(), fields: vec![("sealed".into(), "1".into()), ("width".into(), "1".into()), ("width".into(), "2".into()), ("height[x]".into(), "3".into())] };
         assert_eq!((form.text("sealed"), form.text("width"), form.text("height")), (Some("1"), None, None));
     }
 }

@@ -72,6 +72,7 @@ mod unread;
 mod uploads;
 mod version;
 mod voice;
+mod zip;
 mod webhook_media;
 mod webhook_schema;
 mod webhooks;
