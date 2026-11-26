@@ -1,6 +1,5 @@
 //! Server settings: `settings/serverSettings.ts` and its two handlers in `admin.ts`.
-//! shortcut: no mDNS re-sync until mDNS is ported, plan dates are empty until the management
-//! API is, and `media` says no until the image worker is.
+//! shortcut: no mDNS re-sync until mDNS is ported.
 
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value, json};
@@ -27,7 +26,7 @@ fn pick(v: Option<String>, list: &[&'static str], lower: bool, fallback: &'stati
 }
 
 /// `settingsView`, read straight off the row.
-fn view(state: &State, r: &Row, is_owner: bool) -> rusqlite::Result<Map<String, Value>> {
+fn view(state: &State, r: &Row, server_id: &str, is_owner: bool) -> rusqlite::Result<Map<String, Value>> {
     let text = |k: &str| r.get::<_, Option<String>>(k);
     let int = |k: &str| r.get::<_, Option<i64>>(k);
     let not_zero = |k: &str| int(k).map(|v| v != Some(0));
@@ -35,7 +34,7 @@ fn view(state: &State, r: &Row, is_owner: bool) -> rusqlite::Result<Map<String, 
     let video_max = crate::details::video_ceiling(text("plan_video_max")?.as_deref()).or_else(|| crate::details::video_ceiling(state.cfg.plan_video_max.as_deref()));
     let mut m = Map::new();
     for (k, v) in [
-        ("serverId", json!(state.cfg.server_id)),
+        ("serverId", json!(server_id)),
         ("isOwner", is_owner.into()),
         ("isConfigured", (int("is_configured")? == Some(1)).into()),
         ("displayName", or_env(text("display_name")?, &state.cfg.server_name, "Unknown Server").into()),
@@ -56,10 +55,10 @@ fn view(state: &State, r: &Row, is_owner: bool) -> rusqlite::Result<Map<String, 
         ("chatVideoMode", pick(text("chat_video_mode")?, &CHAT_VIDEO_MODES, false, "original").into()),
         ("videoMax", video_max.unwrap_or(Value::Null)),
         ("planMode", pick(text("plan_mode")?, &PLAN_MODES, false, "active").into()),
-        ("planDates", json!({})),
+        ("planDates", plan_dates()),
         ("externalEmojis", (int("external_emojis")? == Some(1)).into()),
         ("linkHistory", not_zero("link_history")?.into()),
-        ("media", json!({ "checked": false, "video": false })),
+        ("media", json!({ "checked": crate::upload_post::worker_clears(), "video": crate::upload_post::VIDEO.load(std::sync::atomic::Ordering::Relaxed) })),
     ] {
         m.insert(k.into(), v);
     }
@@ -67,7 +66,36 @@ fn view(state: &State, r: &Row, is_owner: bool) -> rusqlite::Result<Map<String, 
 }
 
 fn read_view(state: &State, db: &Connection, is_owner: bool) -> rusqlite::Result<Option<Map<String, Value>>> {
-    db.query_row("SELECT * FROM server_config WHERE id = 'config'", [], |r| view(state, r, is_owner)).optional()
+    read_view_as(state, db, &state.cfg.server_id, is_owner)
+}
+
+pub(crate) fn read_view_as(state: &State, db: &Connection, server_id: &str, is_owner: bool) -> rusqlite::Result<Option<Map<String, Value>>> {
+    db.query_row("SELECT * FROM server_config WHERE id = 'config'", [], |r| view(state, r, server_id, is_owner)).optional()
+}
+
+/// When a lapsed plan turns read-only, pauses and is deleted (ms). In memory on purpose: the
+/// host sends them again on every pass, a restart included.
+static PLAN_DATES: std::sync::Mutex<[Option<i64>; 3]> = std::sync::Mutex::new([None; 3]);
+
+pub(crate) fn plan_dates() -> Value {
+    let d = *PLAN_DATES.lock().unwrap();
+    let mut m = Map::new();
+    for (k, v) in ["readOnlyAt", "pausedAt", "deletedAt"].into_iter().zip(d) {
+        if let Some(v) = v {
+            m.insert(k.into(), v.into());
+        }
+    }
+    Value::Object(m)
+}
+
+/// `setPlanDates`: null clears them, as when the payment goes through.
+fn set_plan_dates(input: &Value) {
+    let when = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|n| n.is_finite() && *n > 0.0).map(|n| n.floor() as i64);
+    match input {
+        Value::Null => *PLAN_DATES.lock().unwrap() = [None; 3],
+        Value::Object(_) | Value::Array(_) => *PLAN_DATES.lock().unwrap() = [when(input.get("readOnlyAt")), when(input.get("pausedAt")), when(input.get("deletedAt"))],
+        _ => {}
+    }
 }
 
 fn fail(conn: &Conn, error: &str, message: &str) {
@@ -128,68 +156,90 @@ fn one_of(v: Option<&Value>, list: &[&'static str]) -> Option<&'static str> {
 }
 
 /// `applyServerSettings` from a client: each field is written only if it came and is valid.
+/// `applyServerSettings`: the one write path, for an owner's client and for the host's
+/// management API. Only `management` may move the plan's limits.
+pub(crate) fn apply(db: &Connection, p: &Value, actor: Option<&str>, via: &str) -> rusqlite::Result<()> {
+    let text = |k: &str, n: usize| p.get(k).and_then(Value::as_str).map(|s| crate::js::slice(crate::js::trim(s), n).to_string());
+    let flag = |k: &str| p.get(k).and_then(Value::as_bool);
+    let display_name = text("displayName", 80);
+    let description = text("description", 300);
+    let icon = if p.get("iconUrl").is_some_and(Value::is_null) { Some(None) } else { text("iconUrl", 500).map(Some) };
+    let system = if p.get("systemChannelId").is_some_and(Value::is_null) { Some(None) } else { text("systemChannelId", 64).map(|s| Some(s).filter(|s| !s.is_empty())) };
+    let spam_filter = flag("spamFilter");
+    let spam_sensitivity = one_of(p.get("spamSensitivity"), &SPAM_SENSITIVITIES);
+    let chat_video_mode = one_of(p.get("chatVideoMode"), &CHAT_VIDEO_MODES);
+    // A plan limit is the host's, never the owner's, so a client's patch can't move it.
+    let host = via == "management";
+    let plan_video_max = p.get("planVideoMax").filter(|v| host && (v.is_null() || crate::details::video_ceiling(v.as_str()).is_some())).cloned();
+    let plan_mode = one_of(p.get("planMode"), &PLAN_MODES).filter(|_| host);
+    let bool_col = |b: Option<bool>| b.map(|b| Value::from(i64::from(b)));
+    let int_col = |v: Option<Option<i64>>| v.map(|v| v.map_or(Value::Null, Value::from));
+    let cols: Vec<(&str, Option<Value>)> = vec![
+        ("display_name", display_name.clone().map(|d| if d.is_empty() { Value::Null } else { d.into() })),
+        ("description", description.clone().map(|d| if d.is_empty() { Value::Null } else { d.into() })),
+        ("icon_url", icon.map(|i| i.map_or(Value::Null, Value::from))),
+        ("avatar_max_bytes", int_col(bytes(p.get("avatarMaxBytes"), 256.0 * 1024.0, 200.0 * 1024.0 * 1024.0, false))),
+        ("upload_max_bytes", int_col(bytes(p.get("uploadMaxBytes"), 256.0 * 1024.0, 9_007_199_254_740_991.0, true))),
+        ("emoji_max_bytes", int_col(bytes(p.get("emojiMaxBytes"), 64.0 * 1024.0, 200.0 * 1024.0 * 1024.0, false))),
+        ("profanity_mode", one_of(p.get("profanityMode"), &PROFANITY_MODES).map(Value::from)),
+        ("profanity_censor_style", one_of(p.get("profanityCensorStyle"), &CENSOR_STYLES).map(Value::from)),
+        ("system_channel_id", system.map(|s| s.map_or(Value::Null, Value::from))),
+        ("lan_open", bool_col(flag("lanOpen"))),
+        ("join_policy", one_of(p.get("joinPolicy"), &JOIN_POLICIES).map(Value::from)),
+        ("discoverable", bool_col(flag("discoverable"))),
+        ("spam_filter", bool_col(spam_filter)),
+        ("spam_sensitivity", spam_sensitivity.map(Value::from)),
+        ("video_profiles", bool_col(flag("videoProfiles"))),
+        ("chat_video_mode", chat_video_mode.map(Value::from)),
+        ("link_history", bool_col(flag("linkHistory"))),
+        ("plan_video_max", plan_video_max.clone()),
+        ("plan_mode", plan_mode.map(Value::from)),
+        ("external_emojis", bool_col(flag("externalEmojis"))),
+        ("is_configured", Some(1.into())),
+    ];
+    let set: Vec<(&str, Value)> = cols.into_iter().filter_map(|(c, v)| v.map(|v| (c, v))).collect();
+    let sql = format!("UPDATE server_config SET updated_at = ?{} WHERE id = 'config'", set.iter().map(|(c, _)| format!(", {c} = ?")).collect::<String>());
+    let mut values: Vec<rusqlite::types::Value> = vec![crate::time::iso_now().into()];
+    for (_, v) in &set {
+        values.push(match v {
+            Value::Null => rusqlite::types::Value::Null,
+            Value::Number(n) => n.as_i64().unwrap_or(0).into(),
+            other => other.as_str().unwrap_or("").to_string().into(),
+        });
+    }
+    db.execute(&sql, rusqlite::params_from_iter(values))?;
+    if let Some(d) = p.get("planDates").filter(|_| host) {
+        set_plan_dates(d);
+    }
+    let mut meta = Map::new();
+    meta.insert("via".into(), via.into());
+    meta.insert("displayName".into(), display_name.into());
+    meta.insert("description".into(), description.into());
+    if let Some(f) = spam_filter {
+        meta.insert("spamFilter".into(), f.into());
+    }
+    if let Some(s) = spam_sensitivity {
+        meta.insert("spamSensitivity".into(), s.into());
+    }
+    if let Some(c) = chat_video_mode {
+        meta.insert("chatVideoMode".into(), c.into());
+    }
+    if let Some(v) = plan_video_max {
+        meta.insert("planVideoMax".into(), v);
+    }
+    if let Some(m) = plan_mode {
+        meta.insert("planMode".into(), m.into());
+    }
+    audit(db, actor, "settings_update", None, Some(Value::Object(meta)));
+    Ok(())
+}
+
 pub(crate) fn update(state: &State, conn: &Conn, p: &Value) {
     let Some(db) = &state.db else { return };
     let done = (|| -> rusqlite::Result<Option<Value>> {
         let db = db.lock().unwrap();
         let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_server"))? else { return Ok(None) };
-        let text = |k: &str, n: usize| p.get(k).and_then(Value::as_str).map(|s| crate::js::slice(crate::js::trim(s), n).to_string());
-        let flag = |k: &str| p.get(k).and_then(Value::as_bool);
-        let display_name = text("displayName", 80);
-        let description = text("description", 300);
-        let icon = if p.get("iconUrl").is_some_and(Value::is_null) { Some(None) } else { text("iconUrl", 500).map(Some) };
-        let system = if p.get("systemChannelId").is_some_and(Value::is_null) { Some(None) } else { text("systemChannelId", 64).map(|s| Some(s).filter(|s| !s.is_empty())) };
-        let spam_filter = flag("spamFilter");
-        let spam_sensitivity = one_of(p.get("spamSensitivity"), &SPAM_SENSITIVITIES);
-        let chat_video_mode = one_of(p.get("chatVideoMode"), &CHAT_VIDEO_MODES);
-        let bool_col = |b: Option<bool>| b.map(|b| Value::from(i64::from(b)));
-        let int_col = |v: Option<Option<i64>>| v.map(|v| v.map_or(Value::Null, Value::from));
-        let cols: Vec<(&str, Option<Value>)> = vec![
-            ("display_name", display_name.clone().map(|d| if d.is_empty() { Value::Null } else { d.into() })),
-            ("description", description.clone().map(|d| if d.is_empty() { Value::Null } else { d.into() })),
-            ("icon_url", icon.map(|i| i.map_or(Value::Null, Value::from))),
-            ("avatar_max_bytes", int_col(bytes(p.get("avatarMaxBytes"), 256.0 * 1024.0, 200.0 * 1024.0 * 1024.0, false))),
-            ("upload_max_bytes", int_col(bytes(p.get("uploadMaxBytes"), 256.0 * 1024.0, 9_007_199_254_740_991.0, true))),
-            ("emoji_max_bytes", int_col(bytes(p.get("emojiMaxBytes"), 64.0 * 1024.0, 200.0 * 1024.0 * 1024.0, false))),
-            ("profanity_mode", one_of(p.get("profanityMode"), &PROFANITY_MODES).map(Value::from)),
-            ("profanity_censor_style", one_of(p.get("profanityCensorStyle"), &CENSOR_STYLES).map(Value::from)),
-            ("system_channel_id", system.map(|s| s.map_or(Value::Null, Value::from))),
-            ("lan_open", bool_col(flag("lanOpen"))),
-            ("join_policy", one_of(p.get("joinPolicy"), &JOIN_POLICIES).map(Value::from)),
-            ("discoverable", bool_col(flag("discoverable"))),
-            ("spam_filter", bool_col(spam_filter)),
-            ("spam_sensitivity", spam_sensitivity.map(Value::from)),
-            ("video_profiles", bool_col(flag("videoProfiles"))),
-            ("chat_video_mode", chat_video_mode.map(Value::from)),
-            ("link_history", bool_col(flag("linkHistory"))),
-            ("external_emojis", bool_col(flag("externalEmojis"))),
-            ("is_configured", Some(1.into())),
-        ];
-        let set: Vec<(&str, Value)> = cols.into_iter().filter_map(|(c, v)| v.map(|v| (c, v))).collect();
-        let sql = format!("UPDATE server_config SET updated_at = ?{} WHERE id = 'config'", set.iter().map(|(c, _)| format!(", {c} = ?")).collect::<String>());
-        let mut values: Vec<rusqlite::types::Value> = vec![crate::time::iso_now().into()];
-        for (_, v) in &set {
-            values.push(match v {
-                Value::Null => rusqlite::types::Value::Null,
-                Value::Number(n) => n.as_i64().unwrap_or(0).into(),
-                other => other.as_str().unwrap_or("").to_string().into(),
-            });
-        }
-        db.execute(&sql, rusqlite::params_from_iter(values))?;
-        let mut meta = Map::new();
-        meta.insert("via".into(), "client".into());
-        meta.insert("displayName".into(), display_name.into());
-        meta.insert("description".into(), description.into());
-        if let Some(f) = spam_filter {
-            meta.insert("spamFilter".into(), f.into());
-        }
-        if let Some(s) = spam_sensitivity {
-            meta.insert("spamSensitivity".into(), s.into());
-        }
-        if let Some(c) = chat_video_mode {
-            meta.insert("chatVideoMode".into(), c.into());
-        }
-        audit(&db, Some(&auth.server_user_id), "settings_update", None, Some(Value::Object(meta)));
+        apply(&db, p, Some(&auth.server_user_id), "client")?;
         Ok(read_view(state, &db, true)?.map(Value::Object))
     })();
     match done {

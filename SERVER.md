@@ -186,8 +186,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    bot registry's admin side is in (`bots.rs`): list, decide, register with a
    claim token, update, revoke and the bot join policy. A bot joining comes
    with slice 9. Server settings are in (`settings.rs`), read
-   and written as `serverSettings.ts` does; mDNS, plan dates and the worker's
-   media flags wait for their own slices. The version check, diagnostics and
+   and written as `serverSettings.ts` does, with the worker's media flags. The
+   management API is in (`management.rs`): its own listener when `GRYT_ADMIN_TOKEN`
+   is set, settings with the host-only plan fields and dates, usage and health.
+   mDNS waits for its own slice. The version check, diagnostics and
    `voice:latency:report` are in (`version.rs`, `diagnostics.rs`), with a small
    HTTP GET of our own (`fetch.rs`) over the rustls already in the tree. Channel
    admin has begun (`channels_admin.rs`): channels and the sidebar (list,
