@@ -4,7 +4,10 @@ pub mod auth;
 pub mod config;
 mod cors;
 pub mod db;
+mod events;
 mod http;
+mod js;
+mod join;
 pub mod socket;
 mod time;
 
