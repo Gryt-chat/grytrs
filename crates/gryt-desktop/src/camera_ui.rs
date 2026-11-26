@@ -1,5 +1,5 @@
 //! `CameraControl` on the call bar, with `CameraPreview` while the camera is off and `CameraMenu`
-//! while it's on, and `cameraFields`' rows in both. Face framing isn't here yet; see PORT.md.
+//! while it's on, and `cameraFields`' rows in both.
 
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -132,18 +132,41 @@ pub fn button(view: &Shared, allowed: bool, bar: impl Fn(&'static str, &'static 
     }
     let state = if on { State::Live } else { State::Idle };
     let press = cx.listener(move |this, _, _, cx| {
-        if on {
-            this.set_camera(false);
-        } else if stored_flag("cameraPreviewFirst", true) {
-            this.toggle_device_menu(Menu::Camera);
-            open_preview();
-        } else {
-            this.set_camera(true);
-        }
+        press(this, on);
         cx.notify();
     });
     let button = bar("call-camera", if on { icons::CAMERA_FILL } else { icons::CAMERA_SLASH_FILL }, state, Box::new(press));
     Some(crate::call_devices::split(view, Menu::Camera, state, button, cx))
+}
+
+/// Off, the preview opens or the camera turns straight on; on, it turns off.
+fn press(this: &mut Client, on: bool) {
+    if on {
+        this.set_camera(false);
+    } else if stored_flag("cameraPreviewFirst", true) {
+        this.toggle_device_menu(Menu::Camera);
+        open_preview();
+    } else {
+        this.set_camera(true);
+    }
+}
+
+/// `MiniControls`' camera: off, it brings the call back and presses the call bar's button there; on, it turns off.
+pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let on = crate::camera::running();
+    if !allowed && !on {
+        return None;
+    }
+    let button = crate::call_capsule::media_button("rail-camera", if on { icons::CAMERA_FILL } else { icons::CAMERA_SLASH_FILL }, on)
+        .aria_label(if on { "Turn camera off" } else { "Turn camera on" })
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            if !on {
+                this.back_to_call();
+            }
+            press(this, on);
+            cx.notify();
+        }));
+    Some(button.into_any_element())
 }
 
 /// `FieldRow`: the label on the left, a 190px control on the right.
@@ -351,6 +374,8 @@ pub fn body(cx: &mut Context<Client>) -> (f32, Vec<AnyElement>) {
         start.opacity(0.5)
     };
     let mut rows = fields(cx);
+    let mirror = rows.len() - 1;
+    rows.insert(mirror, switch_row("camera-face", "Keep my face centered", "faceFramingEnabled", true, cx));
     rows.push(switch_row("camera-preview-first", "Show this preview first", "cameraPreviewFirst", true, cx));
     (
         380.0,

@@ -378,6 +378,44 @@ pub fn button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
     Some(div().relative().child(button).children(count).children(menu).into_any_element())
 }
 
+/// `MiniControls`' share: off, it brings the call back and opens the picker there; on, it stops every window.
+pub fn rail_button(allowed: bool, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let out = shares().len();
+    let live = out > 0;
+    if !allowed && !live {
+        return None;
+    }
+    let count = (out > 1).then(|| {
+        div()
+            .absolute()
+            .top(px(-4.0))
+            .right(px(-4.0))
+            .size(px(16.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(rgb(t::SUCCESS_9))
+            .text_color(rgb(t::SUCCESS_1))
+            .text_size(px(10.0))
+            .font_weight(gpui::FontWeight::EXTRA_BOLD)
+            .child(out.to_string())
+    });
+    let button = crate::call_capsule::media_button("rail-share", icons::MONITOR_ARROW_UP_FILL, live)
+        .aria_label(if live { "Stop sharing" } else { "Share your screen" })
+        .children(count)
+        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+            if live {
+                stop(this);
+            } else {
+                this.back_to_call();
+                open_picker(false);
+            }
+            cx.notify();
+        }));
+    Some(button.into_any_element())
+}
+
 fn live_menu(cx: &mut Context<Client>) -> AnyElement {
     let sound = *SOUND.lock().unwrap();
     let rows: Vec<AnyElement> = shares().into_iter().enumerate().map(|(i, share)| {

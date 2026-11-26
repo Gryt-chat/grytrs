@@ -50,6 +50,14 @@ pub fn capsule(live: bool, children: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
+/// The capsule's camera and share: `CallControlButton`, green while live as the call bar's are.
+pub fn media_button(id: &'static str, glyph: &'static str, live: bool) -> gpui::Stateful<gpui::Div> {
+    crate::ui::icon_button(id, crate::ui::Tone::Ghost, crate::ui::Size::XSmall)
+        .relative()
+        .when(live, |d| d.bg(rgb(t::SUCCESS_6)))
+        .child(crate::icons::icon(glyph, 16.0, if live { t::SUCCESS_11 } else { t::MUTED }))
+}
+
 /// `direction="popout"`: the same pill as a row, as the popout's hover bar has it.
 pub fn capsule_row(live: bool, children: Vec<AnyElement>) -> AnyElement {
     div()
