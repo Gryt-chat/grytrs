@@ -1,7 +1,7 @@
 //! `db.ts`: one SQLite file, `reports.db` in DATA_DIR. The schema text is the TS service's
 //! byte for byte, so either can open a database the other made.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 
 pub fn open(data_dir: &str) -> rusqlite::Result<Connection> {
     let _ = std::fs::create_dir_all(data_dir);
@@ -46,6 +46,62 @@ fn migrate(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status, received_at)")
 }
 
+pub struct NewReport<'a> {
+    pub id: &'a str,
+    pub received_at: &'a str,
+    pub ty: &'a str,
+    pub title: Option<String>,
+    pub message: String,
+    pub contact: Option<String>,
+    pub app_id: &'a str,
+    pub app_version: Option<String>,
+    pub app_build: Option<String>,
+    pub app_channel: Option<String>,
+    pub app_commit: Option<String>,
+    pub install_id: Option<String>,
+    pub platform: Option<String>,
+    pub os_version: Option<String>,
+    pub device_model: Option<String>,
+    pub identity_subject: Option<&'a str>,
+    pub ip: &'a str,
+    pub user_agent: Option<String>,
+    pub payload: String,
+}
+
+pub fn insert_report(db: &Connection, r: &NewReport) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO reports (
+         id, received_at, type, title, message, contact,
+         app_id, app_version, app_build, app_channel, app_commit, install_id,
+         platform, os_version, device_model,
+         identity_subject, ip, user_agent, payload
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params![
+            r.id, r.received_at, r.ty, r.title, r.message, r.contact, r.app_id, r.app_version, r.app_build, r.app_channel, r.app_commit,
+            r.install_id, r.platform, r.os_version, r.device_model, r.identity_subject, r.ip, r.user_agent, r.payload
+        ],
+    )
+    .map(|_| ())
+}
+
+/// `findBan`: the id of a live ban on this target.
+pub fn find_ban(db: &Connection, kind: &str, value: &str, now_iso: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT id FROM bans WHERE kind = ? AND value = ? AND (expires_at IS NULL OR expires_at > ?) LIMIT 1",
+        params![kind, value, now_iso],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+pub fn record_rate_event(db: &Connection, bucket: &str, at: i64) -> rusqlite::Result<()> {
+    db.execute("INSERT INTO rate_events (bucket, at) VALUES (?, ?)", params![bucket, at]).map(|_| ())
+}
+
+pub fn count_rate_events(db: &Connection, bucket: &str, since: i64) -> rusqlite::Result<i64> {
+    db.query_row("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = ? AND at >= ?", params![bucket, since], |r| r.get(0))
+}
+
 pub fn prune_rate_events(db: &Connection, before: i64) -> rusqlite::Result<()> {
     db.execute("DELETE FROM rate_events WHERE at < ?", [before]).map(|_| ())
 }
@@ -57,4 +113,15 @@ pub fn scrub_report_identifiers(db: &Connection, before: &str) -> rusqlite::Resu
          AND (ip IS NOT NULL OR identity_subject IS NOT NULL)",
         [before],
     )
+}
+
+/// `claimAssertion`: a jti is good once.
+pub fn claim_assertion(db: &Connection, jti: &str, expires_at: f64, now_ms: i64) -> rusqlite::Result<bool> {
+    db.execute("DELETE FROM seen_assertions WHERE expires_at < ?", [now_ms])?;
+    let seen: Option<String> = db.query_row("SELECT jti FROM seen_assertions WHERE jti = ?", [jti], |r| r.get(0)).optional()?;
+    if seen.is_some() {
+        return Ok(false);
+    }
+    db.execute("INSERT INTO seen_assertions (jti, expires_at) VALUES (?, ?)", params![jti, expires_at])?;
+    Ok(true)
 }
