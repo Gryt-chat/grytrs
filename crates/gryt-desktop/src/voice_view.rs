@@ -93,6 +93,7 @@ fn fullscreen_label(channel_name: &str, server: &str, people: usize, hidden: boo
 }
 
 /// A row the panel draws a tile for.
+#[derive(Clone)]
 struct Tile {
     id: String,
     name: String,
@@ -507,8 +508,7 @@ fn share_tile_view(s: &ShareTile, w: f32, h: f32, second: bool, cx: &mut Context
         .bg(rgb(0x000000))
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-            let mut focused = FOCUSED.lock().unwrap();
-            *focused = (focused.as_deref() != Some(focus_id.as_str())).then(|| focus_id.clone());
+            toggle_focus(&focus_id);
             cx.notify();
         }))
         .children(underlay.map(|id| {
@@ -658,11 +658,47 @@ fn controls_shown() -> bool {
     LAST_MOVE.lock().unwrap().is_some_and(|t| t.elapsed() < HIDE_DELAY)
 }
 
-/// The focused share while it's still here and watched; a share that went away takes the focus with it.
-fn focused_share(shares: &[ShareTile]) -> Option<&ShareTile> {
+/// `FocusedStreamInfo`: a watched share, or someone's camera, filling the call.
+struct Focus {
+    id: String,
+    title: String,
+    underlay: Option<u64>,
+    /// Someone else's share: what Stop watching lets go of.
+    stop: Option<(String, u8)>,
+    /// The share's sound on the engine, for the volume.
+    audio: Option<u32>,
+}
+
+fn camera_focus_id(member: &str) -> String {
+    format!("camera:{member}")
+}
+
+/// `handleFocus`: the item fills the call, or leaves it when it already does.
+fn toggle_focus(id: &str) {
+    let mut focused = FOCUSED.lock().unwrap();
+    *focused = (focused.as_deref() != Some(id)).then(|| id.to_string());
+}
+
+/// The focused item while it's still here; a share unwatched or a camera turned off takes the focus with it.
+fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Focus> {
     let mut focused = FOCUSED.lock().unwrap();
     let id = focused.clone()?;
-    let found = shares.iter().find(|s| s.id == id && shown(s));
+    let camera = here.iter().find(|m| m.camera.is_some() && camera_focus_id(&m.id) == id).map(|m| Focus {
+        id: id.clone(),
+        title: if m.id == view.me { "Your Camera".to_string() } else { format!("{}'s Camera", m.name) },
+        underlay: m.camera,
+        stop: None,
+        audio: None,
+    });
+    let found = camera.or_else(|| {
+        shares.iter().find(|s| s.id == id && shown(s)).map(|s| Focus {
+            id: s.id.clone(),
+            title: share_title(s),
+            underlay: share_underlay(s),
+            stop: (!s.own).then(|| (s.user.clone(), s.track)),
+            audio: if s.own { None } else { crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id) },
+        })
+    });
     if found.is_none() {
         *focused = None;
     }
@@ -697,11 +733,16 @@ pub fn share_gains() -> Vec<(u32, f32)> {
     volumes.iter().flatten().map(|(id, v)| (*id, gryt_core::sound::slider_to_gain(f64::from(*v), 200.0) as f32)).collect()
 }
 
-/// The slider's id, one per share's sound, kept for as long as the app runs.
-fn share_slider_id(audio: u32) -> &'static str {
-    static IDS: std::sync::Mutex<Option<std::collections::HashMap<u32, &'static str>>> = std::sync::Mutex::new(None);
+fn share_volume(audio: u32) -> u32 {
+    SHARE_VOLUMES.lock().unwrap().as_ref().and_then(|v| v.get(&audio).copied()).unwrap_or(100)
+}
+
+/// The slider's id, one per share's sound and place (its tile or the focused view), kept for as long as the app runs.
+fn share_slider_id(audio: u32, focused: bool) -> &'static str {
+    static IDS: std::sync::Mutex<Option<std::collections::HashMap<(u32, bool), &'static str>>> = std::sync::Mutex::new(None);
     let mut ids = IDS.lock().unwrap();
-    ids.get_or_insert_with(Default::default).entry(audio).or_insert_with(|| Box::leak(format!("share-volume-{audio}").into_boxed_str()))
+    let place = if focused { "focused" } else { "share" };
+    ids.get_or_insert_with(Default::default).entry((audio, focused)).or_insert_with(|| Box::leak(format!("{place}-volume-{audio}").into_boxed_str()))
 }
 
 /// `ShareTileBar`'s hover half: the share's own volume, Stop watching and fullscreen along the bottom,
@@ -715,14 +756,13 @@ fn share_tile_bar(
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let volume = audio.map(|a| {
-        let at = SHARE_VOLUMES.lock().unwrap().as_ref().and_then(|v| v.get(&a).copied()).unwrap_or(100);
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(10.0))
             .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, 0xffffff))
-            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, false), share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
     });
     div()
         .absolute()
@@ -795,16 +835,13 @@ fn focused_card(s: &ShareTile, w: f32, h: f32, cx: &mut Context<Client>) -> AnyE
         .into_any_element()
 }
 
-/// `FocusedVideoView` and the strip of everyone under it, as VoiceView lays them out while a share is focused.
+/// `FocusedVideoView` and the strip of everyone under it, as VoiceView lays them out while a share or camera is focused.
 #[allow(clippy::too_many_arguments)]
-fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
+fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding: f32, controls: f32, cx: &mut Context<Client>) -> AnyElement {
     const STRIP_W: f32 = 140.0;
     const STRIP_H: f32 = STRIP_W * 9.0 / 16.0;
-    let title = share_title(f);
-    let underlay = share_underlay(f);
-    let own = f.own;
+    let Focus { id: focus_id, title, underlay, stop, audio } = f;
     let shown_now = controls_shown();
-    let (user, track) = (f.user.clone(), f.track);
     let on = view.voice_fullscreen;
     let icon_button = |id: &str, icon: &'static str| {
         div().id(gpui::ElementId::Name(format!("focused-{id}").into())).role(gpui::Role::Button).flex().p(px(6.0)).rounded(px(t::radius_sm())).cursor_pointer().child(icons::icon(icon, 16.0, 0xffffff))
@@ -882,8 +919,25 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
                 .bg(crate::theme::rgba(0x000000a6))
                 .id("focused-controls")
                 .group("focused-controls")
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(!shown_now, |d| d.invisible().group_hover("focused-controls", |s| s.visible()))
-                .when(!own, |d| d.child(icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                .children(audio.map(|a| {
+                    let at = share_volume(a);
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(icon_button("mute", if at > 0 { icons::SPEAKER_HIGH_FILL } else { icons::SPEAKER_SLASH_FILL }).aria_label(if at > 0 { "Mute stream" } else { "Unmute stream" }).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.set_share_volume(a, if at > 0 { 0 } else { 100 });
+                                cx.notify();
+                            }),
+                        ))
+                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, true), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+                }))
+                .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     *FOCUSED.lock().unwrap() = None;
                     crate::share_ui::set_watched(&user, track, false);
@@ -914,8 +968,15 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: &ShareTile, pa
         .px(px(3.0))
         .pb(px(3.0))
         .overflow_x_scroll()
-        .children(here.iter().map(|m| tile(view, m, STRIP_W, STRIP_H, None, cx)))
-        .children(shares.iter().map(|s| match (s.id == f.id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
+        .children(here.iter().map(|m| {
+            if camera_focus_id(&m.id) != focus_id {
+                return tile(view, m, STRIP_W, STRIP_H, None, cx);
+            }
+            // The focused camera draws in the strip from its second view; where there's none (Windows), the avatar shows.
+            let second = Tile { camera: m.camera.and_then(crate::video_presenter::second_view), ..m.clone() };
+            tile(view, &second, STRIP_W, STRIP_H, None, cx)
+        }))
+        .children(shares.iter().map(|s| match (s.id == focus_id, share_underlay(s).and_then(crate::video_presenter::second_view)) {
             (true, None) => focused_card(s, STRIP_W, STRIP_H, cx),
             (focused, _) => share_tile_view(s, STRIP_W, STRIP_H, focused, cx),
         }));
@@ -952,7 +1013,7 @@ fn grid(
     let capacity = voice_layout::grid_capacity(usable_w, area_h, here.len(), large);
     let slots = voice_layout::plan_slots(here.len(), capacity, in_popout());
 
-    if let Some(f) = focused_share(shares) {
+    if let Some(f) = focused_item(view, here, shares) {
         return focused(view, here, shares, f, padding, controls, cx);
     }
     if view.tile_layout == TileLayout::Bento {
@@ -1461,6 +1522,13 @@ fn tile(
         .children(crate::call_bubbles::stack(view, &m.id, w, false, cx))
         .id(gpui::SharedString::from(format!("tile-{}", m.id)))
         .cursor_grab()
+        .when(m.camera.is_some(), |d| {
+            let focus = camera_focus_id(&m.id);
+            d.on_click(cx.listener(move |_, _, _, cx| {
+                toggle_focus(&focus);
+                cx.notify();
+            }))
+        })
         .on_drag(TileDrag { id: drag_id }, move |drag, _at, _window, cx| {
             // No drag-end hook on the source, so this is cleared in `render`
             // off `has_active_drag` rather than when the pointer goes up.
