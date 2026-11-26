@@ -92,7 +92,14 @@ pub struct Conn {
 
 impl Conn {
     pub fn emit(&self, event: &str, data: Value) {
-        let _ = self.out.send(Some(format!("42{}", json!([event, data]))));
+        self.emit_args(event, vec![data]);
+    }
+
+    /// `socket.emit(event, a, b)`: each argument its own array element.
+    pub fn emit_args(&self, event: &str, args: Vec<Value>) {
+        let mut frame = vec![Value::from(event)];
+        frame.extend(args);
+        let _ = self.out.send(Some(format!("42{}", Value::Array(frame))));
     }
 
     /// `socket.disconnect(true)`: tells the client, then closes the connection.

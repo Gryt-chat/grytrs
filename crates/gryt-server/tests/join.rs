@@ -266,3 +266,33 @@ async fn history_pages_hide_nothing_they_should_show_and_prune_empty_messages() 
     let (_, refusal) = emit(&mut stranger, "chat:fetch", json!({ "conversationId": "general" })).await;
     assert_eq!(refusal["error"], "unidentified");
 }
+
+#[tokio::test]
+async fn a_send_reaches_readers_once_and_a_resend_only_echoes() {
+    let dir = scratch();
+    let (mut ws, _, url) = serve(&[("GRYT_IDENTITY_TIERS", "local")], Some(&dir)).await;
+    let (_, joined) = join_as(&mut ws, &gryt_core::identity::Identity::generate(), "Kari").await;
+    until(&mut ws, "members:list").await;
+    let token = joined["accessToken"].clone();
+    let mut other = open(&url).await;
+    emit(&mut other, "session:restore", json!({ "accessToken": token })).await;
+    until(&mut other, "server:info").await;
+    until(&mut ws, "server:clients").await;
+
+    let send = json!({ "conversationId": "general", "accessToken": token, "text": " hi ", "nonce": "n1" });
+    let (event, mine) = emit(&mut ws, "chat:send", send.clone()).await;
+    assert_eq!((event.as_str(), &mine["text"], &mine["nonce"], &mine["sender_nickname"]), ("chat:new", &json!("hi"), &json!("n1"), &json!("Kari")));
+    let (_, theirs) = until(&mut other, "chat:new").await.pop().unwrap();
+    assert_eq!((theirs.get("nonce"), &theirs["message_id"]), (None, &mine["message_id"]));
+
+    let (_, again) = emit(&mut ws, "chat:send", send).await;
+    assert_eq!(again["message_id"], mine["message_id"]);
+    let db = gryt_server::db::open(&dir).unwrap();
+    let rows: i64 = db.query_row("SELECT count(*) FROM messages WHERE text = 'hi'", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 1);
+
+    let poll = json!({ "conversationId": "general", "accessToken": token, "poll": { "question": "q" }, "nonce": "n2" });
+    ws.send(Message::text(format!("42{}", json!(["chat:send", poll])))).await.unwrap();
+    let refusal: Value = serde_json::from_str(next(&mut ws).await.strip_prefix("42").unwrap()).unwrap();
+    assert_eq!((&refusal[0], &refusal[1]["error"], &refusal[2]), (&json!("chat:error"), &json!("not_supported"), &json!({ "nonce": "n2" })));
+}

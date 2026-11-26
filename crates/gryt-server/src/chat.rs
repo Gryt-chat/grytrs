@@ -22,14 +22,14 @@ fn refuse_read(conn: &Conn, identified: bool, event: &str) {
     });
 }
 
-/// `resolveConversationAccess`, refusals already spelled as the socket sends them.
-fn conversation_access(db: &Connection, conversation_id: &str, server_user_id: &str) -> rusqlite::Result<Result<(), Value>> {
+/// `resolveConversationAccess`: "dm" or "channel", or the refusal as the socket sends it.
+pub(crate) fn conversation_access(db: &Connection, conversation_id: &str, server_user_id: &str) -> rusqlite::Result<Result<&'static str, Value>> {
     let not_found = json!({ "error": "not_found", "message": "No such conversation" });
     if server_user_id.is_empty() || server_user_id.starts_with("temp_") {
         return Ok(Err(json!({ "error": "unauthenticated", "message": "You are not signed in to this server" })));
     }
     if msgs::conversation_kind(db, conversation_id)?.is_some() {
-        return Ok(if msgs::is_conversation_member(db, conversation_id, server_user_id)? { Ok(()) } else { Err(not_found) });
+        return Ok(if msgs::is_conversation_member(db, conversation_id, server_user_id)? { Ok("dm") } else { Err(not_found) });
     }
     if !crate::db::channels::list_channels(db)?.iter().any(|c| c.channel_id == conversation_id) {
         return Ok(Err(not_found));
@@ -38,7 +38,7 @@ fn conversation_access(db: &Connection, conversation_id: &str, server_user_id: &
     if permissions::Rules::read(db).is_err() {
         return Ok(Err(json!({ "error": "unavailable", "message": "Could not check that just now. Try again in a moment." })));
     }
-    Ok(if permissions::may_in_channel(db, conversation_id, Some(server_user_id), "read_messages", None) { Ok(()) } else { Err(not_found) })
+    Ok(if permissions::may_in_channel(db, conversation_id, Some(server_user_id), "read_messages", None) { Ok("channel") } else { Err(not_found) })
 }
 
 /// `{...m, k: v}`, where an undefined `v` drops the key from the JSON.
