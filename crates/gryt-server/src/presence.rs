@@ -1,6 +1,6 @@
 //! `presence:activity`, `profile:update` and `avatar:updated` from `socket/handlers/members.ts`,
 //! with the text rules in `utils/activityText.ts`, `richActivity.ts`, `memberCard.ts` and
-//! `wornString.ts`. shortcut: no rate limits until slice 8.
+//! `wornString.ts`.
 
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
@@ -136,6 +136,9 @@ pub(crate) fn activity(state: &State, conn: &Conn, p: &Value) {
     let card = line.as_ref().and(rich);
     // On the way up only: losing the permission mustn't leave a status nobody can take off.
     if line.is_some() {
+        if crate::rate::bare(state, conn, "presence:activity", &crate::rate::ACTIVITY) {
+            return;
+        }
         let Some(db) = &state.db else { return };
         if !socket_may(state, &db.lock().unwrap(), conn, "set_activity") {
             return conn.emit("server:error", json!({ "error": "forbidden", "message": "You cannot set a status on this server.", "permission": "set_activity" }));
@@ -221,6 +224,9 @@ pub(crate) fn profile_update(state: &State, conn: &Conn, p: &Value) {
     let done = (|| -> rusqlite::Result<bool> {
         let db = db.lock().unwrap();
         let card = card_update(p);
+        if !card.is_empty() && crate::rate::bare(state, conn, "profile:card", &crate::rate::ACTIVITY) {
+            return Ok(false);
+        }
         let sets_text = card.iter().any(|(c, v)| *c != "card_style" && v.is_some());
         if sets_text && !socket_may(state, &db, conn, "set_activity") {
             refuse("You cannot set a bio, pronouns or a status line on this server.");

@@ -1,6 +1,6 @@
 //! Server settings: `settings/serverSettings.ts` and its two handlers in `admin.ts`.
 //! shortcut: no mDNS re-sync until mDNS is ported, plan dates are empty until the management
-//! API is, and `media` says no until the image worker is. No rate limit until those are ported.
+//! API is, and `media` says no until the image worker is.
 
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Map, Value, json};

@@ -1,5 +1,5 @@
 //! Friends, blocks and contact settings: `socket/handlers/friends.ts`, `blocks.ts` and
-//! `contactPrefs.ts`. shortcut: no rate limits until slice 8, and no push until it's ported.
+//! `contactPrefs.ts`. shortcut: no push until it's ported.
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};

@@ -1,5 +1,5 @@
 //! Message and member reports and the moderators' queue: `socket/handlers/reports.ts`,
-//! `db/sqlite/reports.ts` and `userReports.ts`. shortcut: no rate limits until slice 8.
+//! `db/sqlite/reports.ts` and `userReports.ts`.
 
 use std::collections::HashMap;
 

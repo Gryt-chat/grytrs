@@ -1,5 +1,4 @@
 //! Channels, the sidebar, permission templates and scopes from `socket/handlers/adminChannels.ts`.
-//! shortcut: no rate limits until those are ported.
 
 use std::collections::{HashMap, HashSet};
 

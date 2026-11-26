@@ -39,21 +39,78 @@ pub(crate) const SEARCH: Rule = rule(20, 10_000, 0.4, 8.0, 1_500);
 pub(crate) const TYPING: Rule = rule(30, 10_000, 0.2, 6.0, 1_500);
 pub(crate) const LIST: Rule = rule(20, 30_000, 0.5, 8.0, 2_000);
 pub(crate) const SEEN: Rule = rule(60, 60_000, 0.3, 10.0, 1_500);
+const DM_OPEN: Rule = rule(10, 60_000, 1.0, 10.0, 3_000);
+const DM_LIST: Rule = rule(20, 60_000, 0.3, 8.0, 2_000);
+pub(crate) const DM_HISTORY_ASK: Rule = rule(6, 60_000, 1.0, 6.0, 10_000);
+const FRIEND_REQUEST: Rule = rule(20, 600_000, 1.0, 8.0, 15_000);
+const FRIEND_ANSWER: Rule = rule(60, 60_000, 1.0, 30.0, 2_000);
+const BLOCK: Rule = rule(30, 60_000, 1.0, 20.0, 3_000);
+const PREFS: Rule = rule(20, 60_000, 1.0, 12.0, 3_000);
+const REACHABLE: Rule = rule(30, 60_000, 1.0, 15.0, 2_000);
+pub(crate) const RING: Rule = rule(6, 60_000, 2.0, 8.0, 5_000);
+pub(crate) const CALL_ANSWER: Rule = rule(20, 60_000, 0.5, 8.0, 2_000);
+const REPORT: Rule = rule(10, 60_000, 2.0, 10.0, 5_000);
+const REPORT_ADMIN: Rule = rule(30, 60_000, 1.0, 15.0, 3_000);
+pub(crate) const DM_KEY: Rule = rule(5, 60_000, 1.0, 10.0, 30_000);
+const PERSON_KEY: Rule = rule(5, 60_000, 1.0, 10.0, 30_000);
+const MLS_PUBLISH: Rule = rule(10, 60_000, 1.0, 10.0, 6_000);
+const MLS_CLAIM: Rule = rule(20, 60_000, 1.0, 10.0, 3_000);
+const MLS_COMMIT: Rule = rule(30, 60_000, 1.0, 15.0, 2_000);
+const MLS_SEND: Rule = banned(rule(20, 10_000, 1.0, 10.0, 2_000), 30_000);
+const MLS_ADD: Rule = rule(10, 60_000, 1.0, 5.0, 6_000);
+const MLS_READ: Rule = rule(120, 60_000, 0.2, 20.0, 500);
+const ROOM_REQUEST: Rule = rule(10, 60_000, 1.0, 8.0, 5_000);
+const CHANNEL_JOINED: Rule = rule(10, 60_000, 0.5, 6.0, 3_000);
+const DOCTOR: Rule = rule(3, 60_000, 2.0, 6.0, 10_000);
+pub(crate) const ACTIVITY: Rule = banned(rule(10, 10_000, 1.0, 10.0, 2_000), 30_000);
 
-/// What a handler that checks on its first line checks: the key, the rule and where a refusal goes.
-/// shortcut: the DM, friend, call, report, key, MLS, voice and join limits come next.
-fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, &'static str)> {
+/// How a refusal goes back.
+#[derive(Clone, Copy)]
+enum Shape {
+    /// `{ error, retryAfterMs, message }` on this event.
+    Emit(&'static str),
+    /// `{ error, retryAfterMs }` on `server:error`.
+    Bare,
+    /// The friend handlers' own sentence.
+    Friend,
+    /// `fail("rate_limited", ..)` through the ack.
+    Ack,
+}
+
+/// What a handler that checks on its first line checks: the key, the rule and how a refusal goes.
+/// shortcut: join's limits and invite cooldowns come with the join work.
+fn first_line<'a>(event: &'a str) -> Option<(&'a str, &'static Rule, Shape)> {
+    use Shape::*;
     Some(match event {
-        "chat:send" => ("chat:send", &SEND, "chat:error"),
-        "thread:create" => ("chat:send", &SEND, "thread:error"),
-        "forum:topic:create" => ("chat:send", &SEND, "forum:error"),
-        "thread:status:set" | "thread:tags:set" => ("chat:edit", &EDIT, "thread:error"),
-        "chat:edit" => ("chat:edit", &EDIT, "chat:error"),
-        "chat:pin" => ("chat:pin", &EDIT, "chat:error"),
-        "chat:react" => ("chat:react", &REACT, "chat:error"),
-        "poll:vote" => ("poll:vote", &REACT, "chat:error"),
-        "chat:delete" => ("chat:delete", &DELETE, "chat:error"),
-        e => (e, admin_rule(e)?, "server:error"),
+        "chat:send" => ("chat:send", &SEND, Emit("chat:error")),
+        "thread:create" => ("chat:send", &SEND, Emit("thread:error")),
+        "forum:topic:create" => ("chat:send", &SEND, Emit("forum:error")),
+        "thread:status:set" | "thread:tags:set" => ("chat:edit", &EDIT, Emit("thread:error")),
+        "chat:edit" => ("chat:edit", &EDIT, Emit("chat:error")),
+        "chat:pin" => ("chat:pin", &EDIT, Emit("chat:error")),
+        "chat:react" => ("chat:react", &REACT, Emit("chat:error")),
+        "poll:vote" => ("poll:vote", &REACT, Emit("chat:error")),
+        "chat:delete" => ("chat:delete", &DELETE, Emit("chat:error")),
+        "dm:open" | "dm:group:create" => (event, &DM_OPEN, Emit("dm:error")),
+        "dm:list" => (event, &DM_LIST, Emit("dm:error")),
+        "friend:request" => (event, &FRIEND_REQUEST, Friend),
+        "friend:accept" | "friend:decline" | "friend:cancel" | "friend:remove" => ("friend:answer", &FRIEND_ANSWER, Friend),
+        "user:block" | "user:unblock" => (event, &BLOCK, Bare),
+        "contact:prefs:set" => (event, &PREFS, Bare),
+        "contact:reachable" => (event, &REACHABLE, Bare),
+        "chat:report" | "user:report" => (event, &REPORT, Emit("chat:error")),
+        "reports:list" | "reports:resolve" | "reports:resolve_user" => (event, &REPORT_ADMIN, Emit("server:error")),
+        "mls:person:publish" => (event, &PERSON_KEY, Ack),
+        "mls:keypackages:publish" | "mls:device:remove" => ("mls:keypackages:publish", &MLS_PUBLISH, Ack),
+        "mls:keypackages:claim" => (event, &MLS_CLAIM, Ack),
+        "mls:group:create" | "mls:group:replace" | "mls:commit" | "mls:groupinfo:put" => ("mls:commit", &MLS_COMMIT, Ack),
+        "mls:send" => (event, &MLS_SEND, Ack),
+        "mls:add:request" => (event, &MLS_ADD, Ack),
+        "mls:devices" | "mls:log:fetch" | "mls:sync" | "mls:groupinfo:get" | "mls:welcome:ack" => ("mls:read", &MLS_READ, Ack),
+        "voice:doctor:request" => (event, &DOCTOR, Emit("voice:doctor:error")),
+        "voice:room:request" => (event, &ROOM_REQUEST, Emit("voice:room:error")),
+        "voice:channel:joined" => (event, &CHANNEL_JOINED, Emit("voice:room:error")),
+        e => (e, admin_rule(e)?, Emit("server:error")),
     })
 }
 
@@ -172,16 +229,36 @@ fn refusal(v: &Verdict) -> Value {
 }
 
 /// For an event whose handler checks on its first line. True when it was refused.
-pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value) -> bool {
-    let Some((key, rule, target)) = first_line(event) else { return false };
+pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value, ack: Option<u64>) -> bool {
+    let Some((key, rule, shape)) = first_line(event) else { return false };
     let v = check(state, conn, key, rule);
     if v.allowed {
         return false;
     }
-    // A send names its nonce, so a burst of refusals settles every row it queued.
-    match crate::send::nonce_of(p).filter(|_| event == "chat:send") {
-        Some(n) => conn.emit_args(target, vec![refusal(&v), json!({ "nonce": n })]),
-        None => conn.emit(target, refusal(&v)),
+    let mut r = refusal(&v);
+    match shape {
+        // A send names its nonce, so a burst of refusals settles every row it queued.
+        Shape::Emit(target) => match crate::send::nonce_of(p).filter(|_| event == "chat:send") {
+            Some(n) => conn.emit_args(target, vec![r, json!({ "nonce": n })]),
+            None => conn.emit(target, r),
+        },
+        Shape::Bare => {
+            r.as_object_mut().unwrap().remove("message");
+            conn.emit("server:error", r);
+        }
+        Shape::Friend => {
+            r["message"] = "Too many friend requests. Try again in a bit.".into();
+            conn.emit("friend:error", r);
+        }
+        Shape::Ack => {
+            if let Some(id) = ack {
+                let mut out = json!({ "ok": false, "error": "rate_limited", "message": r["message"] });
+                if let Some(ms) = v.retry_after_ms {
+                    out["retryAfterMs"] = ms.into();
+                }
+                conn.ack(id, out);
+            }
+        }
     }
     true
 }
@@ -190,6 +267,14 @@ pub(crate) fn refused(state: &State, conn: &Conn, event: &str, p: &Value) -> boo
 pub(crate) fn limited(state: &State, conn: &Conn, key: &str, rule: &Rule) -> Option<Value> {
     let v = check(state, conn, key, rule);
     (!v.allowed).then(|| refusal(&v))
+}
+
+/// `{ error, retryAfterMs }` with no sentence, as presence and profile cards send it.
+pub(crate) fn bare(state: &State, conn: &Conn, key: &str, rule: &Rule) -> bool {
+    let Some(mut r) = limited(state, conn, key, rule) else { return false };
+    r.as_object_mut().unwrap().remove("message");
+    conn.emit("server:error", r);
+    true
 }
 
 /// The same, for a handler that drops a refused call without a word.
