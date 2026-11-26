@@ -49,7 +49,7 @@ fn roles_by_member(db: &Connection) -> rusqlite::Result<HashMap<String, Vec<Stri
     Ok(by)
 }
 
-/// `buildMemberList`. shortcut: no held voice for a dropped socket, no activity, until voice and presence land.
+/// `buildMemberList`. shortcut: no held voice for a dropped socket until voice lands.
 pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Client>, secret: &str) -> rusqlite::Result<Vec<Value>> {
     let users = members::all_users(db)?;
     let roles = roles_by_member(db)?;
@@ -122,6 +122,12 @@ pub(crate) fn build_member_list(db: &Connection, clients: &HashMap<String, Clien
             put("createdAt", u.created_at.clone().into());
             put("nicknameChangeCount", u.nickname_change_count.into());
             put("nicknameChangedAt", u.nickname_changed_at.clone().into());
+            if let Some(a) = on.and_then(|c| c.activity.clone()) {
+                put("activity", a.into());
+            }
+            if let Some(r) = on.and_then(|c| c.rich_activity.clone()) {
+                put("richActivity", r);
+            }
             let v = on.map(|c| c.voice.clone()).unwrap_or_default();
             put("isMuted", v.is_muted.into());
             put("isDeafened", v.is_deafened.into());
