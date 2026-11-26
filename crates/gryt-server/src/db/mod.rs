@@ -8,6 +8,7 @@ use rusqlite::{Connection, ErrorCode};
 
 pub mod channels;
 pub mod members;
+pub mod messages;
 pub mod roles;
 
 const SCHEMA: &str = include_str!("schema.sql");
