@@ -135,9 +135,13 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
         buf
     });
     let errs = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = err.as_mut().map(|e| e.take(64 * 1024).read_to_end(&mut buf));
-        buf
+        // Drained to the end so ffmpeg never blocks on a full pipe; only the last 4 KB is kept.
+        let (mut tail, mut chunk) = (Vec::new(), [0u8; 8192]);
+        while let Some(n) = err.as_mut().and_then(|e| e.read(&mut chunk).ok()).filter(|n| *n > 0) {
+            tail.extend_from_slice(&chunk[..n]);
+            tail.drain(..tail.len().saturating_sub(4096));
+        }
+        tail
     });
     let until = Instant::now() + timeout;
     let mut timed_out = false;
@@ -155,7 +159,8 @@ pub fn run(cmd: &Path, argv: &[String], input: &Path, timeout: Duration, max_byt
     let stdout = reader.join().unwrap_or_default();
     let too_big = stdout.len() > max_bytes;
     let stderr = errs.join().unwrap_or_default();
-    let stderr = String::from_utf8_lossy(&stderr[stderr.len().saturating_sub(4096)..]).into_owned();
+    // Latin-1, one char per byte, as the TS worker reads it.
+    let stderr: String = stderr.iter().map(|&b| char::from(b)).collect();
     Ok(RunResult { code: status.code(), stdout, stderr, timed_out, too_big })
 }
 
@@ -221,6 +226,15 @@ impl Drop for TempDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_kills_on_timeout_and_on_too_much_output() {
+        let t = Instant::now();
+        let r = run(Path::new("/bin/sleep"), &["30".into()], Path::new("/dev/null"), Duration::from_millis(300), 1000).unwrap();
+        assert!(r.timed_out && t.elapsed() < Duration::from_secs(5));
+        let r = run(Path::new("/usr/bin/yes"), &[], Path::new("/dev/null"), Duration::from_secs(10), 1000).unwrap();
+        assert!(r.too_big && !r.timed_out);
+    }
 
     #[test]
     fn round_trip_and_tamper() {
