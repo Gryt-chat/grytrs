@@ -115,8 +115,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    size limit) and described on the live copy. DMs, groups and sealed DMs
    follow TS's rules: `allow_dms`, `send_direct_messages`, the recipient's
    contact setting, `dm:opened` on the first message. Polls are parsed,
-   stored and shown as TS does. `chat:react`, `chat:edit` and `chat:delete`
-   match TS too; a delete leaves its files for the media sweep (slice 6).
+   stored and shown as TS does. `chat:react`, `chat:edit`, `chat:delete`,
+   `poll:vote`, `chat:pin` and `chat:pins` match TS too; a delete leaves
+   its files for the media sweep (slice 6).
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is the port of
