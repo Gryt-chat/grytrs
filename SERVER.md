@@ -162,7 +162,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    plus the HTTP and socket rate limits. Moderation is in (`admin.rs`): kick,
    ban with the content purge and the invite revoke, unban, the ban list,
    mute, deafen, the audit log, and which invite a member came in on. A
-   banned member's files wait for the media sweep until slice 6.
+   banned member's files wait for the media sweep until slice 6. Invites are in
+   too (`invites.rs`): listing, creating with a bound role, revoking, who came
+   in on which, and spending one at join with its role on the first join. The
+   wrong-invite cooldowns, join requests and LAN-open join come next.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,

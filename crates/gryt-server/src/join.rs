@@ -143,7 +143,7 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     }
     let admitted = state.db.as_ref().ok_or(()).and_then(|db| {
         let db = db.lock().unwrap();
-        admit(state, conn, &db, &proved, nickname, now).map_err(|e| eprintln!("server:verify failed: {e}"))
+        admit(state, conn, &db, &proved, nickname, ch.invite_code.as_deref().unwrap_or(""), now).map_err(|e| eprintln!("server:verify failed: {e}"))
     });
     match admitted {
         Ok(false) => {}
@@ -157,7 +157,7 @@ pub fn verify(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
-fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, now: i64) -> rusqlite::Result<bool> {
+fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname: &str, invite: &str, now: i64) -> rusqlite::Result<bool> {
     let gryt_user_id = proved.cert.gryt_user_id.as_str();
     let cfg = members::server_config(db).ok().flatten();
     let refused = || refuse(conn, json!({ "error": "join_refused", "message": "Sorry, you can't join this server." }));
@@ -178,9 +178,23 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
     let identity_claim = proved.prior_sub.as_ref().map(|_| "failed");
     let active = members::user_by_gryt_id(db, gryt_user_id)?.is_some_and(|u| u.is_active);
     let mut claimed_owner: Option<Option<String>> = None;
-    if !active {
-        // shortcut: no invites, join requests or LAN-open yet, so anyone new needs
-        // an open server or to be first; slice 8 brings the rest.
+    let mut used_invite = None;
+    // shortcut: no wrong-invite cooldowns or arrival limit until the rate limits are ported.
+    if !active && !invite.is_empty() {
+        if let Err(reason) = crate::invites::consume(db, invite, now)? {
+            let message = match reason {
+                "expired" => "That invite code has expired.",
+                "revoked" => "That invite code has been revoked.",
+                "used_up" => "No uses remaining.",
+                _ => "Invalid invite code.",
+            };
+            refuse(conn, json!({ "error": "invalid_invite", "message": message, "canReapply": true }));
+            return Ok(false);
+        }
+        // Kept as typed, so another case spends a use but grants no role, as in TS (GRYT-2306).
+        used_invite = Some(invite);
+    } else if !active {
+        // shortcut: no join requests or LAN-open yet; those come next in slice 8.
         let owner = members::claim_server_owner(db, gryt_user_id, now)?;
         let claiming = owner.as_deref() == Some(gryt_user_id);
         claimed_owner = Some(owner);
@@ -193,11 +207,11 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
         Some(c) => c,
         None => members::create_server_config_if_not_exists(db, now)?,
     };
-    let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), None, now)?;
+    let user = members::upsert_user(db, gryt_user_id, js::trim(nickname), used_invite, now)?;
     let owner = claimed_owner.unwrap_or_else(|| cfg.owner_gryt_user_id.clone());
     let is_owner = owner.as_deref() == Some(gryt_user_id);
     let setup_required = is_owner && !cfg.is_configured;
-    if let Err(e) = ensure_role(db, &user, &cfg, is_owner, now) {
+    if let Err(e) = ensure_role(db, &user, &cfg, is_owner, used_invite, now) {
         eprintln!("Failed to ensure role row: {e}");
     }
     let host = conn.host.as_deref().filter(|h| !h.is_empty()).unwrap_or("unknown");
@@ -267,11 +281,15 @@ fn admit(state: &State, conn: &Conn, db: &Connection, proved: &Proved, nickname:
 }
 
 /// First-time joiners land on their tier's default; existing members keep what they have.
-fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfig, is_owner: bool, now: i64) -> rusqlite::Result<()> {
+fn ensure_role(db: &Connection, user: &members::User, cfg: &members::ServerConfig, is_owner: bool, invite: Option<&str>, now: i64) -> rusqlite::Result<()> {
     let roles = members::member_roles(db, &user.server_user_id)?;
     let join_role = if tier_of(&user.gryt_user_id) == Tier::Local { &cfg.default_role_local } else { &cfg.default_role_account };
     if roles.is_empty() {
         members::set_member_roles(db, &user.server_user_id, &[if is_owner { "owner" } else { join_role }], now)?;
+        // First join only, and added, so an invite can only raise somebody.
+        if let Some(code) = invite.filter(|_| !is_owner) {
+            crate::invites::apply_role(db, code, &user.server_user_id, now)?;
+        }
     } else if is_owner && !roles.iter().any(|r| r == "owner") {
         members::add_member_role(db, &user.server_user_id, "owner", now)?;
     }
