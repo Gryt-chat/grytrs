@@ -34,6 +34,33 @@ fn wait_for(reply: &crate::fetch::Reply) -> Duration {
     Duration::from_secs_f64(secs.clamp(0.0, 60.0))
 }
 
+/// JSON with a lone surrogate escaped in it, which JS writes and serde refuses, made readable.
+fn lone_to_fffd(body: &str) -> String {
+    let unit = |s: &str| s.get(2..6).filter(|_| s.starts_with("\\u")).and_then(|h| u16::from_str_radix(h, 16).ok());
+    let (mut out, mut i) = (String::with_capacity(body.len()), 0);
+    while let Some(at) = body[i..].find('\\').map(|a| a + i) {
+        out.push_str(&body[i..at]);
+        let rest = &body[at..];
+        match unit(rest) {
+            Some(0xD800..=0xDBFF) if unit(&rest[6..]).is_some_and(|lo| (0xDC00..=0xDFFF).contains(&lo)) => {
+                out.push_str(&rest[..12]);
+                i = at + 12;
+            }
+            Some(0xD800..=0xDFFF) => {
+                out.push_str("\\ufffd");
+                i = at + 6;
+            }
+            _ => {
+                let n = 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
+                out.push_str(&rest[..n]);
+                i = at + n;
+            }
+        }
+    }
+    out.push_str(&body[i..]);
+    out
+}
+
 #[derive(Clone)]
 pub(crate) struct Rest {
     token: String,
@@ -46,9 +73,13 @@ impl Rest {
 
     /// One call; `route` starts with a slash. Answers the JSON body, or null for a 204.
     pub(crate) async fn call(&self, method: &str, route: &str, body: Option<&Value>) -> Result<Value, RestError> {
+        self.call_text(method, route, body.map(Value::to_string)).await
+    }
+
+    /// `call` with the JSON already written.
+    pub(crate) async fn call_text(&self, method: &str, route: &str, text: Option<String>) -> Result<Value, RestError> {
         let url = format!("{}{route}", base());
         let auth = format!("Bot {}", self.token);
-        let text = body.map(Value::to_string);
         let mut headers = vec![("user-agent", "DiscordBot (https://gryt.chat, 1)")];
         // Interaction replies and webhook-token routes carry their own token, so discord.js sends no bot token.
         if !route.starts_with("/interactions/") && !route.starts_with("/webhooks/") {
@@ -65,7 +96,7 @@ impl Rest {
                 tokio::time::sleep(wait_for(&reply)).await;
                 continue;
             }
-            let json = if reply.body.is_empty() { Value::Null } else { serde_json::from_str(&reply.body).unwrap_or(Value::Null) };
+            let json = if reply.body.is_empty() { Value::Null } else { serde_json::from_str(&reply.body).or_else(|_| serde_json::from_str(&lone_to_fffd(&reply.body))).unwrap_or(Value::Null) };
             if reply.ok() {
                 return Ok(json);
             }
@@ -88,6 +119,12 @@ mod tests {
         assert_eq!(super::wait_for(&reply(r#"{"retry_after": 0.25}"#, Some("9"))).as_millis(), 250);
         assert_eq!(super::wait_for(&reply("", Some("2"))).as_secs(), 2);
         assert_eq!(super::wait_for(&reply("", None)).as_secs(), 1);
+    }
+
+    #[test]
+    fn reads_a_lone_surrogate_as_js_writes_it() {
+        let v: serde_json::Value = serde_json::from_str(&super::lone_to_fffd(r#"{"id":"1","content":"x\ud83d \\ud83d \ud83d\ude00"}"#)).unwrap();
+        assert_eq!(v["content"], "x\u{fffd} \\ud83d 😀");
     }
 
     #[tokio::test]

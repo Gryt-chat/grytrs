@@ -85,6 +85,7 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
         let stored = (!next.is_empty()).then(|| Value::Array(next.clone()));
         db.execute("UPDATE messages SET reactions = ? WHERE conversation_id = ? AND message_id = ?", rusqlite::params![stored.as_ref().map(Value::to_string), conversation_id, message_id])?;
         message.insert("reactions".into(), stored.unwrap_or(Value::Null));
+        let record = message.clone();
 
         let poll = message.get("poll").cloned();
         let now = crate::time::now_ms();
@@ -106,6 +107,9 @@ pub(crate) fn react(state: &State, conn: &Conn, p: &Value) {
             }
             r.emit("chat:reaction", Value::Object(out));
         }
+        if !is_dm {
+            crate::discord::outbound::reactions(state, db, &record);
+        }
         Ok(())
     });
 }
@@ -118,6 +122,9 @@ pub(crate) fn delete_everywhere(state: &State, db: &Connection, conversation_id:
     let files: Vec<String> = message.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     if let Err(e) = crate::media::delete_unreferenced(db, &state.cfg.data_dir, &files) {
         eprintln!("attachment cleanup after delete failed {e}");
+    }
+    if !is_dm {
+        crate::discord::outbound::deleted(state, db, message_id);
     }
     let to = recipients(state, db, conversation_id, is_dm)?;
     for r in &to {
@@ -244,6 +251,7 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
             conn.emit("chat:error", "Failed to edit message".into());
             return Ok(());
         };
+        let record = updated.clone();
         let user = members::user_by_server_id(db, sid)?;
         let enriched = match &user {
             Some(_) => with_sender(updated, user.as_ref()),
@@ -258,6 +266,9 @@ pub(crate) fn edit(state: &State, conn: &Conn, p: &Value) {
         let enriched = Value::Object(crate::chat::enrich_attachments(db, vec![enriched])?.pop().unwrap_or_default());
         for r in recipients(state, db, &conversation_id, is_dm)? {
             r.emit("chat:edited", enriched.clone());
+        }
+        if !is_dm {
+            crate::discord::outbound::edited(state, db, &record);
         }
         Ok(())
     });
@@ -397,6 +408,9 @@ pub(crate) fn pin(state: &State, conn: &Conn, p: &Value) {
         });
         for r in recipients(state, db, &conversation_id, is_dm)? {
             r.emit("chat:pinned", event.clone());
+        }
+        if !is_dm {
+            crate::discord::outbound::pinned(state, db, &message_id, updated.get("pinned_at").is_some_and(|v| !v.is_null()));
         }
         Ok(())
     });

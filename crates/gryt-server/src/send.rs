@@ -502,6 +502,7 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
         created.insert("poll".into(), p.clone());
     }
     created.insert("created_at".into(), json!(created_at));
+    let record = created.clone();
     // No viewer on the live copy, so nobody's own picks ride on it.
     let mut with = with_sender(created, Some(&user));
     if let Some(m) = profanity_matches {
@@ -563,6 +564,9 @@ fn send_with(state: &State, conn: &Conn, db: &Connection, payload: &Value, nonce
             crate::push::notify(state, db, &others, &crate::push::Push { kind: "dm", conversation_id, accept: &everyone, preview: Some(&preview), even_if_present: false });
             Ok(())
         })());
+    }
+    if !is_dm && sealed.is_none() {
+        crate::discord::outbound::created(state, db, &record, Some(&user.nickname), user.avatar_file_id.as_deref());
     }
     if let Some(c) = &canonical {
         // After delivery, so a failure here can't stop the message, as in TS.
