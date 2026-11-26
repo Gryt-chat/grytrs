@@ -119,7 +119,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    `poll:vote`, `chat:pin`, `chat:pins`, the four `thread:` events and the
    two `forum:` ones match TS too; a delete leaves
    its files for the media sweep (slice 6). Typing (with its 8 s stop),
-   `read:list`, `read:set`, `mentions:list` and `mentions:seen` match TS.
+   `read:list`, `read:set`, `mentions:list` and `mentions:seen` match TS,
+   and so does `chat:search` (messages and files, FTS snippets included).
    Still to come: push, plugins, Discord and automatic roles. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
