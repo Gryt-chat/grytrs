@@ -447,3 +447,99 @@ pub fn drop_scope_if_unused(db: &Connection, scope: &str) -> rusqlite::Result<()
     }
     Ok(())
 }
+
+pub struct Scope {
+    pub scope_id: String,
+    pub name: Option<String>,
+    pub is_template: bool,
+    pub is_system: bool,
+}
+
+fn row_to_scope(r: &Row) -> rusqlite::Result<Scope> {
+    Ok(Scope { scope_id: r.get("scope_id")?, name: r.get("name")?, is_template: flag(r, "is_template")?, is_system: flag(r, "is_system")? })
+}
+
+pub fn scope(db: &Connection, scope_id: &str) -> rusqlite::Result<Option<Scope>> {
+    db.query_row("SELECT * FROM channel_permission_scopes WHERE scope_id = ?", [scope_id], row_to_scope).optional()
+}
+
+/// `listPermissionTemplates`: built-in first, then by name.
+pub fn templates(db: &Connection) -> rusqlite::Result<Vec<Scope>> {
+    db.prepare("SELECT * FROM channel_permission_scopes WHERE is_template = 1 ORDER BY is_system DESC, name ASC")?.query_map([], row_to_scope)?.collect()
+}
+
+/// `listPermissionRules`: channel permissions only.
+pub fn rules_of(db: &Connection, scope_id: &str) -> rusqlite::Result<Vec<Rule>> {
+    let rows: Vec<Rule> = db
+        .prepare("SELECT role_id, permission, effect FROM channel_permission_rules WHERE scope_id = ?")?
+        .query_map([scope_id], |r| Ok(Rule { role_id: r.get(0)?, permission: r.get(1)?, allow: r.get::<_, Option<String>>(2)?.as_deref() == Some("allow") }))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows.into_iter().filter(|r| CHANNEL_PERMISSIONS.contains(&r.permission.as_str())).collect())
+}
+
+/// `createPermissionScope`: an existing id keeps whether it's a template and only takes the name.
+pub fn create_scope(db: &Connection, scope_id: Option<&str>, name: Option<&str>, template: bool, now: &str) -> rusqlite::Result<String> {
+    let id = scope_id.map(js::trim).filter(|s| !s.is_empty()).map_or_else(|| format!("scope_{}", &crate::db::members::random_uuid()[..12]), String::from);
+    let id = js::slice(&id, 64).to_string();
+    let name = name.map(|n| js::slice(js::trim(n), 60).to_string()).filter(|n| !n.is_empty());
+    db.execute(
+        "INSERT INTO channel_permission_scopes (scope_id, name, is_template, is_system, created_at, updated_at) VALUES (?1, ?2, ?3, 0, ?4, ?4)
+         ON CONFLICT(scope_id) DO UPDATE SET name = ?2, updated_at = ?4",
+        rusqlite::params![id, name, i64::from(template), now],
+    )?;
+    Ok(id)
+}
+
+/// `replacePermissionRules`: the whole matrix, since inherit is an absent cell.
+pub fn replace_rules(db: &Connection, scope_id: &str, rules: &[(String, String, String)], now: &str) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    tx.execute("DELETE FROM channel_permission_rules WHERE scope_id = ?", [scope_id])?;
+    for (role, permission, effect) in rules {
+        let role = js::slice(js::trim(role), 64);
+        if CHANNEL_PERMISSIONS.contains(&permission.as_str()) && (effect == "allow" || effect == "deny") && !role.is_empty() {
+            tx.execute(
+                "INSERT OR REPLACE INTO channel_permission_rules (scope_id, role_id, permission, effect, created_at) VALUES (?, ?, ?, ?, ?)",
+                rusqlite::params![scope_id, role, permission, effect, now],
+            )?;
+        }
+    }
+    tx.execute("UPDATE channel_permission_scopes SET updated_at = ? WHERE scope_id = ?", [now, scope_id])?;
+    tx.commit()
+}
+
+/// `setChannelPermissionScope`: the channel's own choice, Everyone included, unless it follows its folder.
+pub fn set_channel_scope(db: &Connection, channel_id: &str, scope_id: Option<&str>, follow: bool, now: &str) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    let previous: Option<String> = tx.query_row("SELECT permission_scope_id FROM channels WHERE channel_id = ?", [channel_id], |r| r.get(0)).optional()?.flatten();
+    tx.execute(
+        "UPDATE channels SET permission_scope_id = ?, follows_folder = ?, updated_at = ? WHERE channel_id = ?",
+        rusqlite::params![scope_id, i64::from(follow && scope_id.is_none_or(str::is_empty)), now, channel_id],
+    )?;
+    if let Some(old) = previous.filter(|o| !o.is_empty() && Some(o.as_str()) != scope_id) {
+        drop_scope_if_unused(&tx, &old)?;
+    }
+    tx.commit()
+}
+
+pub fn set_folder_scope(db: &Connection, folder_id: &str, scope_id: Option<&str>, now: &str) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    let previous: Option<String> = tx
+        .query_row("SELECT permission_scope_id FROM sidebar_items WHERE item_id = ? AND kind = 'folder'", [folder_id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    tx.execute("UPDATE sidebar_items SET permission_scope_id = ?, updated_at = ? WHERE item_id = ? AND kind = 'folder'", rusqlite::params![scope_id, now, folder_id])?;
+    if let Some(old) = previous.filter(|o| !o.is_empty() && Some(o.as_str()) != scope_id) {
+        drop_scope_if_unused(&tx, &old)?;
+    }
+    tx.commit()
+}
+
+/// `deletePermissionTemplate`: what used it goes to Everyone, which only widens access.
+pub fn delete_template(db: &Connection, scope_id: &str, now: &str) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    tx.execute("UPDATE channels SET permission_scope_id = NULL, follows_folder = 0, updated_at = ? WHERE permission_scope_id = ?", [now, scope_id])?;
+    tx.execute("UPDATE sidebar_items SET permission_scope_id = NULL, updated_at = ? WHERE permission_scope_id = ?", [now, scope_id])?;
+    tx.execute("DELETE FROM channel_permission_rules WHERE scope_id = ?", [scope_id])?;
+    tx.execute("DELETE FROM channel_permission_scopes WHERE scope_id = ? AND is_system = 0", [scope_id])?;
+    tx.commit()
+}

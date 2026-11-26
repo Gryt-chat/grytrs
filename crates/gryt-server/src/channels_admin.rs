@@ -1,4 +1,4 @@
-//! Channels and the sidebar from `socket/handlers/adminChannels.ts`. Scopes and templates follow.
+//! Channels, the sidebar, permission templates and scopes from `socket/handlers/adminChannels.ts`.
 //! shortcut: no rate limits until those are ported.
 
 use std::collections::{HashMap, HashSet};
@@ -39,13 +39,16 @@ fn forget_dedupe(state: &State) {
     state.last_members.lock().unwrap().clear();
 }
 
-/// `evictNewlyHiddenEverywhere`: the gate only decides who arrives, so whoever can't see a voice
-/// channel any more is taken out of it.
-fn evict_hidden(state: &State) {
+/// `evictNewlyHidden`, for one channel or every voice channel: the gate only decides who arrives,
+/// so whoever can't see the channel any more is taken out of it.
+fn evict_hidden(state: &State, only: Option<&str>) {
     let mut out = Vec::new();
     if let Some(db) = &state.db {
         let db = db.lock().unwrap();
-        let voice: Vec<String> = channels::list_channels(&db).unwrap_or_default().into_iter().filter(|c| c.kind == "voice").map(|c| c.channel_id).collect();
+        let voice: Vec<String> = match only {
+            Some(c) => vec![c.to_string()],
+            None => channels::list_channels(&db).unwrap_or_default().into_iter().filter(|c| c.kind == "voice").map(|c| c.channel_id).collect(),
+        };
         let clients = state.clients.lock().unwrap().clone();
         for ch in &voice {
             for s in sockets(state) {
@@ -69,7 +72,7 @@ fn evict_hidden(state: &State) {
 /// `refreshChannelAccess`: after a write that moved which scope decides a channel.
 fn refresh_access(state: &State) {
     forget_dedupe(state);
-    evict_hidden(state);
+    evict_hidden(state, None);
     crate::members::sync_all_clients(state);
     crate::members::broadcast_member_list(state);
 }
@@ -402,4 +405,330 @@ pub(crate) fn sidebar_reorder(state: &State, conn: &Conn, p: &Value) {
         Ok(Some(moved))
     })();
     finish(state, conn, done, "server:sidebar:reorder", "sidebar_reorder_failed", "Failed to reorder sidebar.");
+}
+
+fn effect(allow: bool) -> &'static str {
+    if allow { "allow" } else { "deny" }
+}
+
+fn rules_json(rules: &[channels::Rule]) -> Vec<Value> {
+    rules.iter().map(|r| json!({ "roleId": r.role_id, "permission": r.permission, "effect": effect(r.allow) })).collect()
+}
+
+/// `describeScope`: null is Everyone, a template shows its name, anything else is Custom.
+fn describe(db: &Connection, scope_id: Option<&str>) -> rusqlite::Result<serde_json::Map<String, Value>> {
+    let id = scope_id.filter(|s| !s.is_empty());
+    let scope = match id {
+        Some(s) => channels::scope(db, s)?,
+        None => None,
+    };
+    let rules = match id {
+        Some(s) => rules_json(&channels::rules_of(db, s)?),
+        None => Vec::new(),
+    };
+    let mut m = serde_json::Map::new();
+    m.insert("scopeId".into(), json!(scope_id));
+    m.insert("isTemplate".into(), scope.as_ref().is_some_and(|s| s.is_template).into());
+    m.insert("name".into(), json!(scope.and_then(|s| s.name)));
+    m.insert("rules".into(), rules.into());
+    Ok(m)
+}
+
+/// `templateNames`: names without the rules they hold.
+fn template_names(db: &Connection) -> rusqlite::Result<Value> {
+    Ok(channels::templates(db)?.into_iter().map(|t| json!({ "id": t.scope_id, "name": t.name, "isSystem": t.is_system })).collect())
+}
+
+/// `channelScopeReply`: while a channel follows a folder, the folder's scope is what it reads.
+fn channel_scope_reply(state: &State, db: &Connection, channel_id: &str) -> rusqlite::Result<Value> {
+    let items = channels::list_sidebar_items(db)?;
+    let scopes: HashMap<String, ResolvedScope> = channels::resolve_scopes(&channels::list_channels(db)?, &items).into_iter().collect();
+    let resolved = scopes.get(channel_id);
+    let folder = resolved.and_then(|r| r.folder_id.as_deref()).and_then(|f| items.iter().find(|i| i.item_id == f));
+    let mut m = serde_json::Map::new();
+    m.insert("serverId".into(), json!(state.cfg.server_id));
+    m.insert("channelId".into(), json!(channel_id));
+    m.insert("permissions".into(), json!(crate::permissions::CHANNEL_PERMISSIONS));
+    m.extend(describe(db, resolved.and_then(|r| r.scope_id.as_deref()))?);
+    m.insert("templates".into(), template_names(db)?);
+    m.insert("followsFolder".into(), resolved.is_some_and(|r| r.follows_folder).into());
+    m.insert("folder".into(), folder.map_or(Value::Null, |f| json!({ "id": f.item_id, "name": f.label })));
+    Ok(Value::Object(m))
+}
+
+/// The rules a payload sends. A missing role reads as "undefined", and a list that isn't one throws
+/// after the scope is written, both as in TS (GRYT-2310).
+fn payload_rules(p: &Value) -> rusqlite::Result<Vec<(String, String, String)>> {
+    let list = match p.get("rules") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(rusqlite::Error::InvalidQuery),
+    };
+    list.iter()
+        .map(|r| {
+            let o = r.as_object().ok_or(rusqlite::Error::InvalidQuery)?;
+            let text = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            Ok((o.get("roleId").map_or("undefined".into(), crate::js::string), text("permission"), text("effect")))
+        })
+        .collect()
+}
+
+/// `chosenScope`: `custom` reuses the private scope it already has, `templateId` must name a
+/// template (None if it doesn't), and neither is Everyone.
+fn chosen_scope(db: &Connection, current: Option<&str>, p: &Value, now: &str) -> rusqlite::Result<Option<Option<String>>> {
+    if crate::js::truthy(p.get("custom")) {
+        let existing = match current.filter(|c| !c.is_empty()) {
+            Some(c) => channels::scope(db, c)?,
+            None => None,
+        };
+        let id = match existing.filter(|s| !s.is_template) {
+            Some(s) => s.scope_id,
+            None => channels::create_scope(db, None, None, false, now)?,
+        };
+        channels::replace_rules(db, &id, &payload_rules(p)?, now)?;
+        return Ok(Some(Some(id)));
+    }
+    if let Some(t) = p.get("templateId").filter(|t| crate::js::truthy(Some(t))) {
+        let is_template = match t.as_str() {
+            Some(id) => channels::scope(db, id)?.is_some_and(|s| s.is_template),
+            None => false,
+        };
+        return Ok(is_template.then(|| Some(t.as_str().unwrap().to_string())));
+    }
+    Ok(Some(None))
+}
+
+fn audit_choice(p: &Value) -> Value {
+    json!({ "templateId": p.get("templateId").cloned().unwrap_or(Value::Null), "custom": crate::js::truthy(p.get("custom")) })
+}
+
+/// Templates only: a channel's private scope comes with the channel's own scope reply.
+pub(crate) fn templates(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        if auth_with(state, &db, conn, p, Some("manage_roles"))?.is_none() {
+            return Ok(());
+        }
+        let rules = channels::all_permission_rules(&db)?;
+        // Editing a template changes every channel on it at once, so this is the number to know first.
+        let mut used: HashMap<String, usize> = HashMap::new();
+        for (_, r) in channels::resolve_scopes(&channels::list_channels(&db)?, &channels::list_sidebar_items(&db)?) {
+            if let Some(s) = r.scope_id.filter(|s| !s.is_empty()) {
+                *used.entry(s).or_default() += 1;
+            }
+        }
+        let list: Vec<Value> = channels::templates(&db)?
+            .iter()
+            .map(|t| {
+                json!({
+                    "id": t.scope_id, "name": t.name, "isSystem": t.is_system, "channelCount": used.get(&t.scope_id).copied().unwrap_or(0),
+                    "rules": rules.get(&t.scope_id).map(|r| rules_json(r)).unwrap_or_default(),
+                })
+            })
+            .collect();
+        conn.emit("server:permissions:templates", json!({ "serverId": state.cfg.server_id, "permissions": crate::permissions::CHANNEL_PERMISSIONS, "templates": list }));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("server:permissions:templates:list failed {e}");
+        fail(conn, "templates_failed", "Failed to list permission templates.");
+    }
+}
+
+/// The one edit that can hide several channels at once, so everyone's access is checked after.
+pub(crate) fn template_save(state: &State, conn: &Conn, p: &Value) {
+    if !p.get("name").and_then(Value::as_str).is_some_and(|n| !crate::js::trim(n).is_empty()) {
+        return fail(conn, "invalid_payload", "name required.");
+    }
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<bool>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_roles"))? else { return Ok(None) };
+        // `options.scopeId?.trim()` throws on anything but a string.
+        let given = match p.get("templateId") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => return Err(rusqlite::Error::InvalidQuery),
+        };
+        let now = crate::time::iso_now();
+        let id = channels::create_scope(&db, given, p["name"].as_str(), true, &now)?;
+        let rules = payload_rules(p)?;
+        channels::replace_rules(&db, &id, &rules, &now)?;
+        audit(&db, Some(&auth.server_user_id), "permission_template_save", Some(&id), Some(json!({ "name": p["name"], "rules": rules.len() })));
+        Ok(Some(true))
+    })();
+    finish(state, conn, done, "server:permissions:template:save", "template_save_failed", "Failed to save the template.");
+}
+
+/// What used it goes to Everyone, which only widens access, so nobody is evicted.
+pub(crate) fn template_delete(state: &State, conn: &Conn, p: &Value) {
+    let Some(id) = p.get("templateId").and_then(Value::as_str) else { return fail(conn, "invalid_payload", "templateId required.") };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<bool>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_roles"))? else { return Ok(None) };
+        channels::delete_template(&db, id, &crate::time::iso_now())?;
+        forget_dedupe(state);
+        audit(&db, Some(&auth.server_user_id), "permission_template_delete", Some(id), None);
+        Ok(Some(false))
+    })();
+    finish(state, conn, done, "server:permissions:template:delete", "template_delete_failed", "Failed to delete the template.");
+}
+
+/// Choosing a scope is `manage_channels`; what a template says stays behind `manage_roles`.
+pub(crate) fn scope_get(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        if auth_with(state, &db, conn, p, Some("manage_channels"))?.is_none() {
+            return Ok(());
+        }
+        let Some(channel_id) = p.get("channelId").and_then(Value::as_str) else {
+            fail(conn, "invalid_payload", "channelId required.");
+            return Ok(());
+        };
+        conn.emit("server:channels:scope", channel_scope_reply(state, &db, channel_id)?);
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("server:channels:scope:get failed {e}");
+        fail(conn, "scope_failed", "Failed to read channel permissions.");
+    }
+}
+
+/// The channel's own scope, not its folder's: Custom from a folder copies what it shows.
+pub(crate) fn scope_set(state: &State, conn: &Conn, p: &Value) {
+    let Some(channel_id) = p.get("channelId").and_then(Value::as_str).map(|c| crate::js::trim(c).to_string()) else {
+        return fail(conn, "invalid_payload", "channelId required.");
+    };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<String>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
+        let Some(channel) = channels::list_channels(&db)?.into_iter().find(|c| c.channel_id == channel_id) else {
+            fail(conn, "not_found", "No such channel.");
+            return Ok(None);
+        };
+        let now = crate::time::iso_now();
+        let Some(scope) = chosen_scope(&db, channel.permission_scope_id.as_deref(), p, &now)? else {
+            fail(conn, "not_found", "No such template.");
+            return Ok(None);
+        };
+        channels::set_channel_scope(&db, &channel_id, scope.as_deref(), false, &now)?;
+        audit(&db, Some(&auth.server_user_id), "channel_scope_set", Some(&channel_id), Some(audit_choice(p)));
+        Ok(Some(channel_id.clone()))
+    })();
+    match done {
+        Ok(Some(channel)) => {
+            forget_dedupe(state);
+            evict_hidden(state, Some(&channel));
+            crate::members::sync_all_clients(state);
+            crate::members::broadcast_member_list(state);
+            broadcast_details(state);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("server:channels:scope:set failed {e}");
+            fail(conn, "scope_set_failed", "Failed to set channel permissions.");
+        }
+    }
+}
+
+/// Back to whatever its folder says. The reply is the dialog's, since it can't know the folder's.
+pub(crate) fn scope_follow(state: &State, conn: &Conn, p: &Value) {
+    let Some(channel_id) = p.get("channelId").and_then(Value::as_str).map(|c| crate::js::trim(c).to_string()) else {
+        return fail(conn, "invalid_payload", "channelId required.");
+    };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<bool>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
+        if !channels::list_channels(&db)?.iter().any(|c| c.channel_id == channel_id) {
+            fail(conn, "not_found", "No such channel.");
+            return Ok(None);
+        }
+        channels::set_channel_scope(&db, &channel_id, None, true, &crate::time::iso_now())?;
+        audit(&db, Some(&auth.server_user_id), "channel_scope_follow", Some(&channel_id), None);
+        Ok(Some(true))
+    })();
+    match done {
+        Ok(Some(_)) => {
+            refresh_access(state);
+            let reply = channel_scope_reply(state, &db.lock().unwrap(), &channel_id);
+            match reply {
+                Ok(r) => conn.emit("server:channels:scope", r),
+                Err(e) => {
+                    eprintln!("server:channels:scope:follow failed {e}");
+                    return fail(conn, "scope_set_failed", "Failed to set channel permissions.");
+                }
+            }
+            broadcast_details(state);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("server:channels:scope:follow failed {e}");
+            fail(conn, "scope_set_failed", "Failed to set channel permissions.");
+        }
+    }
+}
+
+/// `channelCount` is how many of its channels follow it, so how many a change reaches.
+pub(crate) fn folder_scope_get(state: &State, conn: &Conn, p: &Value) {
+    let Some(db) = &state.db else { return };
+    let result = (|| -> rusqlite::Result<()> {
+        let db = db.lock().unwrap();
+        if auth_with(state, &db, conn, p, Some("manage_channels"))?.is_none() {
+            return Ok(());
+        }
+        let Some(folder_id) = p.get("folderId").and_then(Value::as_str) else {
+            fail(conn, "invalid_payload", "folderId required.");
+            return Ok(());
+        };
+        let items = channels::list_sidebar_items(&db)?;
+        let Some(folder) = items.iter().find(|i| i.item_id == folder_id && i.kind == "folder") else {
+            fail(conn, "not_found", "No such folder.");
+            return Ok(());
+        };
+        let following = channels::resolve_scopes(&channels::list_channels(&db)?, &items).into_iter().filter(|(_, r)| r.follows_folder && r.folder_id.as_deref() == Some(folder.item_id.as_str())).count();
+        let mut m = serde_json::Map::new();
+        m.insert("serverId".into(), json!(state.cfg.server_id));
+        m.insert("folderId".into(), json!(folder.item_id));
+        m.insert("permissions".into(), json!(crate::permissions::CHANNEL_PERMISSIONS));
+        m.extend(describe(&db, folder.permission_scope_id.as_deref())?);
+        m.insert("templates".into(), template_names(&db)?);
+        m.insert("channelCount".into(), following.into());
+        conn.emit("server:folders:scope", Value::Object(m));
+        Ok(())
+    })();
+    if let Err(e) = result {
+        eprintln!("server:folders:scope:get failed {e}");
+        fail(conn, "scope_failed", "Failed to read folder permissions.");
+    }
+}
+
+/// As the channel's, for a folder, and so for every channel in it that follows it.
+pub(crate) fn folder_scope_set(state: &State, conn: &Conn, p: &Value) {
+    let Some(folder_id) = p.get("folderId").and_then(Value::as_str).map(|f| crate::js::trim(f).to_string()) else {
+        return fail(conn, "invalid_payload", "folderId required.");
+    };
+    let Some(db) = &state.db else { return };
+    let done = (|| -> rusqlite::Result<Option<bool>> {
+        let db = db.lock().unwrap();
+        let Some((auth, _)) = auth_with(state, &db, conn, p, Some("manage_channels"))? else { return Ok(None) };
+        let items = channels::list_sidebar_items(&db)?;
+        let Some(folder) = items.iter().find(|i| i.item_id == folder_id && i.kind == "folder") else {
+            fail(conn, "not_found", "No such folder.");
+            return Ok(None);
+        };
+        let now = crate::time::iso_now();
+        let Some(scope) = chosen_scope(&db, folder.permission_scope_id.as_deref(), p, &now)? else {
+            fail(conn, "not_found", "No such template.");
+            return Ok(None);
+        };
+        channels::set_folder_scope(&db, &folder.item_id, scope.as_deref(), &now)?;
+        audit(&db, Some(&auth.server_user_id), "folder_scope_set", Some(&folder.item_id), Some(audit_choice(p)));
+        Ok(Some(true))
+    })();
+    finish(state, conn, done, "server:folders:scope:set", "scope_set_failed", "Failed to set folder permissions.");
 }
