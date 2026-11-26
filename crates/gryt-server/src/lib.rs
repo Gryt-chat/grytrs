@@ -2,6 +2,7 @@
 
 mod address;
 mod admin;
+mod api;
 pub mod auth;
 mod bots;
 pub mod card;

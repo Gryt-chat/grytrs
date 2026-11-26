@@ -149,7 +149,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    streamed from disk. The four `storage:` events and the media sweep are in
    too (`storage_admin.rs`, `media.rs`): the overview, the filtered and sorted
    list, delete and purge with the resent `chat:attachments`, and the sweep of
-   files nothing points at.
+   files nothing points at. `DELETE /api/uploads/avatar` and `/banner` are in;
+   the upload POSTs are next.
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
@@ -189,8 +190,11 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    permission templates and the channel and folder scope editors. The rate
    limiter is in (`rate.rs`) and guards every socket event TS limits, join's
    per-address, per-invite and join-request limits included, and the
-   wrong-invite cooldown is in (`cooldown.rs`). The HTTP limiter comes with
-   the routes. `server:leave`, `server:user:replace`, `diagnostics:ping`,
+   wrong-invite cooldown is in (`cooldown.rs`). The HTTP side has its bearer
+   check, permission check and per-address limits (`api.rs`), in front of the
+   routes that are ported so far, and Express's HTML 404 for the rest. One
+   difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
+   which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines
    (`system_messages.rs`) are in. Push is in (`push.rs`): registering a phone, the
    quiet window, previews sealed to the phone's key, and the pushes chat,
