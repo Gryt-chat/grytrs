@@ -93,6 +93,7 @@ impl Handler for State {
             "server:bots:update" => crate::bots::update(self, conn, &payload),
             "server:bots:revoke" => crate::bots::revoke(self, conn, &payload),
             "server:bots:policy:set" => crate::bots::policy(self, conn, &payload),
+            "server:emojiQueue:get" => crate::emoji_queue::get(self, conn, &payload),
             "server:settings:get" => crate::settings::get(self, conn),
             "server:settings:update" => crate::settings::update(self, conn, &payload),
             "server:version:check" => crate::diagnostics::version_check(self, conn, &payload),
