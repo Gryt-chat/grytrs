@@ -179,8 +179,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    HTTP GET of our own (`fetch.rs`) over the rustls already in the tree. Channel
    admin has begun (`channels_admin.rs`): channels and the sidebar (list,
    upsert, delete, reorder), with a channel leaving a folder keeping its scope
-   and whoever can no longer see a voice channel taken out of it. Templates and
-   the scope editors come next.
+   and whoever can no longer see a voice channel taken out of it, and so are
+   permission templates and the channel and folder scope editors. What's left
+   of slice 8 is the rate limits.
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
