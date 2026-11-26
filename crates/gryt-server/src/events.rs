@@ -90,6 +90,8 @@ impl Handler for State {
             "server:bots:update" => crate::bots::update(self, conn, &payload),
             "server:bots:revoke" => crate::bots::revoke(self, conn, &payload),
             "server:bots:policy:set" => crate::bots::policy(self, conn, &payload),
+            "server:settings:get" => crate::settings::get(self, conn),
+            "server:settings:update" => crate::settings::update(self, conn, &payload),
             "server:kick" => crate::admin::kick(self, conn, &payload),
             "server:member:invite" => crate::admin::member_invite(self, conn, &payload),
             "server:ban" => crate::admin::ban(self, conn, &payload),
