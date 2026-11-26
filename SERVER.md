@@ -224,7 +224,10 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    Without a worker an upload is refused for now. Staging is in too, with its
    queue worker, `GET /api/emojis/queue` and `server:emojiQueue:get`
    (`emoji_queue.rs`). BetterTTV and emoji.gg browsing and the BetterTTV import are in
-   (`emoji_imports.rs`). The Discord routes are next. One
+   (`emoji_imports.rs`). The Discord export import is in (`discord_import/`): a
+   DiscordChatExporter folder under `DATA_DIR/imports` becomes channels, threads and
+   messages, one import at a time, resumed at boot. File names sort as ICU does for
+   Latin text only. The Discord bridge is next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines

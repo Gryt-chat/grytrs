@@ -3,8 +3,13 @@
 
 mod content;
 mod folder;
+mod route;
 mod rows;
+mod run;
 mod store;
+
+pub(crate) use route::route;
+pub(crate) use run::kick as resume;
 
 use serde_json::Value;
 
