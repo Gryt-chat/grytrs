@@ -1,6 +1,6 @@
 //! Webhook management in `routes/webhooks.ts`: list, create, details, update and delete, all
-//! behind `manage_webhooks`. `channel_id` is taken unchecked, as in TS (GRYT-2314).
-//! shortcut: posting through a webhook isn't ported yet.
+//! behind `manage_webhooks`, and posting through one. `channel_id` is taken unchecked, as in
+//! TS (GRYT-2314). shortcut: pictures aren't fetched yet, so each one is left out with a warning.
 
 use hyper::body::Incoming;
 use hyper::{HeaderMap, Method, Request, StatusCode};
@@ -118,6 +118,11 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
     let (parts, body) = req.into_parts();
     let headers = &parts.headers;
     let id = rest.strip_prefix('/').map(|r| r.strip_suffix('/').unwrap_or(r)).filter(|r| !r.is_empty());
+    if let (&Method::POST, Some(r)) = (&parts.method, id)
+        && let Some((hook, token)) = r.split_once('/').filter(|(_, t)| !t.is_empty() && !t.contains('/'))
+    {
+        return post(state, headers, body, &crate::http::percent_decode(hook), &crate::http::percent_decode(token)).await;
+    }
     let id = match id {
         None => None,
         Some(r) if !r.contains('/') => Some(crate::http::percent_decode(r)),
@@ -229,4 +234,151 @@ pub(crate) async fn route(state: &State, req: Request<Incoming>, rest: &str) -> 
         })
     };
     run().unwrap_or_else(failed)
+}
+
+const SEND: crate::rate::Rule = crate::rate::Rule { limit: 30, window_ms: 60_000, ban_ms: Some(60_000), score_per_action: 1.0, max_score: 15.0, score_decay_ms: 2000 };
+
+/// `fallbackText`: what a client that can't draw cards shows, neutered so it can't ping or unfurl.
+fn fallback_text(cards: &[Value]) -> String {
+    let first = cards.first();
+    let title = first.and_then(|c| c["title"].as_str()).or_else(|| first.and_then(|c| c["author"]["name"].as_str()));
+    let label = title.map_or_else(|| if cards.len() == 1 { "Posted a card".to_string() } else { format!("Posted {} cards", cards.len()) }, String::from);
+    let more = if title.is_some_and(|t| !t.is_empty()) && cards.len() > 1 { format!(" (+{} more)", cards.len() - 1) } else { String::new() };
+    crate::js::slice(&format!("{label}{more}").replace('@', "@\u{200b}").replace("://", ":\u{200b}//"), 4000).to_string()
+}
+
+/// `storedCard` with no pictures: URLs out, colour and time as stored, empty parts dropped.
+fn stored_card(c: &Value, path: &str, warnings: &mut Vec<Value>) -> Value {
+    let mut out = Map::new();
+    let mut skipped = |p: String| warnings.push(json!({ "path": p, "code": "fetch_failed", "message": "The picture couldn't be downloaded, so it was left out." }));
+    for k in ["title", "url", "description", "color"] {
+        if let Some(v) = c[k].as_str().filter(|v| !v.is_empty()) {
+            out.insert(k.into(), v.into());
+        }
+    }
+    if c["author"].is_object() {
+        let a = &c["author"];
+        let mut author = Map::new();
+        author.insert("name".into(), a["name"].clone());
+        if let Some(u) = a["url"].as_str().filter(|u| !u.is_empty()) {
+            author.insert("url".into(), u.into());
+        }
+        if a["icon_url"].as_str().is_some_and(|u| !u.is_empty()) {
+            skipped(format!("{path}.author.icon_url"));
+        }
+        out.insert("author".into(), Value::Object(author));
+    }
+    if c["fields"].as_array().is_some_and(|f| !f.is_empty()) {
+        out.insert("fields".into(), c["fields"].clone());
+    }
+    for k in ["thumbnail_url", "image_url"] {
+        if c[k].as_str().is_some_and(|u| !u.is_empty()) {
+            skipped(format!("{path}.{k}"));
+        }
+    }
+    if c["footer"].is_object() {
+        out.insert("footer".into(), json!({ "text": c["footer"]["text"] }));
+        if c["footer"]["icon_url"].as_str().is_some_and(|u| !u.is_empty()) {
+            skipped(format!("{path}.footer.icon_url"));
+        }
+    }
+    if let Some(t) = c["timestamp"].as_str() {
+        out.insert("timestamp".into(), t.into());
+    }
+    Value::Object(out)
+}
+
+/// `POST /api/webhooks/:webhookId/:token`: open to anyone holding the URL, limited per webhook.
+async fn post(state: &State, headers: &HeaderMap, body: Incoming, id: &str, token: &str) -> Res {
+    let body = match crate::json_body::read(headers, body, 256 * 1024).await {
+        Ok(v) => v,
+        Err(res) => return res,
+    };
+    let v = crate::rate::check_as(state, "webhook:send", Some(id), Some(id), &SEND);
+    if !v.allowed {
+        return json(StatusCode::TOO_MANY_REQUESTS, &json!({ "error": "rate_limited", "retry_after_ms": v.retry_after_ms }));
+    }
+    let Some(db) = &state.db else { return failed(rusqlite::Error::InvalidQuery) };
+    let (res, message, channel) = {
+        let db = db.lock().unwrap();
+        let hook = db.query_row("SELECT * FROM webhooks WHERE webhook_id = ? AND token = ?", [id, token], record).optional();
+        let hook = match hook {
+            Ok(Some(h)) => h,
+            Ok(None) => return json(StatusCode::NOT_FOUND, &json!({ "error": "not_found", "message": "Unknown webhook." })),
+            Err(e) => return failed(e),
+        };
+        let Some(channel) = hook["channel_id"].as_str().filter(|c| !c.is_empty()).map(String::from) else {
+            return json(StatusCode::BAD_REQUEST, &json!({ "error": "no_channel", "message": "Webhook has no channel configured." }));
+        };
+        let parsed = match crate::webhook_schema::parse(&body) {
+            Ok(p) => p,
+            Err(problems) => return refuse(problems),
+        };
+        let mut warnings = crate::webhook_schema::unknown_keys(&body);
+        if parsed.get("avatar_url").is_some() {
+            warnings.insert(warnings.len(), json!({ "path": "avatar_url", "code": "fetch_failed", "message": "The picture couldn't be downloaded, so it was left out." }));
+        }
+        let mut media = Vec::new();
+        let cards: Vec<Value> = parsed.get("cards").and_then(Value::as_array).map_or_else(Vec::new, |list| list.iter().enumerate().map(|(i, c)| stored_card(c, &format!("cards[{i}]"), &mut media)).collect());
+        warnings.extend(media);
+        let text = parsed.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+        let fallback = text.is_empty() && !cards.is_empty();
+        let display = parsed.get("display_name").and_then(Value::as_str).map(crate::js::trim).filter(|d| !d.is_empty()).map(|d| crate::js::slice(d, DISPLAY_NAME_MAX).to_string());
+        let message_id = crate::db::members::random_uuid();
+        let now = crate::time::iso_now();
+        let text = if fallback { fallback_text(&cards) } else { text };
+        let cards_json = (!cards.is_empty()).then(|| Value::from(cards.clone()).to_string());
+        let inserted = db.execute(
+            "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, ?)",
+            rusqlite::params![channel, message_id, format!("webhook:{id}"), text, cards_json, i64::from(fallback), display, now],
+        );
+        if let Err(e) = inserted {
+            return failed(e);
+        }
+        let mut m = Map::new();
+        for (k, v) in [
+            ("conversation_id", json!(channel)),
+            ("sender_server_id", json!(format!("webhook:{id}"))),
+            ("text", json!(text)),
+            ("attachments", Value::Null),
+            ("reactions", Value::Null),
+            ("reply_to_message_id", Value::Null),
+            ("cards", if cards.is_empty() { Value::Null } else { cards.into() }),
+            ("text_fallback", fallback.into()),
+            ("sender_display_name", json!(display)),
+        ] {
+            m.insert(k.into(), v);
+        }
+        if let Some(a) = hook["avatar_file_id"].as_str() {
+            m.insert("sender_avatar_file_id".into(), a.into());
+        }
+        m.insert("created_at".into(), now.into());
+        m.insert("message_id".into(), message_id.clone().into());
+        m.insert("sender_nickname".into(), display.map_or(hook["display_name"].clone(), Value::from));
+        let res = json(StatusCode::OK, &json!({ "message_id": message_id, "conversation_id": channel, "warnings": warnings }));
+        (res, Value::Object(m), channel)
+    };
+    let to = crate::send::channel_recipients(state, &db.lock().unwrap(), &channel, None);
+    match to {
+        Ok(to) => {
+            for r in to {
+                r.emit("chat:new", message.clone());
+            }
+        }
+        Err(e) => eprintln!("broadcastChatNew failed {e}"),
+    }
+    res
+}
+
+/// `invalidPayload`, with the two refusals a text-only payload had before cards.
+fn refuse(problems: Vec<Value>) -> Res {
+    if let [p] = problems.as_slice() {
+        if p["code"] == "empty_message" {
+            return json(StatusCode::BAD_REQUEST, &json!({ "error": "empty_message", "message": "Send text, cards or both." }));
+        }
+        if p["path"] == "text" && p["code"] == "too_long" {
+            return json(StatusCode::BAD_REQUEST, &json!({ "error": "message_too_long", "message": "Messages are limited to 4,000 characters." }));
+        }
+    }
+    invalid(problems)
 }

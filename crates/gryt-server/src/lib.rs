@@ -65,6 +65,7 @@ mod unread;
 mod uploads;
 mod version;
 mod voice;
+mod webhook_schema;
 mod webhooks;
 
 pub use config::Config;
