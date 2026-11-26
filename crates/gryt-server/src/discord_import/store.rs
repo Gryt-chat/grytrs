@@ -26,16 +26,22 @@ pub(crate) struct Progress {
     pub(crate) files_missing: i64,
     pub(crate) emojis_queued: i64,
     pub(crate) current_channel: Option<String>,
+    /// The bridge's copy only: each channel's name, its messages, and whether it's done.
+    pub(crate) channels: Option<Vec<(String, i64, bool)>>,
 }
 
 impl Progress {
     pub(crate) fn json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "channels_total": self.channels_total, "channels_done": self.channels_done, "messages_imported": self.messages_imported,
             "messages_already_there": self.messages_already_there, "messages_skipped": self.messages_skipped, "files_stored": self.files_stored,
             "files_already_there": self.files_already_there, "files_skipped": self.files_skipped, "files_missing": self.files_missing,
             "emojis_queued": self.emojis_queued, "current_channel": self.current_channel,
-        })
+        });
+        if let Some(c) = &self.channels {
+            v["channels"] = c.iter().map(|(name, messages, done)| json!({ "name": name, "messages": messages, "done": done })).collect();
+        }
+        v
     }
 }
 

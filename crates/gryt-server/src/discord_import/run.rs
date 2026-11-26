@@ -141,11 +141,11 @@ fn parse_whole(path: &PathBuf) -> Option<Value> {
 
 pub(crate) struct Import<'a> {
     state: &'a State,
-    progress: Progress,
+    pub(crate) progress: Progress,
     warnings: Vec<String>,
     channels: Vec<Channel>,
     threads: Vec<Thread>,
-    names: HashMap<String, String>,
+    pub(crate) names: HashMap<String, String>,
     notices: HashMap<String, String>,
     report: &'a mut dyn FnMut(&Progress, &[String]),
 }
@@ -262,7 +262,7 @@ impl<'a> Import<'a> {
         }
     }
 
-    fn flush(&mut self, batch: &mut Vec<Row>) -> Result<(), String> {
+    pub(crate) fn flush(&mut self, batch: &mut Vec<Row>) -> Result<(), String> {
         if batch.is_empty() {
             return Ok(());
         }
@@ -274,7 +274,7 @@ impl<'a> Import<'a> {
         Ok(())
     }
 
-    fn build(&mut self, rows: &mut RowBuilder, msg: &Value, assets: &Assets, conversation: &str, discord_channel: &str, thread: Option<&str>) -> Option<Row> {
+    pub(crate) fn build(&mut self, rows: &mut RowBuilder, msg: &Value, assets: &Assets, conversation: &str, discord_channel: &str, thread: Option<&str>) -> Option<Row> {
         let mut warned = Vec::new();
         let names = std::mem::take(&mut self.names);
         let row = rows.build(&mut self.progress, &mut |m| warned.push(m), msg, assets, &names, conversation, discord_channel, thread);
