@@ -54,9 +54,11 @@ fn typist(state: &State, conn: &Conn, p: &Value) -> Option<(String, String, Opti
 }
 
 /// A thread has no gate of its own: the audience is the channel's, the thread only says which composer.
-/// shortcut: no rate limit until slice 8.
 pub(crate) fn typing(state: &State, conn: &Conn, p: &Value) {
     let Some((sid, conversation_id, thread_id)) = typist(state, conn, p) else { return };
+    if crate::rate::over(state, conn, "chat:typing", &crate::rate::TYPING) {
+        return;
+    }
     let Some(db) = &state.db else { return };
     let db = db.lock().unwrap();
     let Ok(Some(user)) = crate::db::members::user_by_server_id(&db, &sid) else { return };
