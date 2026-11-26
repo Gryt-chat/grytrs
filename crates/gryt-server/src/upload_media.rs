@@ -107,7 +107,7 @@ fn apply(state: &State, db: &Connection, purpose: Purpose, sid: &str, id: &str, 
 }
 
 /// `quarantineUpload`: stored as sent, out of reach of every route, for the worker to write out.
-fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes: &[u8], mime: &str, name: Option<&str>, sid: &str) -> std::io::Result<String> {
+pub(crate) fn quarantine(state: &State, db: &Connection, purpose: Purpose, bytes: &[u8], mime: &str, name: Option<&str>, sid: &str) -> std::io::Result<String> {
     let id = crate::db::members::random_uuid();
     let key = format!("quarantine/{}/{id}", if purpose == Purpose::Banner { "banners" } else { "avatars" });
     let to = crate::storage::path(&state.cfg.data_dir, &key);

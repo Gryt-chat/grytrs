@@ -1,0 +1,237 @@
+//! `utils/safePreviewFetch.ts` with `previewUrlSafety.ts` and `publicOnlyAgent.ts`: a GET that
+//! only reaches public addresses. Every hop is checked, and the connection goes to the address
+//! that was checked, so a name can't answer one way to the check and another to the connect.
+
+use std::io::Read;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+const MAX_REDIRECTS: usize = 5;
+const USER_AGENT: &str = "Mozilla/5.0 (compatible; GrytBot/1.0; +https://gryt.chat)";
+const HEAD_MAX: usize = 64 * 1024;
+const BLOCKED_HOSTS: [&str; 7] = ["localhost", "localhost.localdomain", "0.0.0.0", "[::]", "[::1]", "metadata.google.internal", "instance-data"];
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Failure {
+    Blocked,
+    TooLarge,
+    Failed(String),
+}
+
+pub(crate) struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+fn literal(host: &str) -> Option<&str> {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<std::net::IpAddr>().is_ok().then_some(bare)
+}
+
+/// `isBlockedPreviewHost`: the names that mean this machine or its network, and literal
+/// addresses that aren't public.
+pub(crate) fn blocked_host(hostname: &str) -> bool {
+    let host = hostname.to_lowercase();
+    if BLOCKED_HOSTS.contains(&host.as_str()) || host.ends_with(".localhost") || host.ends_with(".internal") {
+        return true;
+    }
+    literal(&host).is_some_and(|ip| !crate::address::is_public(ip))
+}
+
+/// `checkPreviewUrl` and the pinned lookup in one: the address to connect to, or a refusal.
+async fn resolve(url: &url::Url) -> Result<SocketAddr, Failure> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(Failure::Blocked);
+    }
+    let host = url.host_str().ok_or(Failure::Blocked)?;
+    if blocked_host(host) {
+        return Err(Failure::Blocked);
+    }
+    let port = url.port_or_known_default().ok_or(Failure::Blocked)?;
+    if let Some(ip) = literal(host) {
+        return ip.parse().map(|ip| SocketAddr::new(ip, port)).map_err(|_| Failure::Blocked);
+    }
+    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await.map_err(|_| Failure::Blocked)?.collect();
+    // Every answer has to pass, not only the one that gets used.
+    if found.is_empty() || found.iter().any(|a| !crate::address::is_public(&a.ip().to_string())) {
+        return Err(Failure::Blocked);
+    }
+    Ok(found[0])
+}
+
+struct Head {
+    status: u16,
+    headers: Vec<(String, String)>,
+}
+
+async fn read_head<S: AsyncRead + Unpin>(s: &mut S, buf: &mut Vec<u8>) -> Result<Head, Failure> {
+    let mut chunk = [0u8; 8192];
+    loop {
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let text = String::from_utf8_lossy(&buf[..end]).into_owned();
+            buf.drain(..end + 4);
+            let mut lines = text.split("\r\n");
+            let status = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|c| c.parse().ok()).ok_or_else(|| Failure::Failed("bad status line".into()))?;
+            let headers = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
+            return Ok(Head { status, headers });
+        }
+        if buf.len() > HEAD_MAX {
+            return Err(Failure::Failed("headers too long".into()));
+        }
+        let n = s.read(&mut chunk).await.map_err(|e| Failure::Failed(e.to_string()))?;
+        if n == 0 {
+            return Err(Failure::Failed("closed before the headers ended".into()));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+/// The body as sent, up to `cap` bytes. The request asked for `connection: close`, so the
+/// close is the end whatever the framing; then it's unchunked or cut to `content-length`.
+async fn read_body<S: AsyncRead + Unpin>(s: &mut S, mut buf: Vec<u8>, head: &Head, cap: usize) -> Result<Vec<u8>, Failure> {
+    let header = |k: &str| head.headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    let chunked = header("transfer-encoding").is_some_and(|t| t.to_lowercase().contains("chunked"));
+    let length = header("content-length").and_then(|v| v.parse::<usize>().ok()).filter(|_| !chunked);
+    let mut chunk = [0u8; 16384];
+    loop {
+        if length.is_some_and(|n| buf.len() >= n) {
+            break;
+        }
+        if buf.len() > cap {
+            return Err(Failure::TooLarge);
+        }
+        match s.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            // A peer that closes without TLS close_notify has still sent what came before.
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(Failure::Failed(e.to_string())),
+        }
+    }
+    if let Some(n) = length {
+        buf.truncate(n);
+    }
+    if !chunked {
+        return Ok(buf);
+    }
+    let (mut out, mut rest) = (Vec::new(), &buf[..]);
+    loop {
+        let end = rest.windows(2).position(|w| w == b"\r\n").ok_or_else(|| Failure::Failed("bad chunk".into()))?;
+        let size_text = String::from_utf8_lossy(&rest[..end]);
+        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).map_err(|_| Failure::Failed("bad chunk size".into()))?;
+        rest = &rest[end + 2..];
+        if size == 0 {
+            return Ok(out);
+        }
+        out.extend_from_slice(rest.get(..size).ok_or_else(|| Failure::Failed("short chunk".into()))?);
+        rest = rest.get(size + 2..).unwrap_or(&[]);
+    }
+}
+
+/// fetch's decoders for the codings this allows, applied last first. Brotli and the rest are
+/// refused before a byte is decoded, as `onlyGzipOrDeflate` does.
+fn codings(coding: Option<&str>) -> Result<Vec<String>, Failure> {
+    let codings: Vec<String> = coding.unwrap_or("").to_lowercase().split(',').map(|c| c.trim().to_string()).collect();
+    match codings.iter().find(|c| !matches!(c.as_str(), "" | "identity" | "gzip" | "x-gzip" | "deflate")) {
+        Some(bad) => Err(Failure::Failed(format!("refused Content-Encoding {bad}"))),
+        None => Ok(codings),
+    }
+}
+
+fn decode(body: Vec<u8>, codings: &[String], max: usize) -> Result<Vec<u8>, Failure> {
+    let mut data = body;
+    for c in codings.iter().rev() {
+        let mut out = Vec::new();
+        let read = match c.as_str() {
+            "gzip" | "x-gzip" => flate2::read::MultiGzDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
+            // A zlib header when there is one, raw deflate when not, as undici reads it.
+            "deflate" if data.first().is_some_and(|b| b & 0x0f == 8) => flate2::read::ZlibDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
+            "deflate" => flate2::read::DeflateDecoder::new(&data[..]).take(max as u64 + 1).read_to_end(&mut out),
+            _ => continue,
+        };
+        read.map_err(|e| Failure::Failed(e.to_string()))?;
+        data = out;
+    }
+    Ok(data)
+}
+
+async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, request: &str, max: usize) -> Result<(Head, Vec<u8>), Failure> {
+    s.write_all(request.as_bytes()).await.map_err(|e| Failure::Failed(e.to_string()))?;
+    let mut buf = Vec::new();
+    let head = read_head(&mut s, &mut buf).await?;
+    let redirect = (300..400).contains(&head.status) && head.headers.iter().any(|(k, _)| k == "location");
+    let coding = head.headers.iter().find(|(k, _)| k == "content-encoding").map(|(_, v)| v.clone());
+    let codings = codings(coding.as_deref())?;
+    let declared = head.headers.iter().find(|(k, _)| k == "content-length").and_then(|(_, v)| v.parse::<usize>().ok());
+    if redirect || !(200..300).contains(&head.status) {
+        return Ok((head, Vec::new()));
+    }
+    if declared.is_some_and(|n| n > max) {
+        return Err(Failure::TooLarge);
+    }
+    // Compressed bytes are fewer than what they decode to, so this cap can't cut a body short.
+    let raw = read_body(&mut s, buf, &head, max + HEAD_MAX).await?;
+    let body = decode(raw, &codings, max)?;
+    if body.len() > max {
+        return Err(Failure::TooLarge);
+    }
+    Ok((head, body))
+}
+
+/// `fetchFollowingSafely`: up to five redirects, each one checked before it's followed.
+/// `max` bounds the decoded body of a 2xx; a `Content-Length` over it is refused unread.
+pub(crate) async fn get(start: &str, accept: &str, max: usize) -> Result<Reply, Failure> {
+    let mut current = url::Url::parse(start).map_err(|_| Failure::Blocked)?;
+    for _ in 0..=MAX_REDIRECTS {
+        let addr = resolve(&current).await?;
+        let host = current.host_str().unwrap_or("").to_string();
+        let authority = current.port().map_or(host.clone(), |p| format!("{host}:{p}"));
+        let path = current.query().map_or(current.path().to_string(), |q| format!("{}?{q}", current.path()));
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nhost: {authority}\r\nuser-agent: {USER_AGENT}\r\naccept: {accept}\r\naccept-encoding: gzip, deflate\r\naccept-language: en;q=0.9,*;q=0.5\r\nconnection: close\r\n\r\n"
+        );
+        let tcp = tokio::net::TcpStream::connect(addr).await.map_err(|e| Failure::Failed(e.to_string()))?;
+        let (head, body) = if current.scheme() == "https" {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .map_err(|e| Failure::Failed(e.to_string()))?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            let name = rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_string()).map_err(|e| Failure::Failed(e.to_string()))?;
+            let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await.map_err(|e| Failure::Failed(e.to_string()))?;
+            exchange(tls, &request, max).await?
+        } else {
+            exchange(tcp, &request, max).await?
+        };
+        if (300..400).contains(&head.status)
+            && let Some(location) = head.headers.iter().find(|(k, _)| k == "location").map(|(_, v)| v.clone())
+        {
+            current = current.join(&location).map_err(|_| Failure::Blocked)?;
+            continue;
+        }
+        return Ok(Reply { status: head.status, body });
+    }
+    Err(Failure::Blocked)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn hosts_and_addresses_read_as_ts_does() {
+        for h in ["localhost", "LOCALHOST", "a.localhost", "x.internal", "127.0.0.1", "10.1.2.3", "[::1]", "[::ffff:10.0.0.1]", "[fe80::1]", "169.254.169.254", "0.0.0.0", "[::]", "metadata.google.internal"] {
+            assert!(super::blocked_host(h), "{h}");
+        }
+        for h in ["example.com", "8.8.8.8", "[2606:4700::1111]", "[::ffff:8.8.8.8]"] {
+            assert!(!super::blocked_host(h), "{h}");
+        }
+        assert!(!crate::address::is_public("2002:0a00:0001::1"));
+        assert!(crate::address::is_public("2002:0808:0808::1"));
+        assert!(!crate::address::is_public("64:ff9b::7f00:1"));
+        assert!(!crate::address::is_public("2001:db8::1"));
+        assert!(!crate::address::is_public("fe80::1%lo0"));
+    }
+}

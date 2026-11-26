@@ -44,6 +44,7 @@ pub mod mentions;
 mod rate;
 mod reports;
 mod rest;
+mod safe_fetch;
 mod roles_admin;
 mod search;
 mod send;
@@ -65,6 +66,7 @@ mod unread;
 mod uploads;
 mod version;
 mod voice;
+mod webhook_media;
 mod webhook_schema;
 mod webhooks;
 
