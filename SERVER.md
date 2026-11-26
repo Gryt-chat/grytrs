@@ -201,7 +201,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    routes that are ported so far, and Express's HTML 404 for the rest.
    `GET /api/members` and `GET /api/messages/:id` are in (`rest.rs`).
    `GET /icon` and `DELETE /api/server/icon` are in (`server_icon.rs`); uploading an
-   icon waits for the SVG sanitiser and the resize. One
+   icon waits for the SVG sanitiser and the resize.
+   Webhook management is in (`webhooks.rs`), on body-parser's JSON reader
+   (`json_body.rs`). Posting through a webhook is next. One
    difference stays: hyper answers 400 to a raw `"`, `<` or `{` in the path,
    which Node lets through to the 404. `server:leave`, `server:user:replace`, `diagnostics:ping`,
    `presence:heartbeat` and the system channel's joined and left lines

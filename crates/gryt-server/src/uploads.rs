@@ -45,10 +45,7 @@ fn inline_safe(content_type: Option<&str>) -> bool {
 }
 
 fn json(status: StatusCode, v: Value) -> Response<Body> {
-    let mut r = Response::new(crate::http::full(v.to_string()));
-    *r.status_mut() = status;
-    r.headers_mut().insert("content-type", HeaderValue::from_static("application/json; charset=utf-8"));
-    r
+    crate::http::json(status, &v)
 }
 
 fn set(r: &mut Response<Body>, name: &'static str, value: &str) {
