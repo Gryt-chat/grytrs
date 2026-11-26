@@ -72,7 +72,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    changes. An older file is refused with a list of what differs, and the TS
    server migrates it. Whether to port the migrations is GRYT-2289.
 3. Joining: the signed challenge, identity certificates, issuing and
-   refreshing JWTs.
+   refreshing JWTs. The checks themselves are in `src/auth`, and
+   `scripts/server-parity/identity-corpus.cjs` runs the TS verifier over
+   crafted tokens with its clock pinned. The Rust test has to get the same
+   verdict on every one. It refuses one token TS accepts (GRYT-2291), and
+   the CA's JWKS isn't fetched yet (GRYT-2290). The join and refresh
+   handlers come next.
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
 5. Writing: send, edit, delete, reactions, typing and read state.
