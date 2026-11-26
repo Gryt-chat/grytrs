@@ -21,6 +21,11 @@ const VIDEO_MAX_SIDE: i64 = 32_768;
 
 static CLEARS: AtomicBool = AtomicBool::new(false);
 static CHAT_VIDEO: AtomicBool = AtomicBool::new(false);
+pub(crate) static VIDEO: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn worker_clears() -> bool {
+    CLEARS.load(Ordering::Relaxed)
+}
 
 /// `refreshWorkerCapabilities`: what the image worker's `/health` says it can do. Any doubt is no.
 async fn refresh_worker() {
@@ -36,6 +41,7 @@ async fn refresh_worker() {
     if clears != CLEARS.swap(clears, Ordering::Relaxed) {
         eprintln!("[uploads] Quarantine through the image worker {}", if clears { "on" } else { "off" });
     }
+    VIDEO.store(clears && has("video-v1"), Ordering::Relaxed);
     CHAT_VIDEO.store(clears && has("chatvideo-v1"), Ordering::Relaxed);
 }
 
@@ -110,16 +116,16 @@ fn storage(sealed: bool, id: &str, mime: &str, name: &str) -> Storage {
     }
 }
 
-fn megabytes(n: i64) -> String {
+pub(crate) fn megabytes(n: i64) -> String {
     format!("{:.1}", n as f64 / (1024.0 * 1024.0))
 }
 
-fn error(status: StatusCode, code: &str, message: &str) -> Res {
+pub(crate) fn error(status: StatusCode, code: &str, message: &str) -> Res {
     json(status, &json!({ "error": code, "message": message }))
 }
 
 /// `refusedForStorage`: a lapsed plan refuses, and so does a server at its plan's storage.
-fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
+pub(crate) fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<Res>> {
     if mode != "active" {
         return Ok(Some(error(StatusCode::FORBIDDEN, mode, crate::details::plan_message(mode))));
     }
@@ -140,9 +146,10 @@ fn refused_for_storage(db: &Connection, mode: &str) -> rusqlite::Result<Option<R
 
 /// What multer leaves on `req.file` and `req.body`.
 #[derive(Default)]
-struct Form {
-    file: Option<(PathBuf, u64, String, String)>,
-    fields: Vec<(String, String)>,
+pub(crate) struct Form {
+    /// The temp file, its size, its type and its name.
+    pub file: Option<(PathBuf, u64, String, String)>,
+    pub fields: Vec<(String, String)>,
 }
 
 impl Form {
@@ -218,7 +225,7 @@ fn temp_path() -> PathBuf {
 
 /// multer's `single("file")` to disk: the whole body is read, even after a refusal, so the
 /// client isn't cut off mid-send. `max` of zero or less is no limit.
-async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
+pub(crate) async fn read_form(req: Request<Incoming>, max: i64) -> Result<Form, Res> {
     let raw_type = req.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
     let has_body = req.headers().contains_key("transfer-encoding") || req.headers().get("content-length").and_then(|v| v.to_str().ok()).is_some_and(|v| crate::polls::js_number(&Value::String(v.into())).is_finite());
     let parsed = raw_type.as_deref().and_then(crate::multipart::content_type);
@@ -386,28 +393,39 @@ fn put(data_dir: &Path, key: &str, from: &Path, mime: &str) -> std::io::Result<(
     std::fs::write(meta, json!({ "contentType": mime }).to_string())
 }
 
-/// `settleChatAttachment`: once the worker has written it out or refused it, each message
-/// carrying it goes out again. Ten minutes, then it's left in quarantine.
-async fn settle(state: Arc<State>, id: String) {
+#[derive(PartialEq)]
+pub(crate) enum Verdict {
+    Ready,
+    Refused,
+    Timeout,
+}
+
+/// `settleQuarantine`: the worker's answer on a quarantined file, checked each second for ten
+/// minutes. A file that's gone counts as refused.
+pub(crate) async fn settle_quarantine(state: &State, id: &str) -> Verdict {
     let until = crate::time::now_ms() + 600_000;
     loop {
-        let verdict = {
-            let Some(db) = &state.db else { return };
+        {
+            let Some(db) = &state.db else { return Verdict::Refused };
             let db = db.lock().unwrap();
-            let key: Option<String> = db.query_row("SELECT s3_key FROM files WHERE file_id = ?", [&id], |r| r.get(0)).ok();
+            let key: Option<String> = db.query_row("SELECT s3_key FROM files WHERE file_id = ?", [id], |r| r.get(0)).ok();
             match key {
-                None => Some(true),
-                Some(k) if !k.starts_with("quarantine/") => Some(true),
-                Some(_) if crate::db::messages::image_job_failed(&db, &id).unwrap_or(false) => Some(true),
-                Some(_) if crate::time::now_ms() >= until => Some(false),
-                Some(_) => None,
+                None => return Verdict::Refused,
+                Some(k) if !k.starts_with("quarantine/") => return Verdict::Ready,
+                Some(_) if crate::db::messages::image_job_failed(&db, id).unwrap_or(false) => return Verdict::Refused,
+                Some(_) if crate::time::now_ms() >= until => return Verdict::Timeout,
+                Some(_) => {}
             }
-        };
-        match verdict {
-            Some(true) => break,
-            Some(false) => return,
-            None => tokio::time::sleep(Duration::from_secs(1)).await,
         }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+/// `settleChatAttachment`: once the worker has written it out or refused it, each message
+/// carrying it goes out again.
+async fn settle(state: Arc<State>, id: String) {
+    if settle_quarantine(&state, &id).await == Verdict::Timeout {
+        return;
     }
     let Some(db) = &state.db else { return };
     if let Err(e) = crate::storage_admin::resend_with_file(&state, &db.lock().unwrap(), &id) {

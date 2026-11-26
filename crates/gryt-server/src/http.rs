@@ -207,10 +207,24 @@ async fn route(req: Request<Incoming>, state: &Arc<State>, peer: std::net::Socke
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
-    if req.method() == Method::POST && mounted(req.uri().path(), "/api/uploads").is_some_and(|rest| rest.is_empty() || rest == "/") {
+    let upload = (req.method() == Method::POST).then(|| mounted(req.uri().path(), "/api/uploads")).flatten().map(|rest| rest.trim_end_matches('/').to_ascii_lowercase());
+    if let Some(rest) = upload {
+        use crate::upload_media::Purpose;
+        let purpose = match rest.as_str() {
+            "" => None,
+            "/avatar" => Some(Purpose::Avatar),
+            "/banner" => Some(Purpose::Banner),
+            "/group-icon" => Some(Purpose::Group),
+            "/webhook-avatar" => Some(Purpose::Webhook),
+            _ => return handle(req, state, peer),
+        };
         let origin = header(&req, "origin").map(String::from);
         let host = header(&req, "host").map(String::from);
-        let mut res = crate::upload_post::post(state.clone(), req, host.clone().unwrap_or("unknown".into())).await;
+        let at = host.clone().unwrap_or("unknown".into());
+        let mut res = match purpose {
+            None => crate::upload_post::post(state.clone(), req, at).await,
+            Some(p) => crate::upload_media::post(state.clone(), req, at, p).await,
+        };
         cors::apply(res.headers_mut(), origin.as_deref(), &state.cfg.cors_origins, host.as_deref());
         return res;
     }
