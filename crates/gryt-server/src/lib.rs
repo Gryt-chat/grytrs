@@ -14,6 +14,7 @@ mod cooldown;
 mod cors;
 pub mod db;
 mod dm;
+mod discord;
 mod discord_import;
 mod edits;
 mod emoji_imports;
