@@ -78,7 +78,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    verdict on every one. It refuses one token TS accepts (GRYT-2291), and
    the CA's JWKS isn't fetched yet (GRYT-2290). Socket events reach a
    handler now, and `server:join` hands out the challenge.
-   `server:verify` and `token:refresh` come next.
+   `db/members.rs` has the rows a join touches: config, users, roles,
+   bans and refresh tokens. `server:verify` and `token:refresh` come next.
 4. Reading: server info, channels, members, and `chat:fetch` with
    before, after and around.
 5. Writing: send, edit, delete, reactions, typing and read state.

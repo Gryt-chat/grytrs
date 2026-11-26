@@ -63,6 +63,17 @@ pub struct CaKey {
     pub y: String,
 }
 
+/// `/^\s*\[?\s*bot\s*\]?\s*([_\-–—:.]|\s)/i`, or exactly "bot". Applied to people
+/// only: a bot's name comes from its registration.
+pub fn looks_like_a_bot_name(nickname: &str) -> bool {
+    let ws = |c: char| crate::js::trim(c.encode_utf8(&mut [0; 4])).is_empty();
+    let sep = |r: &str| r.chars().next().is_some_and(|c| ws(c) || "_-–—:.".contains(c));
+    let s = nickname.trim_start_matches(ws);
+    let s = s.strip_prefix('[').unwrap_or(s).trim_start_matches(ws);
+    let after = s.get(..3).filter(|p| p.eq_ignore_ascii_case("bot")).map(|_| &s[3..]);
+    after.is_some_and(|r| sep(r) || r.strip_prefix(']').is_some_and(sep)) || crate::js::trim(nickname).to_lowercase() == "bot"
+}
+
 /// Shipped rather than fetched, because fetching told the CA which servers exist.
 /// Update from `id.gryt.chat/.well-known/jwks.json`, keeping the old key 30 days.
 pub fn bundled_ca_keys() -> Vec<CaKey> {

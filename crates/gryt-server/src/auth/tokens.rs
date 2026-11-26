@@ -73,3 +73,18 @@ pub fn verify_file_token(token: &str, secret: &str, now: i64) -> Option<TokenPay
     let c = jws::verify_hs256(token, secret, now, false)?;
     (c.get("scope").and_then(Value::as_str) == Some("file")).then(|| TokenPayload::from_claims(&c))?
 }
+
+/// Signs file URLs, so no token rides in one. Its own root, so it's never a JWT signature.
+pub fn file_url_key(p: &TokenPayload, secret: &str, now_ms: i64) -> serde_json::Value {
+    use hmac::{Hmac, Mac};
+    let hmac = |key: &[u8], msg: &str| {
+        let mut m = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC takes any key length");
+        m.update(msg.as_bytes());
+        m.finalize().into_bytes()
+    };
+    let root = hmac(secret.as_bytes(), "gryt-file-url-secret");
+    let until = now_ms.div_euclid(1000) + FILE_TOKEN_SECS;
+    let input = ["file-url-key", "v1", &p.server_host, &p.server_user_id, &p.token_version.to_string(), &p.user_token_version.unwrap_or(0).to_string(), &until.to_string()].join("\n");
+    let key = jws::b64url(&hmac(&root, &input));
+    serde_json::json!({ "key": key, "user": p.server_user_id, "until": until, "now": now_ms })
+}

@@ -22,6 +22,18 @@ pub fn len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
+/// `parseInt(s, 10)`, or None where it gives NaN.
+pub fn parse_int(s: &str) -> Option<i64> {
+    let t = trim(s);
+    let (sign, digits) = match t.as_bytes().first() {
+        Some(b'-') => (-1, &t[1..]),
+        Some(b'+') => (1, &t[1..]),
+        _ => (1, t),
+    };
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    digits[..end].parse::<i64>().ok().map(|n| sign * n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,5 +43,6 @@ mod tests {
         assert_eq!(trim("\u{feff} a \u{3000}"), "a");
         assert_eq!(trim("\u{85}a"), "\u{85}a");
         assert_eq!(len("😀a"), 3);
+        assert_eq!([" 3d", "-2", "x", ""].map(parse_int), [Some(3), Some(-2), None, None]);
     }
 }

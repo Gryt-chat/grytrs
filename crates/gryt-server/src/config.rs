@@ -33,6 +33,7 @@ pub struct Config {
     /// Trailing slashes stripped. The first owns the unqualified namespace, so add at the end.
     pub trusted_cert_issuers: Vec<String>,
     pub service: Service,
+    pub refresh_token_ttl_days: i64,
 }
 
 impl Config {
@@ -71,6 +72,8 @@ impl Config {
             trusted_cert_issuers: list(get("GRYT_TRUSTED_CERT_ISSUERS").unwrap_or(""), |s| s.trim_end_matches('/').trim())
                 .unwrap_or_else(|| vec![DEFAULT_TRUSTED_CERT_ISSUERS.into()]),
             service: service(env),
+            // `parseInt(x || "7", 10) || 7`: "3d" is 3, and 0 or junk is 7.
+            refresh_token_ttl_days: get("REFRESH_TOKEN_TTL_DAYS").and_then(crate::js::parse_int).filter(|d| *d != 0).unwrap_or(7),
         }
     }
 

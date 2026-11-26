@@ -1,0 +1,93 @@
+//! A member's card style: `normaliseCardStyle` in `server/src/utils/memberCard.ts`.
+//! Every member reads it, so any value that fails is dropped rather than refused.
+
+use serde_json::{Map, Value, json};
+
+fn hex(v: Option<&Value>) -> Option<String> {
+    let s = crate::js::trim(v?.as_str()?);
+    let h = s.strip_prefix('#').unwrap_or(s);
+    (h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_lowercase()))
+}
+
+/// `Number.isInteger` in range. Written back as an integer, as `JSON.stringify` would.
+fn int(v: Option<&Value>, min: i64, max: i64) -> Option<i64> {
+    let f = v?.as_f64()?;
+    (f.fract() == 0.0 && f >= min as f64 && f <= max as f64).then_some(f as i64)
+}
+
+fn id(v: Option<&Value>, max: usize) -> Option<&str> {
+    v?.as_str().filter(|s| (1..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+}
+
+fn emoji(v: Option<&Value>) -> Option<&str> {
+    let s = v?.as_str()?;
+    let n = s.chars().count();
+    ((1..=96).contains(&n) && s.chars().all(|c| c as u32 > 0x1f && (c as u32) < 0x7f || c as u32 > 0x9f)).then_some(s)
+}
+
+/// None is the default card. Keys go in the order the TS function sets them.
+pub fn normalise(value: &Value) -> Option<Value> {
+    let raw = value.as_object()?;
+    let get = |k: &str| raw.get(k);
+    let is = |k: &str, v: &str| get(k).and_then(Value::as_str) == Some(v);
+    let mut out = Map::new();
+    let (c1, c2) = (hex(get("c1")), hex(get("c2")));
+    if is("fill", "gradient") && c1.is_some() && c2.is_some() {
+        out.insert("fill".into(), "gradient".into());
+        out.insert("c1".into(), c1.into());
+        out.insert("c2".into(), c2.into());
+        if let Some(a) = int(get("angle"), 0, 360) {
+            out.insert("angle".into(), a.into());
+        }
+    } else if (is("fill", "solid") || is("fill", "gradient")) && c1.is_some() {
+        out.insert("fill".into(), "solid".into());
+        out.insert("c1".into(), c1.into());
+    }
+    if let Some(p) = id(get("pattern"), 32).filter(|p| *p != "none") {
+        out.insert("pattern".into(), p.into());
+    }
+    for (k, allowed) in [("cover", &["card"][..]), ("fade", &["banner", "none"]), ("colours", &["banner"])] {
+        if let Some(v) = get(k).and_then(Value::as_str).filter(|v| allowed.contains(v)) {
+            out.insert(k.into(), v.into());
+        }
+    }
+    let put_int = |out: &mut Map<String, Value>, k: &str, min, max, skip: Option<i64>| {
+        if let Some(n) = int(get(k), min, max).filter(|n| Some(*n) != skip) {
+            out.insert(k.into(), n.into());
+        }
+    };
+    put_int(&mut out, "pScale", 50, 300, Some(100));
+    put_int(&mut out, "pRotate", 0, 359, Some(0));
+    put_int(&mut out, "pOpacity", 3, 40, None);
+    if let Some(f) = get("pFade").and_then(Value::as_str).filter(|f| ["top", "bottom", "left", "right", "radial"].contains(f)) {
+        out.insert("pFade".into(), f.into());
+    }
+    put_int(&mut out, "pSeed", 0, 65535, None);
+    if let Some(ink) = hex(get("pInk")) {
+        out.insert("pInk".into(), ink.into());
+    }
+    if let Some(icon) = id(get("pIcon"), 48) {
+        out.insert("pIcon".into(), icon.into());
+    }
+    if let Some(e) = emoji(get("pEmoji")) {
+        out.insert("pEmoji".into(), e.into());
+    }
+    put_int(&mut out, "pStroke", 40, 300, Some(100));
+    if is("pLayer", "front") {
+        out.insert("pLayer".into(), "front".into());
+    }
+    put_int(&mut out, "edge", 0, 6, Some(1));
+    if let Some(v) = get("bannerSize").and_then(Value::as_str).filter(|v| ["short", "card"].contains(v)) {
+        out.insert("bannerSize".into(), v.into());
+    }
+    if get("plain") == Some(&Value::Bool(true)) && out.is_empty() {
+        out.insert("plain".into(), true.into());
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// `cardFields`: the card as a member list row carries it.
+pub fn fields(card_style: Option<&str>, bio: Option<&str>, pronouns: Option<&str>, status_line: Option<&str>) -> Value {
+    let style = card_style.and_then(|s| serde_json::from_str(s).ok()).and_then(|v: Value| normalise(&v));
+    json!({ "cardStyle": style, "bio": bio, "pronouns": pronouns, "statusLine": status_line })
+}

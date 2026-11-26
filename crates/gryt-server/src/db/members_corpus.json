@@ -1,0 +1,175 @@
+{
+ "secret": "corpus-secret",
+ "card": [
+  {
+   "stored": null,
+   "out": null
+  },
+  {
+   "stored": "",
+   "out": null
+  },
+  {
+   "stored": "not json",
+   "out": null
+  },
+  {
+   "stored": "[]",
+   "out": null
+  },
+  {
+   "stored": "5",
+   "out": null
+  },
+  {
+   "stored": "{}",
+   "out": null
+  },
+  {
+   "stored": "{\"plain\":true}",
+   "out": {
+    "plain": true
+   }
+  },
+  {
+   "stored": "{\"plain\":true,\"pattern\":\"dots\"}",
+   "out": {
+    "pattern": "dots"
+   }
+  },
+  {
+   "stored": "{\"fill\":\"gradient\",\"c1\":\"#ABCDEF\",\"c2\":\" 123456 \",\"angle\":45.0}",
+   "out": {
+    "fill": "gradient",
+    "c1": "#abcdef",
+    "c2": "#123456",
+    "angle": 45
+   }
+  },
+  {
+   "stored": "{\"fill\":\"gradient\",\"c1\":\"abcdef\"}",
+   "out": {
+    "fill": "solid",
+    "c1": "#abcdef"
+   }
+  },
+  {
+   "stored": "{\"fill\":\"solid\",\"c1\":\"#abc\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"fill\":\"owl\",\"c1\":\"#abcdef\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"angle\":400,\"fill\":\"gradient\",\"c1\":\"#000000\",\"c2\":\"#ffffff\"}",
+   "out": {
+    "fill": "gradient",
+    "c1": "#000000",
+    "c2": "#ffffff"
+   }
+  },
+  {
+   "stored": "{\"pattern\":\"none\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"pattern\":\"Dots\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"pattern\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"cover\":\"card\",\"fade\":\"none\",\"colours\":\"banner\",\"fade2\":1}",
+   "out": {
+    "cover": "card",
+    "fade": "none",
+    "colours": "banner"
+   }
+  },
+  {
+   "stored": "{\"pScale\":100,\"pRotate\":0,\"pOpacity\":2,\"pFade\":\"none\",\"pSeed\":65536,\"pStroke\":100,\"edge\":1}",
+   "out": null
+  },
+  {
+   "stored": "{\"pScale\":50.5,\"pRotate\":359,\"pOpacity\":40,\"pFade\":\"radial\",\"pSeed\":0,\"pStroke\":300,\"edge\":0,\"pLayer\":\"front\",\"bannerSize\":\"card\"}",
+   "out": {
+    "pRotate": 359,
+    "pOpacity": 40,
+    "pFade": "radial",
+    "pSeed": 0,
+    "pStroke": 300,
+    "pLayer": "front",
+    "edge": 0,
+    "bannerSize": "card"
+   }
+  },
+  {
+   "stored": "{\"pInk\":\"#FfFfFf\",\"pIcon\":\"heart-fill\",\"pEmoji\":\"😀\"}",
+   "out": {
+    "pInk": "#ffffff",
+    "pIcon": "heart-fill",
+    "pEmoji": "😀"
+   }
+  },
+  {
+   "stored": "{\"pEmoji\":\"a\\u0085\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"pEmoji\":\"\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"pIcon\":\"Heart\"}",
+   "out": null
+  },
+  {
+   "stored": "{\"edge\":6,\"plain\":true}",
+   "out": {
+    "edge": 6
+   }
+  },
+  {
+   "stored": "{\"bannerSize\":\"tall\",\"pLayer\":\"back\"}",
+   "out": null
+  }
+ ],
+ "fileUrlKeys": [
+  {
+   "payload": {
+    "grytUserId": "key:abc",
+    "serverUserId": "user_1",
+    "nickname": "Kari",
+    "serverHost": "chat.test:5000",
+    "tokenVersion": 3,
+    "userTokenVersion": 1
+   },
+   "nowMs": 1795651200123,
+   "out": {
+    "key": "hX-wyvE0gthubYwuICGUWIFEe9Jk7q7FqmSOZO0Wj0k",
+    "user": "user_1",
+    "until": 1795694400,
+    "now": 1795651200123
+   }
+  },
+  {
+   "payload": {
+    "grytUserId": "key:abc",
+    "serverUserId": "user_1",
+    "nickname": "Kari",
+    "serverHost": "chat.test:5000",
+    "tokenVersion": 3
+   },
+   "nowMs": 1795651200123,
+   "out": {
+    "key": "mjBbJHAYTTYLtOogYFOjtu63WgA9yFIPv1XFpscZjXQ",
+    "user": "user_1",
+    "until": 1795694400,
+    "now": 1795651200123
+   }
+  }
+ ]
+}
