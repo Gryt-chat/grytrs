@@ -267,7 +267,7 @@ pub(crate) fn drop_mls_group(db: &Connection, conversation_id: &str) -> rusqlite
 }
 
 /// `purgeOrphanedConversations`: nobody active left in it, so nothing of it is kept.
-fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn purge_orphaned(db: &Connection) -> rusqlite::Result<()> {
     let ids: Vec<String> = db
         .prepare(
             "SELECT c.conversation_id FROM conversations c WHERE NOT EXISTS (
@@ -461,23 +461,11 @@ pub(crate) fn group_add(state: &State, conn: &Conn, p: &Value) {
 
 /// `postConversationSystemMessage`: logged and dropped on failure, as in TS.
 fn post_system_message(state: &State, db: &Connection, conversation_id: &str, member_ids: &[String], text: &str) {
-    let (message_id, created_at) = (members::random_uuid(), crate::time::iso_now());
-    let posted = db.execute(
-        "INSERT INTO messages (conversation_id, message_id, sender_server_id, text, sealed, attachments, reactions, reply_to_message_id, thread_id, cards, text_fallback, sender_display_name, sender_avatar_file_id, mls_seq, mls_sender_server_id, poll, created_at) VALUES (?, ?, 'system', ?, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, ?)",
-        [conversation_id, &message_id, text, &created_at],
-    );
-    let recipients = posted.and_then(|_| crate::send::dm_recipients(state, db, member_ids, None));
-    match recipients {
-        Ok(to) => {
-            let mut msg = serde_json::Map::new();
-            for (k, v) in [
-                ("conversation_id", json!(conversation_id)), ("sender_server_id", json!("system")), ("text", json!(text)), ("attachments", Value::Null),
-                ("reactions", Value::Null), ("created_at", json!(created_at)), ("message_id", json!(message_id)), ("sender_nickname", json!("System")),
-            ] {
-                msg.insert(k.into(), v);
-            }
+    let sent = crate::system_messages::insert(db, conversation_id, text).and_then(|msg| Ok((msg, crate::send::dm_recipients(state, db, member_ids, None)?)));
+    match sent {
+        Ok((msg, to)) => {
             for c in to {
-                c.emit("chat:new", Value::Object(msg.clone()));
+                c.emit("chat:new", msg.clone());
             }
         }
         Err(e) => eprintln!("[systemMessage] Failed to post a conversation system message: {e}"),

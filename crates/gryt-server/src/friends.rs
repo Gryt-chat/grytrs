@@ -18,7 +18,7 @@ fn cutoff() -> String {
     crate::time::iso(crate::time::now_ms() - FRIEND_REQUEST_TTL_MS)
 }
 
-fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
+pub(crate) fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
     if a < b { (a, b) } else { (b, a) }
 }
 

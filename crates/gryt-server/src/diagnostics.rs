@@ -60,6 +60,23 @@ pub(crate) fn latency(state: &State, conn: &Conn, p: &Value) {
     }
 }
 
+/// `diagnostics:ping`: the server's clock, for the client to measure the round trip against.
+pub(crate) fn ping(conn: &Conn, p: &Value) {
+    if let Some(t0) = p.get("t0").filter(|t| t.is_number()) {
+        conn.emit("diagnostics:pong", json!({ "t0": t0, "serverNow": crate::time::now_ms() }));
+    }
+}
+
+/// `presence:heartbeat`: a socket that isn't a member any more is told so it can rejoin.
+pub(crate) fn heartbeat(state: &State, conn: &Conn) {
+    let member = state.clients.lock().unwrap().get(&conn.id).is_some_and(|c| c.server_user_id.as_deref().is_some_and(|s| !s.is_empty() && !s.starts_with("temp_")));
+    if !member {
+        return conn.emit_args("presence:stale", Vec::new());
+    }
+    crate::members::sync_all_clients(state);
+    crate::members::broadcast_member_list(state);
+}
+
 /// Only the `gryt_sfu_*` series, summed over their labels.
 fn sfu_metrics(text: &str) -> Value {
     let mut out = Map::new();
