@@ -93,6 +93,14 @@ const WRITE_EVENTS: &[&str] = &[
     "dm:group:create", "server:channels:upsert", "server:sidebar:item:upsert", "server:invites:create",
 ];
 
+/// `PLAN_MODE_MESSAGES`.
+pub(crate) fn plan_message(mode: &str) -> &'static str {
+    match mode {
+        "read_only" => "This server is read-only until its plan is renewed. You can still read and talk in voice.",
+        _ => "This server is paused until its owner renews its plan.",
+    }
+}
+
 /// `refusedByPlan`. TS caches the mode for 5 s; this reads it each time.
 pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str) -> bool {
     let Some(cfg) = state.db.as_ref().and_then(|db| members::server_config(&db.lock().unwrap()).ok().flatten()) else { return false };
@@ -105,11 +113,7 @@ pub(crate) fn refused_by_plan(state: &State, conn: &Conn, event: &str) -> bool {
         _ => false,
     };
     if refused {
-        let message = match cfg.plan_mode {
-            "read_only" => "This server is read-only until its plan is renewed. You can still read and talk in voice.",
-            _ => "This server is paused until its owner renews its plan.",
-        };
-        conn.emit("server:plan_mode", json!({ "error": cfg.plan_mode, "message": message, "event": event }));
+        conn.emit("server:plan_mode", json!({ "error": cfg.plan_mode, "message": plan_message(cfg.plan_mode), "event": event }));
     }
     refused
 }

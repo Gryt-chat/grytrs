@@ -149,8 +149,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    streamed from disk. The four `storage:` events and the media sweep are in
    too (`storage_admin.rs`, `media.rs`): the overview, the filtered and sorted
    list, delete and purge with the resent `chat:attachments`, and the sweep of
-   files nothing points at. `DELETE /api/uploads/avatar` and `/banner` are in;
-   the upload POSTs are next.
+   files nothing points at. `DELETE /api/uploads/avatar` and `/banner` are in,
+   and so is `POST /api/uploads` (`upload_post.rs`, `multipart.rs`): busboy's form
+   parser and multer's refusals, sniffing, the stored type and key, sealed files,
+   the size limit, the plan and storage refusals, the image worker's capabilities
+   and quarantine with its settle. Not yet: an SVG, a picture the server would
+   check itself with no worker, and reading a video's size from its headers.
 7. Voice signalling to the Go SFU. The control connection is in (`sfu.rs`):
    it registers rooms and re-registers them after a reconnect, sends the
    keep-alive and the two-second sync, follows the SFU to its control port,
