@@ -163,7 +163,9 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 9. Everything else, area by area. MLS has begun: socket.io binary packets,
    `mls_wire.rs` reading MLS as TS's `mlsWire` does, and the KeyPackage
    directory (`mls:keypackages:publish`, `mls:devices`, `mls:device:remove`,
-   `mls:keypackages:claim`). Groups, commits, sends, the log and Welcomes are
-   next. Then the rest of DMs, link history, push, Discord
+   `mls:keypackages:claim`), and the rest of `mls.ts`: groups (create,
+   replace), commits with their Welcomes, sends with the placeholder line older
+   apps show, the log, sync, add requests and GroupInfo. Push for MLS sends
+   comes with push, and the retention sweep with the jobs. Then the rest of DMs, link history, push, Discord
    import, bots and webhooks, the admin commands, and carrying a linked
    identity over on join.
