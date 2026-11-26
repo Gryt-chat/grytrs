@@ -1,6 +1,5 @@
 //! The two listeners from `cmd/sfu/main.go`: the public port (health, the client WebSocket) and
-//! the control port, where Gryt servers register. shortcut: the WebSocket upgrades come with the
-//! signalling slice; until then an upgrade gets the plain-HTTP answer.
+//! the control port, where Gryt servers register.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -15,6 +14,35 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 
 use crate::config::Config;
+use crate::signal::Sfu;
+
+/// `r.Header.Get("Upgrade") == "websocket" && r.Header.Get("Connection") != ""`, then the
+/// handshake. The socket is handed to `signal::connection` once upgraded.
+fn upgrade(sfu: Arc<Sfu>, mut req: Request<Incoming>, server: bool) -> Option<Res> {
+    let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
+    if h("upgrade") != "websocket" || h("connection").is_empty() {
+        return None;
+    }
+    let key = h("sec-websocket-key").to_string();
+    if key.is_empty() || h("sec-websocket-version") != "13" || !h("connection").to_lowercase().contains("upgrade") {
+        return Some(text(StatusCode::BAD_REQUEST, "text/plain; charset=utf-8", "Bad Request\n".into()));
+    }
+    let accept = tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+    let on = hyper::upgrade::on(&mut req);
+    tokio::spawn(async move {
+        if let Ok(up) = on.await {
+            let ws = tokio_tungstenite::WebSocketStream::from_raw_socket(TokioIo::new(up), tokio_tungstenite::tungstenite::protocol::Role::Server, None).await;
+            crate::signal::connection(sfu, ws, server).await;
+        }
+    });
+    let mut res = Response::new(Full::new(Bytes::new()));
+    *res.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    let hs = res.headers_mut();
+    hs.insert("upgrade", HeaderValue::from_static("websocket"));
+    hs.insert("connection", HeaderValue::from_static("Upgrade"));
+    hs.insert("sec-websocket-accept", HeaderValue::from_str(&accept).expect("base64"));
+    Some(res)
+}
 
 pub type Res = Response<Full<Bytes>>;
 
@@ -53,7 +81,8 @@ fn health() -> Res {
     res
 }
 
-async fn public(cfg: Arc<Config>, req: Request<Incoming>) -> Res {
+async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
+    let cfg = &sfu.cfg;
     match req.uri().path() {
         "/health" => health(),
         // Registration is the control port's; this port is published.
@@ -63,13 +92,16 @@ async fn public(cfg: Arc<Config>, req: Request<Incoming>) -> Res {
             res.headers_mut().insert("x-gryt-control-port", HeaderValue::from(cfg.control_port));
             res
         }
-        _ => text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()),
+        _ => {
+            let s = sfu.clone();
+            upgrade(s, req, false).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()))
+        }
     }
 }
 
-async fn control(req: Request<Incoming>) -> Res {
+async fn control(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     match req.uri().path() {
-        "/server" => text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections.".into()),
+        "/server" => upgrade(sfu, req, true).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections.".into())),
         // Go's default mux.
         _ => {
             let mut res = text(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "404 page not found\n".into());
@@ -98,7 +130,8 @@ where
 
 /// Binds both ports; a control port that can't be taken is fatal, as in Go.
 pub async fn run(cfg: Config) -> std::io::Result<()> {
-    let cfg = Arc::new(cfg);
+    let sfu = Arc::new(Sfu { rooms: crate::rooms::Manager::new(cfg.require_client_token, cfg.servers_file.clone()), cfg });
+    let cfg = &sfu.cfg;
     let control_addr = if cfg.control_host.is_empty() { format!("0.0.0.0:{}", cfg.control_port) } else { format!("{}:{}", cfg.control_host, cfg.control_port) };
     let control_listener = tokio::net::TcpListener::bind(&control_addr).await.map_err(|e| {
         let hint = if cfg.control_host.is_empty() { "Set SFU_CONTROL_PORT to a free port".to_string() } else { "Set SFU_CONTROL_PORT to a free port, or SFU_CONTROL_HOST to an address this machine has".into() };
@@ -106,11 +139,18 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     })?;
     crate::readiness::verify(&cfg.stun_servers, cfg.disable_stun);
     eprintln!("🔐 Server registration on {control_addr} (container-only; do not publish this port)");
-    tokio::spawn(serve(control_listener, control));
+    if cfg.require_client_token {
+        eprintln!("🔒 Client tokens required; the legacy shared-password join path is off");
+    } else {
+        eprintln!("⚠️  SFU_REQUIRE_CLIENT_TOKEN=false: clients may still join by presenting the server password. Only for a staged upgrade");
+    }
+    crate::signal::start_sweeps(&sfu);
+    let c = sfu.clone();
+    tokio::spawn(serve(control_listener, move |req| control(c.clone(), req)));
     let public_listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{}", cfg.port)).await?;
     eprintln!("🚀 SFU listening on port {}", cfg.port);
-    let c = cfg.clone();
-    serve(public_listener, move |req| public(c.clone(), req)).await;
+    let p = sfu.clone();
+    serve(public_listener, move |req| public(p.clone(), req)).await;
     Ok(())
 }
 

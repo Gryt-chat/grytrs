@@ -1,8 +1,11 @@
 //! The SFU in Rust: the Go SFU's own transports and signalling, slice by slice (SFU.md).
 
 pub mod config;
+pub mod conn;
 pub mod http;
 pub mod readiness;
+pub mod rooms;
+pub mod signal;
 pub mod token;
 
 /// Set at build time for a release; "dev" otherwise, as the Go SFU reports.
