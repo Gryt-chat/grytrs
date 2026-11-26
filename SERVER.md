@@ -106,9 +106,12 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
 5. Writing: send, edit, delete, reactions, typing and read state.
    `chat:send` takes plain text in a channel, with a reply, and matches TS
    on a shared database: the live copy, the nonce echo for a resend, who
-   gets it (readers, not blockers) and the stored row. Still to come, in
-   this order: mentions, the profanity filter (TS uses the `obscenity`
-   word list), the spam filter, threads, files, DMs and sealed DMs, polls,
+   gets it (readers, not blockers) and the stored row. Mentions are
+   rewritten as TS stores them (`mentions.rs`, checked on the shared vectors
+   and more). Still to come, in this order: mention notices, the profanity
+   filter (TS uses the `obscenity`
+   word list), the spam filter (on by default in TS, and quick to time a
+   sender out), threads, files, DMs and sealed DMs, polls,
    then push, plugins, Discord and automatic roles. Until each lands, Rust
    refuses that kind of message with `not_supported`, or for the filters
    stores the text as sent. TS's fallback that shows an unsaved message
