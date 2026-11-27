@@ -1,6 +1,7 @@
 //! Server plugins: Rust built to wasm, run sandboxed in wasmtime. PLUGINS.md has the design.
 
 mod actions;
+mod guard;
 mod host;
 pub(crate) mod manifest;
 pub(crate) mod messaging;
@@ -56,8 +57,9 @@ enum Job {
 fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
     let mut bus: Vec<(usize, usize)> = vec![];
     let mut seen = vec![0; plugins.len()];
-    let mut take_new = |plugins: &[host::Plugin], bus: &mut Vec<(usize, usize)>| {
-        for (i, p) in plugins.iter().enumerate() {
+    let mut guard = guard::Guard::default();
+    let mut take_new = |plugins: &[host::Plugin], bus: &mut Vec<(usize, usize)>, guard: &guard::Guard| {
+        for (i, p) in plugins.iter().enumerate().filter(|(i, _)| !guard.is_disabled(*i)) {
             let subs = &p.store.data().subs;
             bus.extend((seen[i]..subs.len()).map(|n| (i, n)));
             seen[i] = subs.len();
@@ -66,7 +68,7 @@ fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
             }
         }
     };
-    take_new(&plugins, &mut bus);
+    take_new(&plugins, &mut bus, &guard);
     for job in jobs {
         let (targets, what, payload): (Vec<(usize, usize)>, String, Value) = match job {
             Job::Event(event, payload) => {
@@ -82,15 +84,23 @@ fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
             }
         };
         for (i, n) in targets {
+            if guard.is_disabled(i) {
+                continue;
+            }
             let p = &mut plugins[i];
             let delivery = match &p.store.data().subs[n] {
                 host::Sub::Event(e) => json!({ "handler": n, "event": e, "payload": payload }),
                 host::Sub::Topic(t) => json!({ "handler": n, "topic": t, "payload": payload }),
             };
             if let Err(e) = p.deliver(&delivery) {
-                eprintln!("plugin {} threw handling {what}: {e}", p.store.data().manifest.id);
+                let id = p.store.data().manifest.id.clone();
+                // Dropped rather than skipped, so a dead plugin's subscriptions don't pile up.
+                if guard.failed(i, &id, &what, &e) {
+                    bus.retain(|(j, _)| *j != i);
+                    LISTENING.lock().unwrap().remove(&id);
+                }
             }
-            take_new(&plugins, &mut bus);
+            take_new(&plugins, &mut bus, &guard);
         }
     }
 }
