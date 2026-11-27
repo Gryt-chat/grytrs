@@ -1099,8 +1099,8 @@ here, ahead of everything else, against the TSX.
       line, Noise suppression and Open audio settings. The speaker menu has
       Default and every device. A mic that arrived since the last open is
       marked new. The engine lists its devices now and takes a chosen mic
-      and speaker, from Gryt-chat/voice#139. The port sends `devices` each
-      time a menu opens. A pick sends `mic` or `speaker`, which moves a
+      and speaker, from Gryt-chat/voice#139. On macOS the port reads the
+      lists from CoreAudio itself each time a menu opens, so they fill with no helper; elsewhere it sends `devices`. A moved system default, or the helper exiting, restarts the helper and re-sends a call's `start` line. A pick sends `mic` or `speaker`, which moves a
       running call. The pick is stored as `micID` and `outputDeviceID`, by
       the device's name, since the engine has no browser device ids. The
       level bar reads the mic before the gate and the mute, so it moves

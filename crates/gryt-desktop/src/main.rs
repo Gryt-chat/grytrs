@@ -10,7 +10,7 @@
 
 // `debug.rs` builds the whole shared state as one `json!` literal, and the
 // default 128 steps ran out as the state grew.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 mod call_bubbles;
 mod call_motion;
@@ -247,6 +247,7 @@ mod panels;
 mod theme;
 mod thread_panel;
 mod toasts;
+mod audio_devices;
 mod voice;
 
 use std::sync::{Arc, Mutex};
@@ -4096,7 +4097,14 @@ impl Client {
             open
         };
         if on_audio && !self.audio_devices_asked {
-            self.engine.send("devices");
+            self.ask_devices();
+        }
+        if audio_devices::default_changed() {
+            self.ask_devices();
+            let (mic, speaker) = user_store_file::devices();
+            if mic.is_empty() || speaker.is_empty() {
+                self.restart_engine();
+            }
         }
         // The page opens the mic with no call, as `useMicrophone(true)` does, and a call takes over.
         let in_call = self.shared.lock().expect("ui state").in_voice.is_some();
@@ -4117,6 +4125,7 @@ impl Client {
         self.audio_devices_asked = on_audio;
         let mut levels: Option<std::collections::HashMap<u32, f32>> = None;
         let mut rtt: Option<std::collections::HashMap<u32, f32>> = None;
+        let mut helper_exited = false;
         while let Ok(line) = self.engine.rx.try_recv() {
             let r = match line {
                 voice::Line::Report(r) => r,
@@ -4130,15 +4139,13 @@ impl Client {
                     continue;
                 }
                 voice::Line::DevicesDone => {
-                    let (mics, speakers) = std::mem::take(&mut self.listing);
-                    let mut st = self.shared.lock().expect("ui state");
-                    // `MicMenu` marks what's new since its last open, so only an open menu compares.
-                    if st.device_menu == Some(call_devices::Menu::Mic) {
-                        st.fresh_mics = gryt_core::call_devices::fresh(self.mics_seen.as_deref(), &mics);
-                        self.mics_seen = Some(mics.clone());
-                    }
-                    st.mic_devices = mics;
-                    st.speaker_devices = speakers;
+                    let listed = std::mem::take(&mut self.listing);
+                    let (mics, speakers) = audio_devices::list().unwrap_or(listed);
+                    self.set_devices(mics, speakers);
+                    continue;
+                }
+                voice::Line::Exited => {
+                    helper_exited = true;
                     continue;
                 }
             };
@@ -4184,6 +4191,10 @@ impl Client {
             call_stats::note_worst(&r.rtt, &r.buffered);
             rtt = Some(r.rtt.clone());
             levels = Some(r.levels.clone());
+        }
+        if helper_exited {
+            eprintln!("engine   helper exited");
+            self.restart_engine();
         }
         let mut shared = self.shared.lock().expect("ui state");
         let senders: Vec<Option<u32>> = shared.members.iter().map(|m| shared.sender_of(&m.id)).collect();
@@ -4594,8 +4605,63 @@ impl Client {
         }
         drop(st);
         if opened {
-            self.engine.send("devices");
+            self.ask_devices();
         }
+    }
+
+    /// The system's devices read directly where the OS allows, else the helper's own list.
+    pub fn ask_devices(&mut self) {
+        match audio_devices::list() {
+            Some((mics, speakers)) => self.set_devices(mics, speakers),
+            None => self.engine.send("devices"),
+        }
+    }
+
+    fn set_devices(&mut self, mics: Vec<String>, speakers: Vec<String>) {
+        let mut st = self.shared.lock().expect("ui state");
+        // `MicMenu` marks what's new since its last open, so only an open menu compares.
+        if st.device_menu == Some(call_devices::Menu::Mic) {
+            st.fresh_mics = gryt_core::call_devices::fresh(self.mics_seen.as_deref(), &mics);
+            self.mics_seen = Some(mics.clone());
+        }
+        st.mic_devices = mics;
+        st.speaker_devices = speakers;
+    }
+
+    /// A fresh helper on the current devices. A call in progress gets its `start` line again.
+    fn restart_engine(&mut self) {
+        let Some(exe) = voice::exe().filter(|_| self.real_voice) else { return };
+        let started = voice::restart_allowed().then(|| voice::Engine::spawn(&exe).ok()).flatten();
+        let in_call = self.call_server().0.lock().expect("ui state").in_voice.is_some();
+        let Some(engine) = started else {
+            self.routed = false;
+            if in_call {
+                self.leave_voice_after_engine_loss();
+            }
+            return;
+        };
+        configure_engine(&engine);
+        self.engine = engine;
+        self.routed = false;
+        self.monitor_sent = 0;
+        if let (true, Some(start)) = (in_call, voice::last_start()) {
+            self.engine.send(&start);
+            self.engine.sending(SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed));
+            self.call_server().0.lock().expect("ui state").voice_state = gryt_core::voice_lifecycle::Connection::Reconnecting;
+        }
+    }
+
+    /// The helper is gone and cannot come back, so the call is over rather than shown as up.
+    fn leave_voice_after_engine_loss(&mut self) {
+        let (call, commands) = self.call_server();
+        {
+            let mut st = call.lock().expect("ui state");
+            st.in_voice = None;
+            st.voice_state = gryt_core::voice_lifecycle::Connection::Disconnected;
+            st.status = "voice engine stopped".into();
+        }
+        close_sfu();
+        let _ = commands.send(Command::VoiceJoined(false));
     }
 
     /// `setMicID`, by the device's name. The engine moves a running call onto it.
@@ -12551,9 +12617,22 @@ fn close_sfu() {
 /// room, hand the engine its start line, then hold the signalling socket open
 /// because the SFU sweeps a session whose signalling has gone. Leaving, or a
 /// grant for another call, drops it.
+/// What a fresh helper needs from the stored settings: it starts on its own defaults, which leave the compressor off.
+fn configure_engine(engine: &voice::Engine) {
+    let (_, esports, output) = user_store_file::switches();
+    let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
+    println!("voice    {stored}");
+    engine.send(&stored);
+    println!("voice    output {output}");
+    engine.send(&format!("output {output}"));
+    engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
+    let (mic, speaker) = user_store_file::devices();
+    engine.send(&format!("mic {mic}"));
+    engine.send(&format!("speaker {speaker}"));
+}
+
 fn spawn_voice_joiner(
     mut grants: tokio::sync::mpsc::UnboundedReceiver<gryt_core::protocol::VoiceGrant>,
-    engine: std::sync::mpsc::Sender<String>,
     shared: Arc<Mutex<Shared>>,
 ) {
     let (leave_tx, mut leaves) = tokio::sync::mpsc::unbounded_channel();
@@ -12578,9 +12657,9 @@ fn spawn_voice_joiner(
                         );
                         shared.lock().expect("ui state").status =
                             format!("voice on {}", udp.addrs.join(", "));
-                        let _ = engine.send(line);
+                        voice::command(line);
                         let open = SEND_OPEN.load(std::sync::atomic::Ordering::Relaxed);
-                        let _ = engine.send(format!("sending {}", u8::from(open)));
+                        voice::command(format!("sending {}", u8::from(open)));
                         // Holds the socket until it closes, then loops for the
                         // next grant rather than ending the thread.
                         let video = link.video.clone().map(|offer| tokio::spawn(video_receive::run(offer)));
@@ -14163,17 +14242,8 @@ fn main() {
         Some(path) => match voice::Engine::spawn(path) {
             Ok(engine) => {
                 println!("voice    {path}");
-                // The helper starts on its own defaults, which leave the compressor off.
-                let (_, esports, output) = user_store_file::switches();
-                let stored = effects_line(&gryt_core::voice_effects::effect_values(&gryt_core::voice_effects::transport_effects(&user_store_file::audio(), esports)));
-                println!("voice    {stored}");
-                engine.send(&stored);
-                println!("voice    output {output}");
-                engine.send(&format!("output {output}"));
-                engine.send(&format!("bitrate {}", user_store_file::bitrate_kbps() * 1000));
-                let (mic, speaker) = user_store_file::devices();
-                engine.send(&format!("mic {mic}"));
-                engine.send(&format!("speaker {speaker}"));
+                configure_engine(&engine);
+                audio_devices::watch();
                 (engine, true)
             }
             Err(e) => {
@@ -14241,7 +14311,7 @@ fn main() {
     }
     embedded_server::auto_start_if_needed();
     if real_voice {
-        spawn_voice_joiner(grant_rx, engine.commands(), shared.clone());
+        spawn_voice_joiner(grant_rx, shared.clone());
     }
 
     let app = application().with_assets(icons::Assets);
