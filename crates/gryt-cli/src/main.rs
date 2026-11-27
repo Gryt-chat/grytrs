@@ -1,0 +1,62 @@
+mod config;
+
+use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
+
+const VERSION: &str = match option_env!("GRYT_VERSION") {
+    Some(v) => v,
+    None => "dev",
+};
+
+fn main() {
+    let root = config::default_root().unwrap_or_else(|e| fatal(e));
+    let store = Store { root };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(command) = args.first() else { not_ported("the interactive manager") };
+    match command.as_str() {
+        "version" | "--version" | "-v" => println!("gryt {VERSION}"),
+        "help" | "--help" | "-h" => println!("{}", include_str!("help.txt").trim()),
+        "channel" => std::process::exit(run_channel(&store, &args[1..])),
+        "list" => list(&store),
+        "update" | "create" | "start" | "pull" | "remove" | "rm" | "doctor" | "env" => not_ported(command),
+        other => fatal(format!("unknown command {}; run gryt help", config::quote(other))),
+    }
+}
+
+fn not_ported(what: &str) -> ! {
+    fatal(format!("{what} isn't in the Rust port yet; use the Go gryt for it"))
+}
+
+fn run_channel(store: &Store, args: &[String]) -> i32 {
+    let Some(channel) = args.first() else {
+        println!("{}", store.preferences().channel);
+        return 0;
+    };
+    if channel != CHANNEL_STABLE && channel != CHANNEL_BETA {
+        eprintln!("gryt: channel must be {CHANNEL_STABLE} or {CHANNEL_BETA}");
+        return 1;
+    }
+    if let Err(e) = store.set_channel(channel) {
+        fatal(e);
+    }
+    let prefs = store.preferences();
+    println!("Channel is now {}.", prefs.channel);
+    println!("gryt update follows it, and servers you start run ghcr.io/gryt-chat/*:{}.", prefs.image_tag());
+    println!("Servers already here keep their image until you run gryt pull <server>.");
+    0
+}
+
+fn list(store: &Store) {
+    let profiles = store.list().unwrap_or_else(|e| fatal(e));
+    if profiles.is_empty() {
+        println!("No Gryt servers configured. Run gryt to create one.");
+        return;
+    }
+    for p in profiles {
+        println!("{:<24} {:<22} {}", p.id, p.address(), p.name);
+    }
+}
+
+fn fatal(err: impl std::fmt::Display) -> ! {
+    eprintln!("gryt: {err}");
+    std::process::exit(1)
+}
