@@ -1982,12 +1982,12 @@ impl Render for Composer {
 
 impl Composer {
     /// `.chat-editor-file-preview-bar`: a 100px tile per staged file, the picture or an icon
-    /// over its name and size, folded to 36px while the field is elsewhere.
+    /// over its name and size, folding to 36px on `PANEL` while the field is elsewhere.
     fn staged_bar(&self, has_focus: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.staged.is_empty() {
             return None;
         }
-        let tall = if has_focus { 70.0 } else { 36.0 };
+        let tall = 36.0 + 34.0 * crate::chat_motion::follow("staged-tall", has_focus, gryt_core::spring::PANEL);
         let n = self.staged.len();
         let tiles: Vec<AnyElement> = self.staged.iter().enumerate().map(|(ix, f)| {
             let top = if f.mime.starts_with("image/") {
