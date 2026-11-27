@@ -51,7 +51,7 @@ mod win {
     }
 }
 
-/// `listRunningExecutables`: every running executable's file name. A snapshot rather than
+/// `listRunningExecutables`: every running executable. On Windows a snapshot rather than
 /// `tasklist`, so there's no process to spawn and no console to flash.
 pub fn list_running() -> Vec<String> {
     let mut out = Vec::new();
@@ -76,6 +76,21 @@ pub fn list_running() -> Vec<String> {
             more = Process32NextW(snapshot, &mut entry) != 0;
         }
         CloseHandle(snapshot);
+    }
+    // `comm` is cut to fifteen characters, as TS reads it, so a long name typed by hand never matches.
+    #[cfg(target_os = "linux")]
+    if let Ok(dir) = std::fs::read_dir("/proc") {
+        for e in dir.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))) {
+            // Gone between the listing and the read is the normal case.
+            if let Some(comm) = std::fs::read_to_string(e.path().join("comm")).ok().filter(|c| !c.trim().is_empty()) {
+                out.push(comm.trim().to_string());
+            }
+        }
+    }
+    // `comm=` is the executable path with no arguments, so nothing typed on a command line gets in.
+    #[cfg(target_os = "macos")]
+    if let Ok(o) = std::process::Command::new("ps").args(["-axo", "comm="]).output() {
+        out.extend(String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from));
     }
     out
 }
@@ -446,5 +461,18 @@ mod tests {
     fn the_snapshot_finds_this_test() {
         let names = super::list_running();
         assert!(names.iter().any(|n| n.to_lowercase().ends_with(".exe")), "{names:?}");
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod unix_tests {
+    #[test]
+    fn the_list_finds_this_test() {
+        let me = std::env::current_exe().unwrap();
+        let me = gryt_core::watched_programs::normalise_executable(me.to_str().unwrap());
+        let names = super::list_running();
+        // Linux cuts `comm` to fifteen characters.
+        let found = names.iter().map(|n| gryt_core::watched_programs::normalise_executable(n)).any(|k| !k.is_empty() && me.starts_with(&k));
+        assert!(found, "{names:?}");
     }
 }
