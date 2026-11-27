@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use crate::config::Config;
 use crate::json::{self, Obj, Value};
 use crate::limits::{self, Submitter};
-use crate::{auth, db, report, time, unknown_apps};
+use crate::{admin, auth, db, report, time, unknown_apps};
 
 pub type Res = Response<Full<Bytes>>;
 
@@ -41,7 +41,7 @@ impl HttpError {
 }
 
 /// The request ends with no answer: `req.destroy()` takes the socket before the 413 is written (GRYT-2339).
-struct Reset;
+pub struct Reset;
 
 impl std::fmt::Debug for Reset {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -74,17 +74,18 @@ fn latin1(v: &HeaderValue) -> String {
 }
 
 /// `req.headers[name]`.
-fn raw_header(h: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn raw_header(h: &HeaderMap, name: &str) -> Option<String> {
     let mut all = h.get_all(name).iter().map(latin1);
     let first = all.next()?;
     if KEPT_FIRST.contains(&name) {
         return Some(first);
     }
-    Some(all.fold(first, |acc, v| format!("{acc}, {v}")))
+    let glue = if name == "cookie" { "; " } else { ", " };
+    Some(all.fold(first, |acc, v| format!("{acc}{glue}{v}")))
 }
 
 /// `header()`: trimmed, and empty is absent.
-fn header(h: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn header(h: &HeaderMap, name: &str) -> Option<String> {
     raw_header(h, name).map(|v| json::utf8(json::trim(&json::u(&v)))).filter(|v| !v.is_empty())
 }
 
@@ -101,7 +102,7 @@ fn json_res(status: u16, body: &Value, extra: &[(&'static str, String)], cors: &
     res
 }
 
-fn obj(fields: &[(&str, Value)]) -> Value {
+pub(crate) fn obj(fields: &[(&str, Value)]) -> Value {
     Value::Obj(Obj(fields.iter().map(|(k, v)| (json::u(k), v.clone())).collect()))
 }
 
@@ -161,7 +162,7 @@ fn name_the_proxy(st: &State, peer: &str) {
 }
 
 /// `readBody`: bytes as they arrive, not Content-Length, held to `max`.
-async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Reset> {
+pub(crate) async fn read_body(body: Incoming, max: usize) -> Result<Vec<u8>, Reset> {
     let mut out = Vec::new();
     let mut body = body;
     while let Some(frame) = body.frame().await {
@@ -182,9 +183,10 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
     // `new URL(req.url, "http://" + host)` throws before CORS is applied, so a bad Host is a 500.
     let host = raw_header(h, "host").unwrap_or("localhost".into());
     let target = parts.uri.to_string();
-    let Some(path) = url::Url::parse(&format!("http://{host}")).ok().and_then(|base| base.join(&target).ok()).map(|u| u.path().to_string()) else {
+    let Some(url) = url::Url::parse(&format!("http://{host}")).ok().and_then(|base| base.join(&target).ok()) else {
         return Ok(error_res(&HttpError::internal(), &[]));
     };
+    let path = url.path().to_string();
     let cors = cors_headers(h, &st.cfg.cors_origins);
 
     if parts.method == Method::OPTIONS {
@@ -206,6 +208,13 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         take_unknown_apps(&st, h, body, &peer).await?
     } else if path == "/v1/unknown-apps" && parts.method == Method::GET {
         give_unknown_apps(&st, h)
+    } else if path.starts_with("/admin") {
+        let q: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        match admin::handle(&st, h, &parts.method, &path, &q, body).await? {
+            Ok(admin::Out::Json(status, v)) => Ok((status, v)),
+            Ok(admin::Out::Redirect(status, location, cookies)) => return Ok(redirect(status, &location, &cookies, &cors)),
+            Err(e) => Err(e),
+        }
     } else {
         Err(HttpError::new(404, "not_found", "No such endpoint"))
     };
@@ -213,6 +222,26 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         Ok((status, v)) => json_res(status, &v, &[], &cors),
         Err(e) => error_res(&e, &cors),
     })
+}
+
+fn redirect(status: u16, location: &str, cookies: &[String], cors: &[(&'static str, String)]) -> Res {
+    let mut res = Response::new(Full::new(Bytes::new()));
+    *res.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let hs = res.headers_mut();
+    for (k, v) in cors {
+        if let Ok(v) = HeaderValue::from_bytes(v.as_bytes()) {
+            hs.insert(*k, v);
+        }
+    }
+    for c in cookies {
+        if let Ok(v) = HeaderValue::from_bytes(c.as_bytes()) {
+            hs.append("set-cookie", v);
+        }
+    }
+    if let Ok(v) = HeaderValue::from_bytes(location.as_bytes()) {
+        hs.insert("location", v);
+    }
+    res
 }
 
 fn random_hex() -> String {

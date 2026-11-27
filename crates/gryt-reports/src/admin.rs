@@ -1,0 +1,503 @@
+//! `admin.ts`, the JSON API and the actions behind it, with the static admin token. Sign-in
+//! through OIDC, the dashboard and the HTML pages, task filing and the digest come later.
+
+use hyper::HeaderMap;
+use hyper::Method;
+use hyper::body::Incoming;
+use rand_core::{OsRng, RngCore};
+use rusqlite::types::Value as Sql;
+
+use crate::http::{HttpError, Reset, State, header, obj, read_body};
+use crate::json::{self, Obj, Value};
+use crate::{db, time};
+
+const COOKIE: &str = "gryt_reports_admin";
+const PAGE_SIZE: i64 = 50;
+const STATUSES: [&str; 5] = ["new", "open", "resolved", "wont_do", "duplicate"];
+const BAN_KINDS: [&str; 4] = ["ip", "install", "subject", "app"];
+
+pub enum Out {
+    Json(u16, Value),
+    Redirect(u16, String, Vec<String>),
+}
+
+type Answer = Result<Out, HttpError>;
+
+fn err(status: u16, code: &'static str, message: &str) -> HttpError {
+    HttpError::new(status, code, message)
+}
+
+fn internal<E>(_: E) -> HttpError {
+    HttpError::internal()
+}
+
+fn token_matches(given: &str, expected: &str) -> bool {
+    given.len() == expected.len() && given.bytes().zip(expected.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0
+}
+
+/// `decodeURIComponent`: a bad escape or invalid UTF-8 throws, which is a 500.
+fn decode_uri_component(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    let hex = |i: usize| -> Option<u8> {
+        let h = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+        if !h.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        u8::from_str_radix(h, 16).ok()
+    };
+    while i < b.len() {
+        if b[i] != b'%' {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        let first = hex(i)?;
+        i += 3;
+        let n = match first {
+            0..=0x7f => 1,
+            0xc0..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf7 => 4,
+            _ => return None,
+        };
+        let mut seq = vec![first];
+        for _ in 1..n {
+            if b.get(i) != Some(&b'%') {
+                return None;
+            }
+            seq.push(hex(i)?);
+            i += 3;
+        }
+        std::str::from_utf8(&seq).ok()?;
+        out.extend(seq);
+    }
+    String::from_utf8(out).ok()
+}
+
+fn encode_uri_component(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c.is_ascii_alphanumeric() || "-_.!~*'()".contains(c) {
+            out.push(c);
+        } else {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
+}
+
+/// `cookie()`: the first pair with this name, decoded.
+fn cookie(h: &HeaderMap, want: &str) -> Result<Option<String>, HttpError> {
+    let all = header(h, "cookie").unwrap_or_default();
+    for pair in all.split(';') {
+        let t = json::utf8(json::trim(&json::u(pair)));
+        let mut parts = t.split('=');
+        if parts.next() == Some(want) {
+            let rest = parts.collect::<Vec<_>>().join("=");
+            return decode_uri_component(&rest).map(Some).ok_or_else(HttpError::internal);
+        }
+    }
+    Ok(None)
+}
+
+/// `authorise` with no OIDC: the bearer token, else the cookie it was swapped for.
+fn authorised(st: &State, h: &HeaderMap) -> Result<bool, HttpError> {
+    let Some(token) = st.cfg.admin_token.as_deref() else { return Ok(false) };
+    if let Some(auth) = header(h, "authorization").filter(|a| a.starts_with("Bearer ")) {
+        return Ok(token_matches(json::utf8(json::trim(&json::u(&auth[7..]))).as_str(), token));
+    }
+    Ok(cookie(h, COOKIE)?.is_some_and(|raw| token_matches(&raw, token)))
+}
+
+fn query<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+fn filter_from(q: &[(String, String)]) -> db::ListFilter {
+    let pick = |key: &str, allowed: &[&str]| query(q, key).filter(|v| allowed.contains(v)).map(str::to_string);
+    db::ListFilter {
+        ty: pick("type", &["bug", "feedback"]),
+        verdict: query(q, "verdict").filter(|v| !v.is_empty()).map(str::to_string),
+        status: pick("status", &STATUSES),
+        triage: pick("triage", &["pending", "done", "error"]),
+        shelf: if matches!(query(q, "shelf"), Some("closed" | "all")) { query(q, "shelf").unwrap_or_default().into() } else { "open".into() },
+        unread_only: query(q, "unread") == Some("1"),
+        search: query(q, "q").filter(|v| !v.is_empty()).map(str::to_string),
+    }
+}
+
+/// `offsetFrom`, as the JS number it is.
+fn offset_from(q: &[(String, String)]) -> f64 {
+    let raw = query(q, "page").filter(|v| !v.is_empty()).unwrap_or("1");
+    let page = json::to_number(&json::u(raw));
+    if page.is_finite() && page > 1.0 { (page.floor() - 1.0) * PAGE_SIZE as f64 } else { 0.0 }
+}
+
+/// `/admin{variant}{mid}{id}/{tail}`, with the id made of word characters and the tail one of `tails`.
+fn route<'a>(path: &'a str, variants: &[&'static str], mid: &str, tails: &[&str]) -> Option<(&'static str, &'a str, &'a str)> {
+    for v in variants {
+        let Some(rest) = path.strip_prefix(&format!("/admin{v}{mid}")) else { continue };
+        let (id, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        if word(id) && tails.contains(&tail) {
+            return Some((v, id, tail));
+        }
+    }
+    None
+}
+
+fn word(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+fn js_trim_slice(v: &str, max: usize) -> Vec<u16> {
+    let u = json::u(v);
+    let t = json::trim(&u);
+    t[..t.len().min(max)].to_vec()
+}
+
+fn base36(mut n: u64) -> String {
+    let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    while n > 0 {
+        out.push(digits[(n % 36) as usize]);
+        n /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn new_id(prefix: &str) -> String {
+    let mut b = [0u8; 6];
+    OsRng.fill_bytes(&mut b);
+    let rand: String = b.iter().map(|x| char::from(b"0123456789abcdefghijklmnopqrstuvwxyz"[(*x % 36) as usize])).collect();
+    format!("{prefix}_{}{rand}", base36(time::now_ms() as u64))
+}
+
+/// `value.toString()` for what JSON can hold; an object with its own `toString` key throws.
+fn js_to_string(v: &Value) -> Result<String, HttpError> {
+    Ok(match v {
+        Value::Null => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Num(n) => json::number(*n),
+        Value::Str(s) => json::utf8(s),
+        Value::Arr(a) => a.iter().map(js_to_string).collect::<Result<Vec<_>, _>>()?.join(","),
+        Value::Obj(o) if o.get("toString").is_some() => return Err(HttpError::internal()),
+        Value::Obj(_) => "[object Object]".into(),
+    })
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Num(n)) => *n != 0.0 && !n.is_nan(),
+        Some(Value::Str(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// A value as node:sqlite binds it: numbers are REAL, booleans 0/1, objects throw.
+fn bind(v: &Value) -> Result<Sql, HttpError> {
+    Ok(match v {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Num(n) => Sql::Real(*n),
+        Value::Str(s) => Sql::Text(json::utf8(s)),
+        _ => return Err(HttpError::internal()),
+    })
+}
+
+/// A request body read as JSON or as a form, by its content type.
+enum Fields {
+    Json(Value),
+    Form(Vec<(String, String)>),
+}
+
+impl Fields {
+    fn read(h: &HeaderMap, raw: &[u8], json_only: bool) -> Result<Fields, HttpError> {
+        let text = String::from_utf8_lossy(raw).into_owned();
+        if json_only || header(h, "content-type").is_some_and(|c| c.contains("application/json")) {
+            let text = if text.is_empty() { "{}".to_string() } else { text };
+            return json::parse(&json::u(&text)).map(Fields::Json).ok_or_else(HttpError::internal);
+        }
+        Ok(Fields::Form(url::form_urlencoded::parse(text.as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())).collect()))
+    }
+
+    fn get(&self, key: &str) -> Result<Option<Value>, HttpError> {
+        match self {
+            Fields::Json(Value::Null) => Err(HttpError::internal()),
+            Fields::Json(Value::Obj(o)) => Ok(o.get(key).cloned()),
+            Fields::Json(_) => Ok(None),
+            Fields::Form(f) => Ok(f.iter().rev().find(|(k, _)| k == key).map(|(_, v)| json::s(v))),
+        }
+    }
+
+    /// `fields[key]?.toString().trim().slice(0, max) || null`, as the JS string it is.
+    fn note(&self, key: &str, max: usize) -> Result<Option<Vec<u16>>, HttpError> {
+        Ok(match self.get(key)? {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(js_trim_slice(&js_to_string(&v)?, max)).filter(|s| !s.is_empty()),
+        })
+    }
+}
+
+fn lock(st: &State) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
+    st.db.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn rows(list: Vec<Obj>) -> Value {
+    Value::Arr(list.into_iter().map(Value::Obj).collect())
+}
+
+fn spread(base: Obj, extra: &[(&str, Value)]) -> Value {
+    let mut o = base;
+    for (k, v) in extra {
+        o.set(json::u(k), v.clone());
+    }
+    Value::Obj(o)
+}
+
+/// `handleAdmin`, for a path that starts with `/admin`.
+pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, q: &[(String, String)], body: Incoming) -> Result<Answer, Reset> {
+    let cfg = &st.cfg;
+    let Some(token) = cfg.admin_token.as_deref() else { return Ok(Err(err(404, "not_found", "Nothing configured to guard the inbox"))) };
+    let trimmed = pathname.trim_end_matches('/');
+    let path = if trimmed.is_empty() { "/admin" } else { trimmed };
+
+    if path == "/admin/logout" {
+        let cookies = [
+            "gryt_reports_session=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0",
+            "gryt_reports_admin=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0",
+            "gryt_reports_login=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0",
+        ];
+        return Ok(Ok(Out::Redirect(303, "/admin".into(), cookies.map(String::from).to_vec())));
+    }
+
+    if let Some(given) = query(q, "token").filter(|t| !t.is_empty()) {
+        if !token_matches(given, token) {
+            return Ok(Err(err(401, "unauthorised", "Wrong token")));
+        }
+        let cookie = format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=2592000", encode_uri_component(given));
+        return Ok(Ok(Out::Redirect(302, path.into(), vec![cookie])));
+    }
+
+    match authorised(st, h) {
+        Ok(true) => {}
+        Ok(false) => return Ok(Err(err(401, "unauthorised", "Sign in, or send the admin token"))),
+        Err(e) => return Ok(Err(e)),
+    }
+    if *method == Method::POST {
+        return post(st, h, path, body).await;
+    }
+    if *method != Method::GET {
+        return Ok(Err(err(405, "method_not_allowed", "GET or POST")));
+    }
+    Ok(get(st, path, q))
+}
+
+fn get(st: &State, path: &str, q: &[(String, String)]) -> Answer {
+    let db = lock(st);
+    match path {
+        "/admin/api/stats" => {
+            let mut o = Obj::default();
+            for (k, v) in db::stats(&db).map_err(internal)? {
+                o.set(json::u(k), v);
+            }
+            let up = ((time::now_ms() - st.cfg.started_at) as f64 / 1000.0).round();
+            Ok(Out::Json(200, spread(o, &[("service", json::s("gryt-reports")), ("version", json::s(&st.cfg.version)), ("uptimeSec", Value::Num(up))])))
+        }
+        "/admin/api/bans" => {
+            let now = time::now_ms();
+            let bans = db::list_bans(&db).map_err(internal)?;
+            let mut out = Vec::new();
+            for ban in bans {
+                let id = match ban.get("id") {
+                    Some(Value::Str(s)) => json::utf8(s),
+                    _ => String::new(),
+                };
+                let n = db::count_rate_events(&db, &format!("blocked:{id}"), now - 86_400_000).map_err(internal)?;
+                out.push(spread(ban, &[("blocked", Value::Num(n as f64))]));
+            }
+            Ok(Out::Json(200, obj(&[("bans", Value::Arr(out))])))
+        }
+        "/admin/api/people" => Ok(Out::Json(200, obj(&[("people", rows(db::list_admins(&db).map_err(internal)?))]))),
+        "/admin/api/reports" => {
+            let f = filter_from(q);
+            let total = db::count_reports(&db, &f).map_err(internal)?;
+            let list = db::list_reports(&db, &f, PAGE_SIZE, offset_from(q)).map_err(internal)?;
+            Ok(Out::Json(200, obj(&[("total", Value::Num(total as f64)), ("reports", rows(list))])))
+        }
+        _ => {
+            let Some((_, id, _)) = route(path, &["/api"], "/reports/", &[""]) else { return Err(err(404, "not_found", "No such page")) };
+            let Some(report) = db::get_report(&db, id).map_err(internal)? else { return Err(err(404, "not_found", "No such report")) };
+            let payload = match report.get("payload") {
+                Some(Value::Str(s)) => json::parse(s).ok_or_else(HttpError::internal)?,
+                _ => return Err(HttpError::internal()),
+            };
+            Ok(Out::Json(200, spread(report, &[("payload", payload)])))
+        }
+    }
+}
+
+async fn post(st: &State, h: &HeaderMap, path: &str, body: Incoming) -> Result<Answer, Reset> {
+    let at = time::iso_now();
+    let by = "the admin token";
+    let all: [&'static str; 3] = ["", "/api", "/plain"];
+    let api = path.starts_with("/admin/api/");
+
+    if let Some((_, id, verb)) = route(path, &all, "/reports/", &["read", "retriage"]) {
+        let db = lock(st);
+        if !matches!(db::get_report(&db, id), Ok(Some(_))) {
+            return Ok(Err(err(404, "not_found", "No such report")));
+        }
+        let done = if verb == "read" { db::mark_read(&db, id, &at) } else { db::reset_triage(&db, id) };
+        if done.is_err() {
+            return Ok(Err(HttpError::internal()));
+        }
+        let (k, v) = (verb, Value::Bool(true));
+        return Ok(Ok(if api { Out::Json(200, obj(&[("id", json::s(id)), (k, v)])) } else { Out::Redirect(303, format!("/admin/reports/{id}"), vec![]) }));
+    }
+
+    if let Some((variant, id, _)) = route(path, &all, "/reports/", &["delete"]) {
+        let raw = read_body(body, 16 * 1024).await?;
+        return Ok((|| {
+            let fields = Fields::read(h, &raw, false)?;
+            if !matches!(fields.get("confirm")?, Some(Value::Str(ref s)) if json::utf8(&s) == id) {
+                return Err(err(400, "confirm_required", "Send confirm with the report id to delete it"));
+            }
+            let reason = fields.note("reason", 500)?.map(|r| json::utf8(&r));
+            let Some((deleted_at, task_url)) = db::delete_report(&lock(st), id, by, reason.as_deref(), &at).map_err(internal)? else {
+                return Err(err(404, "not_found", "No such report"));
+            };
+            if variant == "/api" {
+                return Ok(Out::Json(200, obj(&[("id", json::s(id)), ("deleted_at", deleted_at), ("task_url", task_url)])));
+            }
+            Ok(Out::Redirect(303, if variant == "/plain" { "/admin/plain" } else { "/admin" }.into(), vec![]))
+        })());
+    }
+
+    if let Some((variant, id, _)) = route(path, &all, "/reports/", &["status"]) {
+        if !matches!(db::get_report(&lock(st), id), Ok(Some(_))) {
+            return Ok(Err(err(404, "not_found", "No such report")));
+        }
+        let raw = read_body(body, 16 * 1024).await?;
+        return Ok((|| {
+            let fields = Fields::read(h, &raw, false)?;
+            let status = match fields.get("status")? {
+                Some(Value::Str(ref s)) if STATUSES.contains(&json::utf8(&s).as_str()) => json::utf8(&s),
+                _ => return Err(err(400, "invalid_status", &format!("status must be one of {}", STATUSES.join(", ")))),
+            };
+            let note = fields.note("note", 500)?;
+            db::set_status(&lock(st), id, &status, note.as_ref().map(|n| json::utf8(n)).as_deref(), &at).map_err(internal)?;
+            if variant == "/api" {
+                return Ok(Out::Json(200, obj(&[("id", json::s(id)), ("status", json::s(&status)), ("note", note.map_or(Value::Null, Value::Str))])));
+            }
+            Ok(Out::Redirect(303, format!("/admin{variant}/reports/{id}"), vec![]))
+        })());
+    }
+
+    if path == "/admin/people" || path == "/admin/api/people" {
+        let raw = read_body(body, 16 * 1024).await?;
+        return Ok((|| {
+            let fields = Fields::read(h, &raw, false)?;
+            let identifier = match fields.get("identifier")? {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Str(ref s)) => json::trim(&s).iter().copied().take(200).collect(),
+                Some(_) => return Err(HttpError::internal()),
+            };
+            if identifier.is_empty() {
+                return Err(err(400, "invalid_person", "identifier is required: a Keycloak user id, username or email"));
+            }
+            let note = match fields.get("note")? {
+                None | Some(Value::Null) => None,
+                Some(Value::Str(ref s)) => Some(json::trim(&s).iter().copied().take(200).collect::<Vec<u16>>()).filter(|n| !n.is_empty()),
+                Some(_) => return Err(HttpError::internal()),
+            };
+            let identifier = json::utf8(&identifier);
+            db::add_admin(&lock(st), &new_id("adm"), &identifier, note.as_deref().map(json::utf8).as_deref(), &at, by).map_err(internal)?;
+            Ok(if api { Out::Json(201, obj(&[("identifier", json::s(&identifier))])) } else { Out::Redirect(303, "/admin/people".into(), vec![]) })
+        })());
+    }
+
+    if let Some(rest) = path.strip_prefix("/admin/api/people/").or_else(|| path.strip_prefix("/admin/people/")) {
+        if let Some((id, "remove" | "delete")) = rest.split_once('/') {
+            if word(id) {
+                let db = lock(st);
+                match db::count_admins(&db) {
+                    Ok(n) if n <= 1 => return Ok(Err(err(409, "last_admin", "That is the only person with access. Add somebody else first."))),
+                    Ok(_) => {}
+                    Err(_) => return Ok(Err(HttpError::internal())),
+                }
+                if db::remove_admin(&db, id).is_err() {
+                    return Ok(Err(HttpError::internal()));
+                }
+                return Ok(Ok(if api { Out::Json(200, obj(&[("ok", Value::Bool(true))])) } else { Out::Redirect(303, "/admin/people".into(), vec![]) }));
+            }
+        }
+    }
+
+    if path == "/admin/api/bans" {
+        let raw = read_body(body, 16 * 1024).await?;
+        return Ok((|| {
+            let b = Fields::read(h, &raw, true)?;
+            let (kind, value) = (b.get("kind")?, b.get("value")?);
+            let kind_ok = matches!(&kind, Some(Value::Str(s)) if BAN_KINDS.contains(&json::utf8(s).as_str()));
+            if !kind_ok || !truthy(value.as_ref()) {
+                return Err(err(400, "invalid_ban", &format!("kind must be one of {}", BAN_KINDS.join(", "))));
+            }
+            let (kind, value) = (kind.unwrap_or(Value::Null), value.unwrap_or(Value::Null));
+            let nullish = |v: Option<Value>| v.filter(|v| *v != Value::Null).unwrap_or(Value::Null);
+            let (reason, expires) = (nullish(b.get("reason")?), nullish(b.get("expiresAt")?));
+            let id = new_id("ban");
+            let args = [Sql::Text(id.clone()), bind(&kind)?, bind(&value)?, bind(&reason)?, Sql::Text(at.clone()), bind(&expires)?];
+            db::add_ban(&lock(st), &args).map_err(internal)?;
+            let ban = obj(&[("id", json::s(&id)), ("kind", kind), ("value", value), ("reason", reason), ("created_at", json::s(&at)), ("expires_at", expires)]);
+            Ok(Out::Json(201, ban))
+        })());
+    }
+
+    if let Some(id) = path.strip_prefix("/admin/api/bans/").and_then(|r| r.strip_suffix("/delete")) {
+        if word(id) {
+            if db::remove_ban(&lock(st), id).is_err() {
+                return Ok(Err(HttpError::internal()));
+            }
+            return Ok(Ok(Out::Json(200, obj(&[("ok", Value::Bool(true))]))));
+        }
+    }
+
+    Ok(Err(err(404, "not_found", "No such action")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_like_decode_uri_component() {
+        assert_eq!(decode_uri_component("a%20b%2Dc").as_deref(), Some("a b-c"));
+        assert_eq!(decode_uri_component("%E2%82%AC").as_deref(), Some("\u{20ac}"));
+        for bad in ["%", "%4", "%zz", "%FF", "%E2%82", "%C0%80", "%ED%A0%80"] {
+            assert_eq!(decode_uri_component(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn encodes_like_encode_uri_component() {
+        assert_eq!(encode_uri_component("a b-c!~*'()é"), "a%20b-c!~*'()%C3%A9");
+    }
+
+    #[test]
+    fn routes_need_a_word_id() {
+        let all = ["", "/api", "/plain"];
+        assert_eq!(route("/admin/api/reports/rep_a-1/read", &all, "/reports/", &["read"]), Some(("/api", "rep_a-1", "read")));
+        assert_eq!(route("/admin/reports/x/read", &all, "/reports/", &["read"]).map(|r| r.0), Some(""));
+        for bad in ["/admin/api/reports/a.b/read", "/admin/api/reports//read", "/admin/api/reports/x/read/y", "/admin/api/reports/x/nope"] {
+            assert_eq!(route(bad, &all, "/reports/", &["read"]), None, "{bad}");
+        }
+    }
+}

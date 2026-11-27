@@ -32,7 +32,18 @@ function parse(buf) {
   const [status, ...lines] = text.slice(0, end).split("\r\n");
   const headers = lines.map((l) => [l.slice(0, l.indexOf(":")).toLowerCase(), l.slice(l.indexOf(":") + 1).trim()]).filter(([k]) => !TRANSPORT.has(k)).sort();
   let body = text.slice(end + 4);
-  const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
+  if (lines.some((l) => /^transfer-encoding:\s*chunked/i.test(l))) {
+    let rest = body, out = "";
+    for (;;) {
+      const nl = rest.indexOf("\r\n");
+      const n = parseInt(rest.slice(0, nl), 16);
+      if (!n) break;
+      out += rest.slice(nl + 2, nl + 2 + n);
+      rest = rest.slice(nl + 2 + n + 2);
+    }
+    body = out;
+  }
+  const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/"uptimeSec":\d+/g, '"uptimeSec":<n>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>");
   return { status: status.split(" ").slice(0, 2).join(" "), headers: headers.map(([k, v]) => `${k}: ${mask(v)}`).filter((h) => h !== "content-length: 0" || body), body: mask(body) };
 }
 
@@ -126,6 +137,206 @@ function unknownCases() {
   c.uaRateOther = () => ua({ ids: [flake(300)] });
   c.uaRateBadBodyCounts = () => ua("{nope", app(rateIp));
   c.getAfterRate = () => uaGet(bearer);
+  return c;
+}
+
+const A = { authorization: "Bearer admin-tok" };
+const rid = (n) => { const d = new DatabaseSync(`${dataDir}/reports.db`); const r = d.prepare("SELECT id FROM reports ORDER BY rowid LIMIT 1 OFFSET ?").get(n); d.close(); return r?.id ?? "rep_missing"; };
+const adm = (method, path, body = "", headers = {}) => request({ method, path, headers: { ...A, ...headers }, body: typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body) });
+const json = { "content-type": "application/json" };
+const form = { "content-type": "application/x-www-form-urlencoded" };
+const adminId = (identifier) => { const d = new DatabaseSync(`${dataDir}/reports.db`); const r = d.prepare("SELECT id FROM admins WHERE identifier = ?").get(identifier); d.close(); return r?.id ?? "adm_missing"; };
+const banId = (value) => { const d = new DatabaseSync(`${dataDir}/reports.db`); const r = d.prepare("SELECT id FROM bans WHERE value = ?").get(value); d.close(); return r?.id ?? "ban_missing"; };
+function adminCases() {
+  const c = {
+    admNoAuth: () => request({ method: "GET", path: "/admin/api/stats" }),
+    admWrongToken: () => request({ method: "GET", path: "/admin/api/stats", headers: { authorization: "Bearer nope" } }),
+    admLowerBearer: () => request({ method: "GET", path: "/admin/api/stats", headers: { authorization: "bearer admin-tok" } }),
+    admBearerSpaces: () => request({ method: "GET", path: "/admin/api/stats", headers: { authorization: "Bearer   admin-tok  " } }),
+    admBadBearerGoodCookie: () => request({ method: "GET", path: "/admin/api/stats", headers: { authorization: "Bearer nope", cookie: "gryt_reports_admin=admin-tok" } }),
+    admCookie: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "a=b; gryt_reports_admin=admin-tok; c=d" } }),
+    admCookieEncoded: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "gryt_reports_admin=admin%2Dtok" } }),
+    admCookieBadEscape: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "gryt_reports_admin=%E0%A4%A" } }),
+    admCookieBadUtf8: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "gryt_reports_admin=%FF" } }),
+    admCookieOther: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "x=%FF; gryt_reports_admin=admin-tok" } }),
+    admCookieTwoHeaders: () => request({ method: "GET", path: "/admin/api/stats", rawHeaders: [["cookie", "a=b"], ["cookie", "gryt_reports_admin=admin-tok"]] }),
+    admCookieWrong: () => request({ method: "GET", path: "/admin/api/stats", headers: { cookie: "gryt_reports_admin=nope" } }),
+    admTokenQuery: () => request({ method: "GET", path: "/admin/api/stats?token=admin-tok" }),
+    admTokenQueryRoot: () => request({ method: "GET", path: "/admin/?token=admin-tok" }),
+    admTokenQueryWrong: () => request({ method: "GET", path: "/admin/api/stats?token=nope" }),
+    admTokenQueryEmpty: () => request({ method: "GET", path: "/admin/api/stats?token=" }),
+    admTokenQueryPost: () => request({ method: "POST", path: "/admin/api/bans?token=admin-tok", body: "{}" }),
+    admLogout: () => request({ method: "GET", path: "/admin/logout" }),
+    admLogoutSlash: () => request({ method: "POST", path: "/admin/logout/", headers: { origin: "https://app.example" } }),
+    admOther: () => request({ method: "GET", path: "/administrator" }),
+    admOtherAuthed: () => adm("GET", "/administrator"),
+    admUnknownGet: () => adm("GET", "/admin/api/nothing"),
+    admUnknownPost: () => adm("POST", "/admin/api/nothing", "{}"),
+    admPutMethod: () => adm("PUT", "/admin/api/stats"),
+    admDeleteMethod: () => adm("DELETE", "/admin/api/bans/x/delete"),
+    admPutNoAuth: () => request({ method: "PUT", path: "/admin/api/stats" }),
+    admPostNoAuth: () => request({ method: "POST", path: "/admin/api/bans", body: "{}" }),
+    admCorsStats: () => adm("GET", "/admin/api/stats", "", { origin: "https://app.example" }),
+    admStats: () => adm("GET", "/admin/api/stats"),
+    admBans: () => adm("GET", "/admin/api/bans"),
+    admPeopleEmpty: () => adm("GET", "/admin/api/people"),
+    admPeopleNoSlash: () => adm("GET", "/admin/api/people/"),
+    admReports: () => adm("GET", "/admin/api/reports"),
+    admReportsTypeBug: () => adm("GET", "/admin/api/reports?type=bug&shelf=all"),
+    admReportsTypeBad: () => adm("GET", "/admin/api/reports?type=nope"),
+    admReportsClosed: () => adm("GET", "/admin/api/reports?shelf=closed"),
+    admReportsStatus: () => adm("GET", "/admin/api/reports?status=resolved&shelf=closed"),
+    admReportsStatusBad: () => adm("GET", "/admin/api/reports?status=nope"),
+    admReportsUnread: () => adm("GET", "/admin/api/reports?unread=1"),
+    admReportsUnread2: () => adm("GET", "/admin/api/reports?unread=true"),
+    admReportsTriage: () => adm("GET", "/admin/api/reports?triage=pending"),
+    admReportsTriageBad: () => adm("GET", "/admin/api/reports?triage=x"),
+    admReportsVerdict: () => adm("GET", "/admin/api/reports?verdict=noise"),
+    admReportsSearch: () => adm("GET", "/admin/api/reports?q=hello"),
+    admReportsSearchPct: () => adm("GET", "/admin/api/reports?q=%25"),
+    admReportsSearchUnder: () => adm("GET", "/admin/api/reports?q=_t"),
+    admReportsSearchPlus: () => adm("GET", "/admin/api/reports?q=a+b"),
+    admReportsSearchEmpty: () => adm("GET", "/admin/api/reports?q="),
+    admReportsDupQuery: () => adm("GET", "/admin/api/reports?type=feedback&type=bug&shelf=all"),
+    admReportsPage2: () => adm("GET", "/admin/api/reports?page=2&shelf=all"),
+    admReportsPage3: () => adm("GET", "/admin/api/reports?page=3&shelf=all"),
+    admReportsPageHex: () => adm("GET", "/admin/api/reports?page=0x2&shelf=all"),
+    admReportsPageFloat: () => adm("GET", "/admin/api/reports?page=2.9&shelf=all"),
+    admReportsPageExp: () => adm("GET", "/admin/api/reports?page=1e1&shelf=all"),
+    admReportsPageJunk: () => adm("GET", "/admin/api/reports?page=abc&shelf=all"),
+    admReportsPageNeg: () => adm("GET", "/admin/api/reports?page=-5&shelf=all"),
+    admReportsPageZero: () => adm("GET", "/admin/api/reports?page=0"),
+    admReportsPageInf: () => adm("GET", "/admin/api/reports?page=Infinity"),
+    admReportsPageHuge: () => adm("GET", "/admin/api/reports?page=1e300"),
+    admReportsPageBig: () => adm("GET", "/admin/api/reports?page=9007199254740993"),
+    admReportsPageSpace: () => adm("GET", "/admin/api/reports?page=%203%20&shelf=all"),
+    admReportsTrailingSlash: () => adm("GET", "/admin/api/reports/"),
+    admReportsDoubleSlash: () => adm("GET", "/admin/api/reports//"),
+    admDetail: () => adm("GET", `/admin/api/reports/${rid(0)}`),
+    admDetailFull: () => adm("GET", `/admin/api/reports/${rid(1)}`),
+    admDetailSlash: () => adm("GET", `/admin/api/reports/${rid(0)}/`),
+    admDetailMissing: () => adm("GET", "/admin/api/reports/rep_nope"),
+    admDetailOddId: () => adm("GET", "/admin/api/reports/a.b"),
+    admDetailEncodedId: () => adm("GET", "/admin/api/reports/a%20b"),
+    admDetailExtra: () => adm("GET", `/admin/api/reports/${rid(0)}/x`),
+    admDetailCors: () => adm("GET", `/admin/api/reports/${rid(0)}`, "", { origin: "http://localhost:3000" }),
+    admReadMissing: () => adm("POST", "/admin/api/reports/rep_nope/read"),
+    admRead: () => adm("POST", `/admin/api/reports/${rid(0)}/read`),
+    admReadAgain: () => adm("POST", `/admin/api/reports/${rid(0)}/read`),
+    admReadPlain: () => adm("POST", `/admin/plain/reports/${rid(1)}/read`),
+    admReadForm: () => adm("POST", `/admin/reports/${rid(2)}/read`),
+    admReadGet: () => adm("GET", `/admin/api/reports/${rid(0)}/read`),
+    admRetriage: () => adm("POST", `/admin/api/reports/${rid(0)}/retriage`),
+    admRetriageForm: () => adm("POST", `/admin/reports/${rid(0)}/retriage`),
+    admRetriageBody: () => adm("POST", `/admin/api/reports/${rid(0)}/retriage`, "x".repeat(20000)),
+    admDetailAfter: () => adm("GET", `/admin/api/reports/${rid(0)}`),
+    admStatusBadBody: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, "{nope", json),
+    admStatusNull: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, "null", json),
+    admStatusNumber: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, "5", json),
+    admStatusEmptyJson: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, "", json),
+    admStatusInvalid: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, { status: "done" }, json),
+    admStatusArray: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, { status: ["open"] }, json),
+    admStatusMissing: () => adm("POST", "/admin/api/reports/rep_nope/status", { status: "open" }, json),
+    admStatusOpen: () => adm("POST", `/admin/api/reports/${rid(3)}/status`, { status: "open" }, json),
+    admStatusNote: () => adm("POST", `/admin/api/reports/${rid(4)}/status`, { status: "resolved", note: "  fixed \u0001 it  " + "n".repeat(600) }, json),
+    admStatusNoteNum: () => adm("POST", `/admin/api/reports/${rid(5)}/status`, { status: "wont_do", note: 12.50 }, json),
+    admStatusNoteArr: () => adm("POST", `/admin/api/reports/${rid(6)}/status`, { status: "duplicate", note: [1, null, "a", [2, 3], {}] }, json),
+    admStatusNoteObj: () => adm("POST", `/admin/api/reports/${rid(7)}/status`, { status: "open", note: { a: 1 } }, json),
+    admStatusNoteToString: () => adm("POST", `/admin/api/reports/${rid(7)}/status`, { status: "open", note: { toString: 1 } }, json),
+    admStatusNoteBool: () => adm("POST", `/admin/api/reports/${rid(7)}/status`, { status: "open", note: false }, json),
+    admStatusNoteNull: () => adm("POST", `/admin/api/reports/${rid(7)}/status`, { status: "new", note: null }, json),
+    admStatusNoteEmpty: () => adm("POST", `/admin/api/reports/${rid(7)}/status`, { status: "open", note: "   " }, json),
+    admStatusNoteEmoji: () => adm("POST", `/admin/api/reports/${rid(8)}/status`, { status: "open", note: "e".repeat(499) + "😀" }, json),
+    admStatusForm: () => adm("POST", `/admin/api/reports/${rid(9)}/status`, "status=resolved&note=a+b%21", form),
+    admStatusFormDup: () => adm("POST", `/admin/api/reports/${rid(9)}/status`, "status=open&status=resolved&note=x&note=last", form),
+    admStatusFormNoType: () => adm("POST", `/admin/api/reports/${rid(9)}/status`, "status=open&note=%FF"),
+    admStatusFormJsonUpper: () => adm("POST", `/admin/api/reports/${rid(9)}/status`, '{"status":"open"}', { "content-type": "Application/JSON" }),
+    admStatusJsonCharset: () => adm("POST", `/admin/api/reports/${rid(9)}/status`, '{"status":"open"}', { "content-type": "application/json; charset=utf-8" }),
+    admStatusPlain: () => adm("POST", `/admin/plain/reports/${rid(10)}/status`, "status=open", form),
+    admStatusRedirect: () => adm("POST", `/admin/reports/${rid(10)}/status`, "status=open", form),
+    admStatusBig: () => adm("POST", `/admin/api/reports/${rid(10)}/status`, JSON.stringify({ status: "open", note: "x".repeat(20000) }), json),
+    admStatusBigNoReport: () => adm("POST", "/admin/api/reports/rep_nope/status", JSON.stringify({ status: "open", note: "x".repeat(20000) }), json),
+    admListAfter: () => adm("GET", "/admin/api/reports?shelf=all"),
+    admListClosedAfter: () => adm("GET", "/admin/api/reports?shelf=closed"),
+    admListStatusDup: () => adm("GET", "/admin/api/reports?status=duplicate"),
+    admDeleteNoConfirm: () => adm("POST", `/admin/api/reports/${rid(20)}/delete`, {}, json),
+    admDeleteWrong: () => adm("POST", `/admin/api/reports/${rid(20)}/delete`, { confirm: "nope" }, json),
+    admDeleteNumber: () => adm("POST", `/admin/api/reports/${rid(20)}/delete`, { confirm: 5 }, json),
+    admDeleteNull: () => adm("POST", `/admin/api/reports/${rid(20)}/delete`, "null", json),
+    admDeleteBadJson: () => adm("POST", `/admin/api/reports/${rid(20)}/delete`, "{", json),
+    admDeleteMissing: () => adm("POST", "/admin/api/reports/rep_nope/delete", { confirm: "rep_nope" }, json),
+    admDeleteMissingNoConfirm: () => adm("POST", "/admin/api/reports/rep_nope/delete", {}, json),
+  };
+  const gone = {};
+  c.admDeleteOk = async () => { gone.id = rid(20); return adm("POST", `/admin/api/reports/${gone.id}/delete`, { confirm: gone.id, reason: "  asked to  " }, json); };
+  c.admDeleteAgain = () => adm("POST", `/admin/api/reports/${gone.id}/delete`, { confirm: gone.id }, json);
+  c.admDetailGone = () => adm("GET", `/admin/api/reports/${gone.id}`);
+  c.admDeleteForm = () => { const id = rid(20); return adm("POST", `/admin/reports/${id}/delete`, `confirm=${id}&reason=${"r".repeat(600)}`, form); };
+  c.admDeletePlain = () => { const id = rid(20); return adm("POST", `/admin/plain/reports/${id}/delete`, `confirm=${id}`, form); };
+  c.admDeleteReasonNum = () => { const id = rid(20); return adm("POST", `/admin/api/reports/${id}/delete`, { confirm: id, reason: 7 }, json); };
+  c.admDeleteReasonToString = () => { const id = rid(20); return adm("POST", `/admin/api/reports/${id}/delete`, { confirm: id, reason: { toString: 1 } }, json); };
+  c.admDeleteBig = () => { const id = rid(20); return adm("POST", `/admin/api/reports/${id}/delete`, "x".repeat(20000), json); };
+  Object.assign(c, {
+    admBanAdd: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "203.0.113.250", reason: "spam", expiresAt: "2999-01-01T00:00:00.000Z" }, json),
+    admBanAddDup: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "203.0.113.250", reason: "again" }, json),
+    admBanApp: () => adm("POST", "/admin/api/bans", { kind: "app", value: "mobile" }, json),
+    admBanInstall: () => adm("POST", "/admin/api/bans", { kind: "install", value: "inst-9", reason: null, expiresAt: null }, json),
+    admBanSubject: () => adm("POST", "/admin/api/bans", { kind: "subject", value: "abc", reason: "x", expiresAt: "2000-01-01T00:00:00.000Z" }, json),
+    admBanBadKind: () => adm("POST", "/admin/api/bans", { kind: "email", value: "a" }, json),
+    admBanNoValue: () => adm("POST", "/admin/api/bans", { kind: "ip" }, json),
+    admBanEmptyValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "" }, json),
+    admBanZeroValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: 0 }, json),
+    admBanNumValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: 5 }, json),
+    admBanFloatValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: 5.5 }, json),
+    admBanTrueValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: true }, json),
+    admBanObjValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: { a: 1 } }, json),
+    admBanArrValue: () => adm("POST", "/admin/api/bans", { kind: "ip", value: ["a"] }, json),
+    admBanReasonNum: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "r1", reason: 3 }, json),
+    admBanReasonObj: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "r2", reason: { a: 1 } }, json),
+    admBanExpiresNum: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "r3", expiresAt: 1e21 }, json),
+    admBanExpiresBool: () => adm("POST", "/admin/api/bans", { kind: "ip", value: "r4", expiresAt: false }, json),
+    admBanNull: () => adm("POST", "/admin/api/bans", "null", json),
+    admBanArray: () => adm("POST", "/admin/api/bans", "[]", json),
+    admBanString: () => adm("POST", "/admin/api/bans", '"x"', json),
+    admBanBadJson: () => adm("POST", "/admin/api/bans", "{", json),
+    admBanEmptyBody: () => adm("POST", "/admin/api/bans", ""),
+    admBanForm: () => adm("POST", "/admin/api/bans", "kind=ip&value=1.1.1.1", form),
+    admBanBig: () => adm("POST", "/admin/api/bans", "x".repeat(20000), json),
+    admBanSurrogate: () => adm("POST", "/admin/api/bans", '{"kind":"ip","value":"\\ud800x","reason":"\\udc00"}', json),
+    admBansAfter: () => adm("GET", "/admin/api/bans"),
+    admUnban: () => adm("POST", `/admin/api/bans/${banId("203.0.113.250")}/delete`),
+    admUnbanAgain: () => adm("POST", `/admin/api/bans/${banId("203.0.113.250")}/delete`),
+    admUnbanSeeded: () => adm("POST", "/admin/api/bans/ban_ip2/delete"),
+    admUnbanOdd: () => adm("POST", "/admin/api/bans/a.b/delete"),
+    admUnbanGet: () => adm("GET", "/admin/api/bans/ban_ip2/delete"),
+    admBansAfter2: () => adm("GET", "/admin/api/bans"),
+    admBlocked: () => report({ type: "bug", message: "blocked" }),
+    admPeopleAdd: () => adm("POST", "/admin/api/people", { identifier: "  alice@example.org  ", note: " first " }, json),
+    admPeopleRemoveLast: () => adm("POST", `/admin/api/people/${adminId("alice@example.org")}/remove`),
+    admPeopleRemoveLastForm: () => adm("POST", `/admin/people/${adminId("alice@example.org")}/delete`),
+    admPeopleAddDup: () => adm("POST", "/admin/api/people", { identifier: "alice@example.org", note: "second" }, json),
+    admPeopleAddForm: () => adm("POST", "/admin/api/people", "identifier=bob&note=b+b", form),
+    admPeopleAddFormRedirect: () => adm("POST", "/admin/people", "identifier=carol", form),
+    admPeopleAddEmpty: () => adm("POST", "/admin/api/people", { identifier: "   " }, json),
+    admPeopleAddMissing: () => adm("POST", "/admin/api/people", {}, json),
+    admPeopleAddNull: () => adm("POST", "/admin/api/people", { identifier: null }, json),
+    admPeopleAddNum: () => adm("POST", "/admin/api/people", { identifier: 5 }, json),
+    admPeopleAddObj: () => adm("POST", "/admin/api/people", { identifier: {} }, json),
+    admPeopleAddNoteNum: () => adm("POST", "/admin/api/people", { identifier: "dave", note: 5 }, json),
+    admPeopleAddNoteEmpty: () => adm("POST", "/admin/api/people", { identifier: "erin", note: "  " }, json),
+    admPeopleAddLong: () => adm("POST", "/admin/api/people", { identifier: "x".repeat(300), note: "n".repeat(300) }, json),
+    admPeopleAddBadJson: () => adm("POST", "/admin/api/people", "{", json),
+    admPeopleAddNullBody: () => adm("POST", "/admin/api/people", "null", json),
+    admPeopleAddBig: () => adm("POST", "/admin/api/people", "x".repeat(20000), json),
+    admPeopleList: () => adm("GET", "/admin/api/people"),
+    admPeopleRemove: () => adm("POST", `/admin/api/people/${adminId("bob")}/remove`),
+    admPeopleRemoveForm: () => adm("POST", `/admin/people/${adminId("carol")}/remove`),
+    admPeopleRemoveMissing: () => adm("POST", "/admin/api/people/adm_nope/delete"),
+    admPeopleRemoveOdd: () => adm("POST", "/admin/api/people/a.b/delete"),
+    admPeopleRemoveNoVerb: () => adm("POST", `/admin/api/people/${adminId("dave")}/nope`),
+    admPeopleListAfter: () => adm("GET", "/admin/api/people"),
+    admStatsAfter: () => adm("GET", "/admin/api/stats"),
+  });
   return c;
 }
 
@@ -242,6 +453,7 @@ const cases = {
   sigLimitB: () => signed({ key: sharedKey }, JSON.stringify({ type: "bug", message: "subject 2" })),
   rawCrlfHeader: () => send(Buffer.from(`POST /v1/reports HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 1.2.3.4\rinjected: 1\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}`, "latin1")),
   ...unknownCases(),
+  ...adminCases(),
   braceInQuery: () => request({ method: "GET", path: "/healthz?{x}" }),
 };
 
@@ -260,12 +472,15 @@ const db = () => new DatabaseSync(`${dataDir}/reports.db`);
 }
 
 const out = { responses: {}, db: {} };
-for (const [name, run] of Object.entries(cases)) out.responses[name] = await run();
+for (const [name, run] of Object.entries(cases)) {
+  out.responses[name] = await run();
+  await new Promise((r) => setTimeout(r, 3));
+}
 
 const d = db();
 const maskRow = (table, row) => Object.fromEntries(Object.entries(row).map(([k, v]) => {
   if (["at", "expires_at"].includes(k) && table !== "bans") return [k, typeof v];
-  if (typeof v === "string") return [k, v.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/jti-0\.\d+/g, "jti-<n>")];
+  if (typeof v === "string") return [k, v.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/jti-0\.\d+/g, "jti-<n>")];
   return [k, v];
 }));
 for (const { name, sql } of d.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all()) {
