@@ -2387,10 +2387,15 @@ impl Session {
         if self.signed_out {
             return vec![Action::Event(Event::SignedOutHere)];
         }
+        let proved = self.pins.as_ref().and_then(|p| p.lock().unwrap_or_else(|e| e.into_inner()).expected_key_id(&self.host).map(String::from));
+        let server_key = match crate::challenge_host::bind_challenge_to_server(challenge.server_key.as_deref(), proved.as_deref()) {
+            Ok(k) => k,
+            Err(why) => return self.fail(why.into()),
+        };
         // A server that names no tiers is an older one, which only knew accounts.
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
         let (certificate, assertion) = match self.account.as_ref().filter(|_| takes_account) {
-            Some((key, certificate)) => match key.assertion(&claimed, &challenge.nonce) {
+            Some((key, certificate)) => match key.bound_assertion(&claimed, &challenge.nonce, server_key) {
                 Ok(a) => (certificate.clone(), a),
                 Err(e) => return self.fail(format!("assertion: {e}")),
             },
@@ -2405,7 +2410,7 @@ impl Session {
                     Ok(c) => c,
                     Err(e) => return self.fail(format!("certificate: {e}")),
                 };
-                match self.identity.assertion(&claimed, &challenge.nonce) {
+                match self.identity.bound_assertion(&claimed, &challenge.nonce, server_key) {
                     Ok(a) => (certificate, a),
                     Err(e) => return self.fail(format!("assertion: {e}")),
                 }
@@ -2603,6 +2608,35 @@ mod tests {
         let out = s.on_timer();
         assert_eq!(sent(&out), vec![r#"42["server:join",{"nickname":"Sivert"}]"#]);
         assert!(matches!(&events(&out)[0], Event::IdentityLog(l) if l.contains("offered no identity proof")));
+    }
+
+    #[test]
+    fn a_join_is_signed_only_for_the_server_key_this_connection_proved() {
+        let challenge = |key: &str| {
+            let (mut s, pins) = guarded();
+            pins.lock().unwrap().save_pin("key-of-m", json!({}), "chat.example.com", None, 0);
+            s.start();
+            s.on_frame(r#"40{"sid":"a"}"#);
+            s.state = State::Joining;
+            let key = if key.is_empty() { String::new() } else { format!(r#","serverKey":"{key}""#) };
+            (s.on_frame(&format!(r#"42["server:challenge",{{"nonce":"n1","serverHost":"chat.example.com"{key}}}]"#)), s.state())
+        };
+        // Relayed from a server with another key: nothing is signed.
+        let (out, state) = challenge("key-of-t");
+        assert!(sent(&out).is_empty() && state == State::Failed, "{out:?}");
+        // The proved key is signed whether the challenge names it or leaves it out.
+        for key in ["key-of-m", ""] {
+            let (out, _) = challenge(key);
+            let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
+            let (_, claims, _) = jws_parts(v[1]["assertion"].as_str().unwrap()).unwrap();
+            assert!(claims.contains(r#""server_key":"key-of-m""#), "{claims}");
+        }
+        // Unguarded, nothing was proved: a challenge naming a key is refused.
+        let mut s = session();
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","serverKey":"k"}]"#);
+        assert!(sent(&out).is_empty());
     }
 
     #[test]

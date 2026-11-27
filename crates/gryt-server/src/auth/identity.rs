@@ -90,6 +90,7 @@ pub enum FailureReason {
     CertificateRejected,
     AssertionRejected,
     NonceMismatch,
+    ServerKeyMismatch,
     /// Anything outside the three, such as an assertion naming somebody else.
     Unknown,
 }
@@ -100,6 +101,7 @@ impl FailureReason {
             Self::CertificateRejected => "certificate_rejected",
             Self::AssertionRejected => "assertion_rejected",
             Self::NonceMismatch => "nonce_mismatch",
+            Self::ServerKeyMismatch => "server_key_mismatch",
             Self::Unknown => "unknown",
         }
     }
@@ -329,6 +331,18 @@ pub fn verify_assertion(assertion: &str, jwk: &Claims, aud: &str, nonce: &str, n
     Ok(sub.to_string())
 }
 
+/// The rest of `verifyAssertion`, on an assertion that already verified. True for a legacy
+/// one with no `server_key`, let in until the cut-over in GRYT-2371.
+pub fn verify_server_key(assertion: &str, expected: Option<&str>, required: bool) -> Result<bool, IdentityError> {
+    let key = jws::decode(assertion).ok().and_then(|c| c.get("server_key").cloned());
+    match key {
+        None if !required => Ok(true),
+        Some(Value::String(k)) if Some(k.as_str()) == expected => Ok(false),
+        None => Err(fail(FailureReason::ServerKeyMismatch, "Assertion does not name this server's key")),
+        Some(_) => Err(fail(FailureReason::ServerKeyMismatch, "Assertion names a different server's key")),
+    }
+}
+
 /// Proof that the joining account also holds a local identity, bound to this
 /// challenge's nonce and naming the account, so it can't be replayed onto another.
 pub fn verify_identity_link(link: &str, aud: &str, nonce: &str, target: &str, now: i64) -> Result<String, IdentityError> {
@@ -361,6 +375,7 @@ pub struct BotDeclaration {
 pub struct Challenge {
     pub nonce: String,
     pub server_host: String,
+    pub server_key: Option<String>,
     pub nickname: String,
     pub invite_code: Option<String>,
     pub bot: Option<BotDeclaration>,
@@ -372,7 +387,7 @@ pub struct Challenge {
 pub struct Challenges(Mutex<HashMap<String, Challenge>>);
 
 impl Challenges {
-    pub fn create(&self, socket_id: &str, server_host: &str, nickname: &str, invite_code: Option<String>, bot: Option<BotDeclaration>) -> String {
+    pub fn create(&self, socket_id: &str, server_host: &str, server_key: Option<String>, nickname: &str, invite_code: Option<String>, bot: Option<BotDeclaration>) -> String {
         let mut bytes = [0u8; 32];
         rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut bytes);
         let nonce = b64url(&bytes);
@@ -382,6 +397,7 @@ impl Challenges {
         let challenge = Challenge {
             nonce: nonce.clone(),
             server_host: server_host.into(),
+            server_key,
             nickname: nickname.into(),
             invite_code,
             bot,

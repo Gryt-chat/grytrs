@@ -51,8 +51,15 @@ pub fn join(state: &State, conn: &Conn, p: &Value) {
             claim_token: text("claimToken"),
         }
     });
-    let nonce = state.challenges.create(&conn.id, host, nickname, invite, bot);
-    conn.emit("server:challenge", json!({ "nonce": nonce, "serverHost": host, "identityTiers": state.cfg.identity_tiers }));
+    // No key means no proof either, so a client that checks will refuse to sign.
+    let key = state.server_key().ok().map(|k| k.key_id.clone());
+    let nonce = state.challenges.create(&conn.id, host, key.clone(), nickname, invite, bot);
+    let mut challenge = json!({ "nonce": nonce, "serverHost": host });
+    if let Some(key) = key {
+        challenge["serverKey"] = key.into();
+    }
+    challenge["identityTiers"] = json!(state.cfg.identity_tiers);
+    conn.emit("server:challenge", challenge);
 }
 
 use crate::time::now_ms;
@@ -70,6 +77,9 @@ fn prove(state: &State, p: &Value, cert: &str, assertion: &str, ch: &Challenge, 
     let verifier = Verifier { trusted_issuers: state.cfg.trusted_cert_issuers.clone(), ca_keys: bundled_ca_keys(), remote };
     let cert = verifier.verify_certificate(cert, now / 1000)?;
     let sub = verify_assertion(assertion, &cert.jwk, &ch.server_host, &ch.nonce, now)?;
+    if verify_server_key(assertion, ch.server_key.as_deref(), state.cfg.require_server_key)? {
+        eprintln!("Legacy join assertion without server_key");
+    }
     if sub != cert.sub {
         return Err(IdentityError {
             reason: FailureReason::Unknown,

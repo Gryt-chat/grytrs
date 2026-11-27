@@ -239,6 +239,8 @@ pub struct Challenge {
     /// Missing is Gryt's `undefined`, which never matches the host dialled.
     #[serde(rename = "serverHost", default)]
     pub server_host: Option<String>,
+    #[serde(rename = "serverKey", default)]
+    pub server_key: Option<String>,
     #[serde(rename = "identityTiers", default)]
     pub identity_tiers: Vec<String>,
 }

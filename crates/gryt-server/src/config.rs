@@ -29,6 +29,8 @@ pub struct Config {
     pub instance_id: Option<String>,
     pub cors_origins: Vec<String>,
     pub identity_tiers: Vec<&'static str>,
+    /// `GRYT_REQUIRE_SERVER_KEY=true` refuses joins from clients older than the `server_key` claim.
+    pub require_server_key: bool,
     pub uploads_disabled: bool,
     pub production: bool,
     pub jwt_secret: String,
@@ -114,6 +116,7 @@ impl Config {
             instance_id: get("SERVER_INSTANCE_ID").map(String::from),
             cors_origins,
             identity_tiers: identity_tiers(get("GRYT_IDENTITY_TIERS").unwrap_or("")),
+            require_server_key: get("GRYT_REQUIRE_SERVER_KEY") == Some("true"),
             uploads_disabled: ["DISABLE_UPLOADS", "DISABLE_S3"]
                 .iter()
                 .any(|k| get(k).is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))),
