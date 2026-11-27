@@ -19,7 +19,7 @@ const SEED: &str = include_str!("seed.sql");
 pub enum OpenError {
     Io(std::io::Error),
     Sqlite(rusqlite::Error),
-    /// The file was written by a TS server older or newer than the one this matches.
+    /// The file was written by a server newer than this one, or changed by hand. Left as it was.
     Schema(Vec<String>),
 }
 
@@ -31,7 +31,7 @@ impl std::fmt::Display for OpenError {
             Self::Schema(diff) => write!(
                 f,
                 "gryt.db doesn't match the schema this server knows, so it won't touch it. \
-                 Run the matching TS server on it once to migrate it. Differences: {}",
+                 It may come from a newer server. Differences: {}",
                 diff.join("; ")
             ),
         }

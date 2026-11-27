@@ -69,12 +69,15 @@ fn an_older_files_data_is_migrated_as_ts_migrates_it() {
     open(&dir).unwrap();
     let conn = Connection::open(dir.join("gryt.db")).unwrap();
     conn.execute_batch(
-        "DELETE FROM schema_meta WHERE key = 'hidden_conversations_cleared'; DROP TABLE message_attachments; DROP TABLE messages_fts;
+        "DELETE FROM schema_meta; DROP TABLE message_attachments; DROP TABLE messages_fts;
          DROP TRIGGER messages_fts_insert; DROP TRIGGER messages_fts_delete; DROP TRIGGER messages_fts_update;
          DROP TABLE roles; CREATE TABLE roles (server_user_id TEXT PRIMARY KEY, role TEXT NOT NULL DEFAULT 'member', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
          INSERT INTO roles VALUES ('u1', 'admin', '', '');
+         INSERT INTO server_config (id, created_at, updated_at) VALUES ('config', '', '');
          INSERT INTO users (gryt_user_id, server_user_id, nickname, created_at, last_seen) VALUES ('g1', 'u1', 'Kari', '', '2026-01-01T00:00:00.000Z');
          INSERT INTO messages (conversation_id, message_id, sender_server_id, text, attachments, created_at) VALUES ('c1', 'm1', 'u1', 'skål', '[\"f1\",2]', '');
+         INSERT INTO channels (channel_id, name, type, position, created_at, updated_at, view_min_rank) VALUES ('c1', 'c', 'text', 0, '', '', 50);
+         UPDATE role_definitions SET permissions = '[\"send_messages\",3]' WHERE role_id = 'guest';
          INSERT INTO conversation_members (conversation_id, server_user_id, created_at, hidden_at) VALUES ('d1', 'u1', '', 'x');",
     )
     .unwrap();
@@ -85,6 +88,12 @@ fn an_older_files_data_is_migrated_as_ts_migrates_it() {
     assert_eq!(one("SELECT group_concat(name) FROM pragma_table_info('roles') WHERE pk > 0"), "server_user_id,role");
     assert_eq!(one("SELECT created_at FROM users"), "2026-01-01T00:00:00.000Z");
     assert_eq!(one("SELECT count(*) || '' FROM conversation_members WHERE hidden_at IS NOT NULL"), "0");
+    assert_eq!(one("SELECT token_version || '' FROM server_config"), "1");
+    assert_eq!(one("SELECT group_concat(role_id) FROM (SELECT role_id FROM channel_permission_rules WHERE scope_id = 'scope_migrated_c1' ORDER BY 1)"), "guest,member");
+    assert_eq!(
+        one("SELECT permissions FROM role_definitions WHERE role_id = 'guest'"),
+        r#"["send_messages","read_messages","view_members","report_messages","use_link_previews","edit_own_messages","delete_own_messages","send_direct_messages","start_calls","create_groups"]"#
+    );
 }
 
 #[test]
