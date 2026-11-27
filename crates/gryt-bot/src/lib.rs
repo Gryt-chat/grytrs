@@ -7,11 +7,11 @@ pub mod identity;
 pub mod permissions;
 pub mod types;
 
-pub use client::{CommandContext, Event, GrytBot, GrytBotOptions, SendOptions};
+pub use client::{CommandContext, Event, GrytBot, GrytBotOptions, History, Page, SearchOptions, SearchResults, SendOptions, ThreadPage};
 pub use commands::{build_help_text, parse_command, split_args, CommandOptions, ParsedCommand};
 pub use identity::{create_identity, load_identity, BotIdentity, PrivateJwk};
 pub use permissions::PERMISSIONS_BEFORE_CATALOGUE;
-pub use types::{Attachment, Channel, Member, Message, ServerInfo};
+pub use types::{Attachment, Channel, Member, Message, SearchHit, ServerInfo, ThreadSummary};
 
 /// A permission id. The server owns the list.
 pub type Permission = String;
