@@ -161,3 +161,7 @@ CASES+=(
   "pull-shared-same|-|pull --shared|FAKE_DOCKER_ANSWERS='$sfu;;Image}} gryt-sfu=>sha256:aaaa'"
   "pull-shared-fails|-|pull --shared|FAKE_DOCKER_FAIL='yaml pull' FAKE_DOCKER_ANSWERS='$sfu'"
 )
+CASES+=(
+  "update-dev|-|update"
+  "update-dev-check|-|update --check"
+)
