@@ -2,7 +2,9 @@
 //! SFU's keyframe requests in, opened. Reassembly is `video_assembly.rs`'s job, not this one's.
 
 use std::io;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::net::UdpSocket;
 
@@ -18,22 +20,44 @@ pub enum Incoming {
     KeyframeAsked { track: u8 },
 }
 
+/// The SFU learns our address only from a sealed packet, so a viewer on a new network must send one.
+const KEEP_ALIVE: Duration = Duration::from_secs(2);
+
 #[derive(Clone)]
 pub struct VideoLink {
     socket: Arc<UdpSocket>,
+    to: SocketAddr,
+    route: Arc<std::net::UdpSocket>,
     session: Arc<Mutex<Session>>,
+    kept: Arc<Mutex<(Option<Instant>, Option<IpAddr>)>>,
 }
 
 impl VideoLink {
     /// Binds a socket for the offer's first address and says hello, which is what joins the hub.
+    /// Not connected, so the OS picks the source address per packet and a new network just works.
     pub async fn open(offer: &AudioUdp) -> io::Result<VideoLink> {
         let to = offer.addrs.first().ok_or_else(|| io::Error::other("the video offer has no address"))?;
         let session = Session::new(offer.session, &offer.key).ok_or_else(|| io::Error::other("the video offer's key is unusable"))?;
-        let socket = UdpSocket::from_std(bind_with_room(to.starts_with('['))?)?;
-        socket.connect(to).await?;
-        let link = VideoLink { socket: Arc::new(socket), session: Arc::new(Mutex::new(session)) };
-        link.hello().await?;
+        let to = tokio::net::lookup_host(to).await?.next().ok_or_else(|| io::Error::other("the video address doesn't resolve"))?;
+        let socket = UdpSocket::from_std(bind_with_room(to.is_ipv6())?)?;
+        let route = Arc::new(std::net::UdpSocket::bind(if to.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" })?);
+        let link = VideoLink { socket: Arc::new(socket), to, route, session: Arc::new(Mutex::new(session)), kept: Arc::default() };
+        link.keep_alive().await?;
         Ok(link)
+    }
+
+    /// Call every quarter second or so: a hello every two, and one at once when the route's local address changes.
+    pub async fn keep_alive(&self) -> io::Result<()> {
+        let here = self.route.connect(self.to).and_then(|()| self.route.local_addr()).ok().map(|a| a.ip());
+        let due = {
+            let mut k = self.kept.lock().expect("keep-alive");
+            let due = here != k.1 || k.0.is_none_or(|t| t.elapsed() >= KEEP_ALIVE);
+            if due {
+                *k = (Some(Instant::now()), here);
+            }
+            due
+        };
+        if due { self.hello().await } else { Ok(()) }
     }
 
     /// A keyframe request for nobody: the SFU joins us on it and passes it nowhere. Also keeps a NAT open.
@@ -58,14 +82,17 @@ impl VideoLink {
     async fn send(&self, clear: &[u8], secret: &[u8]) -> io::Result<()> {
         let sealed = self.session.lock().expect("video seal").seal(clear, secret);
         let sealed = sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?;
-        self.socket.send(&sealed).await.map(|_| ())
+        self.socket.send_to(&sealed, self.to).await.map(|_| ())
     }
 
     /// The next datagram that opens and means something. Forgeries, replays and noise are skipped.
     pub async fn recv(&self) -> io::Result<Incoming> {
         let mut buf = vec![0u8; 2048];
         loop {
-            let n = self.socket.recv(&mut buf).await?;
+            let (n, from) = self.socket.recv_from(&mut buf).await?;
+            if from != self.to {
+                continue;
+            }
             let opened = self.session.lock().expect("video seal").open(&buf[..n], SENDER_BYTES + HEADER);
             if let Some(incoming) = opened.and_then(|(clear, secret)| sort(clear, secret)) {
                 return Ok(incoming);
@@ -106,6 +133,21 @@ mod tests {
     fn the_sfus_keyframe_request_is_sorted_as_one() {
         let got = sort([&[0u8; 4][..], &video_wire::keyframe_request(5, 2)].concat(), Vec::new());
         assert_eq!(got, Some(Incoming::KeyframeAsked { track: 2 }));
+    }
+
+    #[tokio::test]
+    async fn a_hello_on_open_then_none_until_the_interval() {
+        let sfu = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sfu.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        let offer = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=" };
+        let link = VideoLink::open(&offer).await.unwrap();
+        link.keep_alive().await.unwrap();
+        let mut buf = [0u8; 2048];
+        assert!(sfu.recv(&mut buf).is_ok());
+        assert!(sfu.recv(&mut buf).is_err(), "a second hello inside the interval");
+        link.kept.lock().unwrap().0 = Some(Instant::now() - KEEP_ALIVE);
+        link.keep_alive().await.unwrap();
+        assert!(sfu.recv(&mut buf).is_ok());
     }
 
     #[test]
