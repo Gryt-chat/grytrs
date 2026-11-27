@@ -158,6 +158,7 @@ mod embeds;
 mod debug;
 mod dm_feeds;
 mod discord_bridge;
+mod discord_link;
 mod discord_setup;
 mod discord_import;
 mod discord_job;
@@ -854,6 +855,12 @@ pub struct Shared {
     pub takes_video: bool,
     /// `server_info.discord_bridge`: the member list asks who's still on Discord.
     pub discord_bridge: bool,
+    /// `discord_offer` and `discord_live` from `server_info`.
+    pub discord_offer: bool,
+    pub discord_live: bool,
+    /// `DiscordLinkDialog`, and while its code is out.
+    pub discord_link_open: bool,
+    pub discord_link_busy: bool,
     /// `ServerOverviewTab`'s form. The real one loads it from the server's
     /// `server:settings` reply; this port fills what the connection already
     /// knows and takes the rest from the debug socket.
@@ -3091,6 +3098,7 @@ impl Client {
                         st.permissions_known = true;
                     }
                     ["discord", ref rest @ ..] => self.discord_debug(rest, cx),
+                    ["discordlink", ref rest @ ..] => self.discord_link_debug(rest, cx),
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["unknown"] => {
@@ -12353,6 +12361,7 @@ impl Render for Client {
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
+            .children(pop("discord_link_dialog", &view, |view| discord_link::dialog(&view, cx)))
             .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
@@ -12835,6 +12844,7 @@ fn spawn_session(
                                 st.upload_max_bytes = info.upload_max_bytes;
                                 st.takes_video = info.video_profiles;
                                 st.discord_bridge = info.discord_bridge;
+                                (st.discord_offer, st.discord_live) = (info.discord_offer, info.discord_live);
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);

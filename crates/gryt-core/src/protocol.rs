@@ -291,6 +291,12 @@ pub struct ServerInfo {
     /// Has `/api/discord`, so the member list asks who's still on Discord.
     #[serde(default)]
     pub discord_bridge: bool,
+    /// No bridge and no messages yet: the owner's empty channel offers one.
+    #[serde(default)]
+    pub discord_offer: bool,
+    /// The bridge is linked, so members can link their own Discord account.
+    #[serde(default)]
+    pub discord_live: bool,
     #[serde(default)]
     pub role: String,
     /// Every role held. An older server sends only `role`.

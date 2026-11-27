@@ -476,6 +476,28 @@ pub fn emoji_line(p: &Preview) -> String {
     s
 }
 
+pub const LINK_MENU: &str = "Link Discord";
+pub const LINK_TITLE_ME: &str = "Link your Discord account";
+pub const LINK_BODY_ME: &str = "Run /link on the bot in this server\u{2019}s Discord. It gives you a code only you can see. Enter it here and your Discord messages show under your name.";
+pub const CODE: &str = "Code";
+pub const CODE_PLACEHOLDER: &str = "ABCD2345";
+pub const LINK: &str = "Link";
+pub const CODE_REFUSED: &str = "That code didn't work. Run /link on Discord again for a new one.";
+
+pub fn linked_toast(discord_name: Option<&str>) -> String {
+    format!("Linked. Messages from {} now show as yours.", discord_name.unwrap_or("your Discord account"))
+}
+
+pub const OFFER_TITLE: &str = "Running a Discord server already?";
+pub const OFFER_BODY: &str = "Bring it here: name, picture, channels, emoji and every message. You can keep both in step afterwards.";
+pub const OFFER_GO: &str = "Bring a Discord server";
+pub const NOT_NOW: &str = "Not now";
+
+/// `DiscordOffer`'s "Not now", per server.
+pub fn offer_key(host: &str) -> String {
+    format!("gryt:discord-offer-dismissed:{host}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +535,7 @@ mod tests {
         assert_eq!(toggle_off(&[], "files", false), vec!["files".to_string()]);
         assert_eq!(refusal(br#"{"error":"x","message":"Nope"}"#), "Nope");
         assert_eq!(refusal(b"{}"), FAILED);
+        assert_eq!(linked_toast(Some("kari")), "Linked. Messages from kari now show as yours.");
     }
 
     #[test]

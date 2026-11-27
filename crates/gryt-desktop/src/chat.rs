@@ -4563,7 +4563,15 @@ pub fn pane(
                 .items_center()
                 .justify_center()
                 .pb_4()
-                .child(welcome(view))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_4()
+                        .child(welcome(view))
+                        .children(open_dm_title(view).is_none().then(|| crate::discord_link::offer(view, cx)).flatten()),
+                )
                 .into_any_element()
         } else {
             if let Some(first) = view.messages.first() {
