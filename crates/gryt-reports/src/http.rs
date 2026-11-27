@@ -278,7 +278,7 @@ fn random_hex() -> String {
 
 /// `ingest`. What the request claims is checked before anything is parsed, and a report that
 /// fails validation uses up nobody's allowance.
-async fn ingest(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
+async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
     let cfg = &st.cfg;
     if header(h, "origin").is_some_and(|o| !is_allowed_origin(&o, &cfg.cors_origins)) {
         return Ok(Err(HttpError::new(403, "origin_not_allowed", "Not a place reports come from")));
@@ -344,6 +344,12 @@ async fn ingest(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result
         limits::record_submission(&db, &who, now).map_err(internal)?;
         // The version isn't cleaned, so control characters in it reach this line (GRYT-2341).
         eprintln!("[reports] {id} {ty} from {app_id} {}", new.app_version.as_deref().unwrap_or("?"));
+        if cfg.notify_on == "receive" {
+            if let Ok(Some(stored)) = db::get_report(&db, &id) {
+                let st = st.clone();
+                tokio::spawn(async move { crate::notify::notify(&st, &stored).await });
+            }
+        }
         Ok((202, accepted))
     })())
 }
