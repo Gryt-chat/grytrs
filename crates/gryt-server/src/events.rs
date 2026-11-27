@@ -124,6 +124,7 @@ impl Handler for State {
             "server:leave" => join::leave(self, conn),
             "server:user:replace" => crate::admin::user_replace(self, conn, &payload),
             "diagnostics:ping" => crate::diagnostics::ping(conn, &payload),
+            "plugin:message" => plugin_message(self, conn, &payload),
             "presence:heartbeat" => crate::diagnostics::heartbeat(self, conn),
             "push:register" => crate::push::register(self, conn, &payload, ack),
             "push:unregister" => crate::push::unregister(self, conn, &payload, ack),
@@ -219,6 +220,15 @@ impl Handler for State {
 }
 
 const MAX_CLIENT_NONCE_LEN: usize = 256;
+
+/// No plugins run here, so the bus never listens: only the auth that comes first answers.
+fn plugin_message(state: &State, conn: &Conn, p: &Value) {
+    if let Some(db) = &state.db
+        && let Err(e) = crate::send::require_auth(&db.lock().unwrap(), state, conn, p, crate::time::now_ms())
+    {
+        eprintln!("plugin:message failed {e}");
+    }
+}
 
 /// Not part of the join: a client reconnecting on a saved token never joins.
 fn identify(state: &State, conn: &Conn, payload: &Value) {
