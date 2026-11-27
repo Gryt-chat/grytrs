@@ -4,6 +4,8 @@ mod docker;
 mod doctor;
 mod env;
 mod http;
+#[allow(dead_code)] // used by the manager screens in the next slice
+mod lip;
 mod pull;
 mod remove;
 mod start;
