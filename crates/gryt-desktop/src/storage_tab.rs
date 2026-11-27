@@ -272,7 +272,13 @@ pub fn refused(st: &mut Shared, why: String) {
 impl Client {
     /// `StorageTab` on mount. A server from before `storage:overview` never answers.
     pub fn ask_storage(&self, cx: &mut Context<Client>) {
-        self.shared.lock().expect("ui state").storage_ui.failed = None;
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.permissions_known && !st.permissions.iter().any(|p| p == "manage_server") {
+                return;
+            }
+            st.storage_ui.failed = None;
+        }
         let _ = self.commands.send(Command::StorageOverview);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_secs(15)).await;

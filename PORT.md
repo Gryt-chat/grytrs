@@ -1700,6 +1700,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `server_info.discord_live` is on and posts the `/link` code; the offer
       sits under an empty channel's welcome for the owner while
       `discord_offer` is on, until Not now.
+- [x] `useCloudUsage` and `CloudUsageTab` (GRYT-2442, part 8), as
+      `cloud.rs` in Core and `cloud_usage.rs` here. While settings are open
+      and an account is signed in, Gryt Cloud is asked for this server's
+      plan; where it answers, Hosting shows (with the cloud icon) and starts
+      with the plan, storage and this month's transfer, and the home page
+      gets the plan chip and both meters.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

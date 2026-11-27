@@ -105,6 +105,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().truncate().text_size(px(24.0)).font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(name))
                 .child(div().truncate().text_size(px(t::TEXT_SM)).font_family(t::font_mono()).text_color(rgb(t::MUTED)).child(view.host.clone())),
         )
+        .children(view.cloud_usage.as_ref().map(crate::cloud_usage::chip))
         .child(ui::button("home-invite", ui::Tone::Primary, ui::Size::Large).child(sh::INVITE).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
@@ -167,7 +168,17 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         .py_2()
         .child(header)
         .child(stats)
-        .children(view.storage.as_ref().map(|s| div().flex().flex_wrap().gap_3().child(usage(sh::STORAGE, Some(s.used), s.limit))))
+        .children(match &view.cloud_usage {
+            Some(u) => Some(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .child(usage(sh::STORAGE, u.storage.used, Some(u.storage.limit)))
+                    .child(usage(gryt_core::cloud::TRANSFER, u.transfer.sent, None)),
+            ),
+            None => view.storage.as_ref().map(|s| div().flex().flex_wrap().gap_3().child(usage(sh::STORAGE, Some(s.used), s.limit))),
+        })
         .child(div().flex().flex_col().gap_2().child(label(sh::NEEDS_YOU)).child(list))
         .into_any_element()
 }
@@ -181,7 +192,7 @@ impl Client {
                 return;
             }
             let has = |p: &str| st.permissions.iter().any(|h| h == p);
-            (has("manage_join_requests"), has("view_reports"), has("manage_server"))
+            (has("manage_join_requests"), has("view_reports"), has("manage_server") && st.cloud_usage.is_none())
         };
         let _ = self.commands.send(Command::GetServerSettings);
         if requests {

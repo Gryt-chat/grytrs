@@ -303,8 +303,7 @@ pub fn deleted_toast(d: &Deleted) -> String {
     format!("Deleted {} {}, {} freed", d.deleted, files(d.deleted), crate::discord_import::format_file_size(d.bytes))
 }
 
-/// `CLOUD_CONSOLE_URL`.
-pub const CLOUD_CONSOLE: &str = "https://cloud.gryt.chat";
+pub const CLOUD_CONSOLE: &str = crate::cloud::CONSOLE;
 pub const UPGRADE: &str = "Upgrade";
 
 /// An upload refused with `storage_full`: what's used and the limit. No limit, no banner.
@@ -326,8 +325,7 @@ pub fn full_line(used: u64, limit: u64) -> String {
 }
 
 pub fn upgrade_url(host: &str) -> String {
-    let enc: String = host.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    format!("{CLOUD_CONSOLE}/servers/{enc}")
+    format!("{CLOUD_CONSOLE}/servers/{}", crate::cloud::encode(host))
 }
 
 #[cfg(test)]
