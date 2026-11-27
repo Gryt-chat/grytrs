@@ -15,7 +15,7 @@ fail=0
 for c in "${CASES[@]}"; do
   IFS='|' read -r name setup args env <<<"$c"
   base=$OUT/cases/$name
-  rm -rf "$base" && mkdir -p "$base/fixture"
+  chmod -R u+w "$base" 2>/dev/null; rm -rf "$base" && mkdir -p "$base/fixture"
   [ "$setup" = - ] || (cd "$base/fixture" && eval "$setup") || { echo "setup failed: $name"; fail=1; continue; }
   for impl in go rs; do
     dir=$base/$impl
@@ -23,7 +23,7 @@ for c in "${CASES[@]}"; do
     bin=$OUT/gryt-go; [ "$impl" = rs ] && bin=$RS_BIN
     : >"$base/$impl.docker"
     (export PATH="$HERE/fake:$PATH" FAKE_DOCKER_LOG="$base/$impl.docker"; eval "export ${env:-_=}"; eval "set -- $args"
-      GRYT_CONFIG_DIR=$dir "$bin" "$@" >"$base/$impl.stdout" 2>"$base/$impl.stderr" </dev/null; echo $? >"$base/$impl.code")
+      GRYT_CONFIG_DIR=$dir "$bin" "$@" >"$base/$impl.stdout" 2>"$base/$impl.stderr" < <(printf '%b' "${FAKE_STDIN:-}"); echo $? >"$base/$impl.code")
     perl -pi -e "s|\Q$dir\E|<cfg>|g" "$base/$impl.stdout" "$base/$impl.stderr" "$base/$impl.docker"
     python3 -I "$HERE/dump.py" "$dir" >"$base/$impl.tree"
   done

@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::config::{Profile, Store};
+use crate::config::{Profile, Store, errno_text};
 use crate::docker::{Check, check, docker_checks};
 use crate::http;
 
@@ -30,14 +30,6 @@ pub fn unhealthy(res: &http::Response) -> Option<String> {
         reason += &format!(" {}", body.detail);
     }
     Some(reason)
-}
-
-/// Go's syscall error text: "permission denied" rather than "Permission denied (os error 13)".
-fn errno_text(e: &std::io::Error) -> String {
-    let text = e.to_string();
-    let text = text.split(" (os error").next().unwrap_or(&text);
-    let mut chars = text.chars();
-    chars.next().map_or(String::new(), |c| c.to_lowercase().chain(chars).collect())
 }
 
 fn config_writable(root: &Path) -> Check {
