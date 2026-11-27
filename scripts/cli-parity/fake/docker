@@ -1,0 +1,17 @@
+#!/bin/sh
+# Logs every call. FAKE_DOCKER_FAIL makes calls containing that text fail the way compose
+# does; FAKE_DOCKER_DOWN makes `docker info` fail; FAKE_DOCKER_INSPECT answers inspect.
+echo "$*" >>"$FAKE_DOCKER_LOG"
+case "$*" in
+  info) [ -n "${FAKE_DOCKER_DOWN:-}" ] && exit 1 ;;
+  inspect*) [ -n "${FAKE_DOCKER_INSPECT:-}" ] && printf '%b\n' "$FAKE_DOCKER_INSPECT" && exit 0; exit 1 ;;
+esac
+if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then
+  case "$*" in *"$FAKE_DOCKER_FAIL"*)
+    echo " Container gryt-x  Creating"
+    echo "Error response from daemon: port is already allocated" >&2
+    echo " done"
+    exit 1 ;;
+  esac
+fi
+exit 0

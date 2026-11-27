@@ -1,0 +1,38 @@
+# Managed by gryt. One of each, shared by every server on this machine.
+name: gryt-shared
+
+services:
+  sfu:
+    image: ghcr.io/gryt-chat/sfu:{tag}
+    container_name: gryt-sfu
+    ports:
+      - "5005:5005"
+      - "3478:3478/udp"
+    environment:
+      PORT: "5005"
+      # One UDP port for every participant, so there is no port range to size
+      # and nothing to run out of.
+      ICE_UDP_MUX_PORT: "3478"
+      STUN_SERVERS: "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"
+      # Every address this machine answers on, so a client can find a path to
+      # it. Derived from the interfaces at write time rather than asked about,
+      # because it describes the machine and not any one server.
+      ICE_ADVERTISE_IP: "{advertise}"
+      # Not published. The nightly update timer reads the peer count here and
+      # waits for an empty call; without it the SFU was never updated.
+      SFU_METRICS_PORT: "9091"
+    networks:
+      - gryt
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+{store}
+networks:
+  gryt:
+    name: gryt
+    driver: bridge
