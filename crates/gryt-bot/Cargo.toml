@@ -1,0 +1,12 @@
+[package]
+name = "gryt-bot"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# `@gryt/bot` in Rust. Everything here is already in the workspace.
+[dependencies]
+gryt-core = { path = "../gryt-core" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

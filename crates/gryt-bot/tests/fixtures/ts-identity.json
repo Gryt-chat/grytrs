@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "privateJwk": {
+    "kty": "EC",
+    "x": "aOnDH7ihv-ghV7P87-Cx0fCxdhSY1PlJbj06Xef_acc",
+    "y": "HM_vWRNyybQD9A_Dxy2I51aNc3ZMt1XqSKIBeGqvZuw",
+    "crv": "P-256",
+    "d": "LuNn3Dl3D3d-aO9HNedjyb5nncbRmZA-3W2n2uVQApw"
+  }
+}
