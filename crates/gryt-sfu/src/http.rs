@@ -12,13 +12,18 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::config::Config;
 use crate::signal::Sfu;
 
 /// `r.Header.Get("Upgrade") == "websocket" && r.Header.Get("Connection") != ""`, then the
-/// handshake. The socket is handed to `signal::connection` once upgraded.
-fn upgrade(sfu: Arc<Sfu>, mut req: Request<Incoming>, server: bool) -> Option<Res> {
+/// handshake. The socket is handed to `then` once upgraded.
+fn upgrade<F, Fut>(mut req: Request<Incoming>, config: Option<WebSocketConfig>, then: F) -> Option<Res>
+where
+    F: FnOnce(crate::conn::Stream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send,
+{
     let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
     if h("upgrade") != "websocket" || h("connection").is_empty() {
         return None;
@@ -31,8 +36,7 @@ fn upgrade(sfu: Arc<Sfu>, mut req: Request<Incoming>, server: bool) -> Option<Re
     let on = hyper::upgrade::on(&mut req);
     tokio::spawn(async move {
         if let Ok(up) = on.await {
-            let ws = tokio_tungstenite::WebSocketStream::from_raw_socket(TokioIo::new(up), tokio_tungstenite::tungstenite::protocol::Role::Server, None).await;
-            crate::signal::connection(sfu, ws, server).await;
+            then(tokio_tungstenite::WebSocketStream::from_raw_socket(TokioIo::new(up), tokio_tungstenite::tungstenite::protocol::Role::Server, config).await).await;
         }
     });
     let mut res = Response::new(Full::new(Bytes::new()));
@@ -42,6 +46,28 @@ fn upgrade(sfu: Arc<Sfu>, mut req: Request<Incoming>, server: bool) -> Option<Re
     hs.insert("connection", HeaderValue::from_static("Upgrade"));
     hs.insert("sec-websocket-accept", HeaderValue::from_str(&accept).expect("base64"));
     Some(res)
+}
+
+fn signalling(sfu: Arc<Sfu>, req: Request<Incoming>, server: bool) -> Option<Res> {
+    upgrade(req, None, move |ws| crate::signal::connection(sfu, ws, server))
+}
+
+/// `http.Error`.
+fn http_error(status: StatusCode, body: &str) -> Res {
+    let mut res = text(status, "text/plain; charset=utf-8", body.into());
+    res.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    res
+}
+
+/// `ServeWebSocket`: the ticket is redeemed before the handshake, as gorilla's order has it.
+fn audio_ws(sfu: &Sfu, req: Request<Incoming>) -> Res {
+    let Some(wt) = &sfu.wt else { return http_error(StatusCode::BAD_REQUEST, "Bad Request\n") };
+    let Some((peer_id, room_id)) = wt.tickets.redeem(crate::wt::ticket_of(req.uri().query())) else {
+        return http_error(StatusCode::UNAUTHORIZED, "no such ticket\n");
+    };
+    let hub = sfu.audio.clone();
+    let config = WebSocketConfig::default().max_message_size(Some(crate::wt::WS_READ_LIMIT)).max_frame_size(Some(crate::wt::WS_READ_LIMIT));
+    upgrade(req, Some(config), move |ws| crate::wt::websocket(hub, peer_id, room_id, ws)).unwrap_or_else(|| http_error(StatusCode::BAD_REQUEST, "Bad Request\n"))
 }
 
 pub type Res = Response<Full<Bytes>>;
@@ -95,16 +121,17 @@ async fn public(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
             res.headers_mut().insert("x-gryt-control-port", HeaderValue::from(cfg.control_port));
             res
         }
+        "/audio-ws" if sfu.wt.is_some() => audio_ws(&sfu, req),
         _ => {
             let s = sfu.clone();
-            upgrade(s, req, false).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()))
+            signalling(s, req, false).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections. Use /health for health checks.".into()))
         }
     }
 }
 
 async fn control(sfu: Arc<Sfu>, req: Request<Incoming>) -> Res {
     match req.uri().path() {
-        "/server" => upgrade(sfu, req, true).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections.".into())),
+        "/server" => signalling(sfu, req, true).unwrap_or_else(|| text(StatusCode::BAD_REQUEST, "text/plain", "This endpoint only accepts WebSocket connections.".into())),
         // Go's default mux.
         _ => {
             let mut res = text(StatusCode::NOT_FOUND, "text/plain; charset=utf-8", "404 page not found\n".into());
