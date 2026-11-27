@@ -7,6 +7,7 @@ pub mod db;
 pub mod http;
 pub mod json;
 pub mod limits;
+pub mod oidc;
 pub mod report;
 pub mod time;
 pub mod unknown_apps;
