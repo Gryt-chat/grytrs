@@ -1634,10 +1634,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       answer, so a guest on a modern server read as "too old to say" and saw
       every tab. `ServerInfo.permissions` is an `Option` now, and
       `Session::can` was reading it the same wrong way.
-      Eleven tests. The rail sorts by group and drops the empty ones, the
-      declaration order stands inside a group, hosting is the one tab that is
-      not about a permission, and an unknown tab falls back to the first
-      visible one rather than to a blank page.
+      Eight tests: hosting is the one tab that isn't about a permission, a
+      tab shows only the pages its holder may open, and an unknown tab or
+      page falls back to the first rather than to a blank page.
       1320x860, which the comment attaches a measurement to: 1040x700 was
       chosen for a column of fields and then inherited by the role editor,
       which is a table of every role against every permission. Both
@@ -1651,6 +1650,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       row, so a narrow window keeps the rail. And the version lines draw the
       server's own version only; the SFU and media worker come from
       `useVersionStatus`, which asks a release feed this port does not call.
+- [x] `ServerSettingsModal`'s newer layout (GRYT-2442, part 1): nine tabs
+      with no headings, Overview, Settings, Members, Invites, Roles, Emoji,
+      Moderation, Integrations and Hosting, and the open tab's pages listed
+      under it. Each page names the page this port already drew, so nothing
+      was redrawn. Settings is `ServerOverviewTab` a part at a time: Profile,
+      Uploads, Chat, Joining. `MOVED_TABS` is `moved`, so `bans` or
+      `role-editor` from older callers still land.
+      Overview still draws the whole settings page until `ServerHomeTab` is
+      ported. Members keeps a "Replace user" page, because Gryt moved that
+      into each member's menu and that menu isn't ported. Discord, Storage
+      and Cloud are their own rows.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

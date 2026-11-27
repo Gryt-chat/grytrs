@@ -819,6 +819,8 @@ pub struct Shared {
     /// showing. The tab is a request rather than an instruction.
     pub server_settings_open: bool,
     pub server_settings_tab: String,
+    /// Which of the tab's pages, empty for its first.
+    pub server_settings_page: String,
     /// `useServerPermissions().known`: whether this server sent a list at
     /// all. A server that predates permissions sends none, and that is not
     /// the same as an empty one.
@@ -3071,7 +3073,11 @@ impl Client {
                     }
                     [tab] => {
                         self.open_server_settings(tab);
-                        self.load_settings_tab(tab, cx);
+                        let (tab, page) = {
+                            let st = self.shared.lock().expect("ui state");
+                            (st.server_settings_tab.clone(), st.server_settings_page.clone())
+                        };
+                        self.set_server_settings_tab(&tab, &page, cx);
                     }
                     [] => self.open_server_settings("overview"),
                     _ => println!("settings usage: [tab]|close|perms <names>|unknown"),
@@ -5724,8 +5730,9 @@ impl Client {
     pub fn open_server_settings(&self, tab: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = true;
-        st.server_settings_tab = if tab.is_empty() { "overview".into() } else { tab.into() };
-        if st.server_settings_tab == "overview" {
+        let (tab, page) = gryt_core::server_settings::moved(tab);
+        (st.server_settings_tab, st.server_settings_page) = (tab.into(), page.into());
+        if matches!(tab, "overview" | "settings") {
             let _ = self.commands.send(Command::GetServerSettings);
         }
         // The server refuses this without the permission, so asking without it
@@ -5749,11 +5756,19 @@ impl Client {
         let mut st = self.shared.lock().expect("ui state");
         st.server_settings_open = false;
         st.server_settings_tab = "overview".into();
+        st.server_settings_page.clear();
     }
 
-    pub fn set_server_settings_tab(&self, tab: &str) {
-        let mut st = self.shared.lock().expect("ui state");
-        st.server_settings_tab = tab.to_string();
+    /// A rail press: the tab and page, then whatever that page asks for on mount.
+    pub fn set_server_settings_tab(&mut self, tab: &str, page: &str, cx: &mut Context<Self>) {
+        let shown = {
+            let mut st = self.shared.lock().expect("ui state");
+            (st.server_settings_tab, st.server_settings_page) = (tab.to_string(), page.to_string());
+            server_settings::shown(&st)
+        };
+        if let Some(shown) = shown {
+            self.load_settings_tab(shown, cx);
+        }
     }
 
     /// Each of these tabs asks for its list on mount there, so opening one
@@ -13406,7 +13421,7 @@ fn spawn_session(
                         // `ServerRolesTab` toasts it, so only while that tab is open.
                         Event::MemberRoleUpdated(one) => {
                             let held = one.held();
-                            if st.server_settings_open && st.server_settings_tab == "roles" {
+                            if st.server_settings_open && server_settings::shown(&st) == Some("roles") {
                                 let names: Vec<String> = held
                                     .iter()
                                     .map(|r| st.roles.iter().find(|d| &d.id == r).map(|d| d.name.clone()).unwrap_or_else(|| r.clone()))

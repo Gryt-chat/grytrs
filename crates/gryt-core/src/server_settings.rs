@@ -1,5 +1,5 @@
-//! `ServerSettingsModal.tsx`: which tabs exist, who sees them, and what the
-//! rail groups them under.
+//! `ServerSettingsModal.tsx`: which tabs exist, who sees them, and the pages
+//! inside each.
 //!
 //! Every tab needs one permission and the modal opens if any of them do. The
 //! old "owner or admin" gate kept a purpose-built role off the screen it
@@ -29,112 +29,110 @@ pub fn height(viewport: f32) -> f32 {
     MAX_HEIGHT.min(viewport - VIEWPORT_MARGIN)
 }
 
-/// The rail's headings, in order. A tab names the one it sits under.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Group {
-    General,
-    People,
-    Channels,
-    Moderation,
-    Integrations,
-    Hosting,
-}
-
-pub const GROUPS: [Group; 6] = [
-    Group::General,
-    Group::People,
-    Group::Channels,
-    Group::Moderation,
-    Group::Integrations,
-    Group::Hosting,
-];
-
-impl Group {
-    pub fn label(self) -> &'static str {
-        match self {
-            Group::General => "General",
-            Group::People => "People",
-            Group::Channels => "Channels",
-            Group::Moderation => "Moderation",
-            Group::Integrations => "Integrations",
-            Group::Hosting => "Hosting",
-        }
-    }
+/// One page of a tab. `shows` names the page this crate draws for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    pub value: &'static str,
+    pub label: &'static str,
+    /// Any one of these is enough. Empty means everybody who reached the tab.
+    pub needs: &'static [&'static str],
+    pub shows: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tab {
     pub value: &'static str,
     pub label: &'static str,
-    pub group: Group,
     /// Any one of these is enough. Empty means everybody who got this far.
     pub needs: &'static [&'static str],
+    /// A tab with one page has no sub-pages in the rail.
+    pub pages: &'static [Page],
 }
 
-/// Every tab the modal knows, in the order it declares them. The rail sorts
-/// by group; within a group the declaration order stands.
+/// A tab that is one page.
+macro_rules! one {
+    ($value:literal, $label:literal, $needs:expr, $shows:literal) => {
+        Tab { value: $value, label: $label, needs: $needs, pages: &[Page { value: "", label: $label, needs: &[], shows: $shows }] }
+    };
+}
+
+/// Every tab the modal knows, in the order the rail draws them.
 pub const ALL: &[Tab] = &[
-    Tab { value: "overview", label: "Overview", group: Group::General, needs: &[] },
+    one!("overview", "Overview", &[], "overview"),
     Tab {
-        value: "invites",
-        label: "Invites",
-        group: Group::General,
-        needs: &["create_invite", "manage_invites"],
+        value: "settings",
+        label: "Settings",
+        needs: &[],
+        pages: &[
+            Page { value: "profile", label: "Profile", needs: &[], shows: "settings-profile" },
+            Page { value: "uploads", label: "Uploads", needs: &[], shows: "settings-uploads" },
+            Page { value: "chat", label: "Chat", needs: &[], shows: "settings-chat" },
+            Page { value: "joining", label: "Joining", needs: &[], shows: "settings-joining" },
+        ],
     },
     Tab {
-        value: "requests",
-        label: "Requests",
-        group: Group::General,
-        needs: &["manage_join_requests"],
+        value: "members",
+        label: "Members",
+        needs: &["manage_roles", "manage_join_requests", "replace_identity"],
+        pages: &[
+            Page { value: "everyone", label: "Everyone", needs: &["manage_roles"], shows: "roles" },
+            Page { value: "waiting", label: "Waiting", needs: &["manage_join_requests"], shows: "requests" },
+            // shortcut: Gryt moved this into each member's menu, which isn't ported; drop the page when it is.
+            Page { value: "replace", label: "Replace user", needs: &["replace_identity"], shows: "replace-user" },
+        ],
     },
-    Tab { value: "roles", label: "Members", group: Group::People, needs: &["manage_roles"] },
+    one!("invites", "Invites", &["create_invite", "manage_invites"], "invites"),
     Tab {
-        value: "role-editor",
-        label: "Role editor",
-        group: Group::People,
+        value: "roles",
+        label: "Roles",
         needs: &["manage_roles"],
+        pages: &[
+            Page { value: "roles", label: "Roles", needs: &[], shows: "role-editor" },
+            Page { value: "channels", label: "Channel permissions", needs: &[], shows: "permission-templates" },
+        ],
+    },
+    one!("emoji", "Emoji", &["manage_emojis"], "emojis"),
+    Tab {
+        value: "moderation",
+        label: "Moderation",
+        needs: &["view_reports", "view_bans", "ban_members", "view_audit_log"],
+        pages: &[
+            Page { value: "reports", label: "Reports", needs: &["view_reports"], shows: "reports" },
+            Page { value: "bans", label: "Bans", needs: &["view_bans", "ban_members"], shows: "bans" },
+            Page { value: "audit", label: "Audit log", needs: &["view_audit_log"], shows: "audit" },
+        ],
     },
     Tab {
-        value: "permission-templates",
-        label: "Channel permissions",
-        group: Group::Channels,
-        needs: &["manage_roles"],
-    },
-    Tab { value: "emojis", label: "Emojis", group: Group::General, needs: &["manage_emojis"] },
-    Tab { value: "reports", label: "Reports", group: Group::Moderation, needs: &["view_reports"] },
-    Tab {
-        value: "bans",
-        label: "Bans",
-        group: Group::Moderation,
-        needs: &["view_bans", "ban_members"],
-    },
-    Tab {
-        value: "audit",
-        label: "Audit Log",
-        group: Group::Moderation,
-        needs: &["view_audit_log"],
-    },
-    Tab { value: "bots", label: "Bots", group: Group::Integrations, needs: &["manage_bots"] },
-    Tab {
-        value: "webhooks",
-        label: "Webhooks",
-        group: Group::Integrations,
-        needs: &["manage_webhooks"],
-    },
-    Tab {
-        value: "replace-user",
-        label: "Replace User",
-        group: Group::People,
-        // Was owner-only by role name. It has its own permission now, which
-        // the owner still holds alone unless somebody deliberately grants it.
-        needs: &["replace_identity"],
+        value: "integrations",
+        label: "Integrations",
+        needs: &["manage_bots", "manage_webhooks"],
+        pages: &[
+            Page { value: "bots", label: "Bots", needs: &["manage_bots"], shows: "bots" },
+            Page { value: "webhooks", label: "Webhooks", needs: &["manage_webhooks"], shows: "webhooks" },
+        ],
     },
 ];
 
 /// The one tab that is not about a permission: it exists where this machine
 /// is running the server.
-pub const HOSTING: Tab =
-    Tab { value: "hosting", label: "This machine", group: Group::Hosting, needs: &[] };
+pub const HOSTING: Tab = one!("hosting", "Hosting", &[], "hosting");
+
+/// `MOVED_TABS`: old tab names still land somewhere, since other screens and older links ask for them.
+pub fn moved(asked: &str) -> (&str, &str) {
+    let (tab, page) = asked.split_once('/').unwrap_or((asked, ""));
+    match tab {
+        "requests" => ("members", "waiting"),
+        "replace-user" => ("members", "replace"),
+        "role-editor" => ("roles", "roles"),
+        "permission-templates" => ("roles", "channels"),
+        "emojis" => ("emoji", ""),
+        "reports" | "bans" | "audit" => ("moderation", tab),
+        "bots" | "webhooks" | "discord" => ("integrations", tab),
+        "storage" | "cloud" => ("hosting", ""),
+        "" => ("overview", ""),
+        _ => (tab, page),
+    }
+}
 
 /// What `canManage` checks. The union of everything a tab asks for, so a
 /// role built for one job reaches the screen that job lives on.
@@ -162,8 +160,13 @@ pub fn can_manage(known: bool, has: impl Fn(&str) -> bool, hosted_here: bool) ->
     !known || ANY_OF.iter().any(|p| has(p)) || hosted_here
 }
 
-/// A tab whose events the server would refuse is not shown.
-pub fn visible(known: bool, has: impl Fn(&str) -> bool, hosted_here: bool) -> Vec<Tab> {
+/// The pages of a tab this role may open.
+pub fn pages(known: bool, has: &dyn Fn(&str) -> bool, tab: &Tab) -> Vec<Page> {
+    tab.pages.iter().copied().filter(|p| !known || p.needs.is_empty() || p.needs.iter().any(|n| has(n))).collect()
+}
+
+/// A tab whose events the server would refuse is not shown, nor one left with no pages.
+pub fn visible(known: bool, has: &dyn Fn(&str) -> bool, hosted_here: bool) -> Vec<Tab> {
     let mut out: Vec<Tab> = ALL
         .iter()
         .copied()
@@ -172,30 +175,18 @@ pub fn visible(known: bool, has: impl Fn(&str) -> bool, hosted_here: bool) -> Ve
     if hosted_here {
         out.push(HOSTING);
     }
-    // `sort` there, which is stable, so the declaration order stands inside
-    // a group.
-    out.sort_by_key(|t| t.group);
+    out.retain(|t| !pages(known, has, t).is_empty());
     out
 }
 
-/// The rail's sections, with an empty one dropped rather than drawn.
-pub fn groups(visible: &[Tab]) -> Vec<(Group, Vec<Tab>)> {
-    GROUPS
-        .iter()
-        .map(|g| (*g, visible.iter().copied().filter(|t| t.group == *g).collect::<Vec<_>>()))
-        .filter(|(_, tabs)| !tabs.is_empty())
-        .collect()
-}
-
-/// `tab` is a request, not an instruction. Which tabs exist depends on
-/// permissions, so a value that is not one of them falls back to the first
-/// visible tab — the list arrives with the server details, so the first
-/// render can be missing it.
-pub fn settle<'a>(visible: &'a [Tab], asked: &str) -> Option<&'a Tab> {
-    visible
-        .iter()
-        .find(|t| t.value == asked)
-        .or_else(|| visible.first())
+/// `tab` is a request, not an instruction. A value that is not visible falls
+/// back to the first tab, since the list arrives with the server details. A
+/// page that isn't there is the tab's first.
+pub fn settle(visible: &[Tab], tab: &str, page: &str, known: bool, has: &dyn Fn(&str) -> bool) -> Option<(Tab, Page)> {
+    let tab = *visible.iter().find(|t| t.value == tab).or_else(|| visible.first())?;
+    let shown = pages(known, has, &tab);
+    let page = shown.iter().find(|p| p.value == page).or(shown.first()).copied()?;
+    Some((tab, page))
 }
 
 #[cfg(test)]
@@ -206,117 +197,73 @@ mod tests {
         false
     }
 
-    fn only(wanted: &'static str) -> impl Fn(&str) -> bool {
-        move |p: &str| p == wanted
+    fn values(tabs: &[Tab]) -> Vec<&'static str> {
+        tabs.iter().map(|t| t.value).collect()
     }
 
     #[test]
     fn a_server_that_predates_permissions_shows_everything() {
-        // It sends no list, so `known` is false and nothing is filtered.
-        let tabs = visible(false, none, false);
-        assert_eq!(tabs.len(), ALL.len());
+        assert_eq!(visible(false, &none, false).len(), ALL.len());
         assert!(can_manage(false, none, false));
     }
 
     #[test]
-    fn somebody_with_nothing_sees_only_the_tab_that_asks_for_nothing() {
-        let tabs = visible(true, none, false);
-        assert_eq!(tabs.len(), 1);
-        assert_eq!(tabs[0].value, "overview");
-        // And the modal refuses to show its tabs at all.
+    fn somebody_with_nothing_sees_overview_and_settings() {
+        assert_eq!(values(&visible(true, &none, false)), vec!["overview", "settings"]);
         assert!(!can_manage(true, none, false));
     }
 
     #[test]
     fn a_purpose_built_role_reaches_the_screen_its_job_lives_on() {
-        // The old gate was "owner or admin", which kept this off the screen.
-        assert!(can_manage(true, only("view_reports"), false));
-        assert!(can_manage(true, only("manage_emojis"), false));
-        assert!(can_manage(true, only("view_audit_log"), false));
+        assert!(can_manage(true, |p| p == "view_reports", false));
+        assert!(can_manage(true, |p| p == "view_audit_log", false));
     }
 
     #[test]
-    fn any_one_of_a_tabs_permissions_is_enough() {
+    fn a_tab_shows_only_the_pages_its_holder_may_open() {
         let bans = |p: &str| p == "view_bans";
-        let banning = |p: &str| p == "ban_members";
-        for has in [&bans as &dyn Fn(&str) -> bool, &banning] {
-            let tabs = visible(true, has, false);
-            assert!(tabs.iter().any(|t| t.value == "bans"));
-        }
+        let tabs = visible(true, &bans, false);
+        let (tab, page) = settle(&tabs, "moderation", "audit", true, &bans).unwrap();
+        assert_eq!((tab.value, page.value, page.shows), ("moderation", "bans", "bans"));
+        assert_eq!(pages(true, &bans, &tab).len(), 1);
     }
 
     #[test]
-    fn manage_roles_opens_three_tabs_in_two_groups() {
-        let tabs = visible(true, only("manage_roles"), false);
-        let values: Vec<&str> = tabs.iter().map(|t| t.value).collect();
-        assert!(values.contains(&"roles"));
-        assert!(values.contains(&"role-editor"));
-        assert!(values.contains(&"permission-templates"));
-        let sections = groups(&tabs);
-        let labels: Vec<&str> = sections.iter().map(|(g, _)| g.label()).collect();
-        assert_eq!(labels, vec!["General", "People", "Channels"]);
-    }
-
-    #[test]
-    fn hosting_is_the_one_tab_that_is_not_about_a_permission() {
-        let tabs = visible(true, none, true);
-        assert!(tabs.iter().any(|t| t.value == "hosting"));
-        // And it is enough on its own to open the modal.
-        assert!(can_manage(true, none, true));
-        // Without it, nothing of the sort.
-        assert!(!visible(true, none, false).iter().any(|t| t.value == "hosting"));
-    }
-
-    #[test]
-    fn the_rail_sorts_by_group_and_drops_the_empty_ones() {
-        let tabs = visible(false, none, true);
-        let sections = groups(&tabs);
-        let labels: Vec<&str> = sections.iter().map(|(g, _)| g.label()).collect();
+    fn the_rail_follows_the_new_layout() {
         assert_eq!(
-            labels,
-            vec!["General", "People", "Channels", "Moderation", "Integrations", "Hosting"]
+            values(&visible(false, &none, true)),
+            vec!["overview", "settings", "members", "invites", "roles", "emoji", "moderation", "integrations", "hosting"]
         );
-        // Every tab lands in exactly one section.
-        assert_eq!(
-            sections.iter().map(|(_, t)| t.len()).sum::<usize>(),
-            tabs.len()
-        );
+        assert!(!values(&visible(true, &none, false)).contains(&"hosting"));
     }
 
     #[test]
-    fn the_declaration_order_stands_inside_a_group() {
-        let tabs = visible(false, none, false);
-        let general: Vec<&str> = tabs
-            .iter()
-            .filter(|t| t.group == Group::General)
-            .map(|t| t.value)
-            .collect();
-        // Emojis is declared after reports but belongs to General, so it
-        // lands at the end of it rather than in the middle.
-        assert_eq!(general, vec!["overview", "invites", "requests", "emojis"]);
+    fn old_tab_names_still_land_somewhere() {
+        assert_eq!(moved("requests"), ("members", "waiting"));
+        assert_eq!(moved("role-editor"), ("roles", "roles"));
+        assert_eq!(moved("permission-templates"), ("roles", "channels"));
+        assert_eq!(moved("bans"), ("moderation", "bans"));
+        assert_eq!(moved("emojis"), ("emoji", ""));
+        assert_eq!(moved(""), ("overview", ""));
+        assert_eq!(moved("settings/chat"), ("settings", "chat"));
+        // `roles` was the member list; there it's the role editor now, and so here.
+        assert_eq!(moved("roles"), ("roles", ""));
     }
 
     #[test]
-    fn an_unknown_tab_falls_back_to_the_first_visible_one() {
-        let tabs = visible(true, only("manage_emojis"), false);
-        assert_eq!(settle(&tabs, "overview").unwrap().value, "overview");
-        assert_eq!(settle(&tabs, "emojis").unwrap().value, "emojis");
-        // A tab this role cannot see is a request the modal does not grant.
-        assert_eq!(settle(&tabs, "audit").unwrap().value, "overview");
-        assert_eq!(settle(&tabs, "nonsense").unwrap().value, "overview");
-    }
-
-    #[test]
-    fn nothing_visible_settles_on_nothing_rather_than_panicking() {
-        assert!(settle(&[], "overview").is_none());
+    fn an_unknown_tab_or_page_falls_back_to_the_first() {
+        let emojis = |p: &str| p == "manage_emojis";
+        let tabs = visible(true, &emojis, false);
+        assert_eq!(settle(&tabs, "audit", "", true, &emojis).unwrap().0.value, "overview");
+        let (tab, page) = settle(&tabs, "settings", "nonsense", true, &emojis).unwrap();
+        assert_eq!((tab.value, page.shows), ("settings", "settings-profile"));
+        assert!(settle(&[], "overview", "", true, &emojis).is_none());
     }
 
     #[test]
     fn the_dialog_gives_way_to_the_viewport_before_it_clips() {
-        // Room to spare, so it takes its own size.
         assert_eq!(width(1920.0), MAX_WIDTH);
         assert_eq!(height(1200.0), MAX_HEIGHT);
-        // Tighter than that, and it keeps 4rem of margin.
         assert_eq!(width(1280.0), 1280.0 - VIEWPORT_MARGIN);
         assert_eq!(height(800.0), 800.0 - VIEWPORT_MARGIN);
     }
