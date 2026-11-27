@@ -15,6 +15,16 @@ pub struct Open {
     pub server_user_id: String,
     pub nickname: String,
     pub role: String,
+    /// A tile's video: the item id and title `video_popout::open` takes.
+    pub popout: Option<(String, String)>,
+}
+
+/// A voice tile's right-click: the same menu, with Pop out video when the tile has a picture.
+pub fn open_from_tile(this: &Client, at: gpui::Point<gpui::Pixels>, id: &str, nickname: &str, popout: Option<(String, String)>) {
+    let mut st = this.shared.lock().expect("ui state");
+    let role = st.members.iter().find(|m| m.id == id).map(|m| m.role.clone()).unwrap_or_default();
+    st.row_menu = None;
+    st.user_menu = Some(Open { at, server_user_id: id.to_string(), nickname: nickname.to_string(), role, popout });
 }
 
 fn icon_for(item: Item) -> Option<&'static str> {
@@ -237,6 +247,27 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     ),
             );
         }
+    }
+    if let Some((item, title)) = open.popout.clone() {
+        popup = popup.child(div().my_1().h(px(1.0)).bg(rgb(t::BORDER))).child(
+            div()
+                .id("user-menu-popout")
+                .px_3()
+                .py_2()
+                .rounded(px(t::radius_md()))
+                .text_size(px(t::TEXT_SM))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                .child("Pop out video")
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.close_row_menu();
+                        crate::video_popout::open(item.clone(), title.clone(), cx);
+                        cx.notify();
+                    }),
+                ),
+        );
     }
     popup = moderation(view, &open, is_self, popup, cx);
     Some(

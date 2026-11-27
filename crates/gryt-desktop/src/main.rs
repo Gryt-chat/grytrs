@@ -2109,7 +2109,6 @@ impl Client {
                                 card_page::pick_banner(self, path.trim().into());
                             }
                         }
-                        Some(("crop", verb)) => card_page::crop_verb(self, verb),
                         Some(("avatar-crop", path)) => picture_crop::open_avatar(self, profile::current_tab(), path.trim().into()),
                         Some(("owl", verb)) => owl_designer::verb(self, verb.trim(), cx),
                         Some(("watch", verb)) => watched_programs::verb(self, verb.trim(), window, cx),
@@ -2275,6 +2274,7 @@ impl Client {
                         server_user_id: id.clone(),
                         nickname,
                         role,
+                        popout: None,
                     });
                 }
                 R::Hotkey(rest) => {
@@ -11307,7 +11307,7 @@ pub(crate) fn member_row(m: &Row, view: &Shared, cx: &mut Context<Client>) -> gp
             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 let mut st = this.shared.lock().expect("ui state");
                 st.row_menu = None;
-                st.user_menu = Some(user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone() });
+                st.user_menu = Some(user_menu::Open { at: e.position, server_user_id: id.clone(), nickname: nickname.clone(), role: role.clone(), popout: None });
                 drop(st);
                 cx.notify();
             })
@@ -12269,9 +12269,6 @@ impl Render for Client {
             .children(pop("reports_confirms", &view, |view| reports::confirms(&view, cx)))
             .children(pop("rail_menu_merge_confirm", &view, |view| rail_menu::merge_confirm(&view, cx)))
             .children(pop("clear_history_confirm", &view, |view| chat::clear_history_confirm(&view, cx)))
-            .children(user_settings::own_device_confirm(self, cx))
-            .children(user_settings::unused_devices_confirm(self, cx))
-            .children(user_settings::linked_device_confirm(self, cx))
             .children(confirm_dialog::notice_layer(cx))
             .children(compare_codes::dialog(&view, cx))
             .children(pop("report_user_dialog", &view, |view| report_user::dialog(&view, &self.report_reason.clone(), cx)))
@@ -12309,10 +12306,12 @@ impl Render for Client {
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("card_page_dialog", &view, |view| card_page::dialog(self, h, cx))
             })
-            .children(pop("card_page_crop_dialog", &view, |view| card_page::crop_dialog(self, cx)))
             .children(pop("owl_designer_dialog", &view, |view| owl_designer::dialog(self, cx)))
             // Over the settings dialog it was opened from.
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
+            .children(user_settings::own_device_confirm(self, cx))
+            .children(user_settings::unused_devices_confirm(self, cx))
+            .children(user_settings::linked_device_confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
             .children(profile::remove_confirm(self, cx))
             .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
@@ -12324,7 +12323,7 @@ impl Render for Client {
             .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
             .children(pop("invite_accept_leave", &view, |view| invite_accept::leave(&view, cx)))
             .children(pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)))
-            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, cx)))
+            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(self, window, cx)))
             .children(pop("terms_prompt", &view, |view| terms::prompt(&view, cx)))
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
