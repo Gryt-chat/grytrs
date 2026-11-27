@@ -12757,6 +12757,8 @@ fn spawn_session(
                                 st.catalogue = info.permission_catalogue.clone();
                                 st.roles = info.roles.clone();
                                 st.is_owner = info.is_owner;
+                                st.plugins = gryt_core::server_plugins::announced(&info.plugins);
+                                addons::announce(&st.host, &st.plugins);
                             }
                         }
                         Event::Ready => {
@@ -12811,6 +12813,7 @@ fn spawn_session(
                                 st.version = info.version.clone();
                                 st.roles = info.roles.clone();
                                 st.plugins = gryt_core::server_plugins::announced(&info.plugins);
+                                addons::announce(&st.host, &st.plugins);
                                 st.sfu_hosts = s.sfu_hosts().to_vec();
                                 st.is_owner = info.is_owner;
                             }
@@ -13007,6 +13010,7 @@ fn spawn_session(
                             }
                         }
                         Event::DiscordPeople => discord_members::load(&st),
+                        Event::PluginMessage { plugin_id, topic, data } => addons::deliver(&st.host, plugin_id, topic, data),
                         Event::Members(ms) => {
                             // One pass per member-list update, which is what
                             // `nameTagsFor`'s cache buys in the web client.
@@ -13889,7 +13893,11 @@ fn spawn_session(
                             hang_up(&mut st, "session_replaced");
                         }
                         Event::Closed => {
-                            rejoin.set(std::mem::take(&mut st.rejoin));
+                            let again = std::mem::take(&mut st.rejoin);
+                            if !again {
+                                addons::forget(&st.host);
+                            }
+                            rejoin.set(again);
                             return false;
                         }
                         Event::MediaRefused(text) => {

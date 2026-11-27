@@ -83,6 +83,8 @@ pub enum Event {
     Members(Vec<Member>),
     /// `discord:people`: who's on Discord changed.
     DiscordPeople,
+    /// `plugin:message` from a server plugin, for the addon with the id the server stamped. `data` is unchecked.
+    PluginMessage { plugin_id: String, topic: String, data: Value },
     Message(protocol::Message),
     /// A channel's recent messages, oldest first, answering a fetch.
     History(Vec<protocol::Message>, protocol::PageOf),
@@ -598,6 +600,8 @@ pub enum Command {
     /// `speak`, so it may come back muted whatever was asked for.
     VoiceState { muted: bool, deafened: bool, afk: bool },
     Activity(String),
+    /// `plugin:message` to this server's half of an addon. Dropped with no token, as TS skips a server not joined.
+    PluginMessage { plugin_id: String, topic: String, data: Value },
     /// `presence:activity` carrying a Rich Presence card, the way a game
     /// client sends one.
     Playing(serde_json::Value),
@@ -1629,6 +1633,9 @@ impl Session {
                 self.activity = Some(text.clone());
                 self.emit(events::PRESENCE_ACTIVITY, json!({ "activity": text }))
             }
+            Command::PluginMessage { plugin_id, topic, data } => {
+                self.emit(events::PLUGIN_MESSAGE, json!({ "pluginId": plugin_id, "topic": topic, "data": data }))
+            }
             Command::Playing(card) => self.emit(
                 events::PRESENCE_ACTIVITY,
                 // With `rich` and no `activity` the server writes the line
@@ -1777,6 +1784,14 @@ impl Session {
             }
             events::DETAILS => self.absorb_details(first),
             events::DISCORD_PEOPLE => vec![Action::Event(Event::DiscordPeople)],
+            events::PLUGIN_MESSAGE => {
+                let text = |k: &str| first.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+                let (plugin_id, topic) = (text("pluginId"), text("topic"));
+                if plugin_id.is_empty() || topic.is_empty() {
+                    return Vec::new();
+                }
+                vec![Action::Event(Event::PluginMessage { plugin_id, topic, data: first.get("data").cloned().unwrap_or(Value::Null) })]
+            }
             events::MEMBERS_LIST => {
                 match serde_json::from_value::<Vec<Member>>(first) {
                     Ok(m) => vec![Action::Event(Event::Members(m))],
@@ -3175,6 +3190,20 @@ mod tests {
         s.apply(Command::Activity(String::new()));
         let out = s.on_frame(r#"42["server:joined",{"accessToken":"at3"}]"#);
         assert!(!out.iter().any(|a| matches!(a, Action::Send(f) if f.contains("presence:activity"))), "an empty line isn't sent");
+    }
+
+    #[test]
+    fn plugin_messages_go_with_the_token_and_come_back_stamped() {
+        let mut s = session();
+        assert!(s.apply(Command::PluginMessage { plugin_id: "presence".into(), topic: "hello".into(), data: json!({ "v": 1 }) }).is_none(), "not joined");
+        s.on_frame(r#"42["server:joined",{"accessToken":"at"}]"#);
+        let Some(Action::Send(f)) = s.apply(Command::PluginMessage { plugin_id: "presence".into(), topic: "hello".into(), data: json!({ "v": 1 }) }) else { panic!("a frame") };
+        let sent: Value = serde_json::from_str(&f[2..]).unwrap();
+        assert_eq!(sent, json!(["plugin:message", { "accessToken": "at", "pluginId": "presence", "topic": "hello", "data": { "v": 1 } }]));
+        let got = s.on_frame(r#"42["plugin:message",{"pluginId":"presence","topic":"roster","data":[{"who":"a","game":"b"}]}]"#);
+        assert!(matches!(&got[..], [Action::Event(Event::PluginMessage { plugin_id, topic, data })] if plugin_id == "presence" && topic == "roster" && data[0]["who"] == "a"), "{got:?}");
+        assert!(s.on_frame(r#"42["plugin:message",{"pluginId":"","topic":"roster"}]"#).is_empty());
+        assert!(s.on_frame(r#"42["plugin:message",{"pluginId":"presence","topic":7}]"#).is_empty());
     }
 
     #[test]

@@ -226,6 +226,7 @@ pub mod events {
     pub const MEMBERS_LIST: &str = "members:list";
     /// A nudge with no payload: ask `/api/discord/people` again.
     pub const DISCORD_PEOPLE: &str = "discord:people";
+    pub const PLUGIN_MESSAGE: &str = "plugin:message";
     pub const CHAT_NEW: &str = "chat:new";
     pub const SERVER_ERROR: &str = "server:error";
     pub const CHAT_ERROR: &str = "chat:error";
