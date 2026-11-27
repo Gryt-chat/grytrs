@@ -2326,7 +2326,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       now. That has its own row under Known gaps.
       See `findings/settings-components.md` for why Gryt's advanced settings
       aren't cyan, which the port copies.
-- [ ] `profileSettings`, in `profile.rs`. The page has the All Servers tab
+- [x] `profileSettings`, in `profile.rs`. The page has the All Servers tab
       and one per server, the 96px owl with its camera badge and hint,
       Nickname with its line for each tab, Sync to all servers, What you are
       doing, and the user ID with a copy button. Saving a name on All
@@ -2339,6 +2339,18 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       and was put back, and an activity reached server A.
       Changing and removing an avatar work now, as `processAndUpload` and
       `handleRemoveAvatar` do. The camera badge opens the file picker. A
+      still PNG, JPEG or WebP opens Frame your picture first, the
+      `PictureCropDialog` the server picture uses, with `AVATAR`'s circle:
+      the frame dims round it, and the card beside it wears the cut, as
+      the web's `preview` does. Use this sends a 256px PNG. GIFs, animated
+      WebP and video go up as they are. `profile avatar-crop <path>` opens
+      it. The box maths matches Gryt's `pictureCrop.ts` on 400 cases in
+      `tests/picture_crop_fixtures.json`, from
+      `scripts/picture-crop-fixture.ts`. The card stays 320 wide, so the
+      dialog is 32px wider than Gryt's. Not in: the dialog's arrow and
+      plus/minus keys (GRYT-2405). Checked on two Rust servers: a corner
+      pulled in 100px gave a 214px box of an 800 by 500 picture, and the
+      cut went up to both. A
       picture over the limit is cover-cropped to 256px and stepped down
       until it fits. It goes to every server the tab covers that lets you
       upload one. Each of those then gets `avatarWorn: null`,

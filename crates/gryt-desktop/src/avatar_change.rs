@@ -110,16 +110,19 @@ pub fn choose(c: &mut Client, tab: String, cx: &mut gpui::Context<Client>) {
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = picked.await else { return };
         let Some(path) = paths.into_iter().next() else { return };
-        let _ = this.update(cx, |this, _| upload(this, &tab, path));
+        let _ = this.update(cx, |this, _| crate::picture_crop::open_avatar(this, tab, path));
     })
     .detach();
 }
 
 pub fn upload(c: &Client, tab: &str, path: std::path::PathBuf) {
-    let Ok(bytes) = std::fs::read(&path) else {
-        say(c, "That file couldn't be read.", toasts::Tone::Bad);
-        return;
-    };
+    match std::fs::read(&path) {
+        Ok(bytes) => upload_bytes(c, tab, bytes),
+        Err(_) => say(c, "That file couldn't be read.", toasts::Tone::Bad),
+    }
+}
+
+pub fn upload_bytes(c: &Client, tab: &str, bytes: Vec<u8>) {
     if bytes.len() as u64 > ps::MAX_AVATAR_FILE {
         say(c, ps::AVATAR_TOO_LARGE, toasts::Tone::Bad);
         return;
