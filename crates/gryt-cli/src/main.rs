@@ -7,6 +7,7 @@ mod http;
 mod pull;
 mod remove;
 mod start;
+mod update;
 mod updater;
 
 use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
@@ -37,7 +38,7 @@ fn main() {
         "doctor" => std::process::exit(doctor::run(&store)),
         "remove" | "rm" => std::process::exit(remove::run_cli(&store, &args[1..])),
         "pull" => std::process::exit(pull::run_cli(&store, &args[1..])),
-        "update" => not_ported(command),
+        "update" => std::process::exit(update::run_cli(VERSION, &args[1..])),
         other => fatal(format!("unknown command {}; run gryt help", config::go_quote(other))),
     }
 }
