@@ -23,13 +23,13 @@ pub const ASKS_NOTE: &str = "An addon runs as part of Gryt and could ignore this
 const ENABLED_PREFIX: &str = "addons.enabled.";
 
 #[derive(Clone)]
-struct Addon {
-    dir: PathBuf,
-    manifest: Value,
+pub(crate) struct Addon {
+    pub dir: PathBuf,
+    pub manifest: Value,
 }
 
 impl Addon {
-    fn text(&self, key: &str) -> Option<&str> {
+    pub fn text(&self, key: &str) -> Option<&str> {
         self.manifest.get(key).and_then(Value::as_str)
     }
 }
@@ -40,7 +40,7 @@ fn folder() -> Option<PathBuf> {
 }
 
 /// `listAddons`: every folder whose manifest passes, sorted by id.
-fn list() -> Vec<Addon> {
+pub(crate) fn list() -> Vec<Addon> {
     let Some(dir) = folder() else { return Vec::new() };
     let mut out: Vec<Addon> = std::fs::read_dir(dir)
         .into_iter()
@@ -49,15 +49,21 @@ fn list() -> Vec<Addon> {
         .filter_map(|entry| {
             let dir = entry.path();
             let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
-            let manifest: Value = serde_json::from_str(&text).ok()?;
-            ad::is_valid_manifest(&manifest).then_some(Addon { dir, manifest })
+            let mut manifest: Value = serde_json::from_str(&text).ok()?;
+            // The folder name is the id, as in `scanAddons`, so a grant can't be claimed by another folder's manifest.
+            let folder = entry.file_name().to_str()?.to_string();
+            if !ad::is_valid_manifest(&manifest) {
+                return None;
+            }
+            manifest["id"] = Value::String(folder);
+            Some(Addon { dir, manifest })
         })
         .collect();
     out.sort_by(|a, b| a.text("id").cmp(&b.text("id")));
     out
 }
 
-fn enabled(id: &str) -> bool {
+pub(crate) fn enabled(id: &str) -> bool {
     crate::local_store::get_item(&format!("{ENABLED_PREFIX}{id}")).as_deref() == Some("true")
 }
 
@@ -199,6 +205,7 @@ fn card(addon: &Addon, cx: &mut Context<Client>) -> AnyElement {
                         )
                         .child(ui::switch(gpui::SharedString::from(format!("addon-on-{id}")), on).flex_none().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                             crate::local_store::set_item(&format!("{ENABLED_PREFIX}{key}"), (!on).to_string());
+                            crate::addons::reconcile();
                             cx.notify();
                         }))),
                 )

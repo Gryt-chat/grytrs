@@ -2054,8 +2054,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       fake ones and two fake panels on Bokhylla, where the member list is
       short enough to see them. See `findings/server-plugins.md`.
       Three gaps. The server header menu that opens the dialog isn't ported.
-      The list is read on the first `server:details` only. And nothing fills
-      the panels but the debug verb, because the port has no plugin host.
+      The list is read on the first `server:details` only. Addons fill the
+      panels too, as wasm (ADDONS.md).
 - [x] `EmoteImport`, `EmoteRow` — the same row as the ticked one under
       emoji, which has the details.
 - [x] `DiscordImportDialog`, `DiscordImportCard`, `DiscordImportReceipt` as
@@ -3065,8 +3065,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       disable, and the switch. A plugin that asks for capabilities gets the
       risk badge and a switch each. Both are stored under Gryt's
       `addons.enabled.` and `addons.capabilities.` keys. Open Addons Folder
-      opens it. Nothing runs, since a plugin needs a JavaScript engine and
-      a theme a stylesheet. The update check is left out too. Checked with
+      opens it. A plugin whose `main` is wasm runs when switched on
+      (ADDONS.md, GRYT-2449): its status line and panel show, and turning it
+      off takes them down. `messaging` and the activity card (GRYT-2453)
+      aren't wired yet, and a theme does nothing (GRYT-2452). The update
+      check is left out too. Checked with
       two test addons: both listed, and a stored enable and grant showed
       on. Advanced has its own row below. The update check's logic is in Core now.
       `semver.rs` is our own, and does only the five things Gryt's updater
@@ -3103,7 +3106,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt-signed scratch bundle swapped the app.
       Not yet: a translocated app (it waits until moved). The download
       has no percentage, since it's fetched in one piece.
-      Running a plugin needs a JavaScript engine the port doesn't have.
+      Plugins run as wasm, not JavaScript (ADDONS.md).
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows
       while the tray is up. Checked: on by default, and with it off a

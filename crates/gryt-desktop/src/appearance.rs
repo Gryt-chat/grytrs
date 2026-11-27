@@ -92,6 +92,7 @@ pub fn refresh() {
     t::set_faces(face_for(theme.fonts.as_ref(), "body", &installed), face_for(theme.fonts.as_ref(), "mono", &installed));
     t::apply(&create_gryt_theme(&theme_to_options(&theme, if dark { Appearance::Dark } else { Appearance::Light })));
     DARK.store(dark, Ordering::Relaxed);
+    crate::addons::theme_changed();
 }
 
 /// `setAppearancePreference`.
