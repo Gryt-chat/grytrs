@@ -9,6 +9,7 @@ use rusqlite::{Connection, ErrorCode};
 pub mod channels;
 pub mod members;
 pub mod messages;
+mod migrate;
 pub mod roles;
 
 const SCHEMA: &str = include_str!("schema.sql");
@@ -59,7 +60,11 @@ pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
         tx.execute_batch(SEED)?;
         tx.commit()?;
     } else {
-        check(&conn)?;
+        let fresh = expected()?;
+        let tx = conn.transaction()?;
+        migrate::run(&tx, &fresh)?;
+        check(&tx, &fresh)?;
+        tx.commit()?;
     }
     // The image worker reads it; TS writes it on every start.
     conn.execute("UPDATE server_config SET avatar_thumb_px = 128", [])?;
@@ -114,9 +119,8 @@ fn meta(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
 const RUNTIME_META: &[&str] = &["default_channels_seeded"];
 
 /// Every object and every `schema_meta` key a fresh TS file has, and nothing more.
-fn check(conn: &Connection) -> Result<(), OpenError> {
-    let want_conn = expected()?;
-    let (want, have) = (describe(&want_conn)?, describe(conn)?);
+fn check(conn: &Connection, want_conn: &Connection) -> Result<(), OpenError> {
+    let (want, have) = (describe(want_conn)?, describe(conn)?);
     let mut diff = Vec::new();
     for (k, v) in &want {
         match have.get(k) {
@@ -127,7 +131,7 @@ fn check(conn: &Connection) -> Result<(), OpenError> {
     }
     diff.extend(have.keys().filter(|k| !want.contains_key(*k)).map(|k| format!("unknown {k}")));
     if diff.is_empty() {
-        let (want_meta, have_meta) = (meta(&want_conn)?, meta(conn)?);
+        let (want_meta, have_meta) = (meta(want_conn)?, meta(conn)?);
         for key in want_meta.keys().filter(|k| !have_meta.contains_key(*k)) {
             diff.push(format!("migration {key} hasn't run"));
         }
