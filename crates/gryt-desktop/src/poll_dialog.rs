@@ -6,10 +6,10 @@
 //! `--gryt-neutral-8` and the field itself bare inside it. Pills are 32px at
 //! the pill radius, `--gryt-accent-9` on `--gryt-accent-4` when chosen.
 //!
-//! Three gaps. The options cannot be dragged: GPUI has no HTML drag and drop,
-//! and the real one's reorder is `draggable` plus `onDrop`. The role pills are
+//! Options move by their grip, as `draggable` plus `onDrop` does there, through
+//! `drag_list`, so the row follows the pointer rather than a ghost. The role pills are
 //! the roles this client can see on the member list rather than the server's
-//! own role registry, so a role nobody present holds is not offered. And the
+//! own role registry, so a role nobody present holds is not offered. The
 //! `Switch` is drawn here rather than taken from `@gryt/ui`, because nothing
 //! else in this client has one yet.
 
@@ -294,10 +294,11 @@ pub fn dialog(
 
     // The options, with their grips and their remove buttons.
     let mut list = div().flex().flex_col().gap(px(6.0)).child(label("Options"));
+    let mut rows = Vec::new();
     for (i, field) in options.iter().enumerate().take(shown) {
         let filled = !texts[i].trim().is_empty();
-        list = list.child(
-            div()
+        let key = format!("{}", field.entity_id());
+        let face = div()
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -308,12 +309,19 @@ pub fn dialog(
                 .border_1()
                 .border_color(rgb(t::NEUTRAL_6))
                 .bg(rgb(t::NEUTRAL_2))
-                .child(
+                .child(crate::drag_list::grab(
                     div()
+                        .id(("poll-grip", i as u64))
                         .flex()
                         .flex_none()
+                        .cursor_grab()
                         .child(icons::icon(icons::DOTS_SIX_VERTICAL_FILL, 16.0, t::NEUTRAL_8)),
-                )
+                    "poll-options",
+                    crate::drag_list::Axis::Y,
+                    i,
+                    shown,
+                    &key,
+                ))
                 .child(div().flex_1().min_w(px(0.0)).child(field.clone()))
                 .children(filled.then(|| {
                     div()
@@ -334,9 +342,17 @@ pub fn dialog(
                                 cx.notify();
                             }),
                         )
-                })),
-        );
+                }));
+        rows.push(crate::drag_list::row("poll-options", crate::drag_list::Axis::Y, i, shown, &key, false, face.into_any_element(), |d| d.shadow_md(), cx));
     }
+    list = list.child(
+        crate::drag_list::list("poll-options", div().flex().flex_col().gap(px(6.0)), |this: &mut Client, from, to, cx| {
+            let moved = this.poll_options.remove(from);
+            this.poll_options.insert(to, moved);
+            cx.notify();
+        }, cx)
+        .children(rows),
+    );
     if same {
         list = list.child(hint("Two of the options are the same.".into(), true));
     }

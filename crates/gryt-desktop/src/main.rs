@@ -160,6 +160,7 @@ mod discord_members;
 mod hidden_dms;
 mod dm_info;
 mod dm_list;
+mod drag_list;
 mod dm_space;
 mod filtered_contacts;
 mod device_switch;
@@ -3847,13 +3848,22 @@ impl Client {
                 R::Pointer(at) => {
                     let n: Vec<f32> = at.split_whitespace().filter_map(|v| v.parse::<f32>().ok()).collect();
                     // `x y` moves the pointer; `x y delta` pinches there.
-                    let input = match n[..] {
+                    let held = ["press", "hold", "release"].iter().position(|w| at.starts_with(w));
+                    let input = if let (Some(step), &[x, y]) = (held, &n[..]) {
+                        // `press x y`, `hold x y`, `release x y`: a drag one step at a time, to look at partway.
+                        let (position, button) = (gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+                        Some(match step {
+                            0 => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, click_count: 1, ..Default::default() }),
+                            1 => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position, pressed_button: Some(button), modifiers: Default::default() }),
+                            _ => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, click_count: 1, ..Default::default() }),
+                        })
+                    } else { match n[..] {
                         // `x y scroll dy`: the wheel there, dy pixels down.
                         [x, y, dy] if at.contains("scroll") => Some(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: gpui::point(px(x), px(y)), delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-dy))), ..Default::default() })),
                         [x, y, delta] => Some(gpui::PlatformInput::Pinch(gpui::PinchEvent { position: gpui::point(px(x), px(y)), delta, ..Default::default() })),
                         [x, y] => Some(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: gpui::point(px(x), px(y)), pressed_button: None, modifiers: Default::default() })),
                         _ => None,
-                    };
+                    } };
                     if let Some(input) = input {
                         // After this update, since the event lands back in this view.
                         window.defer(cx, move |window, cx| {
@@ -11557,7 +11567,7 @@ fn server_rail(
                                 // `Reorder.Group` on the rail: drag a server onto another to put it there.
                                 .on_drag(rail_order::RailDrag { host: item.host.clone() }, {
                                     let image = crate::owls::for_server(&item.name);
-                                    move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone() })
+                                    move |_, _, _, cx| cx.new(|_| rail_order::RailGhost { image: image.clone(), since: now_ms() })
                                 })
                                 .drag_over::<rail_order::RailDrag>(|style, _, _, _| style.opacity(0.6))
                                 .on_drop(cx.listener({

@@ -17,9 +17,8 @@
 //! unread pill.
 //!
 //! Two things are not here. `GroupFace` is its own component and draws a grid
-//! of up to four faces; a group gets the same disc as a person for now. And
-//! the pinned group is a `Reorder.Group` there — the pins store keeps the
-//! order and `Pins::reorder` is ready, but no row is draggable yet.
+//! of up to four faces; a group gets the same disc as a person for now. The
+//! pinned group is `Reorder.Group axis="y"` there and `drag_list` here.
 
 use gpui::{div, img, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
@@ -64,6 +63,32 @@ pub fn list(
                 .collect::<Vec<_>>(),
         )
         .into_any_element()
+}
+
+/// The pinned group, which a drag puts in another order.
+pub fn pinned(view: &Shared, entries: &[Entry], cx: &mut Context<Client>) -> AnyElement {
+    let clashes = gryt_core::dm_rows::clashes(entries);
+    let now = crate::now_ms();
+    let n = entries.len();
+    let rows: Vec<AnyElement> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let face = row(view, e, false, clashes.contains(&conversation_title(&e.conversation)), now, cx);
+            let key = format!("{}/{}", e.host, e.conversation.conversation_id);
+            crate::drag_list::row("dm-pins", crate::drag_list::Axis::Y, i, n, &key, true, face, |d| d, cx)
+        })
+        .collect();
+    let order: Vec<dm_rows::Pin> = entries.iter().map(|e| dm_rows::pin_for(e, &view.me)).collect();
+    crate::drag_list::list("dm-pins", div().flex().flex_col().gap(px(2.0)), move |this: &mut Client, from, to, cx| {
+        let mut order = order.clone();
+        let moved = order.remove(from);
+        order.insert(to, moved);
+        this.shared.lock().expect("ui state").dm_pins.reorder(order);
+        cx.notify();
+    }, cx)
+    .children(rows)
+    .into_any_element()
 }
 
 fn row(

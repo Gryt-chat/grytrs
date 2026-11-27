@@ -15,10 +15,8 @@
 //! A new role is held in `role_new` until its name field loses focus, then
 //! saved under the slug of that name.
 //!
-//! Gaps. Dragging a role is `dnd-kit` there; `ranks_after_move` is ported
-//! and tested, and no row is draggable here yet. An existing role's name
-//! field draws its text rather than taking the caret, and so do the two
-//! auto-grant fields.
+//! Gaps. An existing role's name field draws its text rather than taking the
+//! caret, and so do the two auto-grant fields.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
@@ -75,6 +73,33 @@ impl Client {
             gryt_core::role_grid::save_payload(&def, &[])
         };
         let _ = self.commands.send(gryt_core::session::Command::SaveRole(payload));
+    }
+
+    /// `handleReorder`: the ranks the drop changed, saved one role at a time, and shown at once.
+    pub fn reorder_roles(&self, active: &str, over: &str) {
+        let payloads = {
+            let mut st = self.shared.lock().expect("ui state");
+            if let Some(refused) = gryt_core::moderation::refusal(!st.failed, Some(st.token.as_str())) {
+                toasts::push(&mut st, toasts::line("roles", refused.text(), toasts::Tone::Bad, crate::now_ms()));
+                return;
+            }
+            let ranked: Vec<ro::Ranked> = st.roles.iter().map(|r| ro::Ranked { id: r.id.clone(), rank: r.rank }).collect();
+            let mut payloads = Vec::new();
+            for moved in ro::ranks_after_move(&ranked, active, over) {
+                if let Some(r) = st.roles.iter_mut().find(|r| r.id == moved.id) {
+                    r.rank = moved.rank;
+                }
+                if let Some(def) = st.role_defs.iter_mut().find(|d| d.id == moved.id) {
+                    def.rank = moved.rank;
+                    payloads.push(gryt_core::role_grid::save_payload(def, &def.permissions));
+                }
+            }
+            st.role_saves += payloads.len() as u32;
+            payloads
+        };
+        for payload in payloads {
+            let _ = self.commands.send(gryt_core::session::Command::SaveRole(payload));
+        }
     }
 
     /// The bin on a role nobody has saved: back to the first role that isn't the owner.
@@ -148,12 +173,24 @@ fn list(
         .gap_2()
         .w(px(LIST))
         .overflow_y_scroll()
-        .children(
-            ordered
+        .children(ordered.iter().filter(|r| r.id == ro::OWNER_ROLE).map(|r| row(view, &r.id, picked == Some(r.id.as_str()), cx)).collect::<Vec<_>>())
+        .child({
+            let movable: Vec<String> = ordered.iter().filter(|r| r.id != ro::OWNER_ROLE).map(|r| r.id.clone()).collect();
+            let n = movable.len();
+            let rows: Vec<AnyElement> = movable
                 .iter()
-                .map(|r| row(view, &r.id, picked == Some(r.id.as_str()), cx))
-                .collect::<Vec<_>>(),
-        )
+                .enumerate()
+                .map(|(i, id)| {
+                    let face = row(view, id, picked == Some(id.as_str()), cx);
+                    crate::drag_list::row("roles", crate::drag_list::Axis::Y, i, n, id, true, face, |d| d.opacity(0.85), cx)
+                })
+                .collect();
+            crate::drag_list::list("roles", div().flex().flex_col().gap_2(), move |this: &mut Client, from, to, cx| {
+                this.reorder_roles(&movable[from], &movable[to]);
+                cx.notify();
+            }, cx)
+            .children(rows)
+        })
         .children(creating.then(|| {
             div()
                 .flex()
@@ -214,8 +251,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .border_color(rgb(if picked { t::ACCENT_9 } else { t::BORDER }))
         .px_3()
         .py_2()
-        // The handle is the whole row there, with a 5px threshold so a click
-        // still selects. Nothing drags here, so a click only selects.
+        // The handle is the whole row, as there; GPUI's 3px threshold keeps a click a click.
         .cursor_pointer()
         .child(
             div()
