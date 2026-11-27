@@ -8,7 +8,7 @@ use crate::json::Value;
 pub const MAX_IDS_PER_REQUEST: usize = 20;
 pub const MAX_LISTED: i64 = 500;
 pub const LISTED_FOR_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-const PER_HOUR: usize = 12;
+pub const PER_HOUR: usize = 12;
 
 /// `cleanIds`: 17 to 20 ASCII digits, deduplicated; anything else in the list is dropped.
 pub fn clean_ids(value: &Value) -> Result<Vec<String>, HttpError> {
@@ -37,10 +37,10 @@ pub fn clean_ids(value: &Value) -> Result<Vec<String>, HttpError> {
 pub struct Recent(HashMap<String, Vec<i64>>);
 
 impl Recent {
-    pub fn within_limit(&mut self, key: &str, now: i64) -> bool {
+    pub fn within_limit(&mut self, key: &str, now: i64, per_hour: usize) -> bool {
         let since = now - 60 * 60 * 1000;
         let mut times: Vec<i64> = self.0.remove(key).unwrap_or_default().into_iter().filter(|&t| t >= since).collect();
-        if times.len() >= PER_HOUR {
+        if times.len() >= per_hour {
             self.0.insert(key.into(), times);
             return false;
         }
@@ -90,10 +90,10 @@ mod tests {
     #[test]
     fn limit_is_twelve_an_hour() {
         let mut r = Recent::default();
-        assert!((0..12).all(|i| r.within_limit("a", i)));
-        assert!(!r.within_limit("a", 13));
-        assert!(r.within_limit("b", 13));
-        assert!(r.within_limit("a", 3_600_000 + 1));
+        assert!((0..12).all(|i| r.within_limit("a", i, PER_HOUR)));
+        assert!(!r.within_limit("a", 13, PER_HOUR));
+        assert!(r.within_limit("b", 13, PER_HOUR));
+        assert!(r.within_limit("a", 3_600_000 + 1, PER_HOUR));
     }
 
     #[test]
