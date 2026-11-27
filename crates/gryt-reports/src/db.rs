@@ -125,3 +125,24 @@ pub fn claim_assertion(db: &Connection, jti: &str, expires_at: f64, now_ms: i64)
     db.execute("INSERT INTO seen_assertions (jti, expires_at) VALUES (?, ?)", params![jti, expires_at])?;
     Ok(true)
 }
+
+pub fn record_unknown_apps(db: &Connection, ids: &[String], now_iso: &str) -> rusqlite::Result<()> {
+    let mut stmt = db.prepare(
+        "INSERT INTO unknown_apps (app_id, first_seen, last_seen) VALUES (?, ?, ?)
+     ON CONFLICT(app_id) DO UPDATE SET last_seen = excluded.last_seen, sightings = sightings + 1",
+    )?;
+    for id in ids {
+        stmt.execute(params![id, now_iso, now_iso])?;
+    }
+    Ok(())
+}
+
+/// Seen since `since_iso`, most seen first.
+pub fn list_unknown_apps(db: &Connection, since_iso: &str, limit: i64) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = db.prepare("SELECT app_id FROM unknown_apps WHERE last_seen >= ? ORDER BY sightings DESC, app_id LIMIT ?")?;
+    stmt.query_map(params![since_iso, limit], |r| r.get(0))?.collect()
+}
+
+pub fn prune_unknown_apps(db: &Connection, before_iso: &str) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM unknown_apps WHERE last_seen < ?", [before_iso]).map(|_| ())
+}

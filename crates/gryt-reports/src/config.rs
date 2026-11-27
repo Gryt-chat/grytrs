@@ -29,6 +29,7 @@ pub struct Config {
     pub identifier_days: i64,
     pub trust_proxy: bool,
     pub trusted_proxies: Vec<String>,
+    pub unknown_apps_token: Option<String>,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -117,6 +118,7 @@ impl Config {
             identifier_days: int("REPORTS_RETAIN_IDENTIFIER_DAYS", 2, 0, 3650),
             trust_proxy: bool("REPORTS_TRUST_PROXY", true),
             trusted_proxies: list("REPORTS_TRUSTED_PROXIES"),
+            unknown_apps_token: trimmed("REPORTS_UNKNOWN_APPS_TOKEN"),
         })
     }
 }
