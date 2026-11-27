@@ -369,6 +369,63 @@ pub fn stringify(v: &Value) -> String {
     stringify_max(v, usize::MAX).unwrap_or_default()
 }
 
+/// `JSON.stringify(v, null, indent)`.
+pub fn stringify_pretty(v: &Value, indent: usize) -> String {
+    enum Step<'a> {
+        Val(&'a Value, usize),
+        Key(&'a [u16]),
+        Lit(&'static str),
+        Line(usize),
+    }
+    let mut out = String::new();
+    let mut todo = vec![Step::Val(v, 0)];
+    while let Some(step) = todo.pop() {
+        match step {
+            Step::Lit(l) => out.push_str(l),
+            Step::Line(depth) => {
+                out.push('\n');
+                out.push_str(&" ".repeat(indent * depth));
+            }
+            Step::Key(k) => {
+                quote(&mut out, k);
+                out.push_str(": ");
+            }
+            Step::Val(Value::Null, _) => out.push_str("null"),
+            Step::Val(Value::Bool(b), _) => out.push_str(if *b { "true" } else { "false" }),
+            Step::Val(Value::Num(n), _) => out.push_str(&if n.is_finite() { number(*n) } else { "null".into() }),
+            Step::Val(Value::Str(s), _) => quote(&mut out, s),
+            Step::Val(Value::Arr(a), _) if a.is_empty() => out.push_str("[]"),
+            Step::Val(Value::Obj(o), _) if o.is_empty() => out.push_str("{}"),
+            Step::Val(Value::Arr(a), d) => {
+                out.push('[');
+                todo.push(Step::Lit("]"));
+                todo.push(Step::Line(d));
+                for (i, e) in a.iter().enumerate().rev() {
+                    todo.push(Step::Val(e, d + 1));
+                    todo.push(Step::Line(d + 1));
+                    if i > 0 {
+                        todo.push(Step::Lit(","));
+                    }
+                }
+            }
+            Step::Val(Value::Obj(o), d) => {
+                out.push('{');
+                todo.push(Step::Lit("}"));
+                todo.push(Step::Line(d));
+                for (i, (k, e)) in o.0.iter().enumerate().rev() {
+                    todo.push(Step::Val(e, d + 1));
+                    todo.push(Step::Key(k));
+                    todo.push(Step::Line(d + 1));
+                    if i > 0 {
+                        todo.push(Step::Lit(","));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// `StringToNumber`: what `Number(text)` gives, NaN included.
 pub fn to_number(text: &[u16]) -> f64 {
     let t = trim(text);
@@ -449,6 +506,12 @@ mod tests {
 
     fn round(t: &str) -> Option<String> {
         parse(&u(t)).map(|v| stringify(&v))
+    }
+
+    #[test]
+    fn pretty_prints_like_stringify_with_two_spaces() {
+        let v = parse(&u(r#"{"a":[1,{"b":null}],"c":[],"d":{},"e":"x\ud800"}"#)).unwrap();
+        assert_eq!(stringify_pretty(&v, 2), "{\n  \"a\": [\n    1,\n    {\n      \"b\": null\n    }\n  ],\n  \"c\": [],\n  \"d\": {},\n  \"e\": \"x\\ud800\"\n}");
     }
 
     #[test]

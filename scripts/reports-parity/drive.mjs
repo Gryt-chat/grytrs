@@ -340,6 +340,44 @@ function adminCases() {
   return c;
 }
 
+// The plain pages. Reports get triage verdicts and notes straight in the database first, so every tag and fact shows.
+function htmlCases() {
+  const ids = () => { const d = new DatabaseSync(`${dataDir}/reports.db`); const r = d.prepare("SELECT id FROM reports ORDER BY rowid").all().map((x) => x.id); d.close(); return r; };
+  const c = {
+    htmlSeed: async () => {
+      await report({ type: "bug", message: "é".repeat(119) + "😀 tail <b>&\"'" });
+      await report({ type: "feedback", title: "<script>alert(1)</script>", message: "m".repeat(130), contact: "me@example.com", app: { version: "9.9", build: 7, channel: "beta", commit: "abc", installId: "inst-html" }, device: { platform: "ios", osVersion: "18.1", model: "iPhone" } });
+      const d = db();
+      const all = d.prepare("SELECT id FROM reports ORDER BY rowid").all().map((x) => x.id);
+      const upd = d.prepare("UPDATE reports SET triage_status=?, triage_verdict=?, triage_priority=?, triage_area=?, triage_summary=?, triage_duplicate_of=?, triage_reasoning=?, triage_model=?, triage_error=?, status=?, status_note=?, status_at=?, task_url=?, read_at=? WHERE id=?");
+      const verdicts = ["actionable", "needs_info", "noise", null];
+      all.slice(0, 24).forEach((id, i) => upd.run(i % 5 === 4 ? "error" : i % 7 === 6 ? "pending" : "done", verdicts[i % 4], ["high", "low", null, "medium"][i % 4], i % 3 ? "voice <area>" : null, i % 2 ? `Summary ${i} & "more" <b>` : null, i % 6 === 0 ? all[0] : null, i % 4 === 1 ? "why\nbecause <x>" : null, i % 4 === 2 ? "model-x" : null, i % 5 === 4 ? "boom 'quoted'" : null, ["new", "open", "resolved", "wont_do", "duplicate"][i % 5], i % 3 === 0 ? "note — <i>" : null, i % 5 ? "2026-01-02T03:04:05.000Z" : null, i % 4 === 3 ? "https://tasks.example/t/1?a=1&b=\"2\"" : null, i % 2 ? "2026-01-02T03:04:05.000Z" : null, id));
+      d.close();
+      return { seeded: all.length };
+    },
+  };
+  const get = (path, headers = {}) => adm("GET", path, "", headers);
+  for (const [name, path] of Object.entries({
+    root: "/admin", rootSlash: "/admin/", plain: "/admin/plain", plainSlash: "/admin/plain/", unread: "/admin?unread=1", bug: "/admin?type=bug", feedback: "/admin/plain?type=feedback", actionable: "/admin?verdict=actionable",
+    needsInfo: "/admin?verdict=needs_info", noise: "/admin?verdict=noise", untriaged: "/admin?triage=pending", resolved: "/admin?status=resolved", wontDo: "/admin/plain?status=wont_do", closed: "/admin?shelf=closed", all: "/admin?shelf=all",
+    page2: "/admin?shelf=all&page=2", page2Plain: "/admin/plain?shelf=all&page=2&q=a+b", page3: "/admin?shelf=all&page=3", pageHex: "/admin?shelf=all&page=0x2", pageFloat: "/admin?shelf=all&page=2.9", pageNeg: "/admin?page=-3", pageJunk: "/admin?page=abc",
+    pageDup: "/admin?shelf=all&page=2&page=1", pageEnc: "/admin?shelf=all&q=%E2%82%AC&page=2", pageBig: "/admin?page=1e300", search: "/admin?q=tail", searchNone: "/admin?q=zzzzzz", searchPct: "/admin?q=%25&shelf=all", people: "/admin/people", peoplePlain: "/admin/plain/people", peopleSlash: "/admin/people/",
+    detailMissing: "/admin/reports/rep_missing", detailBadId: "/admin/reports/x%20y", detailExtra: "/admin/reports/x/y", plainMissing: "/admin/plain/reports/rep_missing", plainOther: "/admin/plain/nothing",
+  })) c[`html_${name}`] = () => get(path);
+  c.html_cors = () => get("/admin", { origin: "http://localhost:3000" });
+  c.html_noAuth = () => request({ method: "GET", path: "/admin/plain" });
+  c.html_details = async () => {
+    const out = {};
+    for (const [i, id] of ids().entries()) {
+      out[`${i}`] = await get(`/admin/reports/${id}`);
+      if (i % 3 === 0) out[`${i}-plain`] = await get(`/admin/plain/reports/${id}`);
+    }
+    return out;
+  };
+  c.html_after = () => get("/admin?unread=1");
+  return c;
+}
+
 const big = "x".repeat(10);
 const cases = {
   minimal: () => report({ type: "bug", message: "it broke" }),
@@ -454,6 +492,7 @@ const cases = {
   rawCrlfHeader: () => send(Buffer.from(`POST /v1/reports HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 1.2.3.4\rinjected: 1\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}`, "latin1")),
   ...unknownCases(),
   ...adminCases(),
+  ...htmlCases(),
   braceInQuery: () => request({ method: "GET", path: "/healthz?{x}" }),
 };
 

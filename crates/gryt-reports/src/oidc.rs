@@ -116,9 +116,8 @@ fn is_str(v: Option<&Value>, want: &str) -> bool {
     matches!(v, Some(Value::Str(s)) if *s == json::u(want))
 }
 
-/// `url.searchParams.set`.
-fn set_param(url: &mut Url, key: &str, value: &str) {
-    let mut pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+/// `searchParams.set`: the first pair of that name takes the value, the others go.
+pub(crate) fn set_pair(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
     match pairs.iter().position(|(k, _)| k == key) {
         Some(i) => {
             pairs[i].1 = value.into();
@@ -127,6 +126,11 @@ fn set_param(url: &mut Url, key: &str, value: &str) {
         }
         None => pairs.push((key.into(), value.into())),
     }
+}
+
+fn set_param(url: &mut Url, key: &str, value: &str) {
+    let mut pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    set_pair(&mut pairs, key, value);
     url.query_pairs_mut().clear().extend_pairs(pairs);
 }
 
