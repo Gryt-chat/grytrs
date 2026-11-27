@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::{Profile, SHARED_STORAGE, Store};
 use crate::management::{self, Settings};
+use crate::wizard::Wizard;
 use crate::{docker, http, updater};
 
 const STATUS_INTERVAL: Duration = Duration::from_secs(5);
@@ -26,6 +27,7 @@ pub enum Mode {
     Detail,
     Remove,
     Settings,
+    Wizard,
 }
 
 #[derive(Default)]
@@ -77,6 +79,7 @@ pub struct App {
     pub settings_busy: bool,
     pub settings_err: String,
     pub settings_unreachable: bool,
+    pub wizard: Option<Wizard>,
     refreshing: bool,
     tx: Sender<Msg>,
 }
@@ -174,6 +177,7 @@ impl App {
             settings_busy: false,
             settings_err: String::new(),
             settings_unreachable: false,
+            wizard: None,
             refreshing: false,
             tx,
         }
@@ -302,6 +306,13 @@ impl App {
             Msg::Done { message, err, key } => {
                 self.busy = false;
                 self.working.remove(&key);
+                if self.mode == Mode::Wizard {
+                    if let (Some(e), Some(w)) = (&err, &mut self.wizard) {
+                        w.err = e.clone();
+                        return;
+                    }
+                    self.mode = Mode::Dashboard;
+                }
                 match err {
                     Some(e) => (self.err, self.notice) = (e, String::new()),
                     None => (self.notice, self.err) = (message, String::new()),
@@ -444,6 +455,54 @@ impl App {
         false
     }
 
+    /// saveProfile: write the files, and recreate the server when it runs and they changed.
+    fn save_profile(&mut self, mut profile: Profile) {
+        let running = self.states.get(&profile.id) == Some(&State::Running);
+        let store = self.store.clone();
+        spawn(&self.tx, move || {
+            let dir = store.server_dir(&profile.id);
+            let files = || {
+                let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
+                read(".env") + "\0" + &read("compose.yaml")
+            };
+            let before = files();
+            let failed = |e: String| Msg::Done { message: String::new(), err: Some(e), key: String::new() };
+            if let Err(e) = store.save(&mut profile).and_then(|()| store.write_env(&profile)).and_then(|_| store.write_compose(&profile)) {
+                return failed(e);
+            }
+            if !running || files() == before {
+                return Msg::Done { message: format!("Saved {}", profile.name), err: None, key: String::new() };
+            }
+            match docker::compose(&dir, &["up", "--detach", "--remove-orphans"]) {
+                Err(e) => failed(format!("saved, but applying it failed: {e}")),
+                Ok(()) => Msg::Done {
+                    message: format!("Saved {} and restarted it to apply the change", profile.name),
+                    err: None,
+                    key: String::new(),
+                },
+            }
+        });
+    }
+
+    fn wizard_key(&mut self, key: &str, text: &str) -> bool {
+        let Some(w) = &mut self.wizard else { return false };
+        match key {
+            "ctrl+c" => return true,
+            "esc" => (self.mode, self.err) = (Mode::Dashboard, String::new()),
+            "shift+tab" => w.previous(),
+            "enter" if w.on_last_step() => match w.profile() {
+                Err(e) => w.err = e,
+                Ok(p) => {
+                    (self.busy, w.err) = (true, String::new());
+                    self.save_profile(p);
+                }
+            },
+            "enter" => w.next(),
+            _ => w.key(key, text),
+        }
+        false
+    }
+
     fn settings_call(&self, profile: Profile, patch: Option<serde_json::Value>) {
         let limit = Duration::from_secs(if patch.is_some() { 10 } else { 6 });
         spawn(&self.tx, move || Msg::Settings(management::call(&profile, patch, limit)));
@@ -479,6 +538,9 @@ impl App {
 
     /// Handles one key, named as bubbletea names it, with the text it types. True means quit.
     pub fn key(&mut self, key: &str, text: &str) -> bool {
+        if self.mode == Mode::Wizard {
+            return self.wizard_key(key, text);
+        }
         if self.mode == Mode::Logs {
             if key == "esc" || key == "q" {
                 self.mode = Mode::Dashboard;
@@ -574,6 +636,16 @@ impl App {
                 self.notice.clear();
                 self.err.clear();
             }
+            "n" => {
+                (self.mode, self.wizard) = (Mode::Wizard, Some(Wizard::new(&crate::config::ports_in_use(&self.profiles))));
+                (self.notice, self.err) = (String::new(), String::new());
+            }
+            "e" => {
+                if let Some(p) = &profile {
+                    (self.mode, self.wizard) = (Mode::Wizard, Some(Wizard::from_profile(p)));
+                    (self.notice, self.err) = (String::new(), String::new());
+                }
+            }
             "c" => {
                 if let Some(p) = profile {
                     self.mode = Mode::Settings;
@@ -630,7 +702,7 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
                     _ => String::new(),
                 };
                 let name = match k.code {
-                    KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => "ctrl+c".to_string(),
+                    KeyCode::Char(c) if k.modifiers.contains(KeyModifiers::CONTROL) => format!("ctrl+{c}"),
                     KeyCode::Char(' ') => "space".into(),
                     KeyCode::Char(c) => c.to_string(),
                     KeyCode::Up => "up".into(),
@@ -642,6 +714,9 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
                     KeyCode::Tab => "tab".into(),
                     KeyCode::BackTab => "shift+tab".into(),
                     KeyCode::Backspace => "backspace".into(),
+                    KeyCode::Delete => "delete".into(),
+                    KeyCode::Home => "home".into(),
+                    KeyCode::End => "end".into(),
                     _ => continue,
                 };
                 if app.key(&name, &text) {
