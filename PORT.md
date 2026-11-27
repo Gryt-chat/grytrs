@@ -955,8 +955,16 @@ here, ahead of everything else, against the TSX.
       `--video-camera`, which sends the clip on track 0 as a camera: the
       share's mute read `Unmute stream` and a slider click turned it back,
       focus held through both, and the camera focused as `Tess's Camera` and
-      left focus from the strip. Not here: `onPopout`, a share or camera in
-      a window of its own (GRYT-2332).
+      left focus from the strip. `onPopout` is in `video_popout.rs`: the
+      focused share or camera in a 640x480 window of its own, with Gryt's
+      toolbar (title, the share's volume, Pin, close) over the picture, and
+      out of the grid until the window closes or the item leaves the call.
+      On macOS it draws from a third view of the stream, which fits rather
+      than covers, as the popup's `<video>` does; on Windows it takes the
+      stream's one layer, since the grid no longer draws it. `shot video:`
+      and `tree video:` draw it. Checked with both bots: the share and the
+      camera each left the grid, and the share's window closed itself when
+      its sender left (GRYT-2332).
 - [ ] `ScreenSharePickerModal`, `ScreenAudioSourcesModal`. The picker is
       in: 820 wide, `Windows` and `Whole screen` tabs, a three-column grid of
       150 px cards with a picture of each source, taken through the same
@@ -3363,8 +3371,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Blocked in part. The engine knows people by their slot in the member
       list rather than by id, so a volume follows the slot if the list
       reorders. Pop out video and
-      Disconnect from voice aren't there, since the port has no popout and
-      sends no disconnect. The moderator section isn't there either: server
+      Disconnect from voice aren't there: the focused view pops out, the
+      menu doesn't yet, and the port sends no disconnect. The moderator section isn't there either: server
       mute and deafen, the Roles submenu, Kick and Ban. Only the member
       list opens it so far. Gryt also opens it from voice tiles and from a name in the
       chat. The popup doesn't flip at the window's edge the way Base UI's

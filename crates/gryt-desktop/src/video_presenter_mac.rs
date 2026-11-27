@@ -133,14 +133,22 @@ static STREAMS: Mutex<Option<HashMap<u64, Stream>>> = Mutex::new(None);
 /// Set on an underlay id for a stream's second view, so one stream can show in two places.
 const SECOND: u64 = 1 << 48;
 
+/// Set for the view a popped-out window shows, which fits the picture as `object-fit: contain` does.
+const POPOUT: u64 = 1 << 49;
+
 /// The id of `id`'s second view: its own layer, fed the same frames.
 pub fn second_view(id: u64) -> Option<u64> {
     Some(id | SECOND)
 }
 
-/// The stream `id` and its second view, where they've been drawn.
+/// The view a popout window draws `id` from.
+pub fn popout_view(id: u64) -> u64 {
+    id | POPOUT
+}
+
+/// The stream `id` and its other views, where they've been drawn.
 fn views(streams: &mut HashMap<u64, Stream>, id: u64) -> impl Iterator<Item = &mut Stream> {
-    streams.iter_mut().filter(move |(k, _)| **k & !SECOND == id).map(|(_, s)| s)
+    streams.iter_mut().filter(move |(k, _)| **k & !(SECOND | POPOUT) == id).map(|(_, s)| s)
 }
 
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's layer under it.
@@ -150,9 +158,9 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     if !streams.contains_key(&id) {
         if let Some(video) = new_layer() {
             // Track 0 is a camera, which fills its tile as `object-cover` does; a share fits.
-            let layer = if id & 0xff == 0 { camera_box(&video) } else { video.clone() };
+            let layer = if id & 0xff == 0 && id & POPOUT == 0 { camera_box(&video) } else { video.clone() };
             gpui_macos::register_underlay(id, layer.clone());
-            let framing = streams.get(&(id & !SECOND)).map_or((0.5, 0.5), |s| s.framing);
+            let framing = streams.get(&(id & !(SECOND | POPOUT))).map_or((0.5, 0.5), |s| s.framing);
             streams.insert(id, Stream { layer, video, size: (0.0, 0.0), framing, last: 0 });
         }
     }
@@ -166,7 +174,8 @@ pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
 pub fn set_mirrored(id: u64, on: bool) {
     let mut streams = STREAMS.lock().unwrap();
     let Some(streams) = streams.as_mut() else { return };
-    for stream in views(streams, id) {
+    // The popout's `<video>` isn't mirrored.
+    for stream in views(streams, id).filter(|s| !std::ptr::eq(&*s.layer, &*s.video)) {
         // SAFETY: NSNumber and CALayer's key-value setter, on the layer this module made.
         unsafe {
             let scale: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithDouble: if on { -1.0f64 } else { 1.0f64 }];
@@ -330,7 +339,7 @@ impl Drop for Presenter {
     fn drop(&mut self) {
         let mut streams = STREAMS.lock().unwrap();
         let Some(streams) = streams.as_mut() else { return };
-        for id in [self.id, self.id | SECOND] {
+        for id in [self.id, self.id | SECOND, self.id | POPOUT] {
             if let Some(stream) = streams.remove(&id) {
                 // SAFETY: flushing a layer this stream owned before letting the window drop it.
                 let _: () = unsafe { msg_send![&*stream.video, flushAndRemoveImage] };
@@ -349,6 +358,7 @@ mod tests {
         let top = crate::video_receive::underlay_of(u32::MAX, u8::MAX);
         assert_eq!(top & super::SECOND, 0);
         assert_eq!(super::second_view(top).unwrap() & !super::SECOND, top);
+        assert_eq!(super::popout_view(top) & !super::POPOUT, top);
     }
 
     #[test]

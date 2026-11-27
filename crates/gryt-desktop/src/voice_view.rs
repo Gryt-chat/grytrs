@@ -205,7 +205,11 @@ pub fn panel(
             Tile { id: m.id.clone(), name: m.name.clone(), worn: m.worn.clone(), level: m.level, muted, deafened, rtt, camera: camera_underlay(view, &m.id) }
         })
         .collect();
-    let shares = shares_here(view, open, &order);
+    let mut shares = shares_here(view, open, &order);
+    // `displayItems`: what's popped out leaves the grid until its window closes.
+    let out = crate::video_popout::popped();
+    shares.retain(|s| !out.contains(&s.id));
+    let tiles: Vec<Tile> = here.iter().filter(|m| !out.contains(&camera_focus_id(&m.id))).cloned().collect();
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
     let popout = in_popout();
@@ -217,7 +221,7 @@ pub fn panel(
     } else if here.is_empty() {
         empty(connected)
     } else {
-        grid(view, &here, &shares, if gutter { width - GUTTER_WIDTH } else { width }, height, cx)
+        grid(view, &tiles, &shares, if gutter { width - GUTTER_WIDTH } else { width }, height, cx)
     };
 
     Some(
@@ -705,6 +709,19 @@ fn focused_item(view: &Shared, here: &[Tile], shares: &[ShareTile]) -> Option<Fo
     found
 }
 
+/// A popped-out item's picture and the share's sound, or None once it has left the call.
+pub fn popout_item(view: &Shared, item: &str) -> Option<(Option<u64>, Option<u32>)> {
+    let channel = view.in_voice.as_deref()?;
+    let present = in_channel(&view.roster, channel, Some(channel), &view.me);
+    if let Some(member) = item.strip_prefix("camera:") {
+        present.iter().find(|m| *m == member)?;
+        return Some((Some(camera_underlay(view, member)?), None));
+    }
+    let s = shares_here(view, channel, &present).into_iter().find(|s| s.id == item && shown(s))?;
+    let audio = if s.own { None } else { crate::video_receive::sender_of(&s.user).map(gryt_core::video_wire::share_audio_id) };
+    Some((share_underlay(&s), audio))
+}
+
 /// `VideoCard`'s name, bottom left, with the screen mark after it.
 fn video_card_name(title: &str) -> AnyElement {
     div()
@@ -733,16 +750,15 @@ pub fn share_gains() -> Vec<(u32, f32)> {
     volumes.iter().flatten().map(|(id, v)| (*id, gryt_core::sound::slider_to_gain(f64::from(*v), 200.0) as f32)).collect()
 }
 
-fn share_volume(audio: u32) -> u32 {
+pub fn share_volume(audio: u32) -> u32 {
     SHARE_VOLUMES.lock().unwrap().as_ref().and_then(|v| v.get(&audio).copied()).unwrap_or(100)
 }
 
-/// The slider's id, one per share's sound and place (its tile or the focused view), kept for as long as the app runs.
-fn share_slider_id(audio: u32, focused: bool) -> &'static str {
-    static IDS: std::sync::Mutex<Option<std::collections::HashMap<(u32, bool), &'static str>>> = std::sync::Mutex::new(None);
+/// The slider's id, one per share's sound and place (its tile, the focused view or its popout), kept for as long as the app runs.
+pub fn share_slider_id(audio: u32, place: &'static str) -> &'static str {
+    static IDS: std::sync::Mutex<Option<std::collections::HashMap<(u32, &'static str), &'static str>>> = std::sync::Mutex::new(None);
     let mut ids = IDS.lock().unwrap();
-    let place = if focused { "focused" } else { "share" };
-    ids.get_or_insert_with(Default::default).entry((audio, focused)).or_insert_with(|| Box::leak(format!("{place}-volume-{audio}").into_boxed_str()))
+    ids.get_or_insert_with(Default::default).entry((audio, place)).or_insert_with(|| Box::leak(format!("{place}-volume-{audio}").into_boxed_str()))
 }
 
 /// `ShareTileBar`'s hover half: the share's own volume, Stop watching and fullscreen along the bottom,
@@ -762,7 +778,7 @@ fn share_tile_bar(
             .items_center()
             .gap(px(10.0))
             .child(icons::icon(icons::SPEAKER_HIGH_FILL, 14.0, 0xffffff))
-            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, false), share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+            .child(div().w(px(90.0)).child(crate::display::slider(share_slider_id(a, "share"), share_volume(a), 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
     });
     div()
         .absolute()
@@ -903,7 +919,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(0xffffff))
                 .when(!shown_now, |d| d.invisible())
-                .child(title),
+                .child(title.clone()),
         )
         .child(
             div()
@@ -935,7 +951,7 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                                 cx.notify();
                             }),
                         ))
-                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, true), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
+                        .child(div().w(px(80.0)).child(crate::display::slider(share_slider_id(a, "focused"), at, 0, 200, 1, move |c, v| c.set_share_volume(a, v), cx)))
                 }))
                 .children(stop.map(|(user, track)| icon_button("stop-watching", icons::EYE_SLASH_FILL).aria_label("Stop watching").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
@@ -943,6 +959,14 @@ fn focused(view: &Shared, here: &[Tile], shares: &[ShareTile], f: Focus, padding
                     crate::share_ui::set_watched(&user, track, false);
                     cx.notify();
                 }))))
+                .children(underlay.map(|_| {
+                    let (item, title) = (focus_id.clone(), title.clone());
+                    icon_button("popout", icons::ARROW_SQUARE_OUT_FILL).aria_label("Pop out video").on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        *FOCUSED.lock().unwrap() = None;
+                        crate::video_popout::open(item.clone(), title.clone(), cx);
+                    }))
+                }))
                 .child(
                     icon_button("fullscreen", if on { icons::CORNERS_IN_FILL } else { icons::CORNERS_OUT_FILL }).aria_label(if on { "Exit fullscreen" } else { "Fullscreen" }).on_mouse_down(
                         MouseButton::Left,

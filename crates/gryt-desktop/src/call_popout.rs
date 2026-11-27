@@ -88,7 +88,7 @@ pub struct Popout {
 
 /// The window titled `title`, found the way Electron's `toggle-always-on-top` finds it.
 #[cfg(target_os = "macos")]
-fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::AnyObject)) {
+pub(crate) fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::AnyObject)) {
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -112,7 +112,7 @@ fn with_native_window(title: &str, f: impl FnOnce(&objc2::runtime::AnyObject)) {
 
 /// `toggleAlwaysOnTop`: NSFloatingWindowLevel, or back to NSNormalWindowLevel.
 #[cfg(target_os = "macos")]
-fn keep_on_top(title: &str, on: bool) {
+pub(crate) fn keep_on_top(title: &str, on: bool) {
     // SAFETY: NSWindow's `setLevel:`.
     with_native_window(title, |w| unsafe {
         let _: () = objc2::msg_send![w, setLevel: if on { 3isize } else { 0isize }];
