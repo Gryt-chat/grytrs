@@ -55,6 +55,17 @@ pub struct State {
     pub replaces: usize,
     pub history: Option<HistoryProgress>,
     pub approve: Option<Approver>,
+    /// The code shows in the sign-in dialog rather than here, until it's scanned.
+    pub inline: bool,
+}
+
+/// `isOpen`: an inline link moves into the dialog once somebody scans it.
+pub fn dialog_open(s: &State) -> bool {
+    match &s.link {
+        None => false,
+        Some(NewDevice::Opening | NewDevice::Showing { .. } | NewDevice::Ended(_)) => !s.inline,
+        Some(_) => true,
+    }
 }
 
 impl State {
@@ -192,6 +203,9 @@ fn close_approve(c: &mut Client) {
 
 /// `LinkDeviceDialog`, 26rem.
 pub fn link(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !dialog_open(&view.linking) {
+        return None;
+    }
     let state = view.linking.link.clone()?;
     let replaces = view.linking.replaces;
     let heading = match state {

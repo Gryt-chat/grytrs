@@ -411,7 +411,10 @@ pub fn start_link(c: &Client) {
     let window2 = window.clone();
     // A device with servers restarts on the new identity; one with none joins them now, as Gryt does.
     let fresh = c.servers.is_empty();
-    c.shared.lock().expect("ui state").linking.replaces = usize::from(!fresh);
+    let mut st = c.shared.lock().expect("ui state");
+    st.linking.replaces = usize::from(!fresh);
+    st.linking.inline = false;
+    drop(st);
     let origin = relay_origin();
     let custom = crate::local_store::get_item(crate::account::CUSTOM_IDENTITY_KEY).filter(|s| !s.is_empty()).map(|_| origin.clone());
     std::thread::Builder::new()

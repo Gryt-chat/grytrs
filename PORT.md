@@ -2125,7 +2125,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       identity service holds for approval opens `SignInApproval` with the
       sign-in kept, Use these words takes the words' seed and certifies that
       sign-in under it, I've lost every device asks for the 30-day reset,
-      Show the code to scan starts linking, and at launch a reset that isn't
+      the code to type shows in the dialog itself, with Gryt's "Approve this
+      device" copy and numbered steps, and moves into the link dialog once
+      it's typed (a device with guest servers gets Show the code and the
+      link warning instead), and at launch a reset that isn't
       yours opens the warning, whose Stop sends `reset/cancel`.
       `SaveWordsDialog` asks on the device that made the seed, shows the words
       and remembers Remind me tomorrow. The words panel saves the file and
