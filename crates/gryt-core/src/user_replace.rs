@@ -109,6 +109,12 @@ pub const NEW_HINT: &str =
 pub const REPLACE: &str = "Replace identity";
 pub const REPLACING: &str = "Replacing\u{2026}";
 pub const CONFIRM_TITLE: &str = "Replace user identity?";
+pub const MENU_ITEM: &str = "Replace with another account";
+
+/// The dialog a member's menu opens.
+pub fn dialog_title(nickname: &str) -> String {
+    format!("Replace {nickname}\u{2019}s account")
+}
 pub const CONFIRM_LABEL: &str = "Confirm replace";
 pub const SELECT_USER: &str = "Select a user to replace.";
 pub const ENTER_NEW_ID: &str = "Enter the new Gryt User ID.";

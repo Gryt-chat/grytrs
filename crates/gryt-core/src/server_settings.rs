@@ -77,12 +77,10 @@ pub const ALL: &[Tab] = &[
     Tab {
         value: "members",
         label: "Members",
-        needs: &["manage_roles", "manage_join_requests", "replace_identity"],
+        needs: &["manage_roles", "manage_join_requests"],
         pages: &[
             Page { value: "everyone", label: "Everyone", needs: &["manage_roles"], shows: "roles" },
             Page { value: "waiting", label: "Waiting", needs: &["manage_join_requests"], shows: "requests" },
-            // shortcut: Gryt moved this into each member's menu, which isn't ported; drop the page when it is.
-            Page { value: "replace", label: "Replace user", needs: &["replace_identity"], shows: "replace-user" },
         ],
     },
     one!("invites", "Invites", &["create_invite", "manage_invites"], "invites"),
@@ -127,7 +125,7 @@ pub fn moved(asked: &str) -> (&str, &str) {
     let (tab, page) = asked.split_once('/').unwrap_or((asked, ""));
     match tab {
         "requests" => ("members", "waiting"),
-        "replace-user" => ("members", "replace"),
+        "replace-user" => ("members", "everyone"),
         "role-editor" => ("roles", "roles"),
         "permission-templates" => ("roles", "channels"),
         "emojis" => ("emoji", ""),
@@ -257,6 +255,7 @@ mod tests {
     #[test]
     fn old_tab_names_still_land_somewhere() {
         assert_eq!(moved("requests"), ("members", "waiting"));
+        assert_eq!(moved("replace-user"), ("members", "everyone"));
         assert_eq!(moved("role-editor"), ("roles", "roles"));
         assert_eq!(moved("permission-templates"), ("roles", "channels"));
         assert_eq!(moved("bans"), ("moderation", "bans"));

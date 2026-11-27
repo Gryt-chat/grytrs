@@ -65,6 +65,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
 
     let may_kick = view.permissions.iter().any(|p| p == sr::KICK);
     let may_ban = view.permissions.iter().any(|p| p == sr::BAN);
+    let may_replace = view.permissions.iter().any(|p| p == "replace_identity");
 
     let mut page = div()
         .flex()
@@ -138,7 +139,7 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
         div().flex().w_full().flex_col().gap_2().children(
             shown
                 .into_iter()
-                .map(|m| row(view, m, &roles, my_role.as_deref(), may_kick, may_ban, cx))
+                .map(|m| row(view, m, &roles, my_role.as_deref(), may_kick, may_ban, may_replace, cx))
                 .collect::<Vec<_>>(),
         ),
     );
@@ -152,6 +153,7 @@ fn row(
     my_role: Option<&str>,
     may_kick: bool,
     may_ban: bool,
+    may_replace: bool,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let held: Vec<String> = view
@@ -161,7 +163,8 @@ fn row(
         .unwrap_or_else(|| if m.role.is_empty() { Vec::new() } else { vec![m.role.clone()] });
     let is_owner = held.iter().any(|r| r == sr::OWNER_ROLE);
     let outranked = sr::outranked(roles, my_role, &held);
-    let can_act = (may_kick || may_ban) && outranked;
+    let (may_kick, may_ban) = (may_kick && outranked, may_ban && outranked);
+    let can_act = may_kick || may_ban || may_replace;
     let offered = sr::available(roles, &held);
     let name_of = |id: &str| {
         roles
@@ -287,6 +290,26 @@ fn row(
                     };
                     let kick = may_kick.then(|| item(0, icons::BOOT_FILL, "Kick from server", false, false));
                     let ban = may_ban.then(|| item(1, icons::PROHIBIT_FILL, "Ban from server", true, true));
+                    let replace = may_replace.then(|| {
+                        let (id, name) = (m.id.clone(), m.name.clone());
+                        div()
+                            .id(gpui::SharedString::from(format!("roles-menu-replace-{}", m.id)))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .rounded(px(t::radius_md()))
+                            .text_size(px(t::TEXT_SM))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(t::SURFACE_RAISED)))
+                            .child(icons::icon(icons::ARROWS_LEFT_RIGHT_FILL, 16.0, t::TEXT))
+                            .child(gryt_core::user_replace::MENU_ITEM)
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                this.open_replace_dialog(&id, &name);
+                                cx.notify();
+                            }))
+                    });
                     let menu = open.then(|| {
                         div()
                             .absolute()
@@ -302,6 +325,7 @@ fn row(
                             .border_color(rgb(t::BORDER))
                             .shadow_lg()
                             .children(kick)
+                            .children(replace)
                             .children(ban)
                     });
                     div().relative().child(div()
