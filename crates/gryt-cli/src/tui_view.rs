@@ -200,6 +200,7 @@ fn uploads_cell(backend: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
+    use std::sync::mpsc::channel;
 
     use super::*;
     use crate::config::Store;
@@ -229,7 +230,7 @@ mod tests {
             if beta {
                 store.set_channel("beta").unwrap();
             }
-            App::new(store, "v0.1.0")
+            App::new(store, "v0.1.0", channel().0)
         };
         let full = |mut app: App| {
             app.profiles = vec![

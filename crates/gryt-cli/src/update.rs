@@ -23,15 +23,38 @@ struct Release {
     #[serde(default)]
     tag_name: String,
     #[serde(default)]
+    draft: bool,
+    #[serde(default)]
     assets: Vec<Asset>,
+}
+
+fn latest_stable() -> Result<Release, String> {
+    let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", LIMIT)?;
+    serde_json::from_slice(&body).map_err(|e| e.to_string())
+}
+
+/// updater.CheckChannel's tag: beta reads the newest release that isn't a draft.
+pub fn check_channel(beta: bool, limit: Duration) -> Result<String, String> {
+    if !beta {
+        let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", limit)?;
+        return serde_json::from_slice::<Release>(&body).map(|r| r.tag_name).map_err(|e| e.to_string());
+    }
+    let body = github_json("https://api.github.com/repos/Gryt-chat/cli/releases?per_page=10", limit)?;
+    let list: Vec<Release> = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    list.into_iter().find(|r| !r.draft).map(|r| r.tag_name).ok_or_else(|| "no installable release found".into())
+}
+
+/// The manager's u key: the stable release again, whatever the channel offered (GRYT-2406).
+pub fn apply_newest() -> Result<String, String> {
+    let release = latest_stable()?;
+    apply(&release, &self_path()?)?;
+    Ok(release.tag_name)
 }
 
 pub fn run_cli(version: &str, args: &[String]) -> i32 {
     let check_only = args.first().is_some_and(|a| a == "--check" || a == "check");
     // Go's runUpdate asks for the stable release even on the beta channel; copied (GRYT-2406).
-    let release = match github_json("https://api.github.com/repos/Gryt-chat/cli/releases/latest", LIMIT)
-        .and_then(|b| serde_json::from_slice::<Release>(&b).map_err(|e| e.to_string()))
-    {
+    let release = match latest_stable() {
         Ok(r) => r,
         Err(e) => {
             eprintln!("gryt: could not reach the releases API: {e}");

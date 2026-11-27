@@ -4,14 +4,11 @@ mod docker;
 mod doctor;
 mod env;
 mod http;
-#[cfg_attr(not(test), allow(dead_code))]
 mod lip;
 mod pull;
 mod remove;
 mod start;
-#[cfg_attr(not(test), allow(dead_code))] // gryt with no arguments runs it from the next PR
 mod tui;
-#[cfg_attr(not(test), allow(dead_code))]
 mod tui_view;
 mod update;
 mod updater;
@@ -27,7 +24,10 @@ fn main() {
     let root = config::default_root().unwrap_or_else(|e| fatal(e));
     let store = Store { root };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(command) = args.first() else { fatal("the interactive manager isn't in the Rust port yet; use the Go gryt for it") };
+    let Some(command) = args.first() else {
+        tui::run(store, VERSION).unwrap_or_else(|e| fatal(e));
+        return;
+    };
     match command.as_str() {
         "version" | "--version" | "-v" => println!("gryt {VERSION}"),
         "help" | "--help" | "-h" => println!("{}", include_str!("help.txt").trim()),
