@@ -54,5 +54,9 @@ In order of what people run most. Each one is its own PR.
 8. `update`: the self-update from GitHub releases, with checksum verification and archive
    extraction.
 9. The interactive manager (`gryt` with no arguments): list, wizard, edit, settings, logs
-   and remove screens. This needs a terminal library and there's none in `Cargo.lock`, so it
-   waits on a decision about whether to add one or write raw-mode input over `libc`.
+   and remove screens, over `crossterm` (approved on 2026-11-27). `lip.rs` is the part of
+   lipgloss the screens use, and `scripts/cli-parity/tui.sh` diffs the rendered screens
+   byte for byte, then drives both managers in a pty and diffs their docker calls and files.
+
+All nine are done. The text input doesn't blink, scroll past 48 cells or move by word, and
+`--lan` and `update` don't do anything on Windows yet (GRYT-2411).
