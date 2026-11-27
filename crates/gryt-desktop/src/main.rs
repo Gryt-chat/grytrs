@@ -13,6 +13,7 @@
 #![recursion_limit = "256"]
 
 mod call_bubbles;
+mod call_motion;
 #[allow(dead_code)]
 mod addon_host;
 mod addons;
@@ -11604,7 +11605,7 @@ fn server_rail(
                 .children((in_call).then(|| {
                     let mut rows: Vec<gpui::AnyElement> = Vec::new();
                     rows.extend(capsule_face);
-                    rows.extend(voice_rail_controls(in_call, muted, deafened, media, cx));
+                    rows.extend(call_motion::stagger(voice_rail_controls(in_call, muted, deafened, media, cx)));
                     call_capsule::capsule(live_call, rows)
                 }))
                 // The settings-and-account menu's trigger: your own 40px `Avatar` in an xsmall
