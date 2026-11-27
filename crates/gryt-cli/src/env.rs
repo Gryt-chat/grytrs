@@ -79,6 +79,7 @@ pub fn env_settings(p: &Profile, shared: Option<&SharedSecrets>) -> Vec<EnvSetti
         s.push(restart("S3_BUCKET", FILESYSTEM_BUCKET));
     }
     s.push(restart("IMAGE_WORKER_URL", format!("http://gryt-{}-image-worker:8080", p.id)));
+    // Go writes STUN_SERVERS from extraEnv a second time here; copied as it is (GRYT-2372).
     for (key, value) in &p.extra_env {
         let upper = key.to_uppercase();
         let sensitive = ["SECRET", "PASSWORD", "ACCESS_KEY"].iter().any(|w| upper.contains(w));
