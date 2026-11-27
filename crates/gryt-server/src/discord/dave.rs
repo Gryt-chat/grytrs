@@ -23,7 +23,6 @@ pub(crate) enum Status {
 
 struct Key {
     private: Vec<u8>,
-    public: Vec<u8>,
 }
 
 impl Signer for Key {
@@ -72,12 +71,12 @@ impl Session {
         }
         let provider = OpenMlsRustCrypto::default();
         let (private, public) = provider.crypto().signature_key_gen(SignatureScheme::ECDSA_SECP256R1_SHA256).map_err(err)?;
-        let credential = CredentialWithKey { credential: BasicCredential::new(user_id.to_be_bytes().into()).into(), signature_key: public.clone().into() };
+        let credential = CredentialWithKey { credential: BasicCredential::new(user_id.to_be_bytes().into()).into(), signature_key: public.into() };
         Ok(Session {
             provider,
             user_id,
             group_id: GroupId::from_slice(&channel_id.to_be_bytes()),
-            key: Key { private, public },
+            key: Key { private },
             credential,
             external_sender: None,
             group: None,
@@ -279,11 +278,6 @@ impl Session {
             d.transition_to_passthrough_mode(on, expiry_secs);
         }
     }
-
-    #[cfg(test)]
-    fn public_key(&self) -> &[u8] {
-        &self.key.public
-    }
 }
 
 const TRANSITION_EXPIRY: u64 = 10;
@@ -470,7 +464,6 @@ mod tests {
         let (sender, proposals) = (unhex(fixtures["external_sender"].as_str().unwrap()), unhex(fixtures["appending_proposals"].as_str().unwrap()));
         let mut s = Session::new(1, 158049329150427136, 927310423890473011).unwrap();
         assert!(Session::new(0, 1, 2).is_err());
-        assert_eq!(s.public_key().len(), 65);
         s.set_external_sender(&sender).unwrap();
         assert_eq!(s.status, Status::Pending);
         s.key_package().unwrap();
