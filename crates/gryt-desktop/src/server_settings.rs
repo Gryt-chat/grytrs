@@ -5,9 +5,8 @@
 //! inherited by the role editor, which is a table of every role against
 //! every permission, so the widest thing in here decides the size.
 //!
-//! A 200px rail on the left, its headings at 12px bold `--gryt-muted` with
-//! `0 12px` and 12px above each one after the first, then the version lines
-//! in the code font at `12px 16px`. The page takes the rest.
+//! A 200px rail on the left, the open tab's pages listed under it, then the
+//! version lines in the code font at `12px 16px`. The page takes the rest.
 //!
 //! `useRoomForSettingsRail` swaps the rail for a picker below a width, which
 //! `narrow_layout.rs` already answers. The picker is `SettingsPicker` and has
@@ -27,18 +26,14 @@ const RAIL: f32 = 200.0;
 
 fn glyph(value: &str) -> &'static str {
     match value {
-        "overview" => icons::GEAR_FILL,
+        "overview" => icons::HOUSE_FILL,
+        "settings" => icons::GEAR_FILL,
+        "members" => icons::USERS_THREE_FILL,
         "invites" => icons::LINK_FILL,
-        "requests" => icons::HAND_WAVING_FILL,
-        "roles" => icons::USERS_THREE_FILL,
-        "role-editor" | "permission-templates" => icons::SHIELD_CHECK_FILL,
-        "emojis" => icons::SMILEY_WINK_FILL,
-        "reports" => icons::FLAG_FILL,
-        "bans" => icons::PROHIBIT_BOLD,
-        "audit" => icons::LIST_CHECKS_FILL,
-        "bots" => icons::ROBOT_FILL,
-        "webhooks" => icons::WEBHOOKS_LOGO_FILL,
-        "replace-user" => icons::ARROWS_LEFT_RIGHT_FILL,
+        "roles" => icons::SHIELD_CHECK_FILL,
+        "emoji" => icons::SMILEY_WINK_FILL,
+        "moderation" => icons::FLAG_FILL,
+        "integrations" => icons::ROBOT_FILL,
         _ => icons::HARD_DRIVES_FILL,
     }
 }
@@ -116,8 +111,9 @@ pub fn dialog(
                 .child(ss::NO_PERMISSIONS),
         );
     } else {
-        let tabs = ss::visible(known, has, hosted);
-        let open = ss::settle(&tabs, &view.server_settings_tab).copied();
+        let tabs = ss::visible(known, &has, hosted);
+        let open = ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, known, &has);
+        let pages = open.map(|(tab, _)| ss::pages(known, &has, &tab)).unwrap_or_default();
         card = card.child(
             div()
                 .flex()
@@ -125,7 +121,7 @@ pub fn dialog(
                 .flex_1()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
-                .child(rail(view, &tabs, open.map(|t| t.value), cx))
+                .child(rail(view, &tabs, open, &pages, cx))
                 .child(page(view, known, open, emoji, overview, scroll, cx)),
         );
     }
@@ -147,7 +143,8 @@ pub fn dialog(
 fn rail(
     view: &Shared,
     tabs: &[ss::Tab],
-    open: Option<&'static str>,
+    open: Option<(ss::Tab, ss::Page)>,
+    pages: &[ss::Page],
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let mut rail = div()
@@ -159,53 +156,61 @@ fn rail(
         .w(px(RAIL))
         .overflow_y_scroll();
 
-    for (i, (group, options)) in ss::groups(tabs).into_iter().enumerate() {
-        rail = rail
-            .child(
+    for tab in tabs.iter().copied() {
+        let active = open.is_some_and(|(o, _)| o.value == tab.value);
+        rail = rail.child(
+            div()
+                .id(gpui::SharedString::from(format!("tab-{}", tab.value)))
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded(px(t::radius_md()))
+                .px_3()
+                .py(px(6.0))
+                .cursor_pointer()
+                .text_size(px(t::TEXT_SM))
+                .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
+                .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
+                .hover(|d| d.text_color(rgb(t::TEXT)))
+                .child(icons::icon(glyph(tab.value), 16.0, if active { t::TEXT } else { t::MUTED }))
+                .child(tab.label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_server_settings_tab(tab.value, "", cx);
+                        cx.notify();
+                    }),
+                ),
+        );
+        // As in user settings: the tab you're in lists its pages under it.
+        if active && pages.len() > 1 {
+            rail = rail.child(div().flex().flex_col().gap(px(2.0)).mt(px(2.0)).mb_1().children(pages.iter().map(|page| {
+                let on = open.is_some_and(|(_, p)| p.value == page.value);
+                let value = page.value;
                 div()
-                    .px_3()
-                    .when(i > 0, |d| d.mt_3())
-                    .text_size(px(t::TEXT_XS))
-                    .font_family(t::font_body_bold())
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(rgb(t::MUTED))
-                    .child(group.label()),
-            )
-            .children(
-                options
-                    .into_iter()
-                    .map(|tab| {
-                        let active = open == Some(tab.value);
-                        div()
-                            .id(gpui::SharedString::from(format!("tab-{}", tab.value)))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .rounded(px(t::radius_md()))
-                            .px_3()
-                            .py(px(6.0))
-                            .cursor_pointer()
-                            .text_size(px(t::TEXT_SM))
-                            .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
-                            .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
-                            .hover(|d| d.text_color(rgb(t::TEXT)))
-                            .child(icons::icon(
-                                glyph(tab.value),
-                                16.0,
-                                if active { t::TEXT } else { t::MUTED },
-                            ))
-                            .child(tab.label)
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.set_server_settings_tab(tab.value);
-                                    this.load_settings_tab(tab.value, cx);
-                                    cx.notify();
-                                }),
-                            )
-                    })
-                    .collect::<Vec<_>>(),
-            );
+                    .id(gpui::SharedString::from(format!("page-{}-{}", tab.value, page.value)))
+                    .ml(px(17.0))
+                    .py(px(7.0))
+                    .pl(px(17.0))
+                    .pr(px(10.0))
+                    .border_l_1()
+                    .border_color(if on { rgb(t::ACCENT_9) } else { rgba(t::NEUTRAL_A4) })
+                    .rounded_r(px(t::radius_md()))
+                    .cursor_pointer()
+                    .text_size(px(13.0))
+                    .text_color(rgb(if on { t::ACCENT_11 } else { t::NEUTRAL_11 }))
+                    .when(on, |d| d.bg(rgba(t::ACCENT_A3)).font_family(t::font_body_semibold()).font_weight(gpui::FontWeight::SEMIBOLD))
+                    .when(!on, |d| d.hover(|d| d.bg(rgba(t::NEUTRAL_A3))))
+                    .child(page.label)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.set_server_settings_tab(tab.value, value, cx);
+                            cx.notify();
+                        }),
+                    )
+            })));
+        }
     }
 
     // The version lines, in the code font under the rail.
@@ -281,7 +286,7 @@ fn warning_chip(text: String) -> gpui::Div {
 fn page(
     view: &Shared,
     known: bool,
-    open: Option<ss::Tab>,
+    open: Option<(ss::Tab, ss::Page)>,
     emoji: &crate::emoji_upload::Fields<'_>,
     overview: &crate::server_overview::Fields,
     scroll: &gpui::ScrollHandle,
@@ -307,9 +312,12 @@ fn page(
                 .child(ss::LOADING_PERMISSIONS),
         );
     }
-    match open.map(|t| t.value) {
+    match open.map(|(_, p)| p.shows) {
         Some("overview") => {
-            return page.child(crate::server_overview::tab(view, overview, cx)).into_any_element()
+            return page.child(crate::server_overview::tab(view, overview, None, cx)).into_any_element()
+        }
+        Some(shows) if shows.starts_with("settings-") => {
+            return page.child(crate::server_overview::tab(view, overview, shows.strip_prefix("settings-"), cx)).into_any_element()
         }
         Some("roles") => {
             return page.child(crate::server_roles::tab(view, cx)).into_any_element()
@@ -351,7 +359,7 @@ fn page(
     }
     // Every other page is its own row. The shell says which one it would
     // draw rather than drawing a blank.
-    page.children(open.map(|tab| {
+    page.children(open.map(|(tab, _)| {
         div()
             .flex()
             .flex_col()
@@ -368,6 +376,13 @@ fn page(
             )
     }))
     .into_any_element()
+}
+
+/// The page on screen, as the id this crate draws it under.
+pub fn shown(view: &Shared) -> Option<&'static str> {
+    let has = |p: &str| view.permissions.iter().any(|held| held == p);
+    let tabs = ss::visible(view.permissions_known, &has, false);
+    ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, view.permissions_known, &has).map(|(_, p)| p.shows)
 }
 
 /// How wide the page beside the rail is: the dialog, less its padding, the

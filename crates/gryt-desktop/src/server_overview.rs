@@ -10,6 +10,8 @@
 //! Every field saves on blur and only where it differs, so there is no Save
 //! button. `Saving…` sits at the end of the column while one is out.
 //!
+//! Settings shows it one part at a time: profile, uploads, chat, joining.
+//!
 //! Three sections are conditional. Uploads only where the server said what
 //! it can do with them, Emoji from other servers only where the setting
 //! exists at all, and the replacement-style picker only while the mode
@@ -243,7 +245,9 @@ impl Client {
     }
 }
 
-pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyElement {
+/// `only` is one Settings page; None draws them all.
+pub fn tab(view: &Shared, fields: &Fields, only: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+    let shows = |part: &str| only.is_none_or(|s| s == part);
     let s = &view.overview;
     let can_edit = view.permissions.iter().any(|p| p == so::NEEDS);
     fields.refill(s, cx);
@@ -252,20 +256,23 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
         .flex()
         .w_full()
         .flex_col()
-        .gap_4()
-        .child(
-            div()
-                .text_size(px(t::TEXT_SM))
-                .text_color(rgb(t::MUTED))
-                .child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }),
-        )
-        .child(read_only(so::SERVER, &view.host))
-        .child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0))
-        .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
-        .child(icon_row(s, can_edit, cx));
+        .gap_4();
+    if shows("profile") {
+        page = page
+            .child(
+                div()
+                    .text_size(px(t::TEXT_SM))
+                    .text_color(rgb(t::MUTED))
+                    .child(if can_edit { so::HEADING_EDITABLE } else { so::HEADING_READONLY }),
+            )
+            .child(read_only(so::SERVER, &view.host))
+            .child(field(so::DISPLAY_NAME, &fields.name, &s.display_name, so::DISPLAY_NAME_PLACEHOLDER, can_edit, 40.0))
+            .child(field(so::DESCRIPTION, &fields.description, &s.description, so::DESCRIPTION_PLACEHOLDER, can_edit, 90.0))
+            .child(icon_row(s, can_edit, cx));
+    }
 
     // `media` is absent from an older server, and the section with it.
-    if let Some((checked, video)) = s.media {
+    if let Some((checked, video)) = s.media.filter(|_| shows("uploads")) {
         page = page.child(
             section(so::UPLOADS)
                 .child(note(if checked { so::UPLOADS_SANDBOXED } else { so::UPLOADS_BARE }, t::TEXT))
@@ -281,7 +288,7 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
     }
 
     // Absent on a server from before the setting, which then shows no switch.
-    if let Some(on) = s.external_emojis {
+    if let Some(on) = s.external_emojis.filter(|_| shows("uploads")) {
         page = page.child(
             section(so::EXTERNAL_EMOJI)
                 .child(switch_row("ov-emoji", on, so::EXTERNAL_EMOJI_SWITCH, can_edit, cx))
@@ -289,92 +296,100 @@ pub fn tab(view: &Shared, fields: &Fields, cx: &mut Context<Client>) -> AnyEleme
         );
     }
 
-    page = page
-        .child(
-            section(so::LIMITS)
-                .child(note(so::LIMITS_NOTE, t::TEXT))
-                .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
-                .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
-                .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0)),
-        )
-        .child({
-            let mut profanity = section(so::PROFANITY)
-                .child(note(so::PROFANITY_NOTE, t::TEXT))
-                .child(picker(
-                    "ov-profanity",
-                    s.profanity.label(),
-                    options("profanity", so::PROFANITIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.profanity))),
-                    can_edit,
-                    f32::MAX,
-                    cx,
-                ));
-            if so::shows_censor_style(s.profanity) {
-                let styles = options("censor", so::CENSOR_STYLES.iter().map(|c| (c.label().to_string(), c.as_str().to_string(), *c == s.censor)));
-                profanity =
-                    profanity.child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx));
-            }
-            profanity
-        })
-        .child({
-            let mut spam = section(so::SPAM)
-                .child(note(so::SPAM_NOTE, t::TEXT))
-                .child(switch_row("ov-spam", s.spam_filter, so::SPAM_SWITCH, can_edit, cx));
-            if s.spam_filter {
-                spam = spam.child(picker(
-                    "ov-sensitivity",
-                    s.sensitivity.label(),
-                    options("sensitivity", so::SENSITIVITIES.iter().map(|v| (v.label().to_string(), v.as_str().to_string(), *v == s.sensitivity))),
-                    can_edit,
-                    PICKER,
-                    cx,
-                ));
-            }
-            spam
-        })
-        .child(
-            section(so::SYSTEM_CHANNEL)
-                .child(note(so::SYSTEM_CHANNEL_NOTE, t::TEXT))
-                .child(picker(
-                    "ov-system",
-                    &system_channel_label(view),
-                    options("system", system_channels(view).into_iter()),
-                    can_edit,
-                    PICKER,
-                    cx,
-                )),
-        )
-        .child({
-            let mut join = section(so::WHO_CAN_JOIN)
-                .child(note(so::WHO_CAN_JOIN_NOTE, t::TEXT))
-                .child(picker(
-                    "ov-join",
-                    s.join.label(),
-                    options("join", so::JOIN_POLICIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.join))),
-                    can_edit,
-                    PICKER,
-                    cx,
-                ));
-            if so::shows_requests_note(s.join) {
-                join = join.child(note(so::REQUESTS_NOTE, t::TEXT));
-            }
-            join
-        })
-        .child(
-            section(so::LAN)
-                .child(note(so::LAN_NOTE, t::TEXT))
-                .child(switch_row("ov-lan", s.lan_open, so::LAN_SWITCH, can_edit, cx)),
-        )
-        .child(
-            section(so::DISCOVERABILITY)
-                .child(note(so::DISCOVERABILITY_NOTE, t::TEXT))
-                .child(switch_row(
-                    "ov-discoverable",
-                    s.discoverable,
-                    so::DISCOVERABILITY_SWITCH,
-                    can_edit,
-                    cx,
-                )),
-        );
+    if shows("uploads") {
+        page = page
+            .child(
+                section(so::LIMITS)
+                    .child(note(so::LIMITS_NOTE, t::TEXT))
+                    .child(field(so::AVATAR_MAX, &fields.avatar, &s.avatar_max_mb, "e.g. 5", can_edit, 40.0))
+                    .child(field(so::UPLOAD_MAX, &fields.upload, &s.upload_max_mb, "e.g. 25", can_edit, 40.0))
+                    .child(field(so::EMOJI_MAX, &fields.emoji, &s.emoji_max_mb, "e.g. 5", can_edit, 40.0)),
+            );
+    }
+    if shows("chat") {
+        page = page
+            .child({
+                let mut profanity = section(so::PROFANITY)
+                    .child(note(so::PROFANITY_NOTE, t::TEXT))
+                    .child(picker(
+                        "ov-profanity",
+                        s.profanity.label(),
+                        options("profanity", so::PROFANITIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.profanity))),
+                        can_edit,
+                        f32::MAX,
+                        cx,
+                    ));
+                if so::shows_censor_style(s.profanity) {
+                    let styles = options("censor", so::CENSOR_STYLES.iter().map(|c| (c.label().to_string(), c.as_str().to_string(), *c == s.censor)));
+                    profanity =
+                        profanity.child(picker("ov-censor", s.censor.label(), styles, can_edit, f32::MAX, cx));
+                }
+                profanity
+            })
+            .child({
+                let mut spam = section(so::SPAM)
+                    .child(note(so::SPAM_NOTE, t::TEXT))
+                    .child(switch_row("ov-spam", s.spam_filter, so::SPAM_SWITCH, can_edit, cx));
+                if s.spam_filter {
+                    spam = spam.child(picker(
+                        "ov-sensitivity",
+                        s.sensitivity.label(),
+                        options("sensitivity", so::SENSITIVITIES.iter().map(|v| (v.label().to_string(), v.as_str().to_string(), *v == s.sensitivity))),
+                        can_edit,
+                        PICKER,
+                        cx,
+                    ));
+                }
+                spam
+            })
+            .child(
+                section(so::SYSTEM_CHANNEL)
+                    .child(note(so::SYSTEM_CHANNEL_NOTE, t::TEXT))
+                    .child(picker(
+                        "ov-system",
+                        &system_channel_label(view),
+                        options("system", system_channels(view).into_iter()),
+                        can_edit,
+                        PICKER,
+                        cx,
+                    )),
+            );
+    }
+    if shows("joining") {
+        page = page
+            .child({
+                let mut join = section(so::WHO_CAN_JOIN)
+                    .child(note(so::WHO_CAN_JOIN_NOTE, t::TEXT))
+                    .child(picker(
+                        "ov-join",
+                        s.join.label(),
+                        options("join", so::JOIN_POLICIES.iter().map(|p| (p.label().to_string(), p.as_str().to_string(), *p == s.join))),
+                        can_edit,
+                        PICKER,
+                        cx,
+                    ));
+                if so::shows_requests_note(s.join) {
+                    join = join.child(note(so::REQUESTS_NOTE, t::TEXT));
+                }
+                join
+            })
+            .child(
+                section(so::LAN)
+                    .child(note(so::LAN_NOTE, t::TEXT))
+                    .child(switch_row("ov-lan", s.lan_open, so::LAN_SWITCH, can_edit, cx)),
+            )
+            .child(
+                section(so::DISCOVERABILITY)
+                    .child(note(so::DISCOVERABILITY_NOTE, t::TEXT))
+                    .child(switch_row(
+                        "ov-discoverable",
+                        s.discoverable,
+                        so::DISCOVERABILITY_SWITCH,
+                        can_edit,
+                        cx,
+                    )),
+            );
+    }
 
     if s.saving {
         page = page.child(
