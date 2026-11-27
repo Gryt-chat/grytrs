@@ -19,8 +19,10 @@ pub struct Sfu {
     pub audio: Arc<Hub>,
     /// On with `VIDEO_TRANSPORT`; its sender ids are its own.
     pub video: Option<Arc<Hub>>,
-    /// The own transport; without it room_joined carries no offer.
+    /// The native engine's sealed UDP, only beside `wt`.
     pub udp: Option<Arc<Udp>>,
+    /// The own transport; without it room_joined carries no offer.
+    pub wt: Option<Arc<crate::wt::Wt>>,
 }
 
 /// `sendSenders`: which sender id is which user, to everyone in the room, then whether anyone
@@ -180,11 +182,16 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
     if sfu.cfg.max_ingest_kbps != 0 {
         joined.insert("max_ingest_kbps".into(), sfu.cfg.max_ingest_kbps.into());
     }
-    if let Some(udp) = &sfu.udp {
-        // No WebTransport here, so its fields are empty and the UDP session is the only way in.
-        let mut offer = json!({ "urls": [], "certHash": "", "ticket": "", "udp": udp.offer(&sfu.audio, &c.id, &room_id) });
+    if let Some(wt) = &sfu.wt {
+        let mut offer = json!({ "urls": wt.urls("audio"), "certHash": wt.certs.current().map(|c| c.1).unwrap_or_default(), "ticket": "" });
+        if let Some(udp) = &sfu.udp {
+            offer["udp"] = udp.offer(&sfu.audio, &c.id, &room_id);
+        }
         if let Some(video) = &sfu.video {
-            offer["video"] = json!({ "urls": [], "ticket": "", "udp": udp.offer(video, &c.id, &room_id) });
+            offer["video"] = json!({ "urls": wt.urls("video"), "ticket": "" });
+            if let Some(udp) = &sfu.udp {
+                offer["video"]["udp"] = udp.offer(video, &c.id, &room_id);
+            }
         }
         joined.insert("audio_transport".into(), offer);
     }
@@ -206,12 +213,14 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             sfu.rooms.still_here(&room_id);
         }
     };
-    if let Some(udp) = &sfu.udp {
+    if sfu.wt.is_some() {
         sfu.audio.drop_peer(&c.id);
         if let Some(video) = &sfu.video {
             video.drop_peer(&c.id);
         }
-        udp.forget(&c.id);
+        if let Some(udp) = &sfu.udp {
+            udp.forget(&c.id);
+        }
     }
     sfu.rooms.remove_peer(&room_id, &c.id);
     room_changed(sfu, &room_id);
