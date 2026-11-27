@@ -21,8 +21,9 @@ pub struct State {
     pub bridge: Option<Bridge>,
     pub busy: bool,
     pub confirm_unlink: bool,
-    /// `/bridge/channels`'s Discord channels and where each goes, for the Live line.
-    pub linked: Option<usize>,
+    pub setup: crate::discord_setup::Setup,
+    /// A member picked for a Discord person, sent on the next frame.
+    pub pending_link: Option<(String, Option<String>)>,
 }
 
 thread_local!(static FIELDS: RefCell<Option<(Entity<Composer>, Entity<Composer>)>> = const { RefCell::new(None) });
@@ -154,6 +155,10 @@ fn token_form(b: &Bridge, label: &'static str, busy: bool, cx: &mut Context<Clie
 
 pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     let s = &view.discord;
+    if s.pending_link.is_some() {
+        let me = cx.entity();
+        cx.defer(move |cx| me.update(cx, |c, cx| c.discord_take_link(cx)));
+    }
     let Some(b) = s.bridge.clone() else {
         return div().flex().justify_center().p_8().child(ui::spinner("discord-loading", 20.0)).into_any_element();
     };
@@ -248,8 +253,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
     if b.status == "linked" {
         match b.copy.status.as_str() {
             "running" | "paused" | "failed" => col = col.child(copying(&b, &guild, s.busy, cx)),
-            "done" => col = col.child(live(view, &b, cx)),
-            _ => {}
+            "done" => col = col.child(live(view, &b, cx)).child(crate::discord_setup::live_sections(view, &b, cx)),
+            _ => col = col.child(crate::discord_setup::setup(view, &b, cx)),
         }
     }
 
@@ -336,7 +341,8 @@ fn switch_row(id: String, on: bool, label: &'static str, hint: Option<&'static s
 }
 
 fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
-    let linked = view.discord.linked.unwrap_or(0);
+    let s = &view.discord.setup;
+    let linked = s.channels.as_ref().map_or(0, |c| db::linked(&c.discord, &s.picks));
     let direction = b.direction().to_string();
     let radios = div().flex().flex_col().gap_2().children(db::DIRECTIONS.iter().map(|&(value, label, _)| {
         div()
@@ -369,9 +375,6 @@ fn live(view: &Shared, b: &Bridge, cx: &mut Context<Client>) -> AnyElement {
         .child(guild_card(b.guild.as_ref(), db::live_line(b, linked, crate::now_ms())))
         .child(div().flex().flex_col().gap_2().child(medium(db::WHICH_WAY)).child(radios))
         .child(div().flex().flex_col().gap_2().child(medium(db::WHAT_CROSSES)).child(kinds))
-        .child(switch_row("discord-sync-new".into(), b.sync_new_channels.unwrap_or(true), db::SYNC_NEW, Some(db::SYNC_NEW_HINT), |this, on, cx| {
-            this.discord_settings(json!({ "syncNewChannels": on }), cx);
-        }, cx))
         .into_any_element()
 }
 
@@ -470,11 +473,16 @@ impl Client {
                 return;
             }
             let Ok(b) = serde_json::from_slice::<Bridge>(&body) else { return };
-            let (waiting, live) = (b.waiting(), b.status == "linked" && b.copy.status == "done");
+            let waiting = b.waiting();
+            let setup = b.status == "linked" && b.copy.status == "idle";
+            let load = (setup || (b.status == "linked" && b.copy.status == "done")) && !st.discord.setup.loaded;
+            if !b.configured {
+                st.discord.setup = Default::default();
+            }
             st.discord.bridge = Some(b);
             drop(st);
-            if live {
-                c.discord_count_linked(cx);
+            if load {
+                c.discord_load(setup, cx);
             }
             if waiting {
                 cx.spawn(async move |this, cx| {
@@ -491,17 +499,6 @@ impl Client {
                 })
                 .detach();
             }
-        });
-    }
-
-    fn discord_count_linked(&mut self, cx: &mut Context<Client>) {
-        fetch(self, "GET", "/bridge/channels".into(), None, cx, |c, status, body, _| {
-            if !(200..300).contains(&status) {
-                return;
-            }
-            let v: Value = serde_json::from_slice(&body).unwrap_or_default();
-            let linked = v["discord"].as_array().map(|list| list.iter().filter(|d| d["target"] != "skip").count());
-            c.shared.lock().expect("ui state").discord.linked = linked;
         });
     }
 
@@ -549,6 +546,7 @@ impl Client {
             ["direction", d] => self.discord_settings(json!({ "direction": d }), cx),
             ["kind", k, on] => self.discord_settings(json!({ "syncOff": db::toggle_off(&off, k, *on == "on") }), cx),
             ["new", on] => self.discord_settings(json!({ "syncNewChannels": *on == "on" }), cx),
+            _ if self.discord_setup_debug(args, cx) => {}
             _ => println!("discord  usage: app <id>|token <t>|connect|unlink|yes|pause|resume|retry|direction <d>|kind <k> on|off|new on|off"),
         }
     }
