@@ -56,7 +56,7 @@ pub(crate) fn start() {
 }
 
 /// `sniffMedia`: what the first bytes say, for the formats the worker reads.
-fn sniff(b: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(b: &[u8]) -> Option<&'static str> {
     let at = |i: usize, s: &[u8]| b.get(i..i + s.len()) == Some(s);
     if at(0, &[0xff, 0xd8, 0xff]) {
         return Some("image/jpeg");
