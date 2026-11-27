@@ -1,0 +1,132 @@
+//! Write a Gryt server plugin in Rust. Build it for `wasm32-unknown-unknown`, put the `.wasm` next to a
+//! `manifest.json` under `GRYT_PLUGINS_DIR`, and end the crate with `gryt_plugin::export!(activate);`.
+//! PLUGINS.md in the client-rs repository has the ABI this wraps.
+
+use std::cell::RefCell;
+
+pub use serde_json::{self, Value, json};
+
+#[cfg(target_arch = "wasm32")]
+mod sys {
+    #[link(wasm_import_module = "gryt")]
+    unsafe extern "C" {
+        pub fn call(ptr: u32, len: u32) -> u32;
+        pub fn take(ptr: u32);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod sys {
+    pub unsafe fn call(_: u32, _: u32) -> u32 {
+        unimplemented!("a gryt plugin only runs inside a Gryt server")
+    }
+    pub unsafe fn take(_: u32) {}
+}
+
+/// One request to the server, answered in JSON. The helpers below are all this.
+pub fn call(req: &Value) -> Value {
+    let bytes = serde_json::to_vec(req).unwrap();
+    let n = unsafe { sys::call(bytes.as_ptr() as usize as u32, bytes.len() as u32) };
+    let mut out = vec![0u8; n as usize];
+    unsafe { sys::take(out.as_mut_ptr() as usize as u32) };
+    serde_json::from_slice(&out).unwrap_or(Value::Null)
+}
+
+/// This plugin's id, from its manifest.
+pub fn id() -> String {
+    call(&json!({ "op": "info" }))["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// What the manifest declared, after the server normalised it.
+pub fn capabilities() -> Vec<String> {
+    let info = call(&json!({ "op": "info" }));
+    info["capabilities"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_string)).collect()
+}
+
+/// To the server log, prefixed with the plugin id.
+pub mod log {
+    fn log(level: &str, message: &str) {
+        super::call(&super::json!({ "op": "log", "level": level, "message": message }));
+    }
+    pub fn info(message: &str) {
+        log("info", message)
+    }
+    pub fn warn(message: &str) {
+        log("warn", message)
+    }
+    pub fn error(message: &str) {
+        log("error", message)
+    }
+}
+
+type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
+
+thread_local! {
+    static HANDLERS: RefCell<Vec<Handler>> = RefCell::new(Vec::new());
+    static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn subscribe(req: Value, handler: Handler) {
+    call(&req);
+    HANDLERS.with(|h| h.borrow_mut().push(handler));
+}
+
+/// Hear `message:created`, `member:joined` or `member:left`. Without the capability for it, the
+/// server stops the plugin here, so a missing capability fails the start rather than staying quiet.
+pub fn on(event: &str, handler: impl FnMut(Value) -> Result<(), String> + 'static) {
+    subscribe(json!({ "op": "on", "event": event }), Box::new(handler));
+}
+
+fn fail(message: String) -> u64 {
+    ERROR.with(|e| {
+        *e.borrow_mut() = message;
+        let e = e.borrow();
+        ((e.as_ptr() as usize as u64) << 32) | e.len() as u64
+    })
+}
+
+#[doc(hidden)]
+pub fn __alloc(len: u32) -> u32 {
+    Box::leak(vec![0u8; len as usize].into_boxed_slice()).as_mut_ptr() as usize as u32
+}
+
+#[doc(hidden)]
+pub fn __activate(activate: fn() -> Result<(), String>) -> u64 {
+    std::panic::set_hook(Box::new(|info| {
+        call(&json!({ "op": "panic", "message": info.to_string() }));
+    }));
+    activate().err().map_or(0, fail)
+}
+
+#[doc(hidden)]
+pub fn __deliver(ptr: u32, len: u32) -> u64 {
+    let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as usize as *mut u8, len as usize)) };
+    let Ok(delivery) = serde_json::from_slice::<Value>(&bytes) else { return fail("the server sent a delivery that is not JSON".into()) };
+    let n = delivery["handler"].as_u64().unwrap_or(u64::MAX) as usize;
+    // Taken out while it runs, so the handler can subscribe again.
+    let Some(mut handler) = HANDLERS.with(|h| h.borrow_mut().get_mut(n).map(|slot| std::mem::replace(slot, Box::new(|_| Ok(()))))) else {
+        return fail(format!("no handler {n}"));
+    };
+    let result = handler(delivery["payload"].clone());
+    HANDLERS.with(|h| h.borrow_mut()[n] = handler);
+    result.err().map_or(0, fail)
+}
+
+/// The three exports the server calls. `activate` runs once at startup.
+#[macro_export]
+macro_rules! export {
+    ($activate:path) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gryt_alloc(len: u32) -> u32 {
+            $crate::__alloc(len)
+        }
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gryt_activate() -> u64 {
+            $crate::__activate($activate)
+        }
+        #[unsafe(no_mangle)]
+        pub extern "C" fn gryt_deliver(ptr: u32, len: u32) -> u64 {
+            $crate::__deliver(ptr, len)
+        }
+    };
+}

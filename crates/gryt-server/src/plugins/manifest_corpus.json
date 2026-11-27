@@ -1,0 +1,807 @@
+[
+ {
+  "input": null,
+  "output": {
+   "ok": false,
+   "reason": "manifest.json is not an object"
+  }
+ },
+ {
+  "input": [],
+  "output": {
+   "ok": false,
+   "reason": "manifest.json is not an object"
+  }
+ },
+ {
+  "input": "x",
+  "output": {
+   "ok": false,
+   "reason": "manifest.json is not an object"
+  }
+ },
+ {
+  "input": 3,
+  "output": {
+   "ok": false,
+   "reason": "manifest.json is not an object"
+  }
+ },
+ {
+  "input": {},
+  "output": {
+   "ok": false,
+   "reason": "id is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "  spaced  ",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "spaced",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "Upper",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \"Upper\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": ".dot",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \".dot\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": "a/b",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \"a/b\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": "ok.id_with-dash",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "ok.id_with-dash",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": 5,
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "   ",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "x\n",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "x",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "é",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \"é\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": "a\"b",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "id \"a\\\"b\" must be lower case letters, digits, dot, dash or underscore, starting with a letter or digit"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "name is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": " Spaced Name ",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "Spaced Name",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "",
+   "version": "1.0.0",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "name is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "version is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0-beta+7",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0-beta+7",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "v 1",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "version \"v 1\" is not a short printable string"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "version \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" is not a short printable string"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0é",
+   "main": "p.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "version \"1.0é\" is not a short printable string"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0"
+  },
+  "output": {
+   "ok": false,
+   "reason": "main is missing"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "../x.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "main \"../x.wasm\" must stay inside the plugin folder"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "/abs.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "main \"/abs.wasm\" must stay inside the plugin folder"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "\\win.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "main \"\\\\win.wasm\" must stay inside the plugin folder"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "dir/p.wasm"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "dir/p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "a..b.wasm"
+  },
+  "output": {
+   "ok": false,
+   "reason": "main \"a..b.wasm\" must stay inside the plugin folder"
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "description": "  short  "
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "description": "short",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "description": 7
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "description": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "author": ""
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "https://example.com"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "homepage": "https://example.com/",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "http://Example.COM/a b?q=1#f"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "homepage": "http://example.com/a%20b?q=1#f",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "javascript:alert(1)"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "data:text/html,x"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "ftp://example.com"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "not a url"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": "  https://example.com/x  "
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "homepage": "https://example.com/x",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "homepage": 5
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "capabilities": [
+    "messaging",
+    "messages:read",
+    "messaging",
+    "unknown",
+    5,
+    "moderation",
+    "members:read"
+   ]
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": [
+     "messages:read",
+     "members:read",
+     "moderation",
+     "messaging"
+    ]
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "capabilities": "messaging"
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "capabilities": []
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ },
+ {
+  "input": {
+   "id": "p",
+   "name": "P",
+   "version": "1.0.0",
+   "main": "p.wasm",
+   "capabilities": [
+    "MESSAGING"
+   ]
+  },
+  "output": {
+   "ok": true,
+   "manifest": {
+    "id": "p",
+    "name": "P",
+    "version": "1.0.0",
+    "main": "p.wasm",
+    "capabilities": []
+   }
+  }
+ }
+]

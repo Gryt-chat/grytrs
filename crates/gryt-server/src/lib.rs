@@ -41,6 +41,7 @@ mod link_preview;
 mod json_body;
 mod page_metadata;
 pub mod permissions;
+mod plugins;
 mod polls;
 mod presence;
 mod push;

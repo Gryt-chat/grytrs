@@ -1,0 +1,62 @@
+//! Server plugins: Rust built to wasm, run sandboxed in wasmtime. PLUGINS.md has the design.
+
+mod host;
+pub(crate) mod manifest;
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+static ANNOUNCED: OnceLock<Vec<Value>> = OnceLock::new();
+
+/// `announcedPlugins`: what joining members are told this server runs.
+pub(crate) fn announced() -> Value {
+    Value::Array(ANNOUNCED.get().cloned().unwrap_or_default())
+}
+
+/// `pluginsDir`: off unless `GRYT_PLUGINS_DIR` is set, relative to the working directory.
+fn dir() -> Option<PathBuf> {
+    let raw = std::env::var("GRYT_PLUGINS_DIR").ok()?;
+    let raw = crate::js::trim(&raw);
+    (!raw.is_empty()).then(|| std::env::current_dir().unwrap_or_default().join(raw))
+}
+
+/// `initPlugins`. Never fails the server: everything refused is logged with its folder.
+pub(crate) fn start() {
+    let Some(dir) = dir() else { return };
+    println!("Loading plugins from {}", dir.display());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().name("gryt-plugins".into()).spawn(move || {
+        let (found, rejected) = manifest::discover(&dir);
+        for (folder, reason) in rejected {
+            eprintln!("plugin folder {folder} skipped: {reason}");
+        }
+        let (engine, linker) = host::engine();
+        let mut started = vec![];
+        for f in &found {
+            let m = &f.manifest;
+            match host::Plugin::load(&engine, &linker, f).and_then(|mut p| p.activate().map(|_| p)) {
+                Ok(p) => {
+                    let caps = if m.capabilities.is_empty() { "no capabilities declared".into() } else { m.capabilities.join(", ") };
+                    println!("plugin {} {} started ({caps})", m.id, m.version);
+                    started.push(p);
+                }
+                Err(e) => eprintln!("plugin {} failed to start and was skipped: {e}", m.id),
+            }
+        }
+        let _ = tx.send(started.iter().map(|p| p.store.data().manifest.announced()).collect::<Vec<_>>());
+    });
+    let list = match spawned.map_err(|e| e.to_string()).and_then(|_| rx.recv().map_err(|e| e.to_string())) {
+        Ok(list) => list,
+        Err(e) => return eprintln!("Plugin loading failed; continuing without plugins {e}"),
+    };
+    match list.len() {
+        0 => println!("No plugins loaded"),
+        n => {
+            let ids: Vec<&str> = list.iter().filter_map(|p| p["id"].as_str()).collect();
+            println!("{n} plugin{} loaded: {}", if n == 1 { "" } else { "s" }, ids.join(", "));
+        }
+    }
+    let _ = ANNOUNCED.set(list);
+}
