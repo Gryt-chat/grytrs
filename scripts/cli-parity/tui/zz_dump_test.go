@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/Gryt-chat/cli/internal/config"
 	"github.com/Gryt-chat/cli/internal/management"
 	gruntime "github.com/Gryt-chat/cli/internal/runtime"
@@ -110,4 +111,49 @@ func TestZZDump(t *testing.T) {
 	emit("settings-rows", m)
 	m.width, m.settingsCursor = 40, 1
 	emit("settings-narrow", m)
+	m = full(base(false))
+	m.mode, m.wizard = modeWizard, newWizard(config.PortsInUse(m.profiles))
+	emit("wizard-name", m)
+	m.wizard.next()
+	emit("wizard-error", m)
+	m.wizard.update(tea.KeyPressMsg{Code: 'M', Text: "M"})
+	m.wizard.update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m.wizard.update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	emit("wizard-typed", m)
+	m.wizard.next()
+	m.wizard.next()
+	m.wizard.next()
+	emit("wizard-security", m)
+	m.wizard.update(tea.KeyPressMsg{Code: tea.KeyRight})
+	emit("wizard-community", m)
+	m.wizard.next()
+	m.wizard.next()
+	m.wizard.next()
+	m.wizard.update(tea.KeyPressMsg{Code: tea.KeyDown})
+	emit("wizard-reach", m)
+	for i := 0; i < 10; i++ {
+		m.wizard.update(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	m.wizard.update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	m.wizard.next()
+	emit("wizard-domain", m)
+	for _, c := range "wss://x" {
+		m.wizard.update(tea.KeyPressMsg{Code: c, Text: string(c)})
+	}
+	emit("wizard-complete", m)
+	m.busy = true
+	emit("wizard-saving", m)
+	m.busy = false
+	m.wizard.previous()
+	emit("wizard-back", m)
+	m.profiles[1].SFUWebSocketURL = "ws://localhost:5005,wss://b.example,wss://a.example"
+	m.wizard = wizardFromProfile(m.profiles[1])
+	m.wizard.step = 6
+	emit("wizard-edit-reach", m)
+	m.wizard.step = 7
+	m.wizard.focus()
+	emit("wizard-edit-domain", m)
+	m.wizard.step = 0
+	m.wizard.focus()
+	emit("wizard-edit-name", m)
 }

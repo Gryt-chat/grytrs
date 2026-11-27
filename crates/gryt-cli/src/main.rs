@@ -14,6 +14,7 @@ mod tui;
 mod tui_view;
 mod update;
 mod updater;
+mod wizard;
 
 use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
 

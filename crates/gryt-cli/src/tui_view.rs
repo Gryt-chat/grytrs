@@ -1,7 +1,7 @@
 //! The manager's screens, rendered as internal/app's views render them.
 
 use crate::config::Profile;
-use crate::updater;
+use crate::{updater, wizard};
 use crate::lip::{self, ACCENT, BOLD, BRAND, DANGER, MUTED, SUCCESS, Style, WARNING, pad, truncate};
 use crate::tui::{App, Entry, Mode, State, available_actions};
 
@@ -104,6 +104,7 @@ impl App {
             };
         }
         let head = self.header(&summary);
+        // Wider than 100 columns with a server selected, so it wraps past the screen as Go's does (GRYT-2413).
         let footer = self.footer(&format!(" {}", self.dashboard_keys()));
         let body_h = 4.max(self.height as isize - 2) as usize;
         if self.profiles.is_empty() {
@@ -329,6 +330,39 @@ impl App {
         format!("{head}\n{}\n{footer}", lip::block(&lines.join("\n"), 0, body_h))
     }
 
+    fn view_wizard(&self) -> String {
+        let Some(w) = &self.wizard else { return self.view_dashboard() };
+        let field = &w.fields[w.step];
+        let (step, total) = w.progress();
+        let head = self.header(&MUTED.render("NEW SERVER"));
+        let keys = if !field.options.is_empty() {
+            "space tick   ↑/↓ move   enter next   shift+tab back   esc cancel"
+        } else if w.complete() {
+            "enter save   shift+tab back   esc cancel"
+        } else {
+            "enter next   shift+tab back   ←/→ choose   esc cancel"
+        };
+        let footer = self.footer(&format!(" {keys}"));
+        let mut lines = vec![
+            String::new(),
+            format!("  {}   {}", MUTED.render(&format!("Step {step} of {total}")), wizard::progress_dots(step, total)),
+            String::new(),
+            format!("  {}", BOLD.render(field.label)),
+        ];
+        if !field.helper.is_empty() {
+            let wrap_at = 30.max(72.min(self.width as isize - 4) as usize);
+            lines.push(format!("  {}", MUTED.render(&wrap_text(field.helper, wrap_at))));
+        }
+        lines.extend([String::new(), format!("  {}", wizard::control(field))]);
+        if self.busy {
+            lines.extend([String::new(), format!("  {}", ACCENT.render("Saving…"))]);
+        } else if !w.err.is_empty() {
+            lines.extend([String::new(), format!("  {}", DANGER.render(&format!("! {}", w.err)))]);
+        }
+        let body_h = 4.max(self.height as isize - 2) as usize;
+        format!("{head}\n{}\n{footer}", lip::block(&lines.join("\n"), 0, body_h))
+    }
+
     pub fn view(&self) -> String {
         let content = match self.mode {
             Mode::Logs => self.view_logs(),
@@ -336,6 +370,7 @@ impl App {
             Mode::Detail => self.view_detail(),
             Mode::Remove => self.view_remove(),
             Mode::Settings => self.view_settings(),
+            Mode::Wizard => self.view_wizard(),
         };
         lip::block(&content, self.width, self.height)
     }
@@ -483,6 +518,53 @@ mod tests {
         emit("settings-rows", &m);
         (m.width, m.settings_cursor) = (40, 1);
         emit("settings-narrow", &m);
+        let mut m = full(base(2, false));
+        m.mode = Mode::Wizard;
+        m.wizard = Some(crate::wizard::Wizard::new(&crate::config::ports_in_use(&m.profiles)));
+        emit("wizard-name", &m);
+        fn w(m: &mut App) -> &mut crate::wizard::Wizard {
+            m.wizard.as_mut().unwrap()
+        }
+        w(&mut m).next();
+        emit("wizard-error", &m);
+        w(&mut m).key("M", "M");
+        w(&mut m).key("y", "y");
+        w(&mut m).key("left", "");
+        emit("wizard-typed", &m);
+        for _ in 0..3 {
+            w(&mut m).next();
+        }
+        emit("wizard-security", &m);
+        w(&mut m).key("right", "");
+        emit("wizard-community", &m);
+        for _ in 0..3 {
+            w(&mut m).next();
+        }
+        w(&mut m).key("down", "");
+        emit("wizard-reach", &m);
+        for _ in 0..10 {
+            w(&mut m).key("down", "");
+        }
+        w(&mut m).key("space", " ");
+        w(&mut m).next();
+        emit("wizard-domain", &m);
+        for c in "wss://x".chars() {
+            w(&mut m).key(&c.to_string(), &c.to_string());
+        }
+        emit("wizard-complete", &m);
+        m.busy = true;
+        emit("wizard-saving", &m);
+        m.busy = false;
+        w(&mut m).previous();
+        emit("wizard-back", &m);
+        m.profiles[1].sfu_web_socket_url = "ws://localhost:5005,wss://b.example,wss://a.example".into();
+        m.wizard = Some(crate::wizard::Wizard::from_profile(&m.profiles[1]));
+        w(&mut m).step = 6;
+        emit("wizard-edit-reach", &m);
+        w(&mut m).step = 7;
+        emit("wizard-edit-domain", &m);
+        w(&mut m).step = 0;
+        emit("wizard-edit-name", &m);
         std::fs::write(out, text).unwrap();
         for d in dirs {
             let _ = std::fs::remove_dir_all(d);

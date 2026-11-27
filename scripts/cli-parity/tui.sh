@@ -24,3 +24,13 @@ for impl in go rs; do
 done
 # The status poll runs on a timer, so how many polls land in the run is left out.
 diff <(grep -v "State.Running" "$OUT/tui-go.log") <(grep -v "State.Running" "$OUT/tui-rs.log") && echo "docker calls match"
+
+# The wizard: make a server with n, then save it again through e; the files must match.
+keys='[(b"", 1.5), (b"n", 0.5), (b"Wiz", 0.3)] + [(b"\r", 0.3)] * 7 + [(b"", 1.5), (b"e", 0.5)] + [(b"\r", 0.3)] * 7 + [(b"", 1.5), (b"q", 1.0)]'
+for impl in go rs; do
+  bin=$OUT/parity/gryt-go; [ "$impl" = rs ] && bin=$RS_BIN
+  cfg=$OUT/wizard-$impl; rm -rf "$cfg"; mkdir -p "$cfg"
+  python3 -I "$HERE/tui-keys.py" "$bin" "$cfg" "$cfg.log" "$keys" || { echo "$impl manager exited non-zero"; exit 1; }
+  python3 -I "$HERE/dump.py" "$cfg" >"$cfg.tree"
+done
+diff "$OUT/wizard-go.tree" "$OUT/wizard-rs.tree" && echo "wizard files match"
