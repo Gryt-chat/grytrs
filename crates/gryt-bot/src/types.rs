@@ -47,6 +47,28 @@ pub struct Member {
     pub avatar_file_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadSummary {
+    pub thread_id: String,
+    pub conversation_id: String,
+    pub root_message_id: String,
+    pub title: Option<String>,
+    pub reply_count: u64,
+    pub status: String,
+    pub last_message_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchHit {
+    pub conversation_id: String,
+    pub message_id: String,
+    pub thread_id: Option<String>,
+    pub sender_server_user_id: String,
+    pub sender_nickname: Option<String>,
+    pub created_at: String,
+    pub snippet: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Channel {
