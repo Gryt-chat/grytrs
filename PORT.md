@@ -3345,9 +3345,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       shows at full strength, and one that gave up is greyed at 0.45. 3
       tests. Checked by stopping server B. The rail icon's picture also had
       square corners sticking out past its border, and it's rounded now.
-      Not ported: `starting` and `settling`. The port has no embedded
-      server, and it sets a server's status the moment it's added, so
-      neither state can happen. The dash has square ends where the SVG's
+      `starting` is in: a hosted server booting gets the accent sweep at
+      full colour, checked with a shot while one started. `settling` isn't,
+      since the port sets a status the moment a server is added. The dash has square ends where the SVG's
       are round. GPUI's stroke has no cap option.
 - [x] `LabelledDivider`. Already drawn where Gryt uses it: the date
       separator in the chat and the separator in the channel list.
