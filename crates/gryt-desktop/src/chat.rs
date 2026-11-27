@@ -1926,9 +1926,9 @@ fn card_time(iso: &str) -> Option<String> {
 /// `renderEmbed` with `AskFirst` around it: what one URL under a message
 /// draws, and whether the reader is asked first.
 ///
-/// Only two of the twelve kinds are drawn. A link is the preview card, and a
-/// picture is the picture. The rest are iframes or a media element, so they
-/// fall through to the preview card — see `embeds.rs`.
+/// A link is the preview card, a picture is the picture, and the eight iframe
+/// players are a frame that opens the page. Video and audio files fall through to
+/// the preview card — see `embeds.rs`.
 fn embed(
     ix: usize,
     n: usize,
@@ -1942,12 +1942,17 @@ fn embed(
         return None;
     }
     let kind = embed_type(url);
-    if kind != Embed::Image {
-        return link_card(ix, n, url, view, cx);
-    }
     // `URL.host` keeps the port, and the dev servers are told apart by it.
     let here = view.host.to_lowercase();
-    if let Some(provider) = asks_first(kind, url, &here) {
+    let provider = asks_first(kind, url, &here);
+    if kind != Embed::Image {
+        let player = matches!(kind, Embed::YouTube | Embed::Vimeo | Embed::Twitch | Embed::SoundCloud | Embed::Spotify | Embed::TikTok | Embed::Instagram | Embed::X);
+        return match provider {
+            Some(provider) if player => Some(crate::embeds::player(n, url, &provider, view, cx)),
+            _ => link_card(ix, n, url, view, cx),
+        };
+    }
+    if let Some(provider) = provider {
         if !crate::embeds::asked(view, url, &provider) {
             return Some(crate::embeds::consent(n, url, &provider, cx));
         }
