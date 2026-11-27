@@ -157,6 +157,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod cloud_usage;
 mod discord_bridge;
 mod discord_link;
 mod discord_setup;
@@ -1037,6 +1038,8 @@ pub struct Shared {
     /// `storage:overview`, for the home page and Storage.
     pub storage: Option<gryt_core::storage::Overview>,
     pub storage_ui: storage_tab::Ui,
+    /// `useCloudUsage`: this server's Gryt Cloud plan, while settings are open.
+    pub cloud_usage: Option<gryt_core::cloud::Usage>,
     pub discord: discord_bridge::State,
     pub deciding: Option<String>,
     /// What is typed in its name field, and who has been added this session.
@@ -3099,6 +3102,10 @@ impl Client {
                     }
                     ["discord", ref rest @ ..] => self.discord_debug(rest, cx),
                     ["discordlink", ref rest @ ..] => self.discord_link_debug(rest, cx),
+                    // The answer Gryt Cloud would give, since this machine can't ask it.
+                    ["cloud", ref json @ ..] => {
+                        self.shared.lock().expect("ui state").cloud_usage = gryt_core::cloud::usage_from(json.join(" ").as_bytes());
+                    }
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["unknown"] => {
@@ -5796,6 +5803,7 @@ impl Client {
         }
         let home = tab == "overview";
         drop(st);
+        self.ask_cloud_usage();
         if home {
             self.ask_home();
         }
@@ -5817,6 +5825,7 @@ impl Client {
         st.server_settings_tab = "overview".into();
         st.server_settings_page.clear();
         st.storage_ui.view.files = None;
+        st.cloud_usage = None;
     }
 
     /// A rail press: the tab and page, then whatever that page asks for on mount.

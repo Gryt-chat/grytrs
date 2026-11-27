@@ -52,9 +52,8 @@ pub fn dialog(
     // which is not the same as sending an empty one.
     let known = view.permissions_known;
     let has = |p: &str| holds(view, p);
-    // `hostedServerAt`: this machine running the server. No embedded server
-    // here, so nobody is hosted.
-    let hosted = false;
+    // `hostedServerAt` isn't asked here, so Hosting shows for a Cloud plan or `manage_server`.
+    let hosted = view.cloud_usage.is_some();
 
     let w = ss::width(view.window_width() as f32);
     // No height override, and the window is the one `restart.sh` opens.
@@ -172,7 +171,7 @@ fn rail(
                 .text_color(rgb(if active { t::TEXT } else { t::MUTED }))
                 .when(active, |d| d.bg(rgb(t::NEUTRAL_3)))
                 .hover(|d| d.text_color(rgb(t::TEXT)))
-                .child(icons::icon(glyph(tab.value), 16.0, if active { t::TEXT } else { t::MUTED }))
+                .child(icons::icon(if tab.value == "hosting" && view.cloud_usage.is_some() { icons::CLOUD_FILL } else { glyph(tab.value) }, 16.0, if active { t::TEXT } else { t::MUTED }))
                 .child(tab.label)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -314,7 +313,7 @@ fn page(
     }
     match open.map(|(_, p)| p.shows) {
         Some("home") => return page.child(crate::server_home::tab(view, cx)).into_any_element(),
-        Some("storage") => return page.child(crate::storage_tab::tab(view, cx)).into_any_element(),
+        Some("storage") => return page.child(crate::cloud_usage::hosting(view, cx)).into_any_element(),
         Some("discord") => return page.child(crate::discord_bridge::tab(view, cx)).into_any_element(),
         Some(shows) if shows.starts_with("settings-") => {
             return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
@@ -386,7 +385,7 @@ fn holds(view: &Shared, p: &str) -> bool {
 /// The page on screen, as the id this crate draws it under.
 pub fn shown(view: &Shared) -> Option<&'static str> {
     let has = |p: &str| holds(view, p);
-    let tabs = ss::visible(view.permissions_known, &has, false);
+    let tabs = ss::visible(view.permissions_known, &has, view.cloud_usage.is_some());
     ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, view.permissions_known, &has).map(|(_, p)| p.shows)
 }
 
