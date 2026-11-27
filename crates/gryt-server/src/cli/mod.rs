@@ -1,6 +1,7 @@
 //! The admin commands from `server/src/admin/`, as `gryt-server <command> [flags]`.
 //! Same flags, output and exit codes as `yarn admin:<command>`.
 
+mod archive;
 mod consola;
 
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         "set-owner" => set_owner(rest),
         "reset-dm-key" => reset_dm_key(rest),
         "rotate-identity" => rotate_identity(rest),
+        "archive" => archive::main(rest),
         _ => return None,
     })
 }
