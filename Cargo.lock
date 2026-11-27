@@ -2737,6 +2737,7 @@ dependencies = [
  "libc",
  "openmls",
  "openmls_rust_crypto",
+ "openmls_traits",
  "p256",
  "quick-xml",
  "rand_core 0.6.4",
