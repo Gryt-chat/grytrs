@@ -60,6 +60,7 @@ const WANTED = [
   "PushPin:fill",
   "Gear:fill",
   "House:fill",
+  "CreditCard:fill",
   "GearSix:fill",
   "Users:bold",
   "UserPlus:fill",

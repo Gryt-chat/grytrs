@@ -140,7 +140,7 @@ pub fn pane(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                     .into_any_element(),
             );
         }
-        return None;
+        return crate::plan_mode::paused(view, cx);
     }
     let error = view.failure.clone().unwrap_or_default();
     let message = view.failure_message.clone();
