@@ -21,6 +21,8 @@ tokio = { version = "1.54.1", default-features = false, features = ["rt", "time"
 # gryt update: unpack the release .tar.gz and check it against checksums.txt.
 flate2 = "1"
 sha2 = "0.10"
+# Cell widths for the manager's columns, as lipgloss measures them.
+unicode-width = "0.2"
 
 # getifaddrs for --lan. Already in Cargo.lock.
 [target.'cfg(unix)'.dependencies]
