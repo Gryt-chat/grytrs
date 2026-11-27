@@ -329,3 +329,29 @@ pub fn confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
             .into_any_element(),
     )
 }
+
+/// `ServerRolesTab`'s Replace dialog: the tab with the member already picked, `min(36rem, 100vw - 32px)` wide.
+pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    let name = view.replace_dialog.clone()?;
+    let me = cx.entity().downgrade();
+    crate::confirm_dialog::on_escape(move |_, app| {
+        let _ = me.update(app, |c, cx| {
+            c.shared.lock().expect("ui state").replace_dialog = None;
+            cx.notify();
+        });
+    });
+    let popup = crate::confirm_dialog::popup(576.0, ur::dialog_title(&name).into()).occlude().child(tab(view, cx));
+    Some(crate::confirm_dialog::backdrop("user-replace-dialog", popup))
+}
+
+impl Client {
+    /// From a member's menu: that member already picked as the one replaced.
+    pub fn open_replace_dialog(&self, id: &str, name: &str) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.roles_menu = None;
+        st.replace_target = id.to_string();
+        st.replace_new.clear();
+        st.replace_open = None;
+        st.replace_dialog = Some(name.to_string());
+    }
+}
