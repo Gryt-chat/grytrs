@@ -189,7 +189,7 @@ pub async fn run(offer: AudioUdp) {
     let mut asm = Assembler::default();
     let mut muted: std::collections::HashSet<(u32, u8)> = Default::default();
     let mut poll = tokio::time::interval(Duration::from_millis(5));
-    let mut hello = tokio::time::interval(Duration::from_secs(5));
+    let mut hello = tokio::time::interval(Duration::from_millis(250));
     loop {
         tokio::select! {
             got = link.recv() => match got {
@@ -235,7 +235,7 @@ pub async fn run(offer: AudioUdp) {
                     let _ = link.request(&req).await;
                 }
             }
-            _ = hello.tick() => { let _ = link.hello().await; }
+            _ = hello.tick() => { let _ = link.keep_alive().await; }
             Some(out) = outgoing.recv() => match out {
                 Out::Frame(head, data) => {
                     if let Err(e) = link.send_frame(head, &data).await {

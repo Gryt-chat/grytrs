@@ -843,7 +843,7 @@ async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool
     }
     let mut asm = Assembler::default();
     let mut poll = tokio::time::interval(Duration::from_millis(5));
-    let mut hello = tokio::time::interval(Duration::from_secs(5));
+    let mut hello = tokio::time::interval(Duration::from_millis(250));
     let (mut frames, mut keys, mut bytes, mut asked, mut last) = (0usize, 0usize, 0usize, 0usize, Instant::now());
     loop {
         tokio::select! {
@@ -869,7 +869,7 @@ async fn video(offer: gryt_core::sfu::AudioUdp, send: Option<String>, recv: bool
                     let _ = link.request(&req).await;
                 }
             }
-            _ = hello.tick() => { let _ = link.hello().await; }
+            _ = hello.tick() => { let _ = link.keep_alive().await; }
         }
         if recv && last.elapsed() >= Duration::from_secs(1) {
             println!("video    got {frames} frames ({keys} keyframes, {} KB), {asked} requests sent", bytes / 1024);
