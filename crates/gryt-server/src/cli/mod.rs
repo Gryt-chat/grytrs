@@ -17,6 +17,7 @@ pub fn run(args: &[String]) -> Option<i32> {
     Some(match args.first()?.as_str() {
         "set-owner" => set_owner(rest),
         "reset-dm-key" => reset_dm_key(rest),
+        "rotate-identity" => rotate_identity(rest),
         _ => return None,
     })
 }
@@ -155,6 +156,49 @@ fn wipe_dm_key(db: &Connection, server_user_id: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE users SET dm_key_binding = NULL WHERE server_user_id = ?", [server_user_id])?;
     db.execute("UPDATE users SET person_key_binding = NULL WHERE server_user_id = ?", [server_user_id])?;
     Ok(())
+}
+
+const ROTATE_USAGE: &str = "Replace this server's identity key, leaving a signed statement that lets
+clients pinned to the old key follow the change instead of blocking.
+
+Usage:
+  node dist/admin/rotateIdentity.js --yes
+
+Rotation is deliberate and one-shot, so it is a command rather than an
+environment variable — a flag left set would rotate on every restart and
+burn through the succession chain.
+
+Restart the server afterwards so it serves the new key.
+
+Do NOT use this to recover from a suspected key compromise. The statement
+is signed by the key being retired, so whoever holds it can sign one too.
+In that case rotate, then have clients re-verify the new fingerprint by
+hand.";
+
+fn rotate_identity(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{ROTATE_USAGE}");
+        return 0;
+    }
+    if !args.iter().any(|a| a == "--yes") {
+        println!("{ROTATE_USAGE}");
+        consola::error("Refusing to rotate without --yes.");
+        return 1;
+    }
+    match crate::auth::server_key::rotate(&data_dir(), crate::time::now_ms() / 1000) {
+        Ok((from, to)) => {
+            consola::success("Server identity rotated.");
+            consola::info(&format!("  was: {from}"));
+            consola::info(&format!("  now: {to}"));
+            consola::info("Restart the server so it serves the new key.");
+            consola::info("Clients pinned to the old key will follow the change automatically for the next 180 days.");
+            0
+        }
+        Err(e) => {
+            consola::error(&format!("Rotation failed: {e}"));
+            1
+        }
+    }
 }
 
 #[cfg(test)]

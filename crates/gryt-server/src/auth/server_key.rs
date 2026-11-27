@@ -12,6 +12,8 @@ use super::jws::{Claims, b64url, import_p256};
 const FILE: &str = "server-identity-key.json";
 const PROOF_TTL_SECS: i64 = 60;
 const MAX_VOUCH_CHAIN: usize = 16;
+/// jose's "180d". Long enough for a client offline during the rotation to catch up.
+const VOUCH_TTL_SECS: i64 = 180 * 86_400;
 
 pub struct ServerKey {
     signing: SigningKey,
@@ -40,13 +42,9 @@ impl ServerKey {
                 (public, signing, vouches)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let signing = SigningKey::random(&mut rand_core::OsRng);
-                let point = signing.verifying_key().to_encoded_point(false);
-                let (x, y) = (b64url(point.x().unwrap()), b64url(point.y().unwrap()));
-                let public = json!({ "kty": "EC", "x": x, "y": y, "crv": "P-256" });
-                let private = json!({ "kty": "EC", "x": x, "y": y, "crv": "P-256", "d": b64url(&signing.to_bytes()) });
+                let (signing, public, private) = generate();
                 write_private(&path, &serde_json::to_string_pretty(&json!({ "publicJwk": public, "privateJwk": private })).unwrap())?;
-                (public.as_object().unwrap().clone(), signing, Vec::new())
+                (public, signing, Vec::new())
             }
             Err(e) => return Err(e.to_string()),
         };
@@ -75,6 +73,37 @@ impl ServerKey {
         let sig: Signature = self.signing.sign(input.as_bytes());
         format!("{input}.{}", b64url(&sig.to_bytes()))
     }
+}
+
+/// `rotateServerIdentity`: a new key, vouched for by the outgoing one so a client pinned to it
+/// can follow. Anybody holding the old key can sign the same, so it's no fix for a leaked one.
+pub fn rotate(data_dir: &Path, now: i64) -> Result<(String, String), String> {
+    let current = ServerKey::load(data_dir)?;
+    let (_, mut public, private) = generate();
+    public.insert("use".into(), "sig".into());
+    public.insert("alg".into(), "ES256".into());
+    let next_id = super::identity::thumbprint(&public);
+    public.insert("kid".into(), next_id.clone().into());
+    let header = json!({ "alg": "ES256", "kid": current.key_id, "jwk": current.public_jwk });
+    let claims = json!({ "prev": current.key_id, "next": next_id, "jwk": public, "iss": current.key_id, "sub": next_id, "iat": now, "exp": now + VOUCH_TTL_SECS });
+    let input = format!("{}.{}", b64url(header.to_string().as_bytes()), b64url(claims.to_string().as_bytes()));
+    let sig: Signature = current.signing.sign(input.as_bytes());
+    let mut vouches = current.vouches;
+    vouches.push(format!("{input}.{}", b64url(&sig.to_bytes())).into());
+    let vouches = vouches[vouches.len().saturating_sub(MAX_VOUCH_CHAIN)..].to_vec();
+    let stored = json!({ "publicJwk": public, "privateJwk": private, "vouches": vouches });
+    write_private(&data_dir.join(FILE), &serde_json::to_string_pretty(&stored).unwrap())?;
+    Ok((current.key_id, next_id))
+}
+
+/// `generateKeyPair` then `exportJWK`, members in the order Node writes them.
+fn generate() -> (SigningKey, Claims, Value) {
+    let signing = SigningKey::random(&mut rand_core::OsRng);
+    let point = signing.verifying_key().to_encoded_point(false);
+    let (x, y) = (b64url(point.x().unwrap()), b64url(point.y().unwrap()));
+    let public = json!({ "kty": "EC", "x": x, "y": y, "crv": "P-256" });
+    let private = json!({ "kty": "EC", "x": x, "y": y, "crv": "P-256", "d": b64url(&signing.to_bytes()) });
+    (signing, public.as_object().unwrap().clone(), private)
 }
 
 /// 0600: whoever reads it can impersonate the server to every client that pinned it.
