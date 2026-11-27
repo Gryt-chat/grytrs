@@ -1,5 +1,7 @@
 // Fakes for everything the reports service calls out to. Every request is recorded; GET /__log reads them.
 // Run: node fake-services.mjs <port>
+import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 
 const log = [];
@@ -18,7 +20,9 @@ const server = http.createServer((req, res) => {
     const raw = Buffer.concat(chunks).toString("utf8");
     let body = raw;
     try { body = JSON.parse(raw); } catch {}
-    log.push({ method: req.method, path: req.url, headers: Object.fromEntries(SEEN.filter((h) => req.headers[h] !== undefined).map((h) => [h, req.headers[h]])), body });
+    const headers = Object.fromEntries(SEEN.filter((h) => req.headers[h] !== undefined).map((h) => [h, req.headers[h]]));
+    if (url.pathname.startsWith("/asc/")) headers.authorization = describeJwt(req.headers.authorization);
+    log.push({ method: req.method, path: req.url, headers, body });
     route(req, res, url, body, raw);
   });
 });
@@ -35,10 +39,50 @@ function route(req, res, url, body, raw) {
     return send(res, 200, {});
   }
   if (url.pathname.startsWith("/vikunja/api/v1/projects/") && req.method === "PUT") return vikunja(res, body, req);
+  if (url.pathname.startsWith("/asc/")) return asc(res, url);
   if (url.pathname === "/anthropic/v1/messages") return anthropic(res, body);
   if (url.pathname === "/ollama/api/chat") return ollama(res, body);
   send(res, 404, { message: "no such fake" });
 }
+
+// The token as the fake read it: header, claims (times as a lifetime) and whether the signature is ES256 over them.
+function describeJwt(auth) {
+  try {
+    const [h, p, sig] = auth.replace(/^Bearer /, "").split(".");
+    const claims = JSON.parse(Buffer.from(p, "base64url"));
+    const ok = crypto.verify("sha256", Buffer.from(`${h}.${p}`), { key: fs.readFileSync(process.env.ASC_PUB), dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"));
+    return { header: JSON.parse(Buffer.from(h, "base64url")), claims: { ...claims, iat: typeof claims.iat, exp: claims.exp - claims.iat }, signed: ok };
+  } catch (e) { return { bad: String(auth).slice(0, 20) }; }
+}
+
+const crashLog = (extra = "") => `Incident Identifier: 1\nHardware Model: iPhone\nVersion: 1.4.2 (88)\nException Type:  EXC_BAD_ACCESS (SIGSEGV)\nException Codes: 0x0\n${extra}`;
+const attrs = (o) => ({ id: o.id, attributes: o.a });
+const full = { comment: "It crashed when I joined", email: "tester@example.com", locale: "nb_NO", devicePlatform: "IOS", osVersion: "19.1", deviceModel: "iPhone17,1", architecture: "arm64e", batteryPercentage: 55, timeZone: "Europe/Oslo", screenWidthInPoints: 393, screenHeightInPoints: 852, buildBundleId: "chat.gryt.mobile", createdDate: "2025-01-02T03:04:05.678Z" };
+const crashes = [
+  attrs({ id: "c1", a: full }),
+  attrs({ id: "c1", a: full }),
+  attrs({ id: "c2", a: {} }),
+  attrs({ id: "c3", a: { ...full, comment: "  ", devicePlatform: "  ", email: "", createdDate: "2025-01-03T00:00:00Z" } }),
+  attrs({ id: "c4", a: { ...full, comment: 123, email: { x: 1 }, batteryPercentage: "55", createdDate: "2025-01-04T00:00:00Z" } }),
+  attrs({ id: "c5", a: { ...full, createdDate: "2025-01-05T00:00:00Z" } }),
+  attrs({ id: "c6", a: { ...full, comment: "e".repeat(9000), createdDate: "2025-01-06T00:00:00Z" } }),
+  attrs({ id: "c7", a: { ...full, createdDate: "2025-01-07T00:00:00Z" } }),
+  attrs({ id: "c8", a: { ...full, createdDate: "2025-01-08T00:00:00Z" } }),
+];
+const logs = {
+  c1: crashLog("Thread 0:\n0 libsystem 0x1\n"),
+  c3: "",
+  c4: "Exception Type:\n\n  EXC_CRASH\nVersion:\n 2.0(7)\n",
+  c5: Array.from({ length: 1500 }, (_, i) => `line ${i} ${i === 1499 ? "x".repeat(600) : ""}`).join("\n"),
+  c6: "no markers at all\r\nException Type:\r\nVersion: 3.1\r\n(9)",
+  c7: "Version: 1.0(12)(x\u2028Exception Type: A\u2028B\nXException Type: no\nVersion:  4.5.6   (100)\n",
+  c8: "Exception Type:   \n",
+};
+const screenshots = [
+  attrs({ id: "s1", a: { ...full, comment: "Looks odd", screenshots: [{ url: "https://x.example/1.png" }, { url: " " }, "str", null, { url: 5 }, { url: "https://x.example/2.png" }], createdDate: "2025-02-01T00:00:00Z" } }),
+  attrs({ id: "s2", a: { createdDate: "2025-02-02T00:00:00Z", screenshots: "nope" } }),
+  { id: "s3" },
+];
 
 let taskIds = 100;
 function vikunja(res, body, req) {
@@ -50,6 +94,17 @@ function vikunja(res, body, req) {
   if (title.includes("NULLBODY")) { res.writeHead(201); return res.end("null"); }
   if (title.includes("STRID")) return send(res, 201, { id: "7" });
   send(res, 201, { id: taskIds++, title });
+}
+
+function asc(res, url) {
+  const p = url.pathname.slice(4);
+  if (p === "/v1/apps/123456/betaFeedbackCrashSubmissions") return send(res, 200, { data: crashes });
+  if (p === "/v1/apps/123456/betaFeedbackScreenshotSubmissions") return send(res, 200, { data: screenshots });
+  const m = p.match(/^\/v1\/betaFeedbackCrashSubmissions\/(\w+)\/crashLog$/);
+  if (m && m[1] === "c2") return send(res, 404, { errors: [] });
+  if (m && m[1] in logs) return send(res, 200, { data: { id: m[1], attributes: { logText: logs[m[1]] } } });
+  if (m) return send(res, 200, { data: { id: m[1], attributes: {} } });
+  send(res, 404, { errors: [] });
 }
 
 const flaky = new Map();

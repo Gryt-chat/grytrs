@@ -7,6 +7,7 @@ MODE=$1 TS_DIR=$2 BIN=$3 OUT=$4 BASE=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
 TS_PORT=$BASE RS_PORT=$((BASE + 1)) TS_FAKE=$((BASE + 2)) RS_FAKE=$((BASE + 3))
 rm -rf "$OUT/svc-ts-data" "$OUT/svc-rs-data"
+[ "$MODE" = testflight ] && { openssl ecparam -genkey -name prime256v1 -noout 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out "$OUT/asc-key.p8"; openssl pkey -in "$OUT/asc-key.p8" -pubout -out "$OUT/asc-pub.pem"; export ASC_PUB="$OUT/asc-pub.pem"; }
 node "$HERE/fake-services.mjs" $TS_FAKE & F1=$!
 node "$HERE/fake-services.mjs" $RS_FAKE & F2=$!
 # Sets the environment for one side: its own port and its own fakes.
@@ -15,6 +16,7 @@ env_for() {
     REPORTS_DISCORD_WEBHOOK_URL=http://127.0.0.1:$2/discord REPORTS_GRYT_WEBHOOK_URL=http://127.0.0.1:$2/gryt
   case $MODE in
     notify) export REPORTS_NOTIFY_ON=receive ;;
+    testflight) export REPORTS_NOTIFY_ON=receive REPORTS_ASC_KEY_ID=KEYID REPORTS_ASC_ISSUER_ID=ISSUER REPORTS_ASC_KEY_PATH="$OUT/asc-key.p8" REPORTS_ASC_APP_ID=123456 REPORTS_ASC_API_URL=http://127.0.0.1:$2/asc ASC_REDIRECT=http://127.0.0.1:$2 NODE_OPTIONS="--import $HERE/asc-redirect.mjs" ;;
     triage*|task*) export REPORTS_TRIAGE_POLL_MS=1000 REPORTS_NOTIFY_ON=triage ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:$2/anthropic ;;
   esac
   case $MODE in
