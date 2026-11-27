@@ -711,7 +711,7 @@ fn socket_io(req: &mut Request<Incoming>, state: Arc<State>, peer: std::net::Soc
         return engine_error(true, 3, "Bad request");
     };
     let accept = derive_accept_key(key.as_bytes());
-    let host = header(req, "host").map(String::from);
+    let host = (header(req, "host").map(String::from), header(req, "user-agent").map(String::from));
     let forwarded = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
     let hops = state.cfg.trusted_proxy_hops;
     let from = (crate::address::client_ip(&peer.ip().to_string(), &forwarded, hops), crate::address::is_own(&forwarded, hops));

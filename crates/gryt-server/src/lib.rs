@@ -53,6 +53,7 @@ mod metrics;
 mod media_metadata;
 mod members;
 mod moderation;
+mod notices;
 mod oembed;
 mod mls;
 mod mls_retention;
