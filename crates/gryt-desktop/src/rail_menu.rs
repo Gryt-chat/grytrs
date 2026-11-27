@@ -1,8 +1,8 @@
 //! The right-click menu on a server in the rail, from `sidebar.tsx`. Base UI's
 //! context menu opens 2px off the pointer and stays 8px inside the window.
 //!
-//! "I've used this server before" needs a signed-in account, so it never shows here, as in
-//! Gryt without one. Settings, invites and Doctor switch to the server first.
+//! "I've used this server before" shows only signed in, as in Gryt. Settings, invites and
+//! Doctor switch to the server first.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
 use crate::theme::{rgb};
@@ -58,6 +58,12 @@ pub fn menu(view: &Shared, contact: &gryt_core::contact_prefs::Stored, hosts: &[
         go(this, &h);
         this.open_server_settings("");
     }, cx));
+    if crate::guest_claim::can_claim(&host) {
+        let h = host.clone();
+        items.push(item_in("rail-menu-claim", None, "I\u{2019}ve used this server before".into(), t::TEXT, true, close, move |this, _, _| {
+            crate::guest_claim::answer(this, &h, gryt_core::guest_claims::Decision::Yes);
+        }, cx));
+    }
     let h = host.clone();
     items.push(item_in("rail-menu-doctor", None, "Doctor".into(), t::TEXT, true, close, move |this, _, _| {
         go(this, &h);
