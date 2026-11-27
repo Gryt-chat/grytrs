@@ -195,6 +195,8 @@ pub mod server_ring;
 pub mod server_confirm;
 pub mod server_roles;
 pub mod server_settings;
+pub mod server_home;
+pub mod storage;
 pub mod service_status;
 pub mod screen_items;
 pub mod session;

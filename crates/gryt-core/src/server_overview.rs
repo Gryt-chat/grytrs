@@ -353,6 +353,8 @@ pub struct Settings {
     pub media: Option<(bool, bool)>,
     /// `iconUrl` set, which is when Clear icon shows.
     pub has_icon: bool,
+    /// `messageCount`, which the home page shows.
+    pub message_count: Option<u64>,
 }
 
 impl Settings {
@@ -381,6 +383,7 @@ impl Settings {
             sensitivity: text("spamSensitivity").map(Sensitivity::parse).unwrap_or_default(),
             video_profiles: flag("videoProfiles") != Some(false),
             external_emojis: flag("externalEmojis"),
+            message_count: v.get("messageCount").and_then(Value::as_u64),
             media: v.get("media").filter(|m| m.is_object()).map(|m| {
                 let on = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
                 (on("checked"), on("video"))

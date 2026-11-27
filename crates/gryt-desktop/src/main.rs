@@ -202,6 +202,7 @@ mod poll_dialog;
 mod previews;
 mod scope_picker;
 mod server_notice;
+mod server_home;
 mod server_overview;
 mod server_plugins;
 mod role_editor;
@@ -1021,6 +1022,8 @@ pub struct Shared {
     /// `ServerJoinRequestsTab`, and the one row being decided.
     pub join_requests: Vec<gryt_core::protocol::JoinRequest>,
     pub join_requests_loaded: bool,
+    /// `storage:overview`, for the home page and Storage.
+    pub storage: Option<gryt_core::storage::Overview>,
     pub deciding: Option<String>,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
@@ -1439,6 +1442,7 @@ pub struct Overview {
     pub saves: gryt_core::server_overview::Saves,
     /// Counts the answers that set the text fields, which refill when it moves.
     pub filled: u64,
+    pub message_count: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -5772,6 +5776,11 @@ impl Client {
         if st.permissions.iter().any(|p| p == "view_server_status") {
             let _ = self.commands.send(Command::CheckVersion);
         }
+        let home = tab == "overview";
+        drop(st);
+        if home {
+            self.ask_home();
+        }
     }
 
     /// The server version chip: `ServerReleaseNotes`.
@@ -5836,7 +5845,8 @@ impl Client {
                 send(self, Command::ListInvites);
             }
             "webhooks" => self.refresh_webhooks(cx),
-            "overview" => self.ask_overview(cx),
+            "home" => self.ask_home(),
+            s if s.starts_with("settings-") => self.ask_overview(cx),
             _ => {}
         }
     }
@@ -13442,6 +13452,9 @@ fn spawn_session(
                             o.external_emojis = s.external_emojis;
                             o.media = s.media;
                             o.has_icon = s.has_icon;
+                            if s.message_count.is_some() {
+                                o.message_count = s.message_count;
+                            }
                             if !toast {
                                 o.display_name = s.display_name.clone();
                                 o.description = s.description.clone();
@@ -13455,6 +13468,7 @@ fn spawn_session(
                                 toasts::push(&mut st, toasts::line("overview-saved", so::SAVED, toasts::Tone::Good, now_ms()));
                             }
                         }
+                        Event::StorageOverview(o) => st.storage = Some(*o),
                         // `ServerRolesTab` toasts it, so only while that tab is open.
                         Event::MemberRoleUpdated(one) => {
                             let held = one.held();

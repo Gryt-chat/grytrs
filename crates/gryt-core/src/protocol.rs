@@ -44,6 +44,7 @@ pub mod events {
     pub const SERVER_SETTINGS_GET: &str = "server:settings:get";
     pub const SERVER_SETTINGS_UPDATE: &str = "server:settings:update";
     pub const SERVER_SETTINGS: &str = "server:settings";
+    pub const STORAGE_OVERVIEW: &str = "storage:overview";
     pub const SERVER_ROLES_LIST: &str = "server:roles:list";
     pub const SERVER_ROLES: &str = "server:roles";
     pub const SERVER_ROLES_ADD: &str = "server:roles:add";
