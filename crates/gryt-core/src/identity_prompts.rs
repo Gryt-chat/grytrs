@@ -1,7 +1,5 @@
 //! `MainIdentity` with `lib/mainIdentity.ts`, and the copy and choices in
-//! `identityClaimPrompt`, `keyResetDialog` and `saveWordsDialog`.
-
-use std::collections::HashSet;
+//! `identityClaimPrompt` and `saveWordsDialog`.
 
 /* ── MainIdentity ───────────────────────────────────────────────────── */
 
@@ -96,44 +94,10 @@ pub fn should_ask_claim(signed_in: bool, visited: bool, decided: bool, postponed
     signed_in && visited && !decided && !postponed
 }
 
-/* ── keyResetDialog ─────────────────────────────────────────────────── */
-
-pub const RESET_TITLE: &str = "Someone asked to reset your key";
-pub const RESET_STOP: &str = "It wasn\u{2019}t me, stop it";
-pub const RESET_ME: &str = "It was me";
-pub const RESET_STOPPED: &str = "Stopped. Your key stays as it is.";
-pub const RESET_FAILED: &str = "That didn't go through. Try again in a moment.";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyReset {
-    pub host: String,
-    pub at: i64,
-    pub holds_current_key: bool,
-}
-
 /// `toLocaleDateString()`, in en-US's numeric form.
 pub fn short_date(ms: i64) -> String {
     let (y, m, d) = crate::discord_import::ymd(ms);
     format!("{m}/{d}/{y}")
-}
-
-pub fn reset_body(host: &str, at: i64) -> String {
-    format!(
-        "On {host}, a device asked to replace your key. It takes over on {} unless you stop it. If it wasn\u{2019}t you, stop it and change your password.",
-        short_date(at)
-    )
-}
-
-pub fn seen_key(r: &KeyReset) -> String {
-    format!("{}:{}", r.host, r.at)
-}
-
-/// The reset to ask about: this device holds the key, no handover ask from
-/// one of your devices covers it, and it hasn't been closed already.
-pub fn pending<'a>(resets: &'a [KeyReset], asking: &HashSet<String>, seen: &HashSet<String>) -> Option<&'a KeyReset> {
-    resets
-        .iter()
-        .find(|r| r.holds_current_key && !asking.contains(&r.host) && !seen.contains(&seen_key(r)))
 }
 
 /* ── saveWordsDialog ────────────────────────────────────────────────── */
@@ -208,19 +172,6 @@ mod tests {
         assert!(!should_ask_claim(true, false, false, false));
         assert!(!should_ask_claim(true, true, true, false));
         assert!(!should_ask_claim(true, true, false, true));
-    }
-
-    #[test]
-    fn a_reset_is_asked_on_the_device_holding_the_key_unless_covered() {
-        let r = |host: &str, holds| KeyReset { host: host.into(), at: NOV_9_2026, holds_current_key: holds };
-        let resets = [r("a", false), r("b", true), r("c", true)];
-        let none = HashSet::new();
-        assert_eq!(pending(&resets, &none, &none).unwrap().host, "b");
-        let asking: HashSet<String> = ["b".to_string()].into();
-        assert_eq!(pending(&resets, &asking, &none).unwrap().host, "c");
-        let seen: HashSet<String> = [seen_key(&resets[2])].into();
-        assert!(pending(&resets, &asking, &seen).is_none());
-        assert!(reset_body("b", NOV_9_2026).contains("takes over on 11/9/2026"));
     }
 
     #[test]
