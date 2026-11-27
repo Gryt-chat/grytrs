@@ -1,6 +1,6 @@
 //! The server's control connection to the SFU: `sfu/client.ts`, `clientRooms.ts` and
-//! `clientToken.ts`. Media never passes through here; rooms, audio state and join tokens do.
-//! shortcut: no virtual (Discord bridge) peers until the bridge is ported.
+//! `clientToken.ts`. Media never passes through here, apart from the Discord bridge's virtual
+//! voice members; rooms, audio state and join tokens do.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
@@ -49,7 +49,14 @@ pub struct Sfu {
     /// `getConnectionStatus` reads these: healthy until a connection fails, attempts since the last open.
     healthy: std::sync::atomic::AtomicBool,
     reconnect_attempts: std::sync::atomic::AtomicU64,
+    /// Voice members this server speaks for, as (user, room, listen) in the order added; the SFU
+    /// drops them with the connection, so they're added again on reconnect.
+    virtual_peers: Mutex<Vec<(String, String, bool)>>,
+    on_virtual_audio: Mutex<Option<VirtualAudio>>,
 }
+
+/// The room's audio for a member that joined with `listen`: the listener, whose voice by user id, then the datagram.
+pub type VirtualAudio = Arc<dyn Fn(&str, &str, &[u8]) + Send + Sync>;
 
 /// `buildWebSocketUrl`: wss unless told otherwise, and always the `/server` path.
 fn ws_url(host: &str) -> String {
@@ -189,6 +196,61 @@ impl Sfu {
         true
     }
 
+    /// Adds a voice member whose audio this server sends, such as someone in a Discord voice channel.
+    pub fn virtual_voice_join(&self, room_id: &str, user_id: &str, listen: bool) {
+        {
+            let mut peers = self.virtual_peers.lock().unwrap();
+            match peers.iter_mut().find(|p| p.0 == user_id) {
+                Some(p) => (p.1, p.2) = (room_id.into(), listen),
+                None => peers.push((user_id.into(), room_id.into(), listen)),
+            }
+        }
+        self.send_virtual("virtual_voice_join", room_id, user_id, listen);
+    }
+
+    pub fn set_virtual_audio_handler(&self, f: Option<VirtualAudio>) {
+        *self.on_virtual_audio.lock().unwrap() = f;
+    }
+
+    /// Op 2: peer id length, peer id, the speaker's user id length and id, then the datagram.
+    fn virtual_frame(&self, b: &[u8]) {
+        if b.len() < 2 || b[0] != 2 || b.len() < 3 + b[1] as usize {
+            return;
+        }
+        let n = b[1] as usize;
+        let peer = String::from_utf8_lossy(&b[2..2 + n]);
+        let (user_len, at) = (b[2 + n] as usize, 3 + n);
+        let Some(listener) = peer.strip_prefix("virtual:").filter(|_| b.len() >= at + user_len) else { return };
+        let f = self.on_virtual_audio.lock().unwrap().clone();
+        if let Some(f) = f {
+            f(listener, &String::from_utf8_lossy(&b[at..at + user_len]), &b[at + user_len..]);
+        }
+    }
+
+    pub fn virtual_voice_leave(&self, user_id: &str) {
+        let room = {
+            let mut peers = self.virtual_peers.lock().unwrap();
+            let Some(i) = peers.iter().position(|p| p.0 == user_id) else { return };
+            peers.remove(i).1
+        };
+        self.send_virtual("virtual_voice_leave", &room, user_id, false);
+    }
+
+    /// One own-transport datagram from a virtual member: op 1, peer id length, peer id, datagram.
+    pub fn send_virtual_audio(&self, user_id: &str, datagram: &[u8]) {
+        let peer = format!("virtual:{user_id}");
+        if peer.len() > 255 || !self.virtual_peers.lock().unwrap().iter().any(|p| p.0 == user_id) {
+            return;
+        }
+        if let Some(tx) = self.out.lock().unwrap().as_ref() {
+            let _ = tx.send(Message::binary([&[1, peer.len() as u8][..], peer.as_bytes(), datagram].concat()));
+        }
+    }
+
+    fn send_virtual(&self, event: &str, room_id: &str, user_id: &str, listen: bool) {
+        self.send(event, json!({ "room_id": room_id, "user_id": user_id, "server_id": self.server_id, "server_password": self.secret, "listen": listen }));
+    }
+
     fn opened(&self) {
         let pending: Vec<String> = self.to_reregister.lock().unwrap().drain().collect();
         for room in pending {
@@ -196,6 +258,10 @@ impl Sfu {
                 eprintln!("Failed to re-register room {room}: {e}");
                 self.to_reregister.lock().unwrap().insert(room);
             }
+        }
+        let peers = self.virtual_peers.lock().unwrap().clone();
+        for (user, room, listen) in peers {
+            self.send_virtual("virtual_voice_join", &room, &user, listen);
         }
         if !self.registered.lock().unwrap().is_empty() {
             self.request_sync();
@@ -221,6 +287,7 @@ pub(crate) fn start(state: &Arc<State>) {
     let sfu = Arc::new(Sfu {
         server_id: state.cfg.server_id.clone(), secret, host: Mutex::new(host), out: Mutex::default(), registered: Mutex::default(),
         to_reregister: Mutex::default(), active: Mutex::default(), healthy: true.into(), reconnect_attempts: 0.into(),
+        virtual_peers: Mutex::default(), on_virtual_audio: Mutex::default(),
     });
     if state.sfu.set(sfu.clone()).is_ok() {
         tokio::spawn(run(sfu, Arc::downgrade(state)));
@@ -278,6 +345,7 @@ async fn run(sfu: Arc<Sfu>, state: Weak<State>) {
                             handle(&sfu, &s, &t);
                         }
                     }
+                    Some(Ok(Message::Binary(b))) => sfu.virtual_frame(&b),
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                     Some(Ok(_)) => {}
                 },
@@ -335,6 +403,55 @@ mod tests {
             t(&["speak", "video_checked", "share_video", "share_screen"]),
             "v2.dXNlci1hYmN8cm9vbS14eXp8MTc4ODAwMDAwMDAwMHxub25jZS0xfHNwZWFrLHZpZGVvX2NoZWNrZWQsc2hhcmVfdmlkZW8sc2hhcmVfc2NyZWVu.Qx-j1KxaPI1WbjnTkvxx3duSBx4WMK3Jg03pQIZZZ2g"
         );
+    }
+
+    /// The frames `SFUClient` sends against the same calls, read off a fake SFU.
+    #[tokio::test]
+    async fn virtual_voice_frames_match_the_ts_client() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::{Arc, Mutex};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = format!("ws://{}", listener.local_addr().unwrap());
+        let sfu = Arc::new(super::Sfu {
+            server_id: "srv".into(), secret: "sec".into(), host: Mutex::new(host), out: Mutex::default(), registered: Mutex::default(),
+            to_reregister: Mutex::default(), active: Mutex::default(), healthy: true.into(), reconnect_attempts: 0.into(),
+            virtual_peers: Mutex::default(), on_virtual_audio: Mutex::default(),
+        });
+        let heard = Arc::new(Mutex::new(vec![]));
+        let h = heard.clone();
+        sfu.set_virtual_audio_handler(Some(Arc::new(move |l, s, d| h.lock().unwrap().push(format!("{l} {s} {}", d.iter().map(|b| format!("{b:02x}")).collect::<String>())))));
+        sfu.virtual_voice_join("r1", "discord:7", false);
+        sfu.virtual_voice_join("r1", "discord-bridge", true);
+        tokio::spawn(super::run(sfu.clone(), std::sync::Weak::new()));
+        let mut ws = tokio_tungstenite::accept_async(listener.accept().await.unwrap().0).await.unwrap();
+        let frame = |op: u8, peer: &[u8], user: &str, d: &[u8]| Message::binary([&[op, peer.len() as u8][..], peer, &[user.len() as u8], user.as_bytes(), d].concat());
+        let peer = b"virtual:discord-bridge";
+        for m in [frame(2, peer, "a", &[1, 0, 0, 0, 0, 0, 0, 0, 7]), frame(1, peer, "a", &[8]), frame(2, b"discord-bridge", "a", &[9]), Message::binary(vec![2, 30, 1]), frame(2, peer, "", &[])] {
+            ws.send(m).await.unwrap();
+        }
+        let mut got = vec![];
+        while got.len() < 2 {
+            got.push(ws.next().await.unwrap().unwrap().into_text().unwrap().to_string());
+        }
+        sfu.send_virtual_audio("discord:7", &[1, 0, 0, 0, 0, 0, 0, 0, 9]);
+        sfu.send_virtual_audio("nobody", &[1, 0, 0, 0, 0, 0, 0, 0, 9]);
+        sfu.virtual_voice_leave("discord:7");
+        sfu.virtual_voice_leave("discord:7");
+        sfu.send_virtual_audio("discord:7", &[1, 0, 0, 0, 0, 0, 0, 0, 10]);
+        sfu.virtual_voice_join("r2", "discord:8", false);
+        while got.len() < 5 {
+            match ws.next().await.unwrap().unwrap() {
+                Message::Binary(b) => got.push(b.iter().map(|b| format!("{b:02x}")).collect()),
+                m => got.push(m.into_text().unwrap().to_string()),
+            }
+        }
+        let join = |room: &str, user: &str, listen: bool| format!(r#"{{"event":"virtual_voice_join","data":"{{\"room_id\":\"{room}\",\"user_id\":\"{user}\",\"server_id\":\"srv\",\"server_password\":\"sec\",\"listen\":{listen}}}"}}"#);
+        assert_eq!(got[..2], [join("r1", "discord:7", false), join("r1", "discord-bridge", true)]);
+        assert_eq!(got[2], "01117669727475616c3a646973636f72643a37010000000000000009");
+        assert_eq!(got[3], join("r1", "discord:7", false).replace("virtual_voice_join", "virtual_voice_leave"));
+        assert_eq!(got[4], join("r2", "discord:8", false));
+        assert_eq!(*heard.lock().unwrap(), ["discord-bridge a 010000000000000007", "discord-bridge  "]);
     }
 
     #[test]
