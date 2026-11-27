@@ -402,11 +402,14 @@ here, ahead of everything else, against the TSX.
       click that opens the URL. Its size comes from the picture rather than
       from `/api/media/metadata`, which exists so the box is the right shape
       before the bytes land; GPUI holds the layout to a frame either way.
-      Blocked, and still blocked: YouTube, Vimeo, Twitch, SoundCloud, Spotify,
-      TikTok, Instagram and X are iframes and GPUI has no web view, and
-      `VideoEmbed` and `AudioEmbed` are the same block as `ChatMediaPlayer`.
-      All eight fall through to the link preview card, which is a drift: the
-      real client shows a consent card and then a player.
+      Blocked: YouTube, Vimeo, Twitch, SoundCloud, Spotify, TikTok, Instagram
+      and X are iframes and GPUI has no web view, and `VideoEmbed` and
+      `AudioEmbed` are the same block as `ChatMediaPlayer`. All eight draw
+      `embeds::player` instead: the player's frame with the page's picture (the
+      server's copy, or the provider's own once the reader would have said
+      yes), a play button, the page title and "Opens in your browser". A click
+      opens the page. No consent card, since nothing is loaded from the
+      provider.
 - [x] `EmbedConsent` — the gate, and `trustedEmbedHosts` behind it. `embeds.rs`
       in Core carries `getEmbedType` and all eight detectors, so a kind that
       cannot be drawn is still known, and `fileFromElsewhere`, so a picture on

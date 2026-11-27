@@ -5,10 +5,9 @@
 //! card's second button writes down.
 //!
 //! What is not, and why: every other renderer is an `<iframe>`, and GPUI has
-//! no web view. `VideoEmbed` and `AudioEmbed` need a decoder and an output
-//! device, which is the same block as `ChatMediaPlayer`. So a YouTube link
-//! still draws the link preview card here rather than a player behind a
-//! consent card.
+//! no web view, so `player` draws its frame with a play button and opens the
+//! page in the browser. `VideoEmbed` and `AudioEmbed` need a decoder and an
+//! output device, which is the same block as `ChatMediaPlayer`.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
@@ -88,6 +87,87 @@ pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
                 cx.notify();
             }),
         )
+        .into_any_element()
+}
+
+/// What stands where the iframe player is. GPUI has no web view, so this is the
+/// player's frame without the player: the page's picture, a play button and the
+/// name, and a click opens the page in the browser. Nothing is loaded from the
+/// provider unless the reader would have been asked and said yes, which is why the
+/// picture is the server's own copy.
+pub fn player(n: usize, url: &str, provider: &Provider, view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    let data = crate::previews::cache().get(&view.http_base(), &view.token, url);
+    let picture = data
+        .as_ref()
+        .and_then(|d| {
+            d.image_id
+                .as_deref()
+                .and_then(|id| view.preview_image_url(id))
+                .or_else(|| d.image.clone().filter(|_| asked(view, url, provider)))
+        })
+        .and_then(|src| images::cache().get(&src));
+    let title = data.and_then(|d| d.title.clone()).unwrap_or_else(|| provider.name.clone());
+    let tall = if provider.host.contains("spotify") || provider.host.contains("soundcloud") { 152.0 } else { 236.0 };
+    let open = url.to_string();
+    container()
+        .id(("embed-player", n as u64))
+        .cursor_pointer()
+        .bg(rgb(t::NEUTRAL_2))
+        .border_1()
+        .border_color(rgb(t::NEUTRAL_5))
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(tall))
+                .bg(rgb(t::NEUTRAL_3))
+                .overflow_hidden()
+                .children(picture.map(|image| gpui::img(image).size_full().object_fit(gpui::ObjectFit::Cover)))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(48.0))
+                                .rounded_full()
+                                .bg(rgba(0x000000a6))
+                                .child(icons::icon(icons::PLAY_FILL, 22.0, 0xffffff)),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px(px(14.0))
+                .py(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .font_family(t::font_body_semibold())
+                        .text_color(rgb(t::NEUTRAL_12))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(crate::ui::lift(title)),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(rgb(t::NEUTRAL_11))
+                        .child(crate::ui::lift(format!("{} \u{b7} Opens in your browser", provider.name))),
+                ),
+        )
+        .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.open_url(&open)))
+        .child(dismiss(n, url, cx))
         .into_any_element()
 }
 
