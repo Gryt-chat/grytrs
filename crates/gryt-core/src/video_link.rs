@@ -2,6 +2,7 @@
 //! SFU's keyframe requests in, opened. Or the same unsealed over `/video-ws` when UDP is blocked.
 //! Reassembly is `video_assembly.rs`'s job, not this one's.
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use tokio::sync::mpsc;
 
 use crate::sfu::{AudioUdp, VideoOffer};
 use crate::video_seal::Session;
-use crate::video_wire::{self, Header, HEADER, SENDER_BYTES};
+use crate::video_wire::{self, Codec, Header, HEADER, SENDER_BYTES};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Incoming {
@@ -30,11 +31,36 @@ const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const UDP_WAIT: Duration = Duration::from_secs(3);
 /// A few keyframes' worth of pieces each way on the WebSocket.
 const WS_QUEUE: usize = 1024;
+/// A frame's pieces go out spread over the time since that track's last frame, at most this long.
+pub const MAX_SPREAD: Duration = Duration::from_millis(50);
+
+/// Sent in one burst, a keyframe overflows a buffer on the way even on a clean LAN.
+#[derive(Default)]
+struct Pacer {
+    last: HashMap<u8, Instant>,
+    due: Option<Instant>,
+}
+
+impl Pacer {
+    /// When each of a frame's `n` pieces is due: evenly over the gap since this track's last frame, behind anything still queued.
+    fn plan(&mut self, track: u8, n: usize, now: Instant) -> Vec<Instant> {
+        let spread = self.last.insert(track, now).map_or(MAX_SPREAD, |l| now.duration_since(l).min(MAX_SPREAD));
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let at = (now + spread.mul_f64(i as f64 / n as f64)).max(self.due.unwrap_or(now));
+            self.due = Some(at);
+            out.push(at);
+        }
+        out
+    }
+}
 
 #[derive(Clone)]
 pub struct VideoLink {
     pipe: Pipe,
     kept: Arc<Mutex<(Option<Instant>, Option<IpAddr>)>>,
+    pacer: Arc<Mutex<Pacer>>,
+    paced: mpsc::UnboundedSender<(Instant, Vec<u8>)>,
 }
 
 #[derive(Clone)]
@@ -73,9 +99,24 @@ impl VideoLink {
         let socket = UdpSocket::from_std(bind_with_room(to.is_ipv6())?)?;
         let route = Arc::new(std::net::UdpSocket::bind(if to.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" })?);
         let pipe = Pipe::Udp { socket: Arc::new(socket), to, route, session: Arc::new(Mutex::new(session)) };
-        let link = VideoLink { pipe, kept: Arc::default() };
+        let link = VideoLink::new(pipe);
         link.keep_alive().await?;
         Ok(link)
+    }
+
+    /// A task sends the paced pieces; it ends when the last clone of the link goes.
+    fn new(pipe: Pipe) -> VideoLink {
+        let (paced, mut queue) = mpsc::unbounded_channel::<(Instant, Vec<u8>)>();
+        let p = pipe.clone();
+        tokio::spawn(async move {
+            while let Some((due, piece)) = queue.recv().await {
+                if due > Instant::now() {
+                    tokio::time::sleep_until(due.into()).await;
+                }
+                let _ = p.send(&piece[..HEADER], &piece[HEADER..]).await;
+            }
+        });
+        VideoLink { pipe, kept: Arc::default(), pacer: Arc::default(), paced }
     }
 
     /// The hub over binary WebSocket messages: the same bytes as a sealed datagram's, unsealed.
@@ -104,7 +145,7 @@ impl VideoLink {
             }
             let _ = sink.close().await;
         });
-        let link = VideoLink { pipe: Pipe::Ws { out, incoming: Arc::new(tokio::sync::Mutex::new(incoming)) }, kept: Arc::default() };
+        let link = VideoLink::new(Pipe::Ws { out, incoming: Arc::new(tokio::sync::Mutex::new(incoming)) });
         link.keep_alive().await?;
         Ok(link)
     }
@@ -135,29 +176,26 @@ impl VideoLink {
         self.request(&video_wire::keyframe_request(0, 0)).await
     }
 
-    /// Cuts one encoded frame into pieces and sends them all. Returns how many went.
+    /// Cuts one encoded frame into pieces and queues them, paced; sound goes at once. Returns how many.
     pub async fn send_frame(&self, head: Header, data: &[u8]) -> io::Result<usize> {
         let pieces = video_wire::split(head, data).ok_or_else(|| io::Error::other("a frame past 1024 pieces"))?;
-        for p in &pieces {
-            self.send(&p[..HEADER], &p[HEADER..]).await?;
+        let n = pieces.len();
+        if head.codec == Codec::Opus as u8 {
+            for p in &pieces {
+                self.pipe.send(&p[..HEADER], &p[HEADER..]).await?;
+            }
+            return Ok(n);
         }
-        Ok(pieces.len())
+        let due = self.pacer.lock().expect("pacer").plan(head.track, n, Instant::now());
+        for (p, at) in pieces.into_iter().zip(due) {
+            self.paced.send((at, p)).map_err(|_| io::Error::other("the video pacer stopped"))?;
+        }
+        Ok(n)
     }
 
     /// A keyframe, resend or layers request. Anything after the 16-byte header goes sealed.
     pub async fn request(&self, req: &[u8]) -> io::Result<()> {
-        self.send(&req[..HEADER], &req[HEADER..]).await
-    }
-
-    async fn send(&self, clear: &[u8], secret: &[u8]) -> io::Result<()> {
-        match &self.pipe {
-            Pipe::Udp { socket, to, session, .. } => {
-                let sealed = session.lock().expect("video seal").seal(clear, secret);
-                let sealed = sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?;
-                socket.send_to(&sealed, *to).await.map(|_| ())
-            }
-            Pipe::Ws { out, .. } => out.send([clear, secret].concat()).await.map_err(|_| io::Error::other("/video-ws closed")),
-        }
+        self.pipe.send(&req[..HEADER], &req[HEADER..]).await
     }
 
     /// The next datagram that opens and means something. Forgeries, replays and noise are skipped.
@@ -184,6 +222,20 @@ impl VideoLink {
             if let Some(incoming) = opened.and_then(|(clear, secret)| sort(clear, secret)) {
                 return Ok(incoming);
             }
+        }
+    }
+}
+
+impl Pipe {
+    /// Sealed as it goes on UDP, so the counters reach the SFU in order whatever was queued.
+    async fn send(&self, clear: &[u8], secret: &[u8]) -> io::Result<()> {
+        match self {
+            Pipe::Udp { socket, to, session, .. } => {
+                let sealed = session.lock().expect("video seal").seal(clear, secret);
+                let sealed = sealed.ok_or_else(|| io::Error::other("the session's counter ran out"))?;
+                socket.send_to(&sealed, *to).await.map(|_| ())
+            }
+            Pipe::Ws { out, .. } => out.send([clear, secret].concat()).await.map_err(|_| io::Error::other("/video-ws closed")),
         }
     }
 }
@@ -270,6 +322,42 @@ mod tests {
         let udp = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=" };
         let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some("ws://127.0.0.1:9/video-ws".into()), joined }).await.unwrap();
         assert!(!link.is_websocket());
+    }
+
+    #[tokio::test]
+    async fn the_websocket_is_paced_too() {
+        use futures_util::StreamExt;
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws_url = format!("ws://{}/video-ws?ticket=t", tcp.local_addr().unwrap());
+        let sfu = tokio::spawn(async move {
+            let mut ws = tokio_tungstenite::accept_async(tcp.accept().await.unwrap().0).await.unwrap();
+            ws.next().await;
+            let mut at = Vec::new();
+            while at.len() < 10 {
+                ws.next().await;
+                at.push(Instant::now());
+            }
+            at[9].duration_since(at[0])
+        });
+        let (_tx, joined) = tokio::sync::watch::channel(false);
+        let link = VideoLink::connect(&VideoOffer { udp: None, ws_url: Some(ws_url), joined }).await.unwrap();
+        let head = Header { keyframe: true, track: 1, codec: Codec::H264 as u8, frame: 0, piece: 0, pieces: 1, layer: 0, timestamp: 0 };
+        let data = vec![7; video_wire::MAX_PIECE * 10];
+        assert_eq!(link.send_frame(head, &data).await.unwrap(), 10);
+        let took = sfu.await.unwrap();
+        assert!(took >= Duration::from_millis(35), "ten pieces went in {took:?}, not over a first frame's 50 ms");
+    }
+
+    /// The same steps as `check-video-wire.ts` takes videoPacer.ts through, in ms.
+    #[test]
+    fn pieces_spread_over_the_frame_interval() {
+        let t0 = Instant::now();
+        let ms = |due: Vec<Instant>| due.iter().map(|d| d.duration_since(t0).as_secs_f64() * 1000.0).collect::<Vec<_>>();
+        let mut p = Pacer::default();
+        assert_eq!(ms(p.plan(1, 2, t0)), [0.0, 25.0], "a first frame spreads over 50 ms");
+        assert_eq!(ms(p.plan(1, 4, t0 + Duration::from_millis(40))), [40.0, 50.0, 60.0, 70.0], "over the 40 ms since the last");
+        assert_eq!(ms(p.plan(2, 2, t0 + Duration::from_millis(50))), [70.0, 75.0], "another track waits behind what's queued");
+        assert_eq!(ms(p.plan(1, 1, t0 + Duration::from_millis(500))), [500.0], "a lone piece waited");
     }
 
     #[test]
