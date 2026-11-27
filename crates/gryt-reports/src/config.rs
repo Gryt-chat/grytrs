@@ -30,6 +30,8 @@ pub struct Config {
     pub trust_proxy: bool,
     pub trusted_proxies: Vec<String>,
     pub unknown_apps_token: Option<String>,
+    pub admin_token: Option<String>,
+    pub started_at: i64,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -119,6 +121,8 @@ impl Config {
             trust_proxy: bool("REPORTS_TRUST_PROXY", true),
             trusted_proxies: list("REPORTS_TRUSTED_PROXIES"),
             unknown_apps_token: trimmed("REPORTS_UNKNOWN_APPS_TOKEN"),
+            admin_token: trimmed("REPORTS_ADMIN_TOKEN"),
+            started_at: crate::time::now_ms(),
         })
     }
 }
