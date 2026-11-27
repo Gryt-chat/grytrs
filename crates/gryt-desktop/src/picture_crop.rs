@@ -1,0 +1,308 @@
+//! `PictureCropDialog` with the server picture's shape: the whole picture shows, and the box on
+//! it is what's kept. Drag moves the box, a corner resizes it, a double click starts it over.
+
+use std::sync::{Arc, Mutex};
+
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Pixels, Point};
+use gryt_core::picture_crop::{self as pc, Corner};
+
+use crate::theme::{rgb, rgba};
+use crate::{theme as t, toasts, ui, Client};
+
+const FRAME: (f64, f64) = (300.0, 280.0);
+/// Room around the picture, so a corner handle on its edge isn't cut off by the frame.
+const PAD: f64 = 10.0;
+const SHAPE: pc::Shape = pc::SERVER_ICON;
+const DIM: u32 = 0x0a0b0fad;
+
+struct Cropping {
+    picture: Arc<image::RgbaImage>,
+    shown: Arc<gpui::RenderImage>,
+    bx: pc::Box,
+    drag: Option<(Option<Corner>, Point<Pixels>)>,
+}
+
+/// The cropped PNG, and how the form draws it.
+#[derive(Clone)]
+pub struct Picked {
+    pub png: Arc<Vec<u8>>,
+    pub shown: Arc<gpui::RenderImage>,
+}
+
+static CROP: Mutex<Option<Cropping>> = Mutex::new(None);
+static PICKED: Mutex<Option<Picked>> = Mutex::new(None);
+
+pub fn picked() -> Option<Picked> {
+    PICKED.lock().expect("picked").clone()
+}
+
+pub fn forget() {
+    *PICKED.lock().expect("picked") = None;
+    *CROP.lock().expect("crop") = None;
+}
+
+fn bgra(mut rgba: image::RgbaImage) -> Arc<gpui::RenderImage> {
+    for p in rgba.chunks_exact_mut(4) {
+        p.swap(0, 2);
+    }
+    Arc::new(gpui::RenderImage::new(vec![image::Frame::new(rgba)]))
+}
+
+fn toast(c: &Client, text: &str) {
+    let mut st = c.shared.lock().expect("ui state");
+    toasts::push(&mut st, toasts::line("picture", text, toasts::Tone::Bad, crate::now_ms()));
+}
+
+/// The hidden file input: the platform picker, then the dialog.
+pub fn choose(cx: &mut Context<Client>) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else { return };
+        let Some(path) = paths.into_iter().next() else { return };
+        let _ = this.update(cx, |this, cx| {
+            open(this, &path);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// The checks the dialog makes before it shows a picture, with Gryt's words for each.
+pub fn open(c: &Client, path: &std::path::Path) {
+    let read = || -> Result<image::RgbaImage, &'static str> {
+        if std::fs::metadata(path).map_err(|_| pc::CANT_OPEN)?.len() > pc::MAX_PICTURE_BYTES {
+            return Err(pc::TOO_LARGE);
+        }
+        let reader = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|_| pc::CANT_OPEN)?;
+        if !matches!(reader.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP | image::ImageFormat::Gif | image::ImageFormat::Avif)) {
+            return Err(pc::CANT_OPEN);
+        }
+        let (w, h) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()).ok().and_then(|r| r.into_dimensions().ok()).ok_or(pc::CANT_OPEN)?;
+        if w as u64 * h as u64 > pc::MAX_PICTURE_PIXELS {
+            return Err(pc::TOO_MANY_PIXELS);
+        }
+        if pc::too_narrow(w as f64, h as f64, SHAPE.aspect, FRAME, PAD) {
+            return Err(pc::TOO_NARROW);
+        }
+        Ok(reader.decode().map_err(|_| pc::CANT_OPEN)?.into_rgba8())
+    };
+    match read() {
+        Ok(picture) => {
+            let bx = pc::initial_box(picture.width() as f64, picture.height() as f64, SHAPE.aspect);
+            // `smallCopy`: the frame never draws it bigger than 280px, so 1200 is plenty.
+            let k = (1200.0 / picture.width().max(picture.height()) as f64).min(1.0);
+            let small = image::imageops::thumbnail(&picture, ((picture.width() as f64 * k) as u32).max(1), ((picture.height() as f64 * k) as u32).max(1));
+            *CROP.lock().expect("crop") = Some(Cropping { shown: bgra(small), picture: Arc::new(picture), bx, drag: None });
+        }
+        Err(why) => toast(c, why),
+    }
+}
+
+fn size(k: &Cropping) -> (f64, f64) {
+    (k.picture.width() as f64, k.picture.height() as f64)
+}
+
+fn drag_by(k: &mut Cropping, corner: Option<Corner>, dx: f64, dy: f64) {
+    let (w, h) = size(k);
+    let a = SHAPE.aspect;
+    k.bx = match corner {
+        Some(c) => pc::resize_box(k.bx, c, dx, dy, w, h, a, w.min(h * a) * 0.1),
+        None => pc::move_box(k.bx, dx, dy, w, h, a),
+    };
+}
+
+/// `renderCrop` at 256 square, as PNG: the encoder Gryt falls back to where there's no WebP.
+fn use_crop(c: &Client) {
+    let Some(k) = CROP.lock().expect("crop").take() else { return };
+    let (w, h) = size(&k);
+    let b = k.bx;
+    let (sx, sy) = (b.x.round().clamp(0.0, w - 1.0) as u32, b.y.round().clamp(0.0, h - 1.0) as u32);
+    let (sw, sh) = (b.w.round().clamp(1.0, w - sx as f64) as u32, (b.w / SHAPE.aspect).round().clamp(1.0, h - sy as f64) as u32);
+    let part = image::imageops::crop_imm(&*k.picture, sx, sy, sw, sh).to_image();
+    let out = image::imageops::resize(&part, SHAPE.out_w, (SHAPE.out_w as f64 / SHAPE.aspect).round() as u32, image::imageops::FilterType::CatmullRom);
+    let mut png = Vec::new();
+    if image::ImageEncoder::write_image(image::codecs::png::PngEncoder::new(&mut png), out.as_raw(), out.width(), out.height(), image::ExtendedColorType::Rgba8).is_err() {
+        return toast(c, pc::CANT_CROP);
+    }
+    *PICKED.lock().expect("picked") = Some(Picked { png: Arc::new(png), shown: bgra(out) });
+}
+
+/// Debug: `use`, `cancel`, `reset`, `move dx dy`, or `resize nw|ne|sw|se dx dy`, in picture pixels.
+pub fn verb(c: &Client, verb: &str) {
+    let words: Vec<&str> = verb.split_whitespace().collect();
+    let n = |i: usize| words.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    match words.first().copied() {
+        Some("use") => use_crop(c),
+        Some("cancel") => *CROP.lock().expect("crop") = None,
+        _ => {
+            let mut crop = CROP.lock().expect("crop");
+            let Some(k) = crop.as_mut() else { return };
+            match words.first().copied() {
+                Some("reset") => k.bx = pc::initial_box(size(k).0, size(k).1, SHAPE.aspect),
+                Some("move") => drag_by(k, None, n(1), n(2)),
+                Some("resize") => {
+                    let corner = match words.get(1).copied() {
+                        Some("nw") => Corner::Nw,
+                        Some("ne") => Corner::Ne,
+                        Some("sw") => Corner::Sw,
+                        _ => Corner::Se,
+                    };
+                    drag_by(k, Some(corner), n(2), n(3));
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(k) = CROP.lock().expect("crop").as_ref() {
+        println!("picture  box {:.1},{:.1} {:.1} wide", k.bx.x, k.bx.y, k.bx.w);
+    }
+}
+
+fn start(corner: Option<Corner>) -> impl Fn(&mut Client, &gpui::MouseDownEvent, &mut gpui::Window, &mut Context<Client>) {
+    move |_, e, _, cx| {
+        cx.stop_propagation();
+        if let Some(k) = CROP.lock().expect("crop").as_mut() {
+            if corner.is_none() && e.click_count == 2 {
+                k.bx = pc::initial_box(size(k).0, size(k).1, SHAPE.aspect);
+            } else {
+                k.drag = Some((corner, e.position));
+            }
+        }
+        cx.notify();
+    }
+}
+
+fn handle(corner: Corner, cx: &mut Context<Client>) -> AnyElement {
+    let (west, north) = (matches!(corner, Corner::Nw | Corner::Sw), matches!(corner, Corner::Nw | Corner::Ne));
+    let e = div()
+        .id(match corner {
+            Corner::Nw => "picture-crop-nw",
+            Corner::Ne => "picture-crop-ne",
+            Corner::Sw => "picture-crop-sw",
+            Corner::Se => "picture-crop-se",
+        })
+        .absolute()
+        .size(px(14.0))
+        .rounded(px(3.0))
+        .bg(rgb(0xffffff))
+        .cursor(if west == north { gpui::CursorStyle::ResizeUpLeftDownRight } else { gpui::CursorStyle::ResizeUpRightDownLeft })
+        .on_mouse_down(MouseButton::Left, cx.listener(start(Some(corner))));
+    let e = if west { e.left(px(-7.0)) } else { e.right(px(-7.0)) };
+    (if north { e.top(px(-7.0)) } else { e.bottom(px(-7.0)) }).into_any_element()
+}
+
+pub fn dialog(cx: &mut Context<Client>) -> Option<AnyElement> {
+    let crop = CROP.lock().expect("crop");
+    let k = crop.as_ref()?;
+    let (w, h) = size(k);
+    let s = pc::fit(w, h, FRAME, PAD);
+    let (left, top) = ((FRAME.0 - w * s) / 2.0, (FRAME.1 - h * s) / 2.0);
+    let (bx, by, bw, bh) = ((left + k.bx.x * s) as f32, (top + k.bx.y * s) as f32, (k.bx.w * s) as f32, (k.bx.w / SHAPE.aspect * s) as f32);
+    let (fw, fh) = (FRAME.0 as f32, FRAME.1 as f32);
+    let shade = |l: f32, t: f32, w: f32, h: f32| div().absolute().left(px(l)).top(px(t)).w(px(w.max(0.0))).h(px(h.max(0.0))).bg(rgba(DIM));
+    let frame = div()
+        .id("picture-crop-frame")
+        .relative()
+        .flex_none()
+        .w(px(fw))
+        .h(px(fh))
+        .overflow_hidden()
+        .rounded(px(t::radius_lg()))
+        .bg(rgb(t::SURFACE))
+        .child(gpui::img(gpui::ImageSource::Render(k.shown.clone())).absolute().left(px(left as f32)).top(px(top as f32)).w(px((w * s) as f32)).h(px((h * s) as f32)))
+        // The box dims what's outside it, as the TSX's 9999px shadow does.
+        .child(shade(0.0, 0.0, fw, by))
+        .child(shade(0.0, by + bh, fw, fh - by - bh))
+        .child(shade(0.0, by, bx, bh))
+        .child(shade(bx + bw, by, fw - bx - bw, bh))
+        .child(
+            div()
+                .id("picture-crop-box")
+                .absolute()
+                .left(px(bx))
+                .top(px(by))
+                .w(px(bw))
+                .h(px(bh))
+                .border_2()
+                .border_color(rgba(0xfffffff2))
+                .cursor(gpui::CursorStyle::ClosedHand)
+                .on_mouse_down(MouseButton::Left, cx.listener(start(None)))
+                .children([Corner::Nw, Corner::Ne, Corner::Sw, Corner::Se].map(|c| handle(c, cx))),
+        )
+        .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+            let mut crop = CROP.lock().expect("crop");
+            let Some(k) = crop.as_mut() else { return };
+            let Some((corner, at)) = k.drag else { return };
+            if e.pressed_button != Some(MouseButton::Left) {
+                k.drag = None;
+                return cx.notify();
+            }
+            let (dx, dy) = (f32::from(e.position.x - at.x) as f64 / s, f32::from(e.position.y - at.y) as f64 / s);
+            drag_by(k, corner, dx, dy);
+            k.drag = Some((corner, e.position));
+            cx.notify();
+        }))
+        .on_mouse_up(MouseButton::Left, cx.listener(|_, _, _, cx| {
+            if let Some(k) = CROP.lock().expect("crop").as_mut() {
+                k.drag = None;
+            }
+            cx.notify();
+        }));
+    drop(crop);
+    let popup = div()
+        .id("picture-crop")
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .w(px(640.0))
+        .max_w_full()
+        .rounded(px(t::radius_surface()))
+        .bg(rgb(t::SURFACE))
+        .border_1()
+        .border_color(rgb(t::BORDER))
+        .text_color(rgb(t::TEXT))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(div().text_size(px(t::TEXT_LG)).child(SHAPE.title))
+        .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} {}", SHAPE.hint, pc::best_size(&SHAPE))))
+        .child(div().flex().child(frame))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .gap_2()
+                .child(ui::button("picture-crop-cancel", ui::Tone::Neutral, ui::Size::Small).child("Cancel").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| {
+                        *CROP.lock().expect("crop") = None;
+                        cx.notify();
+                    }),
+                ))
+                .child(ui::button("picture-crop-use", ui::Tone::Primary, ui::Size::Small).child("Use this").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        use_crop(this);
+                        cx.notify();
+                    }),
+                )),
+        );
+    Some(
+        div()
+            .id("picture-crop-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x00000099))
+            .backdrop_blur(px(t::BACKDROP_BLUR))
+            .on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| {
+                *CROP.lock().expect("crop") = None;
+                cx.notify();
+            }))
+            .child(popup)
+            .into_any_element(),
+    )
+}
