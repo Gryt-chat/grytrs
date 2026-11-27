@@ -212,3 +212,55 @@ fn a_broken_key_file_is_an_error_not_a_new_key() {
     let dir = key_dir("broken", Some(&json!({ "publicJwk": { "kty": "EC" } })));
     assert!(super::server_key::ServerKey::load(&dir).is_err());
 }
+
+#[test]
+fn a_rotated_ts_key_is_followed_by_clients_pinned_to_either_older_key() {
+    use super::server_key::{ServerKey, rotate};
+    use gryt_core::server_pins::{Decision, Pins};
+    let d = key_corpus();
+    let dir = key_dir("rotate", Some(&d["file"]));
+    let now_ms = crate::time::now_ms();
+    let (from, to) = rotate(&dir, now_ms / 1000).unwrap();
+    assert_eq!(from, str_of(&d["keyId"]));
+    let k = ServerKey::load(&dir).unwrap();
+    assert_eq!(k.key_id, to);
+    assert_eq!(k.vouches.len(), 2);
+    assert_eq!(k.vouches[0], d["file"]["vouches"][0]);
+
+    let stored: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("server-identity-key.json")).unwrap()).unwrap();
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let parts = |t: &Value| -> Vec<Value> { str_of(t).split('.').take(2).map(|p| serde_json::from_slice(&super::jws::b64url_decode(p).unwrap()).unwrap()).collect() };
+    assert_eq!(keys(&stored), ["publicJwk", "privateJwk", "vouches"]);
+    assert_eq!(keys(&stored["publicJwk"]), ["kty", "x", "y", "crv", "use", "alg", "kid"]);
+    assert_eq!(keys(&stored["privateJwk"]), ["kty", "x", "y", "crv", "d"]);
+    let (ts, ours) = (parts(&d["file"]["vouches"][0]), parts(&k.vouches[1]));
+    for i in 0..2 {
+        assert_eq!(keys(&ours[i]), keys(&ts[i]));
+        assert_eq!(keys(&ours[i]["jwk"]), keys(&ts[i]["jwk"]));
+    }
+    assert_eq!(ours[0]["jwk"], d["file"]["publicJwk"]);
+    assert_eq!(ours[1]["exp"].as_i64().unwrap() - ours[1]["iat"].as_i64().unwrap(), 180 * 86_400);
+
+    let proof = k.proof("n", None, now_ms / 1000);
+    let vouches: Vec<String> = k.vouches.iter().map(|v| str_of(v).to_string()).collect();
+    for pinned in [&d["file"]["publicJwk"], &d["previous"]["jwk"]] {
+        let mut pins = Pins::default();
+        pins.apply("h", &Decision::Pin { key_id: str_of(&pinned["kid"]).into(), jwk: pinned.clone() }, now_ms);
+        match pins.evaluate("h", Some(&proof), "n", &vouches, now_ms).unwrap() {
+            Decision::Rotated { key_id, .. } => assert_eq!(key_id, to),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn rotation_keeps_the_last_sixteen_vouches() {
+    let d = key_corpus();
+    let mut file = d["file"].clone();
+    file["vouches"] = (0..16).map(|i| Value::from(format!("v{i}"))).collect();
+    let dir = key_dir("cap", Some(&file));
+    super::server_key::rotate(&dir, 0).unwrap();
+    let k = super::server_key::ServerKey::load(&dir).unwrap();
+    assert_eq!(k.vouches.len(), 16);
+    assert_eq!(k.vouches[0], "v1");
+}
