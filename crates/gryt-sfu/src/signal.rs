@@ -1,6 +1,6 @@
 //! `internal/websocket/handler.go` and `handler_join.go`, without WebRTC: a Gryt server's control
 //! connection, and a client's join and its messages. shortcut: `offer`, `answer`, `candidate`,
-//! layers, video demand and virtual voice wait for the transports (SFU.md).
+//! layers and video demand wait for the transports (SFU.md).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -23,13 +23,23 @@ pub struct Sfu {
     pub udp: Option<Arc<Udp>>,
     /// The own transport; without it room_joined carries no offer.
     pub wt: Option<Arc<crate::wt::Wt>>,
+    /// Virtual voice members' users, by peer id, beside the connections' own.
+    pub virtual_users: std::sync::Mutex<std::collections::HashMap<String, String>>,
+}
+
+/// `live.userOf` for everyone in a room: its connections, then the virtual members.
+pub fn users_in(sfu: &Sfu, room_id: &str) -> std::collections::HashMap<String, String> {
+    let mut users: std::collections::HashMap<String, String> = sfu.rooms.connections(room_id).into_iter().map(|(c, u, _)| (c, u)).collect();
+    users.extend(sfu.virtual_users.lock().unwrap().iter().map(|(p, u)| (p.clone(), u.clone())));
+    users
 }
 
 /// `sendSenders`: which sender id is which user, to everyone in the room, then whether anyone
 /// in it is still without a session, from whichever hub changed, as Go has it (GRYT-2324).
 pub fn send_senders(sfu: &Sfu, event: &str, room_id: &str, senders: &std::collections::HashMap<String, u32>) {
     let conns = sfu.rooms.connections(room_id);
-    let users: std::collections::BTreeMap<String, &str> = conns.iter().filter_map(|(c, u, _)| senders.get(c).map(|id| (id.to_string(), u.as_str()))).collect();
+    let named = users_in(sfu, room_id);
+    let users: std::collections::BTreeMap<String, &str> = senders.iter().filter_map(|(p, id)| named.get(p).map(|u| (id.to_string(), u.as_str()))).collect();
     let msg = json!({ "senders": users }).to_string();
     for (_, _, conn) in &conns {
         conn.send(event, msg.clone());
@@ -99,13 +109,17 @@ pub async fn connection(sfu: Arc<Sfu>, ws: conn::Stream, server: bool) {
     drop(reader);
 }
 
-async fn control(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
-    loop {
+async fn control(sfu: &Arc<Sfu>, c: &Conn, reader: &mut Reader) -> Ended {
+    let mut virtuals = crate::virtual_voice::Set::default();
+    let ended = loop {
         let raw = match reader.next().await {
             Read::Text(t) => t,
-            Read::Binary(_) => continue,
-            Read::Closed | Read::Failed => return Ended::Error,
-            Read::TimedOut => return Ended::Unresponsive,
+            Read::Binary(b) => {
+                crate::virtual_voice::forward(sfu, &virtuals, &b);
+                continue;
+            }
+            Read::Closed | Read::Failed => break Ended::Error,
+            Read::TimedOut => break Ended::Unresponsive,
         };
         let Some((event, data)) = envelope(&raw) else { continue };
         let parsed = decode(&data, &["server_id", "server_password", "room_id", "user_id"]);
@@ -136,9 +150,13 @@ async fn control(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
                 sfu.rooms.set_capabilities(room_id, user_id, caps);
             }
             "sync_request" if sfu.rooms.credentials_ok(server_id, password) => c.send_json("sync_response", &sfu.rooms.sync_rooms(server_id)),
+            "virtual_voice_join" if parsed.is_some() && d.get("listen").is_none_or(|v| v.is_boolean() || v.is_null()) => crate::virtual_voice::join(sfu, c, &mut virtuals, &d),
+            "virtual_voice_leave" if parsed.is_some() => crate::virtual_voice::leave(sfu, &mut virtuals, &crate::virtual_voice::peer_id(user_id)),
             _ => {}
         }
-    }
+    };
+    crate::virtual_voice::leave_all(sfu, &mut virtuals);
+    ended
 }
 
 async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {

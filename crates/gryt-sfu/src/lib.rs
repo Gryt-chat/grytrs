@@ -13,6 +13,7 @@ pub mod signal;
 pub mod token;
 pub mod udp;
 pub mod video;
+pub mod virtual_voice;
 pub mod wt;
 
 /// Set at build time for a release; "dev" otherwise, as the Go SFU reports.
