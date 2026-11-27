@@ -63,11 +63,13 @@ struct Stream {
     pending: Vec<Partial>,
     keyframe_asked: Option<Instant>,
     tally: Tally,
+    /// The newest frame number a piece came for.
+    newest: Option<u16>,
 }
 
 impl Default for Stream {
     fn default() -> Self {
-        Stream { last: None, broken: true, top: LAYERS_ALL, pending: Vec::new(), keyframe_asked: None, tally: Tally::default() }
+        Stream { last: None, broken: true, top: LAYERS_ALL, pending: Vec::new(), keyframe_asked: None, tally: Tally::default(), newest: None }
     }
 }
 
@@ -97,6 +99,11 @@ impl Assembler {
             }
             // Far behind what was delivered: the sender started its count over, so this is a new stream.
             *s = Stream { top: s.top, ..Stream::default() };
+        }
+        // Queueing is timed on a frame's first piece: the last can be a resend, and a broken stream completes none.
+        if s.newest.is_none_or(|n| after(h.frame, n) || n.wrapping_sub(h.frame) >= RESTART_GAP) {
+            s.newest = Some(h.frame);
+            s.tally.arrived(h.timestamp, now);
         }
         if s.top == LAYERS_ALL && !s.broken {
             if let Some(last) = s.last.or(s.pending.last().map(|p| p.frame)) {
@@ -197,7 +204,6 @@ fn drain(sender: u32, track: u8, s: &mut Stream) -> Vec<Frame> {
         let p = s.pending.remove(0);
         let h = p.head.unwrap();
         s.last = Some(p.frame);
-        s.tally.arrived(h.timestamp, p.touched);
         out.push(Frame {
             sender,
             track,
@@ -247,6 +253,22 @@ mod tests {
         let due = a.poll(now + crate::video_rate::TICK + RESEND_AFTER);
         let d = due.iter().find(|r| r[1] == video_wire::CONTROL_DEMAND).expect("a demand");
         assert_eq!(d[..15], [3, 4, 1, 0, 0, 0, 0, 9, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 128], "one asked again for two that came");
+    }
+
+    #[test]
+    fn queueing_is_timed_on_a_frames_first_piece() {
+        let mut a = Assembler::default();
+        let now = Instant::now();
+        let ms = |n: u64| now + Duration::from_millis(n);
+        feed(&mut a, &frame(0, true, 10), now);
+        a.poll(now);
+        let late = frame(1, false, 3000);
+        assert!(late.len() > 1);
+        feed(&mut a, &late[..late.len() - 1], ms(3));
+        assert_eq!(feed(&mut a, &late[late.len() - 1..], ms(60)), vec![1]);
+        feed(&mut a, &frame(2, false, 10), ms(6));
+        let d = a.poll(ms(1000)).into_iter().find(|r| r[1] == video_wire::CONTROL_DEMAND).expect("a demand");
+        assert_eq!(d[15], 0, "a last piece resent read as queueing");
     }
 
     #[test]

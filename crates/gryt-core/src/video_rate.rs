@@ -32,8 +32,8 @@ impl Tally {
         self.asked += n as u32;
     }
 
-    /// A frame made whole, stamped `timestamp` µs on the sender, its last piece in `at`. The two clocks'
-    /// offset cancels against the quickest frame seen in the last 5 to 10 s.
+    /// A frame's first piece, stamped `timestamp` µs on the sender, in at `at`. The two clocks' offset
+    /// cancels against the quickest frame seen in the last 5 to 10 s.
     pub fn arrived(&mut self, timestamp: u32, at: Instant) {
         let epoch = *self.epoch.get_or_insert(at);
         let age = (at.duration_since(epoch).as_micros() as u32).wrapping_sub(timestamp);
