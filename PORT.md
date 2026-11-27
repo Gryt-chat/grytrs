@@ -1695,6 +1695,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       member, and Members posted to Discord. Live has the last three too,
       with Edit matches. The member picker is a `Select` rather than a
       typeable `Combobox`.
+- [x] `DiscordLinkDialog` and `DiscordOffer` (GRYT-2442, part 7), as
+      `discord_link.rs`. Link Discord sits in the server menu while
+      `server_info.discord_live` is on and posts the `/link` code; the offer
+      sits under an empty channel's welcome for the owner while
+      `discord_offer` is on, until Not now.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

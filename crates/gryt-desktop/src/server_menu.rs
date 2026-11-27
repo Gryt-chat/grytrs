@@ -38,6 +38,9 @@ pub fn menu(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         items.push(level_menu(view, view.host.clone(), np::Scope::Server, Some(icons::BELL_FILL), cx));
         let waiting = gryt_core::mark_read::waiting_in(&gryt_core::mark_read::Scope::Server, &crate::sidebar_menu::tallies(view));
         items.push(item_in("server-menu-read", Some((icons::CHECKS_BOLD, 16.0, 8.0)), "Mark as read".into(), t::TEXT, waiting > 0, close, |this, _, _| this.mark_read(&gryt_core::mark_read::Scope::Server), cx));
+        if view.discord_live {
+            items.push(item_in("server-menu-discord", Some((icons::DISCORD_LOGO, 16.0, 8.0)), gryt_core::discord_bridge::LINK_MENU.into(), t::TEXT, true, close, |this, _, cx| this.open_discord_link(cx), cx));
+        }
     }
 
     if may_channels || can_manage {
