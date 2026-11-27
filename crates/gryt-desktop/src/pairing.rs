@@ -73,9 +73,17 @@ fn words_panel(field: &Entity<crate::composer::Composer>, cx: &mut Context<Clien
         .child(div().flex().flex_col().gap_1().child(crate::create_channel::field_label(p::WORDS_LABEL, false)).child(field.clone()))
         .child(
             row()
-                .child(button("pair-words-use", ui::Tone::Primary, ui::Size::Small, p::WORDS_USE, |c| {
-                    c.say_not_ported("Restoring your key from the 24 words");
-                }, cx))
+                .child({
+                    let field = field.clone();
+                    ui::button("pair-words-use", ui::Tone::Primary, ui::Size::Small).child(p::WORDS_USE).on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |c, _, _, cx| {
+                            let typed = field.read(cx).text().to_string();
+                            crate::account_key::restore(c, &typed);
+                            cx.notify();
+                        }),
+                    )
+                })
                 .child(button("pair-words-cancel", ui::Tone::Neutral, ui::Size::Small, p::CANCEL, |c| {
                     edit(c, |s| s.words = false);
                 }, cx)),
@@ -83,7 +91,7 @@ fn words_panel(field: &Entity<crate::composer::Composer>, cx: &mut Context<Clien
 }
 
 fn show_code(id: &'static str, tone: ui::Tone, cx: &mut Context<Client>) -> gpui::Stateful<gpui::Div> {
-    button(id, tone, ui::Size::Medium, p::SHOW_CODE, |c| c.say_not_ported("Linking this device"), cx)
+    button(id, tone, ui::Size::Medium, p::SHOW_CODE, |c| crate::pairing_run::start_link(c), cx)
 }
 
 /// `HandoverRequestDialog`, 28rem.
@@ -135,9 +143,7 @@ pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mu
                 edit(c, |s| s.words = true);
             }, cx))
             .children(reset_at.is_none().then(|| {
-                button("signin-lost", ui::Tone::Ghost, ui::Size::Small, p::SIGN_IN_LOST, |c| {
-                    c.say_not_ported("Resetting your account key");
-                }, cx)
+                button("signin-lost", ui::Tone::Ghost, ui::Size::Small, p::SIGN_IN_LOST, crate::account_key::reset, cx)
             }))
     };
     let body = div()
@@ -165,9 +171,7 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
         .child(p::warning_body(&short_date(at)))
         .child(
             row()
-                .child(button("warning-stop", ui::Tone::Danger, ui::Size::Medium, p::WARNING_STOP, |c| {
-                    c.say_not_ported("Stopping a key reset");
-                }, cx))
+                .child(button("warning-stop", ui::Tone::Danger, ui::Size::Medium, p::WARNING_STOP, crate::account_key::stop, cx))
                 .child(button("warning-me", ui::Tone::Neutral, ui::Size::Medium, p::WARNING_ME, |c| {
                     edit(c, |s| s.warning = None);
                 }, cx)),

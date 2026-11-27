@@ -29,6 +29,7 @@ pub fn seed() -> Result<[u8; SEED_BYTES], String> {
             Some(s) => s,
             None => {
                 let s = generate_seed();
+                crate::account_key::set_words_unsaved(true);
                 match &dev {
                     Some(p) => write_file(p, &s)?,
                     None => write(&s)?,

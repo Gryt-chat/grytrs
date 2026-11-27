@@ -31,6 +31,15 @@ pub fn request_body(account_jwk: &PublicJwk, proof: &str, device_type: &str) -> 
     json!({ "jwk": jwk_json(account_jwk), "proof": proof, "deviceType": device_type })
 }
 
+/// `accountKeyCall`: status, reset, reset/cancel or claim, each sent the same `{ jwk, proof }`.
+pub fn account_key_url(identity_service: &str, path: &str) -> String {
+    format!("{}/api/v1/account-key/{path}", identity_service.trim_end_matches('/'))
+}
+
+pub fn account_key_body(account_jwk: &PublicJwk, proof: &str) -> Value {
+    json!({ "jwk": jwk_json(account_jwk), "proof": proof })
+}
+
 /// A certificate from the service, and what we need from its claims.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Certificate {
@@ -65,6 +74,16 @@ impl Certificate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_key_calls_go_to_their_path_with_the_jwk_and_proof() {
+        assert_eq!(account_key_url("https://id.gryt.chat/", "reset/cancel"), "https://id.gryt.chat/api/v1/account-key/reset/cancel");
+        let key = Identity::generate();
+        let body = account_key_body(key.public_jwk(), "p");
+        assert_eq!(body["proof"], "p");
+        assert_eq!(body["jwk"]["x"], json!(key.public_jwk().x));
+        assert!(body["jwk"].get("d").is_none());
+    }
     use crate::identity::{b64url, jws_parts};
     use p256::ecdsa::signature::Verifier;
 

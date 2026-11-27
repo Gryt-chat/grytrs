@@ -159,7 +159,7 @@ fn toast(shared: &Arc<Mutex<Shared>>, text: String) {
     crate::wake();
 }
 
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
+pub(crate) fn block_on<F: std::future::Future>(f: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime").block_on(f)
 }
 
@@ -169,10 +169,24 @@ fn post_form(url: &str, body: &str) -> Result<(u16, Value), String> {
     Ok((r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null)))
 }
 
+/// A sign-in the identity service wants approved first, with its reset date if one is under way.
+static PENDING: Mutex<Option<(Tokens, Option<i64>)>> = Mutex::new(None);
+const APPROVAL: &str = "This sign-in needs approving from one of your devices.";
+
+pub fn pending() -> Option<(Tokens, Option<i64>)> {
+    PENDING.lock().unwrap().clone()
+}
+
+/// The waiting sign-in, certified under the seed the 24 words just gave. None waiting is fine.
+pub fn finish_pending(seed: &[u8; 32]) -> Result<(), String> {
+    let Some((tokens, _)) = pending() else { return Ok(()) };
+    let (key, certificate) = certify(&tokens, seed)?;
+    save(Some(Stored { tokens, key, certificate }))
+}
+
 /// The identity service's certificate for a fresh account key, proved with the seed's key.
-fn certify(tokens: &Tokens) -> Result<(String, Certificate), String> {
-    let seed = crate::seed_store::seed()?;
-    let proof_key = gryt_core::seed::local_identity(&seed, account_cert::PROOF_SCOPE)?;
+fn certify(tokens: &Tokens, seed: &[u8; 32]) -> Result<(String, Certificate), String> {
+    let proof_key = gryt_core::seed::local_identity(seed, account_cert::PROOF_SCOPE)?;
     let sub = oidc::claims(&tokens.access_token).and_then(|c| c["sub"].as_str().map(str::to_string)).ok_or("The sign-in gave no account id.")?;
     let key = Identity::generate();
     let proof = account_cert::proof(&proof_key, &sub, key.public_jwk(), now_secs());
@@ -181,7 +195,8 @@ fn certify(tokens: &Tokens) -> Result<(String, Certificate), String> {
     let r = block_on(gryt_core::http::send("POST", &url, 64 * 1024, Some(&tokens.access_token), Some(&gryt_core::http::Body::json(body.as_bytes())))).map_err(|e| e.0)?;
     let answer: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
     if r.status == 403 && answer["error"] == "approval_required" {
-        return Err("This account's key is held by another device. Restore your recovery key on the Security page first, then sign in again.".into());
+        *PENDING.lock().unwrap() = Some((tokens.clone(), answer["resetAt"].as_i64()));
+        return Err(APPROVAL.into());
     }
     if !(200..300).contains(&r.status) {
         return Err(format!("The identity service said no ({}).", r.status));
@@ -288,7 +303,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
                 }
                 (None, _) => {
                     let tokens = exchange(&query, &pkce.state, &redirect, &pkce.verifier, None)?;
-                    let (key, certificate) = certify(&tokens)?;
+                    let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
                     save(Some(Stored { tokens, key, certificate })).map(|()| true)
                 }
             }
@@ -297,7 +312,7 @@ pub fn start(shared: Arc<Mutex<Shared>>, flow: Flow, cx: &mut gpui::App) {
         match done {
             Ok(true) => crate::crash::relaunch(),
             Ok(false) => crate::wake(),
-            Err(e) => toast(&shared, e),
+            Err(e) => approval_or_toast(&shared, e),
         }
     });
 }
@@ -320,7 +335,7 @@ pub fn adopt(tokens: &gryt_core::pairing_new_device::Tokens) -> Result<(), Strin
     let refresh_token = tokens.refresh_token.clone().ok_or("The sign-in gave no refresh token.")?;
     let expires_at_ms = crate::now_ms() + (tokens.expires_in.unwrap_or(300.0) * 1000.0) as i64;
     let tokens = Tokens { access_token: tokens.access_token.clone(), refresh_token, id_token: tokens.id_token.clone(), expires_at_ms };
-    let (key, certificate) = certify(&tokens)?;
+    let (key, certificate) = certify(&tokens, &crate::seed_store::seed()?)?;
     save(Some(Stored { tokens, key, certificate }))
 }
 
@@ -342,6 +357,7 @@ pub async fn fresh_access_token() -> Option<String> {
 /// provider refuses ends the sign-in; one it can't answer keeps it until next time.
 pub fn renew(shared: Arc<Mutex<Shared>>) {
     let Some(s) = stored() else { return };
+    crate::account_key::at_launch(shared.clone(), s.tokens.clone());
     let Some((key, _, _)) = for_session() else { return };
     if s.certificate.usable(&s.certificate.sub, key.public_jwk(), now_secs()) {
         return;
@@ -356,13 +372,22 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
             }
             _ => return,
         };
-        match tokens.and_then(|t| certify(&t).map(|(key, certificate)| Stored { tokens: t, key, certificate })) {
+        match tokens.and_then(|t| certify(&t, &crate::seed_store::seed()?).map(|(key, certificate)| Stored { tokens: t, key, certificate })) {
             Ok(fresh) => {
                 let _ = save(Some(fresh));
             }
-            Err(e) => toast(&shared, e),
+            Err(e) => approval_or_toast(&shared, e),
         }
     });
+}
+
+/// `gryt:sign-in-approval`: the dialog that links, restores or resets, or the error as a toast.
+fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
+    if e != APPROVAL {
+        return toast(shared, e);
+    }
+    shared.lock().expect("ui state").pairing.sign_in = Some(pending().and_then(|(_, at)| at));
+    crate::wake();
 }
 
 #[cfg(test)]

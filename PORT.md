@@ -2117,9 +2117,20 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       `node scripts/gq.mjs pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [servers]|off`.
       Checked the handover dialog, sign-in with a reset date and the words
       open, waiting on another device, and the toast on 3 servers.
-      Blocked in part. Every answer needs an account, MLS or the linking
-      relay, so approving, restoring from the words and resetting say they
-      aren't ported. Gryt's words field is a password field. The port's
+      The sign-in half works now (`account_key.rs`): a certificate the
+      identity service holds for approval opens `SignInApproval` with the
+      sign-in kept, Use these words takes the words' seed and certifies that
+      sign-in under it, I've lost every device asks for the 30-day reset,
+      Show the code to scan starts linking, and at launch a reset that isn't
+      yours opens the warning, whose Stop sends `reset/cancel`.
+      `SaveWordsDialog` asks on the device that made the seed, shows the words
+      and remembers Remind me tomorrow. The words panel saves the file and
+      shows the code. Checked against a test identity service: the proofs on
+      status, reset, reset/cancel and both certificate requests pass the
+      service's own `verifyProof` and name the seed key `identity-seed.ts`
+      works out, and after the words the second request named the new
+      seed's key. `ApproveThisDevice` and handover still say they aren't
+      ported. Gryt's words field is a password field. The port's
       field can't mask, so the words show as you type them. And Use these
       words isn't greyed out while the field's empty.
 - [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with
