@@ -83,6 +83,27 @@ pub fn tick(st: &mut Shared) {
     }
 }
 
+thread_local! {
+    static GLIDE: std::cell::Cell<Option<(Rect, Rect, i64)>> = const { std::cell::Cell::new(None) };
+}
+
+fn mix(a: Rect, b: Rect, k: f32) -> Rect {
+    let m = |x: f32, y: f32| x + (y - x) * k;
+    Rect { left: m(a.left, b.left), top: m(a.top, b.top), width: m(a.width, b.width), height: m(a.height, b.height) }
+}
+
+/// The spotlight's `transition-[top,left,width,height]` on `--gryt-dur-spring` `ease-spring`: from
+/// where it was drawn to the next step's cut.
+fn gliding(to: Rect, now: i64) -> Rect {
+    let along = |since: i64| t::ease_spring(((now - since) as f32 / t::DUR_SPRING_MS as f32).min(1.0));
+    GLIDE.with(|g| {
+        let (from, aim, since) = g.get().unwrap_or((to, to, now));
+        let (from, since) = if aim == to { (from, since) } else { (mix(from, aim, along(since)), now) };
+        g.set(Some((from, to, since)));
+        mix(from, to, along(since))
+    })
+}
+
 fn shade() -> gpui::Div {
     div().absolute().bg(rgba(0x00000080))
 }
@@ -95,8 +116,8 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
     let (w, h) = window;
     let mut layer = div().absolute().inset_0();
     if let Some(target) = tour.found.and_then(|_| rect(step.target, now)) {
-        let c = tr::cut(target);
-        let (card_left, card_top) = tr::card_at(c, step.side, w, h);
+        let (card_left, card_top) = tr::card_at(tr::cut(target), step.side, w, h);
+        let c = gliding(tr::cut(target), now);
         // `shadow-[0_0_0_9999px_rgb(0_0_0/0.5)]` as four panes around the cut.
         let scrim = div()
             .absolute()
@@ -195,4 +216,22 @@ pub fn overlay(view: &Shared, window: (f32, f32), cx: &mut Context<Client>) -> O
                 .shadow_md(),
         );
     Some(layer.child(cursor_el).into_any_element())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spotlight_glides_to_the_next_cut_and_turns_from_where_it_is() {
+        let r = |left: f32| Rect { left, top: 0.0, width: 10.0, height: 10.0 };
+        let ms = t::DUR_SPRING_MS as i64;
+        assert_eq!(gliding(r(0.0), 0), r(0.0));
+        assert_eq!(gliding(r(100.0), 0), r(0.0), "starts where it was");
+        assert_eq!(gliding(r(100.0), ms), r(100.0));
+        gliding(r(200.0), ms);
+        let mid = gliding(r(0.0), ms + ms / 4).left;
+        assert!(mid > 100.0, "a retarget carries on from {mid}, not from the start");
+        assert_eq!(gliding(r(0.0), 3 * ms).left, 0.0);
+    }
 }

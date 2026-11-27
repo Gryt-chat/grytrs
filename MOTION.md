@@ -107,7 +107,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 |---|---|---|---|
 | Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | part: drawn, no pop-in, dots still |
 | Speaking halo | `VoiceParticipantCard` | scale and opacity from level | yes |
-| Incoming ring | `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | no |
+| Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | part: the sweep (`server_ring` in `main.rs`); no deplete, since the port's `Ring` has no settling state |
 | Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity 0.2s | part: hides on idle, no fade |
 | Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | no |
 | Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | no |
@@ -117,23 +117,29 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 
 | What | TS | Motion | Have |
 |---|---|---|---|
-| Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity only (`ui::appear`) |
+| Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
-| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | no |
+| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | no: the port still has the older picker there, no drawer (GRYT-2468) |
 | Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | no |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | no |
 | Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | no |
 | Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
 | Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
 | Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
-| Skeleton pulse | `animate-pulse` | 2s | no: `with_animation(...).repeat()` would do it |
-| Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | no |
+| Skeleton pulse | `animate-pulse` | 2s | yes, off the clock so every bar pulses together (`skeletons.rs`) |
+| Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | yes, retargets from where it's drawn (`tour.rs`) |
 | Guide owl | `GuideOwl` | its own tweens | no |
 | Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | no |
 | Discord import shine | `.discord-import-bar` | 1.6s | no |
 | Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
 | Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | no |
 | Theme editor motion preview | `theme/motion` | the draft's curve | yes |
+
+The dialog's 0.98 is a 4px drop in GPUI, since a div can't be scaled. What that loses: the edges
+don't close in from all four sides, the text and corners stay full size the whole way, and the
+drop moves the whole overlay, so the scrim behind a dialog is 4px short at the top for the first
+frames, while it's still nearly see-through. Server Doctor's running check is `ui::spinner` now,
+not a still mark.
 
 ### Drag to reorder
 

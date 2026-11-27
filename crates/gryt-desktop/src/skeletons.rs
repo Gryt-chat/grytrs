@@ -8,9 +8,8 @@
 //! > laptop at an angle. A white wash stays visible on any surface, and dims
 //! > as it pulses.
 //!
-//! The pulse is not here. A GPUI window that is not drawing has no animation
-//! clock, so a pulsing skeleton would sit at whatever value the last frame
-//! left it on. Still at full is the honest one of the two.
+//! `animate-pulse` runs off the clock rather than per bar, so every bar on
+//! screen pulses together, as the ones mounted together do there.
 
 use gpui::{div, prelude::*, px, AnyElement};
 use crate::theme::{rgba};
@@ -44,7 +43,15 @@ pub fn bar(variant: Variant, width: f32, height: Option<f32>) -> AnyElement {
         .h(px(height))
         .rounded(px(radius))
         .bg(rgba(WASH))
+        .opacity(pulse(crate::now_ms()))
         .into_any_element()
+}
+
+/// Tailwind's `animate-pulse`: 2s, down to 0.5 halfway, on `cubic-bezier(0.4, 0, 0.6, 1)`.
+fn pulse(now: i64) -> f32 {
+    crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
+    let half = (now.rem_euclid(2000) as f32 / 1000.0 - 1.0).abs();
+    0.5 + 0.5 * t::cubic_bezier(0.4, 0.0, 0.6, 1.0, half)
 }
 
 /// `.chat-attachment-image-wrapper[data-sized]`: the stored size capped either way, at 480 and
@@ -221,6 +228,14 @@ pub fn voice_view() -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::picture_size;
+
+    #[test]
+    fn the_pulse_dims_to_half_and_back_every_two_seconds() {
+        assert_eq!(super::pulse(0), 1.0);
+        assert_eq!(super::pulse(1000), 0.5);
+        assert_eq!(super::pulse(2000), 1.0);
+        assert!((super::pulse(500) - 0.75).abs() < 0.01);
+    }
 
     #[test]
     fn a_picture_is_capped_either_way_and_keeps_its_shape() {
