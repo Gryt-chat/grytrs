@@ -69,6 +69,66 @@ function assertion(body, { mod = (j) => j, claims = {}, header = {}, key = nextK
 }
 const signed = (opts, body = JSON.stringify({ type: "bug", message: "signed" })) => request({ headers: app(freshIp(), { "x-gryt-identity": assertion(body, opts) }), body });
 
+
+const ua = (body, headers = app(), path = "/v1/unknown-apps") => request({ path, headers, body: Buffer.isBuffer(body) ? body : typeof body === "string" ? body : JSON.stringify(body) });
+const uaGet = (headers = {}, path = "/v1/unknown-apps") => request({ method: "GET", path, headers });
+const bearer = { authorization: "Bearer tok-unknown-1" };
+const flake = (n) => String(10n ** 16n + BigInt(n));
+function unknownCases() {
+  const rateIp = freshIp();
+  const c = {
+    uaMissingApp: () => ua({ ids: [flake(1)] }, {}),
+    uaBadKey: () => ua({ ids: [flake(1)] }, { "x-gryt-app": "mobile", "x-gryt-app-key": "nope" }),
+    uaBadApp: () => ua({ ids: [flake(1)] }, { "x-gryt-app": "Bad App", "x-gryt-app-key": "k1" }),
+    uaOk: () => ua({ ids: [flake(1), flake(1), flake(2), "1234567890123456", "123456789012345678901", "a" + flake(3), 5, null, "٣" + flake(3).slice(1), flake(3) + "\n", "x", flake(4)] }),
+    uaAgain: () => ua({ ids: [flake(2), flake(5)] }),
+    uaEdgeLengths: () => ua({ ids: ["1".repeat(17), "2".repeat(18), "3".repeat(19), "4".repeat(20), "5".repeat(21), "6".repeat(16)] }),
+    uaTooMany: () => ua({ ids: Array.from({ length: 30 }, (_, i) => flake(100 + i)) }),
+    uaEmptyList: () => ua({ ids: [] }),
+    uaNotJson: () => ua("{nope"),
+    uaEmptyBody: () => ua(""),
+    uaBom: () => ua(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify({ ids: [flake(6)] }))])),
+    uaBadUtf8: () => ua(Buffer.concat([Buffer.from('{"ids":["'), Buffer.from([0xff, 0xfe]), Buffer.from(`","${flake(7)}"]}`)])),
+    uaNull: () => ua("null"),
+    uaNumber: () => ua("5"),
+    uaArray: () => ua(JSON.stringify([flake(8)])),
+    uaIdsString: () => ua({ ids: flake(8) }),
+    uaIdsObject: () => ua({ ids: { 0: flake(8) } }),
+    uaNoIds: () => ua({}),
+    uaDupKeys: () => ua(`{"ids":["${flake(9)}"],"ids":["${flake(10)}"]}`),
+    uaLoneSurrogate: () => ua(`{"ids":["\\ud800${flake(11)}","${flake(11)}"]}`),
+    uaEscaped: () => ua(`{"ids":["\\u0031${flake(12).slice(1)}"]}`),
+    uaDeep: () => ua("[".repeat(3000) + "]".repeat(3000)),
+    uaBodyAtLimit: () => ua(JSON.stringify({ ids: [flake(13)], pad: "x".repeat(4096 - 40) }).slice(0, 4096)),
+    uaBodyOverLimit: () => ua(JSON.stringify({ ids: [flake(14)], pad: "x".repeat(5000) })),
+    uaQuery: () => ua({ ids: [flake(15)] }, app(), "/v1/unknown-apps?x=1"),
+    uaSlash: () => ua({ ids: [flake(15)] }, app(), "/v1/unknown-apps/"),
+    uaPut: () => request({ method: "PUT", path: "/v1/unknown-apps", headers: app(), body: "{}" }),
+    uaOptions: () => request({ method: "OPTIONS", path: "/v1/unknown-apps", headers: { origin: "https://app.example" } }),
+    uaCorsPost: () => ua({ ids: [flake(16)] }, app(freshIp(), { origin: "https://app.example" })),
+    uaCorsBlockedOrigin: () => ua({ ids: [flake(16)] }, app(freshIp(), { origin: "https://evil.example" })),
+    uaPeerIp: () => ua({ ids: [flake(17)] }, { "x-gryt-app": "mobile", "x-gryt-app-key": "k1" }),
+    uaCfIp: () => ua({ ids: [flake(18)] }, app(freshIp(), { "cf-connecting-ip": "198.51.100.200" })),
+    getNoToken: () => uaGet(),
+    getBadToken: () => uaGet({ authorization: "Bearer tok-unknown-2" }),
+    getShortToken: () => uaGet({ authorization: "Bearer tok-unknown-" }),
+    getLowerBearer: () => uaGet({ authorization: "bearer tok-unknown-1" }),
+    getBasic: () => uaGet({ authorization: "Basic tok-unknown-1" }),
+    getRawToken: () => uaGet({ authorization: "tok-unknown-1" }),
+    getPaddedToken: () => uaGet({ authorization: "  Bearer tok-unknown-1  " }),
+    getCors404: () => uaGet({ origin: "https://app.example" }),
+    getOk: () => uaGet(bearer),
+    getOkQuery: () => uaGet(bearer, "/v1/unknown-apps?a=b"),
+    getOkCors: () => uaGet({ ...bearer, origin: "https://app.example" }),
+    getAfterPrune: () => uaGet(bearer),
+  };
+  for (let i = 0; i < 14; i++) c[`uaRate${i}`] = () => ua({ ids: [flake(200 + i)] }, app(rateIp));
+  c.uaRateOther = () => ua({ ids: [flake(300)] });
+  c.uaRateBadBodyCounts = () => ua("{nope", app(rateIp));
+  c.getAfterRate = () => uaGet(bearer);
+  return c;
+}
+
 const big = "x".repeat(10);
 const cases = {
   minimal: () => report({ type: "bug", message: "it broke" }),
@@ -181,6 +241,7 @@ const cases = {
   sigLimitA: () => signed({ key: sharedKey }, JSON.stringify({ type: "bug", message: "subject 1" })),
   sigLimitB: () => signed({ key: sharedKey }, JSON.stringify({ type: "bug", message: "subject 2" })),
   rawCrlfHeader: () => send(Buffer.from(`POST /v1/reports HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 1.2.3.4\rinjected: 1\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}`, "latin1")),
+  ...unknownCases(),
   braceInQuery: () => request({ method: "GET", path: "/healthz?{x}" }),
 };
 
@@ -192,6 +253,9 @@ const db = () => new DatabaseSync(`${dataDir}/reports.db`);
   d.prepare("INSERT INTO bans (id, kind, value, reason, created_at, expires_at) VALUES (?,?,?,?,?,?)").run("ban_app", "app", "desktop", "test", at, "2999-01-01T00:00:00.000Z");
   d.prepare("INSERT INTO bans (id, kind, value, reason, created_at, expires_at) VALUES (?,?,?,?,?,?)").run("ban_old", "ip", "198.51.100.67", "test", at, "2000-01-01T00:00:00.000Z");
   d.prepare("INSERT INTO bans (id, kind, value, reason, created_at, expires_at) VALUES (?,?,?,?,?,?)").run("ban_ip2", "ip", "198.51.100.68", "test", at, null);
+  d.prepare("INSERT INTO unknown_apps (app_id, first_seen, last_seen, sightings) VALUES (?,?,?,?)").run("11111111111111111111", "2000-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z", 99);
+  d.prepare("INSERT INTO unknown_apps (app_id, first_seen, last_seen, sightings) VALUES (?,?,?,?)").run("22222222222222222223", at, at, 7);
+  d.prepare("INSERT INTO unknown_apps (app_id, first_seen, last_seen, sightings) VALUES (?,?,?,?)").run("22222222222222222222", at, at, 7);
   d.close();
 }
 
