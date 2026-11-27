@@ -11837,6 +11837,7 @@ impl Render for Client {
         self.sync_hotkeys(cx);
         watched_programs::sync(self);
         addons::sync(self);
+        pairing::start_inline(self);
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         static RENEWED: std::sync::Once = std::sync::Once::new();
         RENEWED.call_once(|| account::renew(self.shared.clone()));

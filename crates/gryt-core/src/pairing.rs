@@ -216,16 +216,26 @@ pub const WORDS_LABEL: &str = "Your 24 words";
 pub const WORDS_PLACEHOLDER: &str = "word word word \u{2026}";
 pub const WORDS_USE: &str = "Use these words";
 pub const CANCEL: &str = "Cancel";
-pub const SHOW_CODE: &str = "Show the code to scan";
+pub const SHOW_CODE: &str = "Show the code";
 pub const RESTORED: &str = "Your key is on this device now. Reloading\u{2026}";
 pub const WORDS_FAILED: &str = "Those words didn't work.";
 pub const TRY_AGAIN: &str = "That didn't go through. Try again in a moment.";
 
 /* ── SignInApproval ─────────────────────────────────────────────────── */
 
-pub const SIGN_IN_TITLE: &str = "Approve this sign-in";
-pub const SIGN_IN_BODY: &str = "Your password is right, but your account only lets in devices you\u{2019}ve approved. Scan the code with a phone or computer that\u{2019}s already signed in.";
-pub const SIGN_IN_WORDS: &str = "Use my 24 words";
+pub const SIGN_IN_TITLE: &str = "Approve this device";
+pub const SIGN_IN_INTRO: &str = "Gryt now uses one encryption key for all your devices. Your other devices may already show a prompt. If not:";
+pub const SIGN_IN_STEPS: [&str; 3] = [
+    "Open Gryt on one of your other devices.",
+    "Go to Settings \u{203a} Your devices \u{203a} Link a device.",
+    "Type the code below, and check the pictures match.",
+];
+pub const SIGN_IN_NOTE: &str = "Nothing on this device is deleted. Servers and calls work while you wait. Only your DMs wait for this.";
+pub const SIGN_IN_WORDS: &str = "No other device? Use your 24 words";
+pub const SIGN_IN_LATER: &str = "Later";
+pub const SIGN_IN_WAITING: &str = "Waiting for your other device\u{2026}";
+pub const SIGN_IN_NEW_CODE: &str = "Get a new code";
+pub const SIGN_IN_QR: &str = "Approving from your phone? Show a QR code";
 pub const SIGN_IN_LOST: &str = "I\u{2019}ve lost every device";
 
 pub fn sign_in_reset_note(date: &str) -> String {
