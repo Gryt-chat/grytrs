@@ -157,6 +157,7 @@ mod emote_import;
 mod embeds;
 mod debug;
 mod dm_feeds;
+mod discord_bridge;
 mod discord_import;
 mod discord_job;
 mod discord_members;
@@ -1028,6 +1029,7 @@ pub struct Shared {
     /// `storage:overview`, for the home page and Storage.
     pub storage: Option<gryt_core::storage::Overview>,
     pub storage_ui: storage_tab::Ui,
+    pub discord: discord_bridge::State,
     pub deciding: Option<String>,
     /// What is typed in its name field, and who has been added this session.
     pub group_name: String,
@@ -3087,6 +3089,7 @@ impl Client {
                             names.iter().map(|n| (*n).to_string()).collect();
                         st.permissions_known = true;
                     }
+                    ["discord", ref rest @ ..] => self.discord_debug(rest, cx),
                     ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["unknown"] => {
@@ -5854,6 +5857,7 @@ impl Client {
             "webhooks" => self.refresh_webhooks(cx),
             "home" => self.ask_home(),
             "storage" => self.ask_storage(cx),
+            "discord" => self.open_discord(cx),
             s if s.starts_with("settings-") => self.ask_overview(cx),
             _ => {}
         }

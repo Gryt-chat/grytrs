@@ -56,6 +56,10 @@ macro_rules! one {
     };
 }
 
+/// Not a permission: the owner of a server that offers the Discord bridge, like the bridge's routes.
+/// The caller's `has` answers it.
+pub const DISCORD_OWNER: &str = "owner:discord_bridge";
+
 /// Every tab the modal knows, in the order the rail draws them.
 pub const ALL: &[Tab] = &[
     one!("overview", "Overview", &[], "home"),
@@ -105,10 +109,11 @@ pub const ALL: &[Tab] = &[
     Tab {
         value: "integrations",
         label: "Integrations",
-        needs: &["manage_bots", "manage_webhooks"],
+        needs: &["manage_bots", "manage_webhooks", DISCORD_OWNER],
         pages: &[
             Page { value: "bots", label: "Bots", needs: &["manage_bots"], shows: "bots" },
             Page { value: "webhooks", label: "Webhooks", needs: &["manage_webhooks"], shows: "webhooks" },
+            Page { value: "discord", label: "Discord", needs: &[DISCORD_OWNER], shows: "discord" },
         ],
     },
 ];
@@ -239,12 +244,24 @@ mod tests {
     }
 
     #[test]
+    fn discord_is_the_bridge_owners() {
+        let hooks = |p: &str| p == "manage_webhooks";
+        let tabs = visible(true, &hooks, false);
+        let integrations = tabs.iter().find(|t| t.value == "integrations").unwrap();
+        assert!(!pages(true, &hooks, integrations).iter().any(|p| p.value == "discord"));
+        let owner = |p: &str| p == DISCORD_OWNER;
+        let (tab, page) = settle(&visible(true, &owner, false), "integrations", "discord", true, &owner).unwrap();
+        assert_eq!((tab.value, page.shows), ("integrations", "discord"));
+    }
+
+    #[test]
     fn old_tab_names_still_land_somewhere() {
         assert_eq!(moved("requests"), ("members", "waiting"));
         assert_eq!(moved("role-editor"), ("roles", "roles"));
         assert_eq!(moved("permission-templates"), ("roles", "channels"));
         assert_eq!(moved("bans"), ("moderation", "bans"));
         assert_eq!(moved("emojis"), ("emoji", ""));
+        assert_eq!(moved("discord"), ("integrations", "discord"));
         assert_eq!(moved(""), ("overview", ""));
         assert_eq!(moved("settings/chat"), ("settings", "chat"));
         // `roles` was the member list; there it's the role editor now, and so here.

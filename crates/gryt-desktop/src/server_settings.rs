@@ -51,7 +51,7 @@ pub fn dialog(
     // `known = Array.isArray(list)`: whether the server sent a list at all,
     // which is not the same as sending an empty one.
     let known = view.permissions_known;
-    let has = |p: &str| view.permissions.iter().any(|held| held == p);
+    let has = |p: &str| holds(view, p);
     // `hostedServerAt`: this machine running the server. No embedded server
     // here, so nobody is hosted.
     let hosted = false;
@@ -315,6 +315,7 @@ fn page(
     match open.map(|(_, p)| p.shows) {
         Some("home") => return page.child(crate::server_home::tab(view, cx)).into_any_element(),
         Some("storage") => return page.child(crate::storage_tab::tab(view, cx)).into_any_element(),
+        Some("discord") => return page.child(crate::discord_bridge::tab(view, cx)).into_any_element(),
         Some(shows) if shows.starts_with("settings-") => {
             return page.child(crate::server_overview::tab(view, overview, &shows["settings-".len()..], cx)).into_any_element()
         }
@@ -377,9 +378,14 @@ fn page(
     .into_any_element()
 }
 
+/// A permission this role holds, and `DISCORD_OWNER` for the owner where the bridge is offered.
+fn holds(view: &Shared, p: &str) -> bool {
+    view.permissions.iter().any(|held| held == p) || (p == ss::DISCORD_OWNER && view.role == "owner" && view.discord_bridge)
+}
+
 /// The page on screen, as the id this crate draws it under.
 pub fn shown(view: &Shared) -> Option<&'static str> {
-    let has = |p: &str| view.permissions.iter().any(|held| held == p);
+    let has = |p: &str| holds(view, p);
     let tabs = ss::visible(view.permissions_known, &has, false);
     ss::settle(&tabs, &view.server_settings_tab, &view.server_settings_page, view.permissions_known, &has).map(|(_, p)| p.shows)
 }

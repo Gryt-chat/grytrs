@@ -1680,6 +1680,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       server until a restart, as `storageSelection.ts` keeps them until a
       reload, and deletes go 500 ids at a time. `StorageFull` sits above the
       composer once an upload comes back `storage_full`.
+- [x] `ServerDiscordTab` (GRYT-2442, part 5), as `discord_bridge.rs` in
+      Core and here: Discord under Integrations for the owner where the server
+      offers the bridge. The step bar, the app and token form, Connecting,
+      a bad token, a missing intent, the invite link while the bot isn't in,
+      the copy's progress with Pause and Try again, and Live with which way,
+      what crosses and new channels. It asks again every 3 seconds while it
+      waits. Not yet: step 3's setup, the channel matches and the people
+      lists. The token shows as typed, since `Composer` has no masked mode
+      (GRYT-2466).
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.
