@@ -37,8 +37,9 @@ the call timer.
   either below the monitor's rate.
 - `start_frames` in `main.rs` wakes every 16ms, but only to `notify` when `WAKE` moved or a
   call is up. It doesn't pace motion. In a call that means 60 redraws a second for what
-  changes without an event (levels): fine while nothing there animates, wrong once the
-  speaking ring's fade is ported, which must ask for animation frames itself.
+  changes without an event (levels). Everything that moves in a call (the speaking ring,
+  bubbles, dots, chrome, sheets) times itself off the clock and keeps `ANIMATE_UNTIL` ahead,
+  so `render` asks the display for the next frame and the wake only adds redraws on top.
 - The debug socket's `drag` verb sends a move every 16ms. That's input, not drawing.
 - Moving to a screen with another rate: macOS restarts the display link on
   `windowDidChangeScreen`; Windows reads the DWM interval once per vsync thread, but it
@@ -105,13 +106,14 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 
 | What | TS | Motion | Have |
 |---|---|---|---|
-| Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | part: drawn, no pop-in, dots still |
+| Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | yes, opacity and y on 420/30 without the scale; dots bob 150ms apart (`call_bubbles.rs`) |
 | Speaking halo | `VoiceParticipantCard` | scale and opacity from level | yes |
+| Speaking ring | `speakingRingStyle` | outline-color 0.1s ease | yes, its own 100ms fade per tile (`voice_view.rs`) |
 | Server status ring | `ServerStatusRing`, `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | part: the sweep (`server_ring` in `main.rs`); no deplete, since the port's `Ring` has no settling state |
-| Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity 0.2s | part: hides on idle, no fade |
-| Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | no |
-| Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | no |
-| Mobile sheet | `MobileSheet` | backdrop 0.2s, sheet spring 400/36 | no |
+| Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity, `duration-300` | yes, 300ms both ways, turning round mid-fade |
+| Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | yes, in (`call_motion::stagger`); no exit, they unmount at once |
+| Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | yes, drawn growing round its centre |
+| Mobile sheet | `MobileSheet` | backdrop 0.2s, sheet spring 400/36 | yes, in; shutting is at once |
 
 ### Overlays and pages
 

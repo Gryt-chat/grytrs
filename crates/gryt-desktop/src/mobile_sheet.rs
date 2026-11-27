@@ -44,6 +44,11 @@ const BOTTOM_FRACTION: f32 = 0.75;
 /// `sheet` draws the backdrop and the panel; the caller fills the panel.
 pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyElement {
     let window_h = crate::voice_view::WINDOW_HEIGHT;
+    // The backdrop fades over 0.2s and the panel comes in from its edge on the 400/36 spring.
+    let now = crate::now_ms();
+    let since = crate::call_motion::mounted("sheet", now);
+    let shade = crate::call_motion::tween(since, 200.0, now, |p| t::cubic_bezier(0.0, 0.0, 0.58, 1.0, p));
+    let out = 1.0 - crate::call_motion::sprung(crate::call_motion::SHEET, since, now);
     let panel = div()
         .absolute()
         .flex()
@@ -56,12 +61,12 @@ pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyEleme
         Side::Bottom => panel
             .left_0()
             .right_0()
-            .bottom_0()
+            .bottom(px(-out * window_h * BOTTOM_FRACTION))
             .h(px(window_h * BOTTOM_FRACTION))
             .rounded_tl(px(12.0))
             .rounded_tr(px(12.0)),
-        Side::Left => panel.top_0().left_0().bottom_0().w(px(SIDE_WIDTH)),
-        Side::Right => panel.top_0().right_0().bottom_0().w(px(SIDE_WIDTH)),
+        Side::Left => panel.top_0().left(px(-out * SIDE_WIDTH)).bottom_0().w(px(SIDE_WIDTH)),
+        Side::Right => panel.top_0().right(px(-out * SIDE_WIDTH)).bottom_0().w(px(SIDE_WIDTH)),
     };
 
     div()
@@ -74,6 +79,7 @@ pub fn sheet(side: Side, body: AnyElement, cx: &mut Context<Client>) -> AnyEleme
                 .absolute()
                 .inset_0()
                 .bg(rgba(0x00000080))
+                .opacity(shade)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -98,21 +104,26 @@ pub fn button(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     if view.in_voice.is_none() || view.voice_sheet {
         return None;
     }
+    // `scale: 0` to 1 with the opacity on the 400/24 spring, drawn growing round its centre.
+    let now = crate::now_ms();
+    let k = crate::call_motion::sprung(crate::call_motion::SHEET_BUTTON, crate::call_motion::mounted("voice-sheet-button", now), now);
+    let size = 56.0 * k;
     Some(
         div()
             .id("voice-sheet-button")
             .absolute()
-            .bottom(px(80.0))
-            .right_4()
+            .bottom(px(80.0 + (56.0 - size) / 2.0))
+            .right(px(16.0 + (56.0 - size) / 2.0))
+            .opacity(k.clamp(0.0, 1.0))
             .flex()
-            .size(px(56.0))
+            .size(px(size))
             .items_center()
             .justify_center()
             .rounded_full()
             .cursor_pointer()
             .bg(rgb(t::ACCENT_9))
             .shadow_lg()
-            .child(icons::icon(icons::PHONE_CALL_FILL, 26.0, t::ON_ACCENT))
+            .child(icons::icon(icons::PHONE_CALL_FILL, 26.0 * k, t::ON_ACCENT))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
