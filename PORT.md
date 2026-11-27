@@ -3125,9 +3125,12 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       them. Checked: a
       server made from the dialog joined as owner, took a message, stopped, started and still had it. A taken port showed
       Something else is using this port, and the card's log pane showed the
-      server's lines under Server. Not done: the server picture, the card's
-      Delete, advertised addresses and ports panels, and the Windows
-      firewall line.
+      server's lines under Server. The server picture is `PictureCropDialog`
+      in `picture_crop.rs`, held until the first join and then sent to
+      `/api/server/icon`. `adddialog picture <path>` and `adddialog crop
+      use|cancel|reset|move|resize` drive it. Checked: the box math, the
+      cropped picture in the form, and the upload after the join. Not done:
+      the dialog's arrow and +/- keys, and the Windows firewall line.
 - [x] `addServer`, in `add_server.rs`. The join step is in. Gryt goes
       straight to it on a build with no server bundled, which this port
       is. The rail's + and discovery's Add a server open it. The field

@@ -74,6 +74,7 @@ pub mod hotkey_match;
 pub mod own_devices;
 pub mod peer_pins;
 pub mod person_key;
+pub mod picture_crop;
 pub mod profile_settings;
 pub mod files;
 pub mod first_run;

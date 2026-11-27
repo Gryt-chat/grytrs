@@ -165,6 +165,7 @@ mod group_face;
 mod forum_tags;
 mod identity_prompts;
 mod pairing;
+mod picture_crop;
 mod pairing_run;
 mod linking;
 mod first_run;
@@ -2199,6 +2200,10 @@ impl Client {
                         }
                     } else if rest.trim() == "create" {
                         create_server::press_create(self, cx);
+                    } else if let Some(path) = rest.trim().strip_prefix("picture ") {
+                        picture_crop::open(self, std::path::Path::new(path));
+                    } else if let Some(verb) = rest.trim().strip_prefix("crop ") {
+                        picture_crop::verb(self, verb);
                     } else {
                         add_server::open(self, window, cx);
                         let address = rest.split_whitespace().find(|w| *w != "refused").unwrap_or_default().to_string();
@@ -12316,6 +12321,7 @@ impl Render for Client {
             .children(pop("invite_accept_dialog", &view, |view| invite_accept::dialog(&view, &self.invite_code.clone(), &self.invite_note.clone(), cx)))
             .children(pop("invite_accept_leave", &view, |view| invite_accept::leave(&view, cx)))
             .children(pop("add_server_dialog", &view, |view| add_server::dialog(&view, self, cx)))
+            .children(pop("picture_crop_dialog", &view, |_| picture_crop::dialog(cx)))
             .children(pop("terms_prompt", &view, |view| terms::prompt(&view, cx)))
             .children(pop("first_run_welcome", &view, |view| first_run::welcome(&view, cx)))
             .children(pop("linking_link", &view, |view| linking::link(&view, cx)))
