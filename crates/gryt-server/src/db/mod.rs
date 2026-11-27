@@ -61,6 +61,8 @@ pub fn open(data_dir: &Path) -> Result<Connection, OpenError> {
     } else {
         check(&conn)?;
     }
+    // The image worker reads it; TS writes it on every start.
+    conn.execute("UPDATE server_config SET avatar_thumb_px = 128", [])?;
     Ok(conn)
 }
 
