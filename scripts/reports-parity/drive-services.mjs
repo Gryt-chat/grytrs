@@ -42,6 +42,7 @@ const idOf = (message) => {
 
 const long = (n, c = "x") => c.repeat(n);
 const modes = {
+  testflight: async () => [],
   task: async () => {
     await each([
       [{ type: "bug", message: "plain report", app: { version: "1.0.0" } }],
@@ -124,7 +125,7 @@ const modes = {
 const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode.startsWith('task') ? 'task' : mode]();
 await sleep(Number(process.env.SETTLE_MS ?? 1500));
 
-const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
+const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\b20(?!25-)\d\d-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
 const walk = (v) => typeof v === "string" ? mask(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
 
 const calls = walk(await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
@@ -134,7 +135,7 @@ const out = { statuses: maskBody(statuses), calls, db: {} };
 for (const table of (process.env.TABLES ?? "reports,bans").split(",")) {
   const cols = d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   const rows = d.prepare(`SELECT ${cols.map((c) => `typeof("${c}") AS "t_${c}", "${c}"`).join(", ")} FROM ${table} ORDER BY rowid`).all();
-  out.db[table] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["received_at", "notified_at", "triage_at", "created_at", "expires_at"].includes(k) && typeof v === "string" ? "<time>" : typeof v === "string" ? mask(v) : v])));
+  out.db[table] = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ["received_at", "notified_at", "triage_at", "created_at", "expires_at"].includes(k) && typeof v === "string" && !(k === "received_at" && v.startsWith("2025-")) ? "<time>" : typeof v === "string" ? mask(v) : v])));
 }
 if (mode.startsWith("triage")) out.db.reports.forEach((r) => { if (/^Unexpected/.test(r.triage_error ?? "")) r.triage_error = "<json error>"; });
 out.db.reports = out.db.reports?.sort((a, b) => String(a.message).localeCompare(String(b.message)));
