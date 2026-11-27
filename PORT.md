@@ -2798,9 +2798,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       the area rule at every size. `compute_grid_layout` and
       `grid_capacity` take it now. 1 new test, 15 in all. Checked the page
       with Meet picked: four tiles over five, as Gryt's comment says.
-      Not done: the rest of `voiceSettings`. eSports mode, the AFK timeout
-      and the connect and disconnect sounds need engine settings, idle
-      tracking and sound playback the port doesn't have.
+      The rest of `voiceSettings` is in now: eSports mode, the AFK timeout
+      and the connect and disconnect sounds.
 - [x] `SmileySettings` and the smiley half of `remarkEmoji.ts`, as Core's
       `smileys.rs`, with the 137 smileys in `smileys_data.rs` generated from
       Gryt's own `SMILEY_MAP` by `scripts/smileys.ts`. A smiley becomes its
@@ -3111,8 +3110,13 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       which writes `closeToTray` into `gryt-config.json`, and only shows
       while the tray is up. Checked: on by default, and with it off a
       `WM_CLOSE` quit the port instead of hiding it. GPUI can't draw without the GPU, so Hardware acceleration
-      has nothing to turn off. Start with Windows only shows in a packaged
-      Gryt, and the port has no installer. Updates is blocked for the same
+      has nothing to turn off. Open at login shows when the Mac app runs
+      from a `.app`, writes `startWithWindows` and registers through
+      `SMAppService.mainAppService`, as Electron's `setLoginItemSettings`
+      does. Gryt leaves Start minimized off on the Mac. Checked: the service
+      answers its status, and the switch stays hidden in a bare binary.
+      Registering wasn't run on this Mac. Start with Windows and Start
+      minimized wait for a Windows installer. Updates is blocked for the same
       reason: there's no installer to update and no release to check against.
 - [x] Settings helpers with no page of their own, in Core and not wired in
       yet: `server_order.rs` is `serverOrder.ts`, the rail's order.
@@ -3292,6 +3296,16 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       through the menu's own command path. A `WM_CLOSE` hid the window and
       left the process running, and Show brought it back. Not checked: a
       real click on the icon or its menu, since that wants the mouse.
+      On macOS it's an `NSStatusItem` with Gryt's `trayTemplate` and the
+      same menu, rebuilt each time it opens, as Electron's mac tray is.
+      Closing the window hides the app while `closeToTray` is on or a call
+      is up, and quits otherwise. The Dock brings a hidden app back. The
+      menu's commands run from the frame timer, since a hidden window
+      doesn't render. Checked over the debug socket (`tray close` goes
+      through `windowShouldClose:`, `tray menu [n]` fills and picks the
+      menu): hidden and back, hidden in a call with the setting off, quit
+      when idle with it off, Mute and Deafen and Quit from the menu while
+      hidden. Not checked: a real click in the menu bar or on the Dock.
       `MobileServerView` is the phone layout, picked for a coarse pointer,
       which a desktop window with a mouse never takes.
 - [x] `FullscreenChrome` and the voice view's fullscreen. The corner button
@@ -4301,9 +4315,9 @@ Still open from that pass:
 - [x] Voice & video › Voice opens with Gryt's eSports mode switch and its
   status line. It's the same state the Audio page's eSports preset sets, so
   turning it on there or here does the same thing. The block lands within
-  1px of Gryt's. The AFK timeout and the connect and disconnect sounds
-  between it and Tile layout aren't here yet. The port has no idle
-  tracking and no sound playback.
+  1px of Gryt's. The connect and disconnect sounds are Gryt's new marimba
+  ones, defaulting to 60% with Reset back to 60%, as Gryt has had them
+  since 2026-11-23.
 - [x] About's text takes the lift and lands within 1px of Gryt's. A link
   in running text on the settings pages is `--gryt-accent-11`, `#c3c1ff`,
   as Gryt's is. It was the accent. About went from 4.97% different to

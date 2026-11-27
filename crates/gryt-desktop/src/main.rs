@@ -64,6 +64,7 @@ mod card_presets;
 mod appearance;
 mod owl_designer;
 mod links;
+mod login_item;
 mod eyedropper;
 mod tray;
 mod global_hotkeys;
@@ -4595,19 +4596,27 @@ impl Client {
         invite_accept::look_up(host, self.shared.clone());
     }
 
-    /// The tray's side of a frame: the window remembered, the close hooked once, the voice
-    /// state shown, and whatever the menu asked for done.
+    /// The tray's side of a frame: the window remembered and the close hooked once.
     fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         tray::remember_window();
         if !CLOSE_HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            window.on_window_should_close(cx, |_, _| {
-                if tray::close_to_tray() && tray::hide_window() {
+            window.on_window_should_close(cx, |_, cx| {
+                if tray::keep_on_close() && tray::hide_window() {
                     return false;
                 }
                 tray::stop();
+                // GPUI on macOS keeps running with no window, and nothing brings one back.
+                if cfg!(target_os = "macos") {
+                    cx.defer(|cx| cx.quit());
+                }
                 true
             });
         }
+    }
+
+    /// The voice state shown and whatever the menu asked for done, from the frame timer, since a
+    /// hidden window doesn't render.
+    fn tick_tray(&mut self, cx: &mut Context<Self>) {
         let (state, muted, deafened) = {
             // The rail's names live on the server on screen; the call may be on another.
             let rail = self.shared.lock().expect("ui state").rail_servers.clone();
@@ -11713,6 +11722,7 @@ fn start_frames(window: &Window, cx: &mut Context<Client>) {
             let alive = this.update(cx, |client, cx| {
                 // Here rather than in render, which a covered window doesn't run.
                 pairing_run::join_pending(client);
+                client.tick_tray(cx);
                 // A jump keeps going while the window is covered.
                 if client.jump_search.is_some() || client.window_tried.is_some() {
                     let view = client.shared.lock().expect("ui state").clone();
