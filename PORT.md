@@ -270,7 +270,8 @@ here, ahead of everything else, against the TSX.
 
 ## Client — chat, next
 
-- [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`
+- [x] `TypingIndicator` — a 16px avatar and 13px `neutral-11` at `2px 12px 4px`,
+      opening and shutting over about 0.15s as Gryt's does
 - [x] `UnreadIndicator`, and `ChatView`'s "Jump to present" pill. There is no
       in-list divider in the real client; this port had invented one.
 - [x] `useHistoryWindow` — a jump to a message that isn't loaded asks for the
@@ -489,8 +490,8 @@ here, ahead of everything else, against the TSX.
       and the eleven buttons. The real one toggles formats on a Lexical node
       tree; this composer holds the Markdown itself, so the markers go in
       directly. Two gaps: there is no link field, so `link` puts `https://`
-      in with the caret on it; and the bar does not animate in yet
-      (`MOTION.md`).
+      in with the caret on it; and it rises and fades in on Gryt's spring
+      without the 0.94 scale, which GPUI can't do to a div.
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
