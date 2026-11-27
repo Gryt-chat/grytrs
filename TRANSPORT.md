@@ -30,7 +30,7 @@ the Rust network layer under the C engine) and GRYT-2401 (retiring sealed UDP).
 | Electron, macOS | Stable: WebRTC. Beta: the native engine in `gryt-voice`, sealed UDP. The App Store build can't ship the helper and uses WebTransport | WebRTC | Native engine on sealed UDP |
 | iOS | WebRTC through `react-native-webrtc`. TestFlight builds set `EXPO_PUBLIC_GRYT_NATIVE_AUDIO=1` and get the native engine on sealed UDP | WebRTC | Native engine on sealed UDP, video through VideoToolbox |
 | Android | WebRTC only. `@gryt/voice` has no Android module (`expo-module.config.json` lists `apple`) | WebRTC | Native engine on sealed UDP, video through MediaCodec |
-| Rust client, macOS | `gryt-voice` helper, sealed UDP | Own video on sealed UDP (`video_link.rs`), VideoToolbox H.264 | Stays as it is |
+| Rust client, macOS | `gryt-voice` helper, sealed UDP | Own video on sealed UDP (`video_link.rs`), `/video-ws` when UDP is blocked, VideoToolbox H.264 | Stays as it is |
 | Rust client, Windows | Same helper; the C engine builds on Windows | Same, Media Foundation H.264 (`h264.rs`) | Stays as it is |
 | Rust client, Linux | Helper builds on Linux | None: `video_*_off.rs` stubs | A Linux encoder later |
 | Go SFU (production) | WebRTC, WebTransport `/audio`, sealed UDP (`AUDIO_UDP_PORT`), `/audio-ws` | WebRTC, WebTransport `/video` and sealed UDP with `VIDEO_TRANSPORT` | Frozen; the Rust SFU replaces it |
