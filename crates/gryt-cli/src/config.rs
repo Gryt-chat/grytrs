@@ -185,6 +185,7 @@ pub fn default_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "find user config directory: neither $XDG_CONFIG_HOME nor $HOME are defined".into())
 }
 
+#[derive(Clone)]
 pub struct Store {
     pub root: PathBuf,
 }
