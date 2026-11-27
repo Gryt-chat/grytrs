@@ -577,24 +577,20 @@ fn join_step(s: &AddServer, official: Option<Option<gryt_core::invite_dialog::In
     if let Some(info) = official.filter(|_| s.host.is_empty()) {
         body = body.child(official_offer(info, cx));
     }
-    if !s.host.is_empty() {
-        body = body.child(preview(s, already_member));
-    }
-    if s.invite_required {
-        body = body.child(labelled(a::CODE_LABEL, &c.invite_code, 8.0));
-    }
-    if asks && !s.awaiting {
-        body = body.child(labelled(a::NOTE_LABEL, &c.add_note, 4.0));
-    }
-    if s.awaiting {
-        body = body.child(crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED));
-    }
-    if !s.join_error.is_empty() {
-        body = body.child(crate::pairing::alert(
-            crate::pairing::Severity::Error,
-            div().flex().items_center().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(s.join_error.clone()),
-        ));
-    }
+    // Each comes and goes on height and opacity, motion's default 0.3s tween, so `PANEL`.
+    let shown = |key: &str, open: bool, content: &mut dyn FnMut() -> AnyElement| crate::reveal::reveal(&format!("add-{key}"), open, gryt_core::spring::PANEL, true, 16.0, content);
+    body = body
+        .children(shown("preview", !s.host.is_empty(), &mut || preview(s, already_member)))
+        .children(shown("code", s.invite_required, &mut || labelled(a::CODE_LABEL, &c.invite_code, 8.0).into_any_element()))
+        .children(shown("note", asks && !s.awaiting, &mut || labelled(a::NOTE_LABEL, &c.add_note, 4.0).into_any_element()))
+        .children(shown("asked", s.awaiting, &mut || crate::pairing::alert(crate::pairing::Severity::Info, a::ASKED).into_any_element()))
+        .children(shown("error", !s.join_error.is_empty(), &mut || {
+            crate::pairing::alert(
+                crate::pairing::Severity::Error,
+                div().flex().items_center().gap_2().child(icons::icon(icons::WARNING_FILL, 16.0, t::DANGER_11)).child(s.join_error.clone()),
+            )
+            .into_any_element()
+        }));
     let tone = if action == Join::AlreadyJoined { ui::Tone::Neutral } else { ui::Tone::Primary };
     let disabled = s.joining || s.awaiting || matches!(action, Join::AlreadyJoined | Join::Join { disabled: true, .. });
     let label: AnyElement = if s.joining {
