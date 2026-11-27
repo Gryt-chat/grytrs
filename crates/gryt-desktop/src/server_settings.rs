@@ -315,7 +315,7 @@ fn page(
             return page.child(crate::server_roles::tab(view, cx)).into_any_element()
         }
         Some("role-editor") => {
-            return page.child(crate::role_editor::tab(view, cx)).into_any_element()
+            return page.child(crate::role_editor::tab(view, &overview.role_name, cx)).into_any_element()
         }
         Some("reports") => {
             return page.child(crate::reports::tab(view, cx)).into_any_element()

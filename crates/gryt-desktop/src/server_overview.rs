@@ -39,6 +39,8 @@ pub struct Fields {
     pub avatar: Entity<Composer>,
     pub upload: Entity<Composer>,
     pub emoji: Entity<Composer>,
+    /// The role editor's name field, carried here so the settings dialog takes one bundle.
+    pub role_name: Entity<Composer>,
     /// The `Overview::filled` they were last refilled from.
     pub seen: std::cell::Cell<u64>,
 }
@@ -170,6 +172,42 @@ impl Client {
             let o = &mut self.shared.lock().expect("ui state").overview;
             (o.join, o.sensitivity) = before;
         }
+    }
+
+    /// `clearIcon`: a DELETE on the icon, then the settings asked for again.
+    pub fn clear_icon(&self) {
+        let (base, token) = {
+            let mut st = self.shared.lock().expect("ui state");
+            st.overview.confirm_clear_icon = false;
+            let can_edit = st.permissions.iter().any(|p| p == so::NEEDS);
+            if let Some(why) = so::refusal(!st.failed, !st.token.is_empty(), can_edit) {
+                toasts::push(&mut st, toasts::line("overview-icon", why, toasts::Tone::Bad, crate::now_ms()));
+                return;
+            }
+            st.overview.clearing_icon = true;
+            (st.http_base(), st.token.clone())
+        };
+        let shared = self.shared.clone();
+        let commands = self.commands.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+            let sent = rt.block_on(gryt_core::http::send("DELETE", &format!("{base}/api/server/icon"), 64 * 1024, Some(&token), None));
+            let (text, tone) = match sent {
+                Ok(r) if (200..300).contains(&r.status) => {
+                    let _ = commands.send(gryt_core::session::Command::GetServerSettings);
+                    (so::ICON_CLEARED.to_string(), toasts::Tone::Good)
+                }
+                Ok(r) => (so::response_error(r.status, &String::from_utf8_lossy(&r.body)), toasts::Tone::Bad),
+                Err(_) => (so::CLEAR_FAILED.to_string(), toasts::Tone::Bad),
+            };
+            let mut st = shared.lock().expect("ui state");
+            st.overview.clearing_icon = false;
+            if tone == toasts::Tone::Good {
+                st.overview.has_icon = false;
+            }
+            toasts::push(&mut st, toasts::line("overview-icon", &text, tone, crate::now_ms()));
+            crate::wake();
+        });
     }
 
     /// A text field's blur: what it holds now, trimmed, against what the server last said.
@@ -552,16 +590,20 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                                 .text_color(rgb(t::MUTED))
                                 .child(hint),
                         )
-                        .children(can_edit.then(|| {
-                            ui::button("ov-icon-clear", ui::Tone::Ghost, ui::Size::Small)
+                        .children((can_edit && s.has_icon).then(|| {
+                            ui::button("ov-icon-clear", ui::Tone::Neutral, ui::Size::Small)
                                 .flex_none()
                                 .gap_1()
-                                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 12.0, t::DANGER))
-                                .child(crate::ui::lift("Clear"))
+                                .child(icons::icon(icons::TRASH_SIMPLE_FILL, 16.0, t::TEXT))
+                                .child(crate::ui::lift(so::CLEAR_ICON))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|this, _, _, cx| {
-                                        this.say_not_ported("Clear server icon");
+                                        // A second press while one is out does nothing, as `disabled` does there.
+                                        let mut st = this.shared.lock().expect("ui state");
+                                        if !st.overview.uploading_icon && !st.overview.clearing_icon {
+                                            st.overview.confirm_clear_icon = true;
+                                        }
                                         cx.notify();
                                     }),
                                 )
@@ -569,4 +611,22 @@ fn icon_row(s: &crate::Overview, can_edit: bool, cx: &mut Context<Client>) -> An
                 ),
         )
         .into_any_element()
+}
+
+/// "Clear server icon?", over the settings dialog.
+pub fn clear_icon_confirm(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
+    if !view.overview.confirm_clear_icon {
+        return None;
+    }
+    let yes = cx.listener(|this, _, _, cx| {
+        this.clear_icon();
+        cx.notify();
+    });
+    let no = cx.listener(|this, _, _, cx| {
+        this.shared.lock().expect("ui state").overview.confirm_clear_icon = false;
+        cx.notify();
+    });
+    let mut c = crate::confirm_dialog::Confirm::new("clear-icon-confirm", so::CLEAR_ICON_TITLE, so::CLEAR_ICON, Box::new(yes), Box::new(no));
+    c.description = Some(so::CLEAR_ICON_NOTE.into_any_element());
+    Some(crate::confirm_dialog::confirm(c))
 }

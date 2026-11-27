@@ -184,6 +184,8 @@ pub enum Event {
     /// offers, once the ones an invite may not hand out are dropped.
     RoleDefinitions {
         roles: Vec<crate::invites::Definition>,
+        /// The same list as the editor draws it, member counts included, so a new role shows.
+        listed: Vec<crate::protocol::Role>,
         /// The permissions this server knows, in its own order. The grid
         /// draws a row for each.
         permissions: Vec<String>,
@@ -630,6 +632,8 @@ pub enum Command {
     ServerDeafen { target_server_user_id: String, deafened: bool },
     /// `handleBanUser`. `None` minutes is permanent, sent as null.
     Ban { target_server_user_id: String, reason: Option<String>, expires_in_minutes: Option<i64>, delete_content: bool, revoke_invite: bool },
+    /// The Bans tab's `onUnban`, by Gryt id.
+    Unban { gryt_user_id: String },
     /// The client is done with this server, so the connection ends.
     Close,
     /// `profile:update` with a new name for this server.
@@ -1088,6 +1092,7 @@ impl Session {
                 }
                 self.emit("server:ban", payload)
             }
+            Command::Unban { gryt_user_id } => self.emit("server:unban", json!({ "grytUserId": gryt_user_id })),
             Command::ResumeHere => {
                 self.signed_out = false;
                 Some(Action::Send(socketio::encode_event(events::JOIN, &[self.join_payload()])))
@@ -2035,6 +2040,10 @@ impl Session {
                     .get("roles")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
+                let listed = first
+                    .get("roles")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
                 let permissions = first
                     .get("permissions")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -2048,6 +2057,7 @@ impl Session {
                     .and_then(|v| serde_json::from_value(v.clone()).ok());
                 vec![Action::Event(Event::RoleDefinitions {
                     roles: defs,
+                    listed,
                     permissions,
                     defaults,
                     identity_tiers,
@@ -2927,6 +2937,16 @@ mod tests {
         assert_eq!(json(&frame), json(r#"42["server:ban",{"accessToken":"at","deleteContent":true,"expiresInMinutes":null,"revokeInvite":false,"targetServerUserId":"u2"}]"#));
         let Some(Action::Send(frame)) = s.apply(ban(" spam ", Some(60))) else { panic!("a frame") };
         assert!(frame.contains(r#""reason":"spam""#) && frame.contains(r#""expiresInMinutes":60"#));
+        let Some(Action::Send(frame)) = s.apply(Command::Unban { gryt_user_id: "g7".into() }) else { panic!("a frame") };
+        assert_eq!(json(&frame), json(r#"42["server:unban",{"accessToken":"at","grytUserId":"g7"}]"#));
+    }
+
+    #[test]
+    fn the_role_editor_list_carries_member_counts() {
+        let mut s = session();
+        let out = s.on_frame(r#"42["server:roles:definitions",{"roles":[{"id":"trusted","name":"Trusted","rank":5,"permissions":[],"isSystem":false,"memberCount":0}],"permissions":[],"defaults":{"account":"member","local":"guest"}}]"#);
+        let [Action::Event(Event::RoleDefinitions { roles, listed, .. })] = &out[..] else { panic!("{out:?}") };
+        assert_eq!((roles[0].id.as_str(), listed[0].id.as_str(), listed[0].member_count, listed[0].is_system), ("trusted", "trusted", 0, false));
     }
 
     #[test]

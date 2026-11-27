@@ -4,9 +4,6 @@
 //! Each is a `gap-3` or `gap-4` column with a header row, then a `Surface`
 //! per item. The header carries the count on the left and Refresh on the
 //! right, except in the audit tab, where Refresh sits alone at the end.
-//!
-//! One gap. Unban has no command in this POC, so that button says so
-//! rather than looking as if it took.
 
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb};

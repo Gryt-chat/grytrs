@@ -25,6 +25,21 @@ pub const DESCRIPTION: &str = "Description";
 pub const DESCRIPTION_PLACEHOLDER: &str = "A place to hang out";
 pub const SAVING: &str = "Saving\u{2026}";
 
+pub const CLEAR_ICON: &str = "Clear icon";
+pub const CLEAR_ICON_TITLE: &str = "Clear server icon?";
+pub const CLEAR_ICON_NOTE: &str = "This will remove the current server icon. You can upload a new one at any time.";
+pub const ICON_CLEARED: &str = "Icon cleared";
+pub const CLEAR_FAILED: &str = "Failed to clear icon";
+
+/// `responseError`: the server's `message` or `error`, else the raw body, else the status.
+pub fn response_error(status: u16, raw: &str) -> String {
+    let data: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+    ["message", "error"]
+        .iter()
+        .find_map(|k| data.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty()).map(str::to_string))
+        .unwrap_or_else(|| if raw.trim().is_empty() { format!("HTTP {status}") } else { raw.trim().to_string() })
+}
+
 /// `iconHint`: what the picture says it will do if you click it.
 pub fn icon_hint(uploading: bool, clearing: bool, can_edit: bool) -> &'static str {
     if uploading {
@@ -336,6 +351,8 @@ pub struct Settings {
     pub external_emojis: Option<bool>,
     /// `(checked, video)`.
     pub media: Option<(bool, bool)>,
+    /// `iconUrl` set, which is when Clear icon shows.
+    pub has_icon: bool,
 }
 
 impl Settings {
@@ -368,6 +385,7 @@ impl Settings {
                 let on = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
                 (on("checked"), on("video"))
             }),
+            has_icon: text("iconUrl").is_some_and(|u| !u.is_empty()),
         })
     }
 
@@ -473,6 +491,23 @@ pub fn refusal(connected: bool, signed_in: bool, can_edit: bool) -> Option<&'sta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clear_failure_says_what_the_server_said() {
+        assert_eq!(response_error(403, r#"{"error":"forbidden","message":"Only the server owner can change the icon"}"#), "Only the server owner can change the icon");
+        assert_eq!(response_error(409, r#"{"error":"no_owner","message":" "}"#), "no_owner");
+        assert_eq!(response_error(502, "Bad gateway"), "Bad gateway");
+        assert_eq!(response_error(500, ""), "HTTP 500");
+    }
+
+    #[test]
+    fn an_icon_is_there_only_when_iconurl_names_one() {
+        let base = json!({ "serverId": "s", "isOwner": true, "isConfigured": true, "displayName": "", "description": "", "iconUrl": null });
+        assert!(!Settings::from_value(&base).unwrap().has_icon);
+        let mut set = base.clone();
+        set["iconUrl"] = json!("/icon");
+        assert!(Settings::from_value(&set).unwrap().has_icon);
+    }
 
     fn payload() -> Value {
         json!({
