@@ -5,11 +5,13 @@ set -uo pipefail
 GO_CLI=${GO_CLI:?set GO_CLI to a packages/cli checkout}
 OUT=${OUT:?set OUT to a scratch folder}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$OUT/parity"
+mkdir -p "$OUT/parity" "$OUT/views-root"
+export VIEW_ROOT=$OUT/views-root
 cp "$HERE/tui/zz_dump_test.go" "$GO_CLI/internal/app/"
 trap 'rm -f "$GO_CLI/internal/app/zz_dump_test.go"' EXIT
 (cd "$GO_CLI" && go build -o "$OUT/parity/gryt-go" ./cmd/gryt && VIEW_DUMP="$OUT/go-views.txt" go test -count=1 -run TestZZDump ./internal/app >/dev/null) || exit 1
 (cd "$HERE/../.." && VIEW_DUMP="$OUT/rs-views.txt" cargo test -q -p gryt-cli dump_views >/dev/null) || exit 1
+perl -pi -e "s{views-root/[gr]\\d+}{views-root/N}g" "$OUT/go-views.txt" "$OUT/rs-views.txt"
 diff "$OUT/go-views.txt" "$OUT/rs-views.txt" >"$OUT/views.diff" && echo "views match" || { cat -v "$OUT/views.diff" | head -60; exit 1; }
 
 # The keys: both managers on a fresh server, the same keypresses, the same docker calls.

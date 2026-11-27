@@ -1,6 +1,7 @@
 //! The manager's screens, rendered as internal/app's views render them.
 
 use crate::config::Profile;
+use crate::updater;
 use crate::lip::{self, ACCENT, BOLD, BRAND, DANGER, MUTED, SUCCESS, Style, WARNING, pad, truncate};
 use crate::tui::{App, Entry, Mode, State, available_actions};
 
@@ -174,10 +175,100 @@ impl App {
         format!("{header}\n{}\n{footer}", lip::block(&format!("  {}", lines.join("\n  ")), 0, max_lines))
     }
 
+    fn version_line(&self, p: &Profile) -> String {
+        let Some(current) = self.versions.get(&p.id).filter(|v| !v.is_empty()) else { return String::new() };
+        if self.server_latest.is_empty() || !updater::newer(current, &self.server_latest) {
+            return MUTED.render(current) + &MUTED.render("   up to date");
+        }
+        let latest = self.server_latest.strip_prefix('v').unwrap_or(&self.server_latest);
+        MUTED.render(current) + " → " + &WARNING.render(latest) + &MUTED.render(&format!("   gryt pull {}", p.id))
+    }
+
+    fn view_detail(&self) -> String {
+        let Some(p) = self.selected_profile() else { return self.view_dashboard() };
+        let (glyph, word, tone) = self.state_of(&p);
+        let head = self.header(&tone.render(&format!("{glyph} {word}")));
+        let mut keys = " esc back   s start   x stop   r restart   l logs   c settings   e edit".to_string();
+        if !self.update_tag.is_empty() {
+            keys = format!(" u update  {keys}");
+        }
+        let footer = self.footer(&keys);
+        let port = p.port;
+        let indent = |s: String| format!("  {s}");
+        let mut lines = vec![String::new(), indent(BOLD.render(&p.name))];
+        if p.host != "0.0.0.0" {
+            lines.extend([String::new(), indent(MUTED.render("Bound to one address")), indent(BOLD.render(&format!("{}:{port}", p.host)))]);
+        } else {
+            let lan = crate::create::local_addresses();
+            if !lan.is_empty() {
+                lines.extend([String::new(), indent(MUTED.render("On your network"))]);
+                for (i, (ip, label)) in lan.iter().enumerate() {
+                    if i == 0 {
+                        lines.push(indent(BOLD.render(&format!("{ip}:{port}")) + &MUTED.render(&format!("   {label}"))));
+                    } else {
+                        lines.push(indent(MUTED.render(&format!("{ip}:{port}   {label}"))));
+                    }
+                }
+            }
+            lines.extend([String::new(), indent(MUTED.render("From the internet"))]);
+            if self.public_ip.is_empty() && crate::stun::lookup_disabled() {
+                lines.push(indent(MUTED.render("lookup turned off")));
+            } else if self.public_ip.is_empty() {
+                lines.push(indent(MUTED.render("checking…")));
+            } else {
+                lines.push(indent(BOLD.render(&format!("{}:{port}", self.public_ip))));
+                lines.push(indent(MUTED.render(&format!("only if port {port} is forwarded to this machine"))));
+            }
+            lines.extend([String::new(), indent(MUTED.render("This machine only")), indent(MUTED.render(&format!("127.0.0.1:{port}")))]);
+        }
+        let version = self.version_line(&p);
+        if !version.is_empty() {
+            lines.extend([String::new(), format!("  {}\n  {version}", MUTED.render("Version"))]);
+        }
+        let security = match p.security.as_str() {
+            "strict" => "Accounts only, hidden from discovery, invite-only",
+            "community" => "Accounts and local identities, discoverable, invite-only",
+            _ => "Accounts only, discoverable, invite-only",
+        };
+        let facts = [format!("voice {}", self.voice_cell(&p)), format!("uploads {}", uploads_cell(&p.storage_backend)), security.into()];
+        lines.extend([String::new(), indent(MUTED.render(&facts.join("  ·  ")))]);
+        if !self.err.is_empty() {
+            lines.extend([String::new(), indent(DANGER.render(&format!("! {}", self.err)))]);
+        }
+        let body_h = 4.max(self.height as isize - 2) as usize;
+        format!("{head}\n{}\n{footer}", lip::block(&lines.join("\n"), 0, body_h))
+    }
+
+    fn view_remove(&self) -> String {
+        let Some(p) = self.selected_profile() else { return self.view_dashboard() };
+        let head = self.header(&DANGER.render(&format!("remove {}", p.name)));
+        let mut lines = vec![
+            BOLD.render(&format!("Delete {} for good?", p.name)),
+            String::new(),
+            format!("  Its containers, gryt-{0} and gryt-{0}-image-worker", p.id),
+            format!("  {}, with its database, uploads and settings", self.store.server_dir(&p.id).display()),
+        ];
+        if self.profiles.len() == 1 {
+            lines.push("  The shared voice server too, since no other server here uses it".into());
+        }
+        lines.extend([
+            String::new(),
+            MUTED.render(&format!("There's no undo. Type {} and press enter to delete it.", p.id)),
+            String::new(),
+            format!("  › {}{}", self.remove_input, ACCENT.render("▏")),
+        ]);
+        if !self.remove_input.is_empty() && !p.id.starts_with(&self.remove_input) {
+            lines.extend([String::new(), DANGER.render(&format!("  That isn't {}.", p.id))]);
+        }
+        format!("{head}\n{}\n{}", lines.join("\n"), self.footer(" enter delete   esc cancel"))
+    }
+
     pub fn view(&self) -> String {
         let content = match self.mode {
             Mode::Logs => self.view_logs(),
             Mode::Dashboard => self.view_dashboard(),
+            Mode::Detail => self.view_detail(),
+            Mode::Remove => self.view_remove(),
         };
         lip::block(&content, self.width, self.height)
     }
@@ -223,8 +314,12 @@ mod tests {
     fn dump_views() {
         let Ok(out) = std::env::var("VIEW_DUMP") else { return };
         let mut text = String::new();
-        let mut emit = |name: &str, app: &App| text += &format!("=== {name}\n{}\n", app.view());
-        let dirs: Vec<std::path::PathBuf> = (0..3).map(|i| std::env::temp_dir().join(format!("gryt-tui-dump-{}-{i}", std::process::id()))).collect();
+        let mut emit = |name: &str, app: &App| {
+            text += &format!("=== {name}\n{}\n", app.view());
+        };
+        // Same-length roots on both sides, since a path on screen decides where a line wraps.
+        let root = std::path::PathBuf::from(std::env::var("VIEW_ROOT").unwrap());
+        let dirs: Vec<std::path::PathBuf> = (0..3).map(|i| root.join(format!("r{i}"))).collect();
         let base = |i: usize, beta: bool| {
             let store = Store { root: dirs[i].clone() };
             if beta {
@@ -270,6 +365,20 @@ mod tests {
         emit("logs-empty", &m);
         (m.height, m.logs) = (8, "1\n2\n3\n4\n5\n6\n7".into());
         emit("logs-tail", &m);
+        let mut m = full(base(2, false));
+        (m.mode, m.selected) = (Mode::Detail, 0);
+        m.versions = HashMap::from([("alpha".into(), "1.2.0".into())]);
+        m.server_latest = "v1.3.0".into();
+        emit("detail-behind", &m);
+        (m.server_latest, m.public_ip, m.update_tag, m.err) = ("v1.2.0".into(), "203.0.113.7".into(), "v9.9.9".into(), "boom".into());
+        emit("detail-current-public", &m);
+        m.selected = 2;
+        emit("detail-bound", &m);
+        (m.mode, m.selected, m.remove_input) = (Mode::Remove, 0, "alx".into());
+        emit("remove-wrong", &m);
+        m.remove_input = "al".into();
+        m.profiles.truncate(1);
+        emit("remove-last", &m);
         std::fs::write(out, text).unwrap();
         for d in dirs {
             let _ = std::fs::remove_dir_all(d);

@@ -22,6 +22,8 @@ pub enum State {
 pub enum Mode {
     Dashboard,
     Logs,
+    Detail,
+    Remove,
 }
 
 #[derive(Default)]
@@ -41,6 +43,7 @@ pub enum Msg {
     UpdateFound(String),
     ServerLatest(String),
     Applied(Result<String, String>),
+    PublicIp(String),
 }
 
 pub struct App {
@@ -63,6 +66,9 @@ pub struct App {
     pub server_latest: String,
     pub containers: HashMap<String, bool>,
     pub working: HashSet<String>,
+    pub public_ip: String,
+    public_checked: bool,
+    pub remove_input: String,
     refreshing: bool,
     tx: Sender<Msg>,
 }
@@ -152,6 +158,9 @@ impl App {
             server_latest: String::new(),
             containers: HashMap::new(),
             working: HashSet::new(),
+            public_ip: String::new(),
+            public_checked: false,
+            remove_input: String::new(),
             refreshing: false,
             tx,
         }
@@ -316,6 +325,11 @@ impl App {
                     self.server_latest = tag;
                 }
             }
+            Msg::PublicIp(ip) => {
+                if !ip.is_empty() {
+                    self.public_ip = ip;
+                }
+            }
             Msg::Applied(result) => {
                 self.updating = false;
                 match result {
@@ -379,13 +393,51 @@ impl App {
         self.profiles.get(self.selected).cloned()
     }
 
-    /// Handles one key, named as bubbletea names it. True means quit.
-    pub fn key(&mut self, key: &str) -> bool {
+    /// The remove screen: the server's id typed out before enter does anything.
+    fn remove_key(&mut self, key: &str, text: &str) -> bool {
+        let Some(profile) = self.selected_profile() else {
+            self.mode = Mode::Dashboard;
+            return false;
+        };
+        match key {
+            "ctrl+c" => return true,
+            "esc" => (self.mode, self.remove_input) = (Mode::Dashboard, String::new()),
+            "backspace" => {
+                self.remove_input.pop();
+            }
+            "enter" if self.remove_input == profile.id => {
+                (self.mode, self.remove_input) = (Mode::Dashboard, String::new());
+                self.start_work(profile.id.clone());
+                let store = self.store.clone();
+                spawn(&self.tx, move || match crate::remove::quietly(&store, &profile.id) {
+                    Ok(last) => {
+                        let tail = if last { ", and the shared voice server with it" } else { "" };
+                        Msg::Done { message: format!("Removed {}{tail}", profile.name), err: None, key: profile.id }
+                    }
+                    Err(e) => Msg::Done { message: String::new(), err: Some(e), key: profile.id },
+                });
+            }
+            "enter" => {}
+            _ if text.len() == 1 && self.remove_input.len() < 64 => self.remove_input += text,
+            _ => {}
+        }
+        false
+    }
+
+    /// Handles one key, named as bubbletea names it, with the text it types. True means quit.
+    pub fn key(&mut self, key: &str, text: &str) -> bool {
         if self.mode == Mode::Logs {
             if key == "esc" || key == "q" {
                 self.mode = Mode::Dashboard;
                 self.logs.clear();
             }
+            return false;
+        }
+        if self.mode == Mode::Remove {
+            return self.remove_key(key, text);
+        }
+        if self.mode == Mode::Detail && (key == "esc" || key == "q") {
+            self.mode = Mode::Dashboard;
             return false;
         }
         let profile = self.selected_profile();
@@ -447,6 +499,21 @@ impl App {
                 self.err.clear();
                 spawn(&self.tx, || Msg::Applied(crate::update::apply_newest()));
             }
+            "enter" if profile.is_some() => {
+                self.mode = Mode::Detail;
+                if !self.public_checked {
+                    self.public_checked = true;
+                    spawn(&self.tx, || {
+                        let limit = Duration::from_secs(4);
+                        Msg::PublicIp(crate::stun::public_address(crate::stun::DEFAULT_STUN_SERVER, limit).unwrap_or_default())
+                    });
+                }
+            }
+            "D" if profile.is_some() && !busy_here => {
+                (self.mode, self.remove_input) = (Mode::Remove, String::new());
+                self.notice.clear();
+                self.err.clear();
+            }
             "g" => self.load_statuses(),
             _ => {}
         }
@@ -491,6 +558,10 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
         match event::read() {
             Ok(Event::Resize(w, h)) => (app.width, app.height, dirty) = (w as usize, h as usize, true),
             Ok(Event::Key(k)) if k.kind != KeyEventKind::Release => {
+                let text = match k.code {
+                    KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => c.to_string(),
+                    _ => String::new(),
+                };
                 let name = match k.code {
                     KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => "ctrl+c".to_string(),
                     KeyCode::Char(' ') => "space".into(),
@@ -506,7 +577,7 @@ pub fn run(store: Store, version: &str) -> Result<(), String> {
                     KeyCode::Backspace => "backspace".into(),
                     _ => continue,
                 };
-                if app.key(&name) {
+                if app.key(&name, &text) {
                     break Ok(());
                 }
                 dirty = true;
