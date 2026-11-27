@@ -161,6 +161,7 @@ pub struct Conn {
     pub id: String,
     /// The upgrade request's `Host`, which the TS server reads as `socket.handshake.headers.host`.
     pub host: Option<String>,
+    pub user_agent: Option<String>,
     /// Connection order, which is the order TS lists clients in.
     pub seq: u64,
     /// `socket.handshake.issued`, in ms: a socket that came after a drop may be the same app back.
@@ -208,7 +209,7 @@ pub trait Handler: Send + Sync + 'static {
 }
 
 /// One engine session, from the open packet until either side goes away.
-pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocketStream<S>, host: Option<String>, from: (String, bool), handler: Arc<H>) {
+pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocketStream<S>, (host, user_agent): (Option<String>, Option<String>), from: (String, bool), handler: Arc<H>) {
     let engine_sid = random_id();
     if ws.send(Message::text(open_packet(&engine_sid))).await.is_err() {
         return;
@@ -280,7 +281,7 @@ pub async fn run<S: AsyncRead + AsyncWrite + Unpin, H: Handler>(mut ws: WebSocke
                     Some(Inbound::Connect(auth)) if conn.is_none() => {
                         let id = random_id();
                         if ws.send(Message::text(format!("40{}", json!({ "sid": id })))).await.is_err() { break }
-                        let c = conn.insert(Conn { id, host: host.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone() });
+                        let c = conn.insert(Conn { id, host: host.clone(), user_agent: user_agent.clone(), seq: NEXT_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed), connected_at: crate::time::now_ms(), ip: from.0.clone(), own_address: from.1, out: out.clone() });
                         handler.connected(c, auth).await;
                     }
                     Some(Inbound::Event { name, args, ack }) if conn.is_some() => {

@@ -193,6 +193,10 @@ pub async fn verify(state: &State, conn: &Conn, p: &Value) {
             if let Some((nickname, sid)) = me.filter(|_| newcomer.get()) {
                 crate::system_messages::post(state, &crate::system_messages::joined(&nickname, &sid));
             }
+            let sid = state.clients.lock().unwrap().get(&conn.id).and_then(|c| c.server_user_id.clone());
+            if let Some(sid) = sid {
+                crate::notices::remind_outdated_windows_client(state, conn.user_agent.as_deref(), &sid);
+            }
         }
         Err(()) => refuse(conn, json!({ "error": "join_failed", "message": "Failed to join server." })),
     }
