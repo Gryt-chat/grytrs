@@ -2983,8 +2983,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       F24 presses muted and unmuted once each with the tray following, and
       after a restart the stored F24 still muted. Not checked: a mouse
       button, since injecting a side button would go to whatever app is in
-      front. Push to Talk Key isn't there, since the port has no
-      push-to-talk mode, and a modifier on its own isn't caught.
+      front. A modifier on its own isn't caught.
+      On macOS the hook is a listen-only CGEventTap. That needs Input
+      Monitoring, where Gryt's uiohook tap needs Accessibility (GRYT-1286),
+      and an Accessibility grant counts too. Setting a hotkey asks with the
+      system's dialog, as Gryt does, and the tap starts once it's granted,
+      at the next hotkey change or launch. Until then the window binds the
+      keys itself.
+      `hotkey_match.rs` maps Mac key codes to the same keys. Checked with
+      the app in the background: mute on F20 toggled once per held press,
+      and push to talk on Cmd+F20 held and let go with Command up first.
+      Not checked: the dialog itself, or a mouse button.
 - [x] `AboutSettings` from `aboutSettings.tsx`, in `user_settings.rs`. It
       shows the wordmark in bold at 20px, this port's version in mono, the
       copyright and the licence link, with Terms of use and Privacy policy
