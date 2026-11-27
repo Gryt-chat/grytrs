@@ -70,7 +70,7 @@ enum Pipe {
 }
 
 impl VideoLink {
-    /// UDP when the hub lists us within `UDP_WAIT`, else `/video-ws` when the SFU has one.
+    /// UDP when something comes back on it within `UDP_WAIT`, else `/video-ws` when the SFU has one.
     pub async fn connect(offer: &VideoOffer) -> io::Result<VideoLink> {
         let udp = match &offer.udp {
             Some(u) => Some(Self::open(u).await),
@@ -78,10 +78,9 @@ impl VideoLink {
         };
         let Some(url) = &offer.ws_url else { return udp.unwrap_or_else(|| Err(io::Error::other("the video offer has no way in"))) };
         if let Some(Ok(link)) = udp {
-            let mut joined = offer.joined.clone();
             let until = Instant::now() + UDP_WAIT;
             while Instant::now() < until {
-                if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_millis(250), joined.wait_for(|j| *j)).await {
+                if link.heard(Duration::from_millis(250)).await {
                     return Ok(link);
                 }
                 let _ = link.hello().await;
@@ -148,6 +147,22 @@ impl VideoLink {
         let link = VideoLink::new(Pipe::Ws { out, incoming: Arc::new(tokio::sync::Mutex::new(incoming)) });
         link.keep_alive().await?;
         Ok(link)
+    }
+
+    /// Whether a datagram from the SFU opens within `wait`. The hub listing us only proves it heard us;
+    /// the SFU answers a hello, so this holds even alone in the room. What it reads is dropped.
+    async fn heard(&self, wait: Duration) -> bool {
+        let Pipe::Udp { socket, to, session, .. } = &self.pipe else { return true };
+        let mut buf = vec![0u8; 2048];
+        let opened = async {
+            loop {
+                let Ok((n, from)) = socket.recv_from(&mut buf).await else { return false };
+                if from == *to && session.lock().expect("video seal").open(&buf[..n], SENDER_BYTES + HEADER).is_some() {
+                    return true;
+                }
+            }
+        };
+        tokio::time::timeout(wait, opened).await.unwrap_or(false)
     }
 
     pub fn is_websocket(&self) -> bool {
@@ -281,7 +296,7 @@ mod tests {
     async fn a_hello_on_open_then_none_until_the_interval() {
         let sfu = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         sfu.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
-        let offer = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=" };
+        let offer = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
         let link = VideoLink::open(&offer).await.unwrap();
         link.keep_alive().await.unwrap();
         let mut buf = [0u8; 2048];
@@ -292,8 +307,9 @@ mod tests {
         assert!(sfu.recv(&mut buf).is_ok());
     }
 
+    /// One-way UDP: the hello lands, nothing comes back, so the WebSocket.
     #[tokio::test]
-    async fn udp_the_hub_never_lists_falls_back_to_the_websocket() {
+    async fn udp_that_never_answers_falls_back_to_the_websocket() {
         use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
         let blackhole = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -306,21 +322,24 @@ mod tests {
             ws.send(Message::Binary([&5u32.to_be_bytes()[..], &p].concat().into())).await.unwrap();
             hello.to_vec()
         });
-        let (_tx, joined) = tokio::sync::watch::channel(false);
-        let udp = AudioUdp { addrs: vec![blackhole.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=" };
-        let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some(ws_url), joined }).await.unwrap();
+        let udp = AudioUdp { addrs: vec![blackhole.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
+        let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some(ws_url) }).await.unwrap();
         assert!(link.is_websocket());
         assert_eq!(link.recv().await.unwrap(), Incoming::Piece { sender: 5, bytes: piece() });
         assert_eq!(sfu.await.unwrap(), video_wire::keyframe_request(0, 0));
     }
 
     #[tokio::test]
-    async fn udp_the_hub_lists_stays_udp() {
+    async fn udp_the_sfu_answers_stays_udp() {
         let sfu = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (tx, joined) = tokio::sync::watch::channel(false);
-        tx.send(true).unwrap();
-        let udp = AudioUdp { addrs: vec![sfu.local_addr().unwrap().to_string()], session: 9, key: "A".repeat(43) + "=" };
-        let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some("ws://127.0.0.1:9/video-ws".into()), joined }).await.unwrap();
+        let addr = sfu.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            let (_, from) = sfu.recv_from(&mut buf).unwrap();
+            sfu.send_to(&crate::video_seal::seal_from_sfu(&("A".repeat(43) + "="), 9, 1, &[0; SENDER_BYTES + HEADER]), from).unwrap();
+        });
+        let udp = AudioUdp { addrs: vec![addr.to_string()], session: 9, key: "A".repeat(43) + "=", ws: false, ws_url: None };
+        let link = VideoLink::connect(&VideoOffer { udp: Some(udp), ws_url: Some("ws://127.0.0.1:9/video-ws".into()) }).await.unwrap();
         assert!(!link.is_websocket());
     }
 
@@ -339,8 +358,7 @@ mod tests {
             }
             at[9].duration_since(at[0])
         });
-        let (_tx, joined) = tokio::sync::watch::channel(false);
-        let link = VideoLink::connect(&VideoOffer { udp: None, ws_url: Some(ws_url), joined }).await.unwrap();
+        let link = VideoLink::connect(&VideoOffer { udp: None, ws_url: Some(ws_url) }).await.unwrap();
         let head = Header { keyframe: true, track: 1, codec: Codec::H264 as u8, frame: 0, piece: 0, pieces: 1, layer: 0, timestamp: 0 };
         let data = vec![7; video_wire::MAX_PIECE * 10];
         assert_eq!(link.send_frame(head, &data).await.unwrap(), 10);
