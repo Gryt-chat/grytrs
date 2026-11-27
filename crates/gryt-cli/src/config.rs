@@ -279,6 +279,14 @@ impl Store {
     }
 }
 
+/// Go's syscall error text: "permission denied" rather than "Permission denied (os error 13)".
+pub fn errno_text(e: &std::io::Error) -> String {
+    let text = e.to_string();
+    let text = text.split(" (os error").next().unwrap_or(&text);
+    let mut chars = text.chars();
+    chars.next().map_or(String::new(), |c| c.to_lowercase().chain(chars).collect())
+}
+
 pub fn mkdir_private(dir: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);

@@ -114,3 +114,22 @@ CASES+=(
   "doctor-no-docker|-|doctor|PATH=/usr/bin:/bin"
   "doctor-readonly|chmod 500 .|doctor"
 )
+CASES+=(
+  "remove-usage|-|remove"
+  "remove-flag|-|remove --force a"
+  "remove-two|-|rm a b"
+  "remove-missing|-|remove nope --yes"
+  "remove-declined|profile a A 0.0.0.0 5270 '$full'|remove a"
+  "remove-wrong-answer|profile a A 0.0.0.0 5270 '$full'|remove a|FAKE_STDIN='b\n'"
+  "remove-typed|profile a A 0.0.0.0 5270 '$full'; touch servers/a/compose.yaml; mkdir -p shared servers/a/data/gryt; touch shared/compose.yaml servers/a/data/gryt/x|remove a|FAKE_STDIN='  a \n'"
+  "remove-last-keeps-prefs|profile a A 0.0.0.0 5270 '$full'; echo '{\"channel\":\"beta\"}' >preferences.json|rm a -y"
+  "remove-one-of-two|profile a A 0.0.0.0 5270 '$shared'; profile b B 0.0.0.0 5271 '$full'; touch servers/a/compose.yaml|remove a --yes"
+  "remove-last-shared|profile a A 0.0.0.0 5270 '$shared'; mkdir shared; touch shared/compose.yaml|remove a --yes"
+  "remove-image-ref|profile a A 0.0.0.0 5270 '$full'|remove a --yes|FAKE_DOCKER_INSPECT=ghcr.io/gryt-chat/server:1.2.3"
+  "remove-down-fails|profile a A 0.0.0.0 5270 '$full'; touch servers/a/compose.yaml|remove a --yes|FAKE_DOCKER_FAIL=down"
+  "remove-shared-fails|profile a A 0.0.0.0 5270 '$full'; mkdir shared; touch shared/compose.yaml|remove a --yes|FAKE_DOCKER_FAIL=volumes"
+  "remove-no-docker|profile a A 0.0.0.0 5270 '$full'|remove a --yes|PATH=/usr/bin:/bin"
+)
+CASES+=(
+  "remove-as-root|profile a A 0.0.0.0 5270 '$full'; mkdir -p servers/a/data/x; touch servers/a/data/x/f; chmod 500 servers/a/data/x|remove a --yes"
+)

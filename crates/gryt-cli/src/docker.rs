@@ -86,6 +86,13 @@ pub fn available() -> Result<(), String> {
     }
 }
 
+/// `docker inspect -f <format> <name>`, trimmed; None when it fails or says nothing.
+pub fn inspect(name: &str, format: &str) -> Option<String> {
+    let out = Command::new("docker").args(["inspect", "-f", format, name]).stderr(Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !text.is_empty()).then_some(text)
+}
+
 fn compose_args(dir: &Path, args: &[&str]) -> Vec<String> {
     let dir = dir.to_string_lossy();
     let mut all = vec!["compose".into(), "--project-directory".into(), dir.to_string(), "--file".into(), format!("{dir}/compose.yaml")];
