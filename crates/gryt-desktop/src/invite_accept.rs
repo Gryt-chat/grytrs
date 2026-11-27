@@ -213,7 +213,7 @@ pub fn dialog(view: &Shared, code: &Entity<crate::composer::Composer>, note: &En
                 .child(icons::icon(icons::SIGN_IN_FILL, 16.0, t::ON_ACCENT))
                 .child(crate::ui::lift(id::SIGN_IN))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                    this.say_not_ported("Signing in to a Gryt account");
+                    crate::account::sign_in(this.shared.clone(), false, cx);
                     cx.notify();
                 })),
         ),
