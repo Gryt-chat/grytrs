@@ -20,6 +20,8 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 webpki-roots = "0.26"
 # Sealing a push preview to the phone's key, as `pushPreview.ts` does. Built for openmls already.
 aes-gcm = "0.10"
+# The Discord voice transport's other mode, `aead_xchacha20_poly1305_rtpsize`. Already in the tree.
+chacha20poly1305 = "0.10"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 # Insertion order, as JSON.stringify writes it.
 serde_json = { version = "1", features = ["preserve_order"] }
