@@ -221,6 +221,12 @@ pub const RESTORED: &str = "Your key is on this device now. Reloading\u{2026}";
 pub const WORDS_FAILED: &str = "Those words didn't work.";
 pub const TRY_AGAIN: &str = "That didn't go through. Try again in a moment.";
 
+/* ── showKeptKey ────────────────────────────────────────────────────── */
+
+pub const KEPT_TITLE: &str = "This device now holds your account key";
+pub const KEPT_BODY: &str = "Gryt now uses one encryption key for all your devices. The next time you use one of your other devices, approve it from this one.";
+pub const KEPT_APPROVE: &str = "Approve a device";
+
 /* ── SignInApproval ─────────────────────────────────────────────────── */
 
 pub const SIGN_IN_TITLE: &str = "Approve this device";

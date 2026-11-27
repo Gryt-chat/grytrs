@@ -36,7 +36,28 @@ fn toast(shared: &Arc<Mutex<Shared>>, text: &str, tone: toasts::Tone) {
     crate::wake();
 }
 
-/// Signed in, at launch: somebody else's reset under way, and the words reminder.
+/// `showKeptKey`: once, on the device that kept the account key. It stays until it's closed.
+fn kept_key(shared: &Arc<Mutex<Shared>>) {
+    let mut st = shared.lock().expect("ui state");
+    toasts::push(
+        &mut st,
+        toasts::Toast {
+            id: "kept-account-key".into(),
+            text: format!("{}\n{}", p::KEPT_TITLE, p::KEPT_BODY),
+            action: Some((p::KEPT_APPROVE.into(), toasts::Action::YourDevices)),
+            until: i64::MAX,
+            tone: toasts::Tone::Plain,
+            stacked: true,
+            close: true,
+            second: None,
+        },
+    );
+    drop(st);
+    crate::wake();
+}
+
+/// Signed in, at launch: somebody else's reset under way, the one-time claim for an account with
+/// several keys, a key the service no longer knows, and the words reminder.
 pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
     let snoozed = local_store::get_item(REMIND_AFTER).and_then(|v| v.parse::<i64>().ok()).is_some_and(|t| t > crate::now_ms());
     if words_need_saving() && !snoozed {
@@ -50,6 +71,13 @@ pub fn at_launch(shared: Arc<Mutex<Shared>>, tokens: Tokens) {
                 shared.lock().expect("ui state").pairing.warning = Some(at);
                 crate::wake();
             }
+        }
+        // One key per account: the first device of a several-key account to get here keeps its key.
+        if s["known"] == true && s["multi"] == true && call("claim", &tokens, &seed).is_some_and(|r| r["result"] == "kept") {
+            kept_key(&shared);
+        }
+        if s["known"] != true {
+            crate::account::recertify(&shared);
         }
     });
 }

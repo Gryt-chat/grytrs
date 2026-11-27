@@ -382,6 +382,22 @@ pub fn renew(shared: Arc<Mutex<Shared>>) {
     });
 }
 
+/// `clearIdentityCertificate` then `getValidCertificate`, for a key the identity service no longer
+/// knows. Held for approval, the sign-in waits as a new one does, so the old certificate isn't used.
+pub fn recertify(shared: &Arc<Mutex<Shared>>) {
+    let Some(s) = stored() else { return };
+    match crate::seed_store::seed().and_then(|seed| certify(&s.tokens, &seed)) {
+        Ok((key, certificate)) => {
+            let _ = save(Some(Stored { tokens: s.tokens, key, certificate }));
+        }
+        Err(e) if e == APPROVAL => {
+            let _ = save(None);
+            approval_or_toast(shared, e);
+        }
+        Err(e) => println!("account  couldn't renew the certificate: {e}"),
+    }
+}
+
 /// `gryt:sign-in-approval`: the dialog that links, restores or resets, or the error as a toast.
 fn approval_or_toast(shared: &Arc<Mutex<Shared>>, e: String) {
     if e != APPROVAL {

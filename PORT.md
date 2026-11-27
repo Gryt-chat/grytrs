@@ -2186,7 +2186,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       device" copy and numbered steps, and moves into the link dialog once
       it's typed (a device with guest servers gets Show the code and the
       link warning instead), and at launch a reset that isn't
-      yours opens the warning, whose Stop sends `reset/cancel`.
+      yours opens the warning, whose Stop sends `reset/cancel`. An account
+      with several keys sends the one-time `claim`, and "kept" shows the
+      toast that this device holds the account key. A key the service no
+      longer knows gets a new certificate, or waits for approval like a new
+      sign-in (GRYT-2463).
       `SaveWordsDialog` asks on the device that made the seed, shows the words
       and remembers Remind me tomorrow. The words panel saves the file and
       shows the code. Checked against a test identity service: the proofs on
