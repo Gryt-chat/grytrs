@@ -20,6 +20,7 @@ pub struct Ui {
     /// Why the overview didn't come, when it didn't.
     pub failed: Option<String>,
     pub free: Option<Free>,
+    pub view: crate::storage_files::State,
 }
 
 /// The Free up space dialog's choices, and the server's count for them.
@@ -49,6 +50,9 @@ fn section(first: bool) -> gpui::Div {
 }
 
 pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+    if view.storage_ui.view.files.is_some() {
+        return crate::storage_files::view(view, cx);
+    }
     let Some(o) = view.storage.as_ref() else {
         return match &view.storage_ui.failed {
             Some(why) => muted(if why == sg::TIMEOUT { sg::TOO_OLD } else { why.as_str() }.to_string()).py_6().into_any_element(),
@@ -109,10 +113,34 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .child(div().flex_1().min_w(px(0.0)).truncate().text_size(px(t::TEXT_SM)).child(sg::channel_label(c)))
                 .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(format!("{} files", c.files)))
                 .child(div().w(px(72.0)).text_right().font_family(t::font_mono()).text_size(px(t::TEXT_XS)).child(size(c.bytes)))
+                .child({
+                    let (id, label) = (c.conversation_id.clone(), sg::channel_label(c));
+                    ui::button(gpui::SharedString::from(format!("storage-review-{id}")), ui::Tone::Neutral, ui::Size::XSmall).child(sg::REVIEW).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_files(Some(id.clone()), Some(label.clone()), cx);
+                            cx.notify();
+                        }),
+                    )
+                })
         }));
 
     let files = section(false)
-        .child(div().pb_2().child(label(sg::BIGGEST_FILES)))
+        .child(
+            div().flex().items_center().justify_between().pb_2().child(label(sg::BIGGEST_FILES)).child(
+                div()
+                    .id("storage-see-all")
+                    .cursor_pointer()
+                    .text_size(px(13.0))
+                    .text_color(rgb(t::ACCENT))
+                    .underline()
+                    .child(sg::SEE_ALL)
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                        this.open_files(None, None, cx);
+                        cx.notify();
+                    })),
+            ),
+        )
         .children(o.files.iter().map(|f| {
             let who = f.uploader_nickname.clone().unwrap_or_else(|| "Someone".into());
             let picture = f.uploader_avatar_file_id.as_deref().and_then(|id| view.server_file_url(id, true)).and_then(|u| crate::images::cache().get(&u));
@@ -283,7 +311,7 @@ impl Client {
         }
     }
 
-    /// `settings storage free|age <days>|size <bytes>|where <id|all>|yes|no`.
+    /// `settings storage free|age <days>|size <bytes>|where <id|all>|yes|no|full <used> <limit>`.
     pub fn storage_debug(&self, args: &[&str]) {
         match args {
             ["free"] => self.open_free_up(),
@@ -293,7 +321,11 @@ impl Client {
             ["where", id] => self.free_up_choose(|f| f.conversation = Some(id.to_string())),
             ["yes"] => self.free_up_confirm(),
             ["no"] => self.shared.lock().expect("ui state").storage_ui.free = None,
-            _ => println!("storage  usage: free|age <days>|size <bytes>|where <id|all>|yes|no"),
+            ["full", used, limit] => {
+                let base = self.shared.lock().expect("ui state").http_base();
+                crate::storage_full::record(&base, (used.parse().unwrap_or(0), limit.parse().unwrap_or(0)));
+            }
+            _ => println!("storage  usage: free|age <days>|size <bytes>|where <id|all>|yes|no|full <used> <limit>|files ..."),
         }
     }
 

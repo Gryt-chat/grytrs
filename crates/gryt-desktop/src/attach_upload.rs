@@ -94,6 +94,9 @@ async fn upload(base: &str, token: &str, name: &str, mime: &str, bytes: &[u8], f
         .await
         .map_err(|e| e.to_string())?;
     if !(200..300).contains(&r.status) {
+        if let Some(full) = gryt_core::storage::full(&r.body) {
+            crate::storage_full::record(base, full);
+        }
         return Err(gryt_core::attach_files::upload_refused(&r.body, r.status));
     }
     let answer: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();

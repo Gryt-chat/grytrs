@@ -4609,6 +4609,7 @@ pub fn pane(
                 .children(mute_line(view))
                 .children(local_history_line(view, cx))
                 .children(mls_notice_line(view, cx).filter(|_| !view.dm_archive_failed))
+                .children(crate::storage_full::banner(view, cx))
                 // `TypingIndicator`: above the composer, and no height at all while nobody types.
                 // `2px 12px 4px`, a 16px avatar of the first typer, 13px `--gryt-neutral-11`.
                 .children(typing_line(view))

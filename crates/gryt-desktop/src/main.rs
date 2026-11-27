@@ -203,6 +203,8 @@ mod previews;
 mod scope_picker;
 mod server_notice;
 mod server_home;
+mod storage_files;
+mod storage_full;
 mod storage_tab;
 mod server_overview;
 mod server_plugins;
@@ -3085,6 +3087,7 @@ impl Client {
                             names.iter().map(|n| (*n).to_string()).collect();
                         st.permissions_known = true;
                     }
+                    ["storage", "files", ref rest @ ..] => self.files_debug(rest, cx),
                     ["storage", ref rest @ ..] => self.storage_debug(rest),
                     ["unknown"] => {
                         let mut st = self.shared.lock().expect("ui state");
@@ -5801,6 +5804,7 @@ impl Client {
         st.server_settings_open = false;
         st.server_settings_tab = "overview".into();
         st.server_settings_page.clear();
+        st.storage_ui.view.files = None;
     }
 
     /// A rail press: the tab and page, then whatever that page asks for on mount.
@@ -12344,6 +12348,7 @@ impl Render for Client {
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
             .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("storage_free_dialog", &view, |view| storage_tab::free_dialog(&view, cx)))
+            .children(pop("storage_files_confirm", &view, |view| storage_files::confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
@@ -13480,6 +13485,12 @@ fn spawn_session(
                             }
                         }
                         Event::StorageError(why) => storage_tab::refused(&mut st, why),
+                        Event::StorageFiles(p) => storage_files::page(&mut st, *p),
+                        Event::StorageDeleted(d) => {
+                            if let Some(again) = storage_files::deleted(&mut st, d) {
+                                let _ = auto_tx.send(Command::StorageFiles(again));
+                            }
+                        }
                         // `ServerRolesTab` toasts it, so only while that tab is open.
                         Event::MemberRoleUpdated(one) => {
                             let held = one.held();
