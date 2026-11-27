@@ -186,6 +186,101 @@ pub fn to_srgb(img: &mut RgbaImage, icc: Option<&[u8]>) {
     }
 }
 
+/// libvips' profile for a CMYK JPEG with none of its own (data/LICENSE-cmyk-icm.txt).
+static CMYK_ICC: &[u8] = include_bytes!("../data/cmyk.icm");
+
+fn adobe_app14(b: &[u8]) -> bool {
+    let mut i = 2;
+    while let (Some(&0xff), Some(&m)) = (b.get(i), b.get(i + 1)) {
+        if m == 0xff {
+            i += 1;
+            continue;
+        }
+        let Some(l) = b.get(i + 2..i + 4) else { break };
+        if m == 0xda {
+            break;
+        }
+        if m == 0xee && b.get(i + 4..i + 9) == Some(b"Adobe") {
+            return true;
+        }
+        i += 2 + usize::from(u16::from_be_bytes([l[0], l[1]]));
+    }
+    false
+}
+
+/// lcms turns on black point compensation for a perceptual transform into a v4 profile, and
+/// libvips' sRGB is v4: linear light is stretched so the CMYK profile's black lands on 0.
+fn black_point_lut(src: &moxcms::ColorProfile, t: &dyn moxcms::TransformExecutor<u16>) -> Result<Vec<u8>, String> {
+    use moxcms::ProfileVersion::*;
+    let lin = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let k = if matches!(src.version(), V4_0 | V4_1 | V4_2 | V4_3 | V4_4) {
+        0.003_473_1
+    } else {
+        let mut black = [0u16; 3];
+        t.transform(&[u16::MAX; 4], &mut black).map_err(err)?;
+        let [r, g, b] = black.map(|c| lin(f64::from(c) / 65535.0));
+        (0.2126 * r + 0.7152 * g + 0.0722 * b).min(0.184)
+    };
+    Ok((0..=u16::MAX)
+        .map(|v| {
+            let o = ((lin(f64::from(v) / 65535.0) - k) / (1.0 - k)).clamp(0.0, 1.0);
+            let e = if o <= 0.003_130_8 { o * 12.92 } else { 1.055 * o.powf(1.0 / 2.4) - 0.055 };
+            (e * 255.0).round() as u8
+        })
+        .collect())
+}
+
+/// A CMYK or YCCK JPEG to sRGB through its own CMYK profile or libvips' one, as sharp does
+/// (perceptual intent), or None for any other JPEG. The pixel count was checked by the caller.
+fn cmyk_jpeg(b: &[u8], icc: Option<&[u8]>) -> Result<Option<RgbaImage>, String> {
+    use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
+    use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    let opts = DecoderOptions::default().set_strict_mode(false).set_max_width(usize::MAX).set_max_height(usize::MAX);
+    let mut d = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(b), opts);
+    d.decode_headers().map_err(err)?;
+    let space = d.input_colorspace().ok_or("JPEG without a colour space")?;
+    if !matches!(space, ColorSpace::CMYK | ColorSpace::YCCK) {
+        return Ok(None);
+    }
+    d.set_options(opts.jpeg_set_out_colorspace(space));
+    let (w, h) = d.dimensions().ok_or("JPEG without a size")?;
+    let mut px = d.decode().map_err(err)?;
+    // libjpeg's YCCK to CMYK, then libvips' inversion of Adobe CMYK, folded into one step.
+    let invert = adobe_app14(b);
+    for p in px.chunks_exact_mut(4) {
+        if space == ColorSpace::YCCK {
+            let (y, cb, cr) = (f32::from(p[0]), f32::from(p[1]) - 128.0, f32::from(p[2]) - 128.0);
+            let rgb = [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb];
+            for (c, v) in p.iter_mut().zip(rgb) {
+                *c = 255 - v.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        if invert {
+            p.iter_mut().for_each(|c| *c = 255 - *c);
+        }
+    }
+    let src = icc.and_then(|i| ColorProfile::new_from_slice(i).ok()).filter(|p| p.color_space == DataColorSpace::Cmyk);
+    let src = match src {
+        Some(p) => p,
+        None => ColorProfile::new_from_slice(CMYK_ICC).map_err(err)?,
+    };
+    let opts = TransformOptions { rendering_intent: RenderingIntent::Perceptual, ..TransformOptions::default() };
+    let t = src.create_transform_16bit(Layout::Rgba, &ColorProfile::new_srgb(), Layout::Rgb, opts).map_err(err)?;
+    let lut = black_point_lut(&src, &*t)?;
+    let row = w * 4;
+    let (mut cmyk, mut rgb) = (vec![0u16; row * 64], vec![0u16; w * 3 * 64]);
+    for chunk in px.chunks_mut(row * 64) {
+        let (cmyk, rgb) = (&mut cmyk[..chunk.len()], &mut rgb[..chunk.len() / 4 * 3]);
+        cmyk.iter_mut().zip(chunk.iter()).for_each(|(o, &i)| *o = u16::from(i) * 257);
+        t.transform(cmyk, rgb).map_err(err)?;
+        for (o, i) in chunk.chunks_exact_mut(4).zip(rgb.chunks_exact(3)) {
+            o.copy_from_slice(&[lut[usize::from(i[0])], lut[usize::from(i[1])], lut[usize::from(i[2])], 255]);
+        }
+    }
+    let (w, h) = (u32::try_from(w).map_err(err)?, u32::try_from(h).map_err(err)?);
+    RgbaImage::from_raw(w, h, px).map(Some).ok_or_else(|| "CMYK JPEG of the wrong size".into())
+}
+
 /// The first picture in full, turned upright when `orient`.
 pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> {
     if fmt == ImageFormat::Jpeg && !jpeg_complete(b) {
@@ -198,8 +293,15 @@ pub fn still(b: &[u8], fmt: ImageFormat, orient: bool) -> Result<Still, String> 
     let (w, h) = dec.dimensions();
     check_pixels(w, h, 1)?;
     let mut orientation = dec.orientation().unwrap_or(Orientation::NoTransforms);
-    let icc = dec.icc_profile().ok().flatten();
-    let mut img = DynamicImage::from_decoder(dec).map_err(err)?;
+    let mut icc = dec.icc_profile().ok().flatten();
+    let cmyk = if fmt == ImageFormat::Jpeg { cmyk_jpeg(b, icc.as_deref())? } else { None };
+    let mut img = match cmyk {
+        Some(rgba) => {
+            icc = None;
+            DynamicImage::ImageRgba8(rgba)
+        }
+        None => DynamicImage::from_decoder(dec).map_err(err)?,
+    };
     if orient {
         img.apply_orientation(orientation);
         orientation = Orientation::NoTransforms;
@@ -268,6 +370,15 @@ mod tests {
         let frames = (0..3).map(|_| image::Frame::new(RgbaImage::new(5, 5)));
         image::codecs::gif::GifEncoder::new(&mut gif).encode_frames(frames).unwrap();
         assert_eq!(frame_count(&gif, ImageFormat::Gif), 3);
+    }
+
+    #[test]
+    fn cmyk_like_libvips() {
+        // A flat colour as Adobe CMYK (sharp) and as YCCK (ImageMagick), against what sharp makes of each.
+        for (b, want) in [(&include_bytes!("testdata/cmyk.jpg")[..], [200, 49, 21]), (include_bytes!("testdata/ycck.jpg"), [191, 81, 44])] {
+            let px = still(b, ImageFormat::Jpeg, true).unwrap().img.get_pixel(8, 8).0;
+            assert!(px.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 3), "{px:?} against {want:?}");
+        }
     }
 
     #[test]
