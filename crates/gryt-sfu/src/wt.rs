@@ -49,9 +49,12 @@ pub fn ticket_of(query: Option<&str>) -> &str {
 }
 
 /// 50 ms of one sender; past it packets drop, since late audio is useless and TCP would queue it.
-const WS_QUEUE: usize = 20;
+pub const WS_QUEUE: usize = 20;
 /// Sender id, header and the largest Opus packet.
 pub const WS_READ_LIMIT: usize = 4 + 8 + 1275;
+/// A few keyframes' worth of pieces; past it they drop and the viewer asks for a resend.
+pub const VIDEO_WS_QUEUE: usize = 1024;
+pub const VIDEO_WS_READ_LIMIT: usize = 4 + crate::video::HEADER + crate::video::MAX_PIECE;
 
 struct QueueOut(tokio::sync::mpsc::Sender<tokio_tungstenite::tungstenite::Message>);
 
@@ -61,13 +64,13 @@ impl Out for QueueOut {
     }
 }
 
-/// `/audio-ws`: the same packets as binary WebSocket messages, for networks that block UDP.
-pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crate::conn::Stream) {
+/// `/audio-ws` and `/video-ws`: the same packets as binary WebSocket messages, for networks that block UDP.
+pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crate::conn::Stream, queue: usize) {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;
     use tokio_tungstenite::tungstenite::{Error, Message};
     let (mut sink, mut stream) = ws.split();
-    let (tx, mut rx) = tokio::sync::mpsc::channel(WS_QUEUE);
+    let (tx, mut rx) = tokio::sync::mpsc::channel(queue);
     let stop = Arc::new(tokio::sync::Notify::new());
     let s = stop.clone();
     let m = hub.join(&room_id, &peer_id, Box::new(QueueOut(tx.clone())), Some(Box::new(move || s.notify_one())));
@@ -87,7 +90,7 @@ pub async fn websocket(hub: Arc<Hub>, peer_id: String, room_id: String, ws: crat
                 Some(Ok(Message::Binary(b))) => hub.forward(&m, &b, Instant::now()),
                 Some(Ok(_)) => {}
                 Some(Err(e)) => {
-                    eprintln!("[AUDIO] websocket session {peer_id} ended: {e}");
+                    eprintln!("[{}] websocket session {peer_id} ended: {e}", if hub.kind.controls { "VIDEO" } else { "AUDIO" });
                     // gorilla's read limit answers 1009 before it drops the connection.
                     if matches!(e, Error::Capacity(_)) && tx.send(Message::Close(Some(CloseFrame { code: 1009.into(), reason: "".into() }))).await.is_ok() {
                         let _ = tokio::time::timeout(Duration::from_secs(2), &mut writer).await;

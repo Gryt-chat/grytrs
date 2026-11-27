@@ -206,7 +206,8 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             offer["udp"] = udp.offer(&sfu.audio, &c.id, &room_id);
         }
         if let Some(video) = &sfu.video {
-            offer["video"] = json!({ "urls": wt.urls("video"), "ticket": wt.video_tickets.issue(&c.id, &room_id) });
+            // Go upgrades any path to signalling, so clients try /video-ws only when this says it's real.
+            offer["video"] = json!({ "urls": wt.urls("video"), "ticket": wt.video_tickets.issue(&c.id, &room_id), "ws": true });
             if let Some(udp) = &sfu.udp {
                 offer["video"]["udp"] = udp.offer(video, &c.id, &room_id);
             }
