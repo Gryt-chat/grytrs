@@ -2,6 +2,9 @@ use gryt_server::{Config, serve};
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
+    if let Some(code) = gryt_server::cli::run(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     let cfg = Config::from_env();
     if let Some(e) = cfg.startup_error() {
         eprintln!("{e}");
