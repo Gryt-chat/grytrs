@@ -26,6 +26,8 @@ pub enum Line {
     Device { capture: bool, name: String },
     /// `devices <count>`, after the last of them.
     DevicesDone,
+    /// The helper's output closed: it exited or crashed.
+    Exited,
 }
 
 fn pairs(section: &str) -> HashMap<u32, f32> {
@@ -85,8 +87,36 @@ pub fn parse(line: &str) -> Option<Line> {
 /// The running helper's command pipe, for the share's sound, which starts and plays outside the UI thread.
 static COMMANDS: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> = std::sync::Mutex::new(None);
 
+static EXE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LAST_START: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LAST_SPAWN: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// The helper path the engine was spawned from, for a restart.
+pub fn exe() -> Option<String> {
+    EXE.lock().unwrap().clone()
+}
+
+/// The call's `start` line while one is up, so a restarted helper can take the call back.
+pub fn last_start() -> Option<String> {
+    LAST_START.lock().unwrap().clone()
+}
+
+/// False when the helper was spawned under two seconds ago, so a crash loop stops.
+pub fn restart_allowed() -> bool {
+    LAST_SPAWN.lock().unwrap().is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(2))
+}
+
+fn note(line: &str) {
+    if line.starts_with("start ") {
+        *LAST_START.lock().unwrap() = Some(line.to_string());
+    } else if line == "stop" {
+        *LAST_START.lock().unwrap() = None;
+    }
+}
+
 /// One line to the helper, if there is one.
 pub fn command(line: String) {
+    note(&line);
     if let Some(tx) = COMMANDS.lock().unwrap().as_ref() {
         let _ = tx.send(line);
     }
@@ -124,6 +154,8 @@ impl Engine {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
+        *EXE.lock().unwrap() = Some(exe.to_string());
+        *LAST_SPAWN.lock().unwrap() = Some(std::time::Instant::now());
         let stdout = child.stdout.take().expect("piped");
         let mut stdin = child.stdin.take().expect("piped");
         let (tx, rx) = channel();
@@ -143,6 +175,8 @@ impl Engine {
                     }
                 }
             }
+            let _ = tx.send(Line::Exited);
+            crate::wake();
         });
 
         let (cmd_tx, cmd_rx) = channel::<String>();
@@ -212,6 +246,7 @@ impl Engine {
 
     /// Dropped on the floor for a synthetic engine, which has no pipe.
     pub fn send(&self, cmd: &str) {
+        note(cmd);
         let _ = self.tx.send(cmd.to_string());
     }
 

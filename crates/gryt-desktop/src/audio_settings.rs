@@ -370,7 +370,7 @@ fn device_block(c: &Client, menu: crate::call_devices::Menu, cx: &mut Context<Cl
         .aria_label("Refresh devices")
         .child(icons::icon(icons::ARROWS_CLOCKWISE_FILL, 12.0, t::TEXT))
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-            this.engine.send("devices");
+            this.ask_devices();
             cx.notify();
         }));
     div()
