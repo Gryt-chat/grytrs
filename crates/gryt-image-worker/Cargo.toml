@@ -17,6 +17,9 @@ image = { version = "0.25.10", default-features = false, features = ["avif", "av
 # Encoding animated WebP only. Decoding stays in Rust.
 libwebp-sys = { version = "0.14.4", default-features = false, features = ["std"] }
 moxcms = "0.8.1"
+# CMYK JPEGs as stored, for moxcms; image only hands them over already turned into RGB.
+zune-jpeg = "0.5.15"
+zune-core = { version = "0.5.3", default-features = false }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"

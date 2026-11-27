@@ -2664,6 +2664,8 @@ dependencies = [
  "moxcms",
  "rusqlite",
  "serde_json",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

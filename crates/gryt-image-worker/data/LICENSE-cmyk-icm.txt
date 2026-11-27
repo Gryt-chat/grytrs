@@ -1,0 +1,6 @@
+cmyk.icm is libvips' built-in CMYK profile (libvips/colour/profiles/cmyk.icm), copied unchanged
+so that CMYK JPEGs with no profile of their own convert the way libvips converts them.
+
+Profile description: "Chemical proof"
+Copyright tag: "Created by Graeme W. Gill. Released into the public domain. No Warranty, Use at your own risk."
+SHA-256: 156e7c14f244cfc4ed83a755ca4803d80e15dd249b40fae82cb127d3902e15c7

@@ -87,9 +87,11 @@ peak of 311 MB.
 
 The differences, all known:
 
-- **CMYK JPEGs.** libvips converts them through the embedded profile, or its built-in CMYK profile
-  when there's none. Here they aren't colour-managed at all: zune-jpeg's plain CMYK to RGB gives
-  about 17 dB, and `to_srgb` only handles RGB profiles.
+- **CMYK JPEGs** are converted the way libvips does it: through the embedded CMYK profile, or
+  libvips' own `cmyk.icm` (public domain, vendored in `data/`) when there's none, perceptual
+  intent, with the black point compensation lcms adds for libvips' v4 sRGB. PSNR against the Node
+  worker is 31–37 dB in the parity run and 36–48 dB on 16 more CMYK and YCCK files, against 17 dB
+  before; RGB JPEGs of the same pictures give 36–49 dB.
 - **SVG on the legacy path.** sharp renders it with librsvg. Here it's refused, like everywhere else
   in the worker. The server refuses SVG uploads, so no job carries one.
 - **A truncated GIF** keeps the frames that decoded. libvips also keeps the half-decoded one, so
@@ -98,7 +100,7 @@ The differences, all known:
   worker versions write "The upload could not be decoded" anyway.
 - **Colours** differ on near-ties. The Node worker takes the colour from its own lossy output, we
   take it from the pixels before encoding, and synthetic test patterns have several bins with
-  almost the same count. CMYK accounts for the rest.
+  almost the same count.
 - **Opaque alpha.** ravif leaves out an alpha plane that is fully opaque; libheif writes it.
 
 ## Bounds on hostile input
