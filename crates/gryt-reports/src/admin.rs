@@ -519,6 +519,48 @@ async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -
         return Ok(Ok(if api { Out::Json(200, obj(&[("id", json::s(id)), (k, v)])) } else { Out::Redirect(303, format!("/admin/reports/{id}"), vec![]) }));
     }
 
+    if let Some((_, id, _)) = route(path, &["/api"], "/reports/", &["task/draft"]) {
+        let report = match db::get_report(&lock(st), id) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Ok(Err(err(404, "not_found", "No such report"))),
+            Err(_) => return Ok(Err(HttpError::internal())),
+        };
+        return Ok(crate::task::draft(st, &report).await.map(|v| Out::Json(200, v)));
+    }
+
+    // The body is whatever the person edited it into, not the draft.
+    if let Some((_, id, _)) = route(path, &["/api"], "/reports/", &["task"]) {
+        let report = match db::get_report(&lock(st), id) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Ok(Err(err(404, "not_found", "No such report"))),
+            Err(_) => return Ok(Err(HttpError::internal())),
+        };
+        if matches!(report.get("task_id"), Some(Value::Num(n)) if *n != 0.0) {
+            return Ok(Err(err(409, "already_filed", "This report is already a task")));
+        }
+        let raw = read_body(body, 32 * 1024).await?;
+        let text = String::from_utf8_lossy(&raw);
+        let parsed = if text.is_empty() { Some(Value::Obj(Obj::default())) } else { json::parse(&json::u(&text)) };
+        let field = |k: &str| match &parsed {
+            Some(Value::Obj(o)) => Some(json::trim(&crate::task::js_string(o.get(k))).to_vec()),
+            Some(Value::Null) | None => None,
+            Some(_) => Some(Vec::new()),
+        };
+        let (Some(title), Some(description)) = (field("title"), field("description")) else { return Ok(Err(HttpError::internal())) };
+        if title.is_empty() || description.is_empty() {
+            return Ok(Err(err(400, "empty_task", "A task needs a title and a description")));
+        }
+        return Ok(async {
+            let (task_id, url) = crate::task::create(st, &report, &title, &description).await?;
+            let Value::Num(n) = task_id else { return Err(HttpError::internal()) };
+            let db = lock(st);
+            db::set_task(&db, id, n, &url).map_err(internal)?;
+            // Filed is done: leaving it open means reading it again to find it was dealt with.
+            db::set_status(&db, id, "resolved", Some(&format!("Filed as {url}")), &at).map_err(internal)?;
+            Ok(Out::Json(201, obj(&[("id", task_id), ("url", json::s(&url))])))
+        }.await);
+    }
+
     if let Some((variant, id, _)) = route(path, &all, "/reports/", &["delete"]) {
         let raw = read_body(body, 16 * 1024).await?;
         return Ok((|| {

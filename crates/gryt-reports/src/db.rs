@@ -308,6 +308,10 @@ pub fn reset_triage(db: &Connection, id: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE reports SET triage_status = 'pending', triage_attempts = 0, triage_error = NULL WHERE id = ?", [id]).map(|_| ())
 }
 
+pub fn set_task(db: &Connection, id: &str, task_id: f64, task_url: &str) -> rusqlite::Result<()> {
+    db.execute("UPDATE reports SET task_id = ?, task_url = ? WHERE id = ?", params![task_id, task_url, id]).map(|_| ())
+}
+
 pub fn set_status(db: &Connection, id: &str, status: &str, note: Option<&str>, at: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE reports SET status = ?, status_note = ?, status_at = ? WHERE id = ?", params![status, note, at, id]).map(|_| ())
 }

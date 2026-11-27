@@ -31,6 +31,12 @@ pub struct TriageConfig {
     pub duplicate_window: i64,
 }
 
+pub struct Vikunja {
+    pub url: Option<String>,
+    pub token: Option<String>,
+    pub project_id: i64,
+}
+
 pub struct AutoBan {
     pub threshold: i64,
     pub window_hours: i64,
@@ -59,6 +65,7 @@ pub struct Config {
     pub gryt_webhook_url: Option<String>,
     pub notify_on: String,
     pub triage: TriageConfig,
+    pub vikunja: Vikunja,
     pub auto_ban: AutoBan,
     pub ui_dir: String,
     pub oidc: Option<crate::oidc::OidcConfig>,
@@ -188,6 +195,7 @@ impl Config {
             gryt_webhook_url: trimmed("REPORTS_GRYT_WEBHOOK_URL"),
             notify_on: env("REPORTS_NOTIFY_ON").unwrap_or("triage".into()),
             triage: triage(),
+            vikunja: Vikunja { url: trimmed("REPORTS_VIKUNJA_URL").map(|v| v.strip_suffix('/').map(str::to_string).unwrap_or(v)), token: trimmed("REPORTS_VIKUNJA_TOKEN"), project_id: int("REPORTS_VIKUNJA_PROJECT", 2, 1, 1_000_000) },
             auto_ban: AutoBan { threshold: int("REPORTS_AUTO_BAN_NOISE", 3, 0, 100), window_hours: int("REPORTS_AUTO_BAN_WINDOW_H", 24, 1, 8760), days: int("REPORTS_AUTO_BAN_DAYS", 7, 1, 3650) },
             ui_dir: env("REPORTS_UI_DIR").unwrap_or("./dist-ui".into()),
             oidc,
