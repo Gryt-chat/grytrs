@@ -273,6 +273,209 @@ pub fn refusal(body: &[u8]) -> String {
         .unwrap_or_else(|| FAILED.into())
 }
 
+/// A Discord channel and where it goes here: `new`, `skip`, or a channel id.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct DiscordChannel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub suggested: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct GrytChannel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub kind: String,
+}
+
+/// `GET /bridge/channels`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct Channels {
+    #[serde(default)]
+    pub discord: Vec<DiscordChannel>,
+    #[serde(default)]
+    pub gryt: Vec<GrytChannel>,
+}
+
+impl Channels {
+    /// Suggested matches start picked.
+    pub fn picks(&self) -> std::collections::BTreeMap<String, String> {
+        self.discord
+            .iter()
+            .map(|d| {
+                let t = match (&d.suggested, d.target.as_str()) {
+                    (Some(s), "new") => s.clone(),
+                    _ => d.target.clone(),
+                };
+                (d.id.clone(), t)
+            })
+            .collect()
+    }
+}
+
+pub fn linked(channels: &[DiscordChannel], picks: &std::collections::BTreeMap<String, String>) -> usize {
+    channels.iter().filter(|d| picks.get(&d.id).map(String::as_str) != Some("skip")).count()
+}
+
+/// `PUT /bridge/channels`'s body.
+pub fn matches_body(channels: &[DiscordChannel], picks: &std::collections::BTreeMap<String, String>) -> serde_json::Value {
+    let matches: Vec<_> = channels
+        .iter()
+        .map(|d| serde_json::json!({ "discordChannelId": d.id, "target": picks.get(&d.id).map_or("new", String::as_str) }))
+        .collect();
+    serde_json::json!({ "matches": matches })
+}
+
+pub fn sign(kind: &str) -> &'static str {
+    if kind == "voice" { "\u{1f50a}" } else { "#" }
+}
+
+/// One row's choices: a new channel, skip, then this side's channels of the same kind nobody else took.
+pub fn match_options(d: &DiscordChannel, c: &Channels, picks: &std::collections::BTreeMap<String, String>) -> Vec<(String, String)> {
+    let taken: std::collections::BTreeMap<&str, &str> =
+        picks.iter().filter(|(_, t)| *t != "new" && *t != "skip").map(|(d, t)| (t.as_str(), d.as_str())).collect();
+    let mut out = vec![
+        (format!("+ New {} \u{201c}{}\u{201d}", if d.kind == "voice" { "voice channel" } else { "channel" }, d.name), "new".to_string()),
+        ("\u{2013} Skip, don't link it".to_string(), "skip".to_string()),
+    ];
+    for g in c.gryt.iter().filter(|g| g.kind == d.kind && taken.get(g.id.as_str()).is_none_or(|o| *o == d.id)) {
+        let hint = if d.suggested.as_deref() == Some(g.id.as_str()) { " \u{b7} suggested" } else { "" };
+        out.push((format!("{} {}{hint}", sign(&g.kind), g.name), g.id.clone()));
+    }
+    out
+}
+
+/// "Only here, not on Discord", or nothing when every channel here is matched.
+pub fn only_here(c: &Channels, picks: &std::collections::BTreeMap<String, String>) -> Option<String> {
+    let names: Vec<String> = c.gryt.iter().filter(|g| !picks.values().any(|t| *t == g.id)).map(|g| format!("{} {}", sign(&g.kind), g.name)).collect();
+    (!names.is_empty()).then(|| format!("Only here, not on Discord: {}. They stay on this server.", names.join(", ")))
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub discord_user_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub messages: u64,
+    #[serde(default)]
+    pub linked_to: Option<String>,
+    #[serde(default)]
+    pub proof: Option<String>,
+    #[serde(default)]
+    pub sync: bool,
+}
+
+pub fn person_line(p: &Person) -> String {
+    let base = if p.messages > 0 { format!("{} messages", count(p.messages)) } else { "No messages copied yet".into() };
+    if p.proof.as_deref() == Some("code") { format!("{base} \u{b7} proved with /link") } else { base }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    #[serde(default)]
+    pub has_messages: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub emoji: u64,
+    #[serde(default)]
+    pub emoji_clashes: Vec<String>,
+    #[serde(default)]
+    pub roles: u64,
+}
+
+impl Preview {
+    /// A server from before the preview route: ask everything, as for one with messages.
+    pub fn fallback() -> Preview {
+        Preview { has_messages: true, ..Default::default() }
+    }
+}
+
+/// The setup's pages. An empty server skips matching channels.
+pub fn setup_pages(empty: bool) -> &'static [&'static str] {
+    if empty { &["which", "members", "start"] } else { &["which", "channels", "members", "start"] }
+}
+
+pub const LATER: &str = "You can change this later in the Live step.";
+pub const MATCH_TITLE: &str = "Match the channels";
+pub const MATCH_BODY: &str = "We guessed matches by name, ignoring emoji, dashes and words like \u{201c}chat\u{201d}. Check them, then change any that are wrong. Each Discord channel goes to one channel here, and a matched channel moves into its Discord folder.";
+pub const VOICE_NOTE: &str = "Voice channels get linked too, so names and order stay in step. The voice itself isn\u{2019}t bridged.";
+pub const MATCHES_REFUSED: &str = "Each Discord channel goes to one channel here. Check for two going to the same one.";
+pub const LINK_TITLE: &str = "Link existing members";
+pub const LINK_BODY: &str = "Someone who\u{2019}s on both? Pick their member here and their Discord messages show under that member. Skip anyone you\u{2019}re not sure about: they can link themselves later with /link on the bot. Switch someone off and nothing of theirs is copied.";
+pub const NOBODY: &str = "Nobody from Discord yet.";
+pub const NOT_LINKED: &str = "Not linked \u{b7} pick a member";
+pub const TO_DISCORD_TITLE: &str = "Members posted to Discord";
+pub const TO_DISCORD_BODY: &str = "Switch someone off and what they write here stays here.";
+pub const WAIT_BIG: &str = "Big servers take a while. It runs on the server, so you can close this while it copies.";
+pub const PEOPLE_BODY: &str = "Link a Discord account to a member here, and their messages show under their own name on both sides. Until then they show with their Discord name and a Discord badge.";
+pub const CHANNELS_BODY: &str = "Change a match any time. New messages follow it right away; history is only copied again if you ask.";
+pub const MATCHES_SAVED: &str = "Channel matches saved";
+
+pub fn stop_syncing(name: Option<&str>) -> String {
+    format!("Stop syncing {}?", name.unwrap_or("them"))
+}
+
+pub fn channels_summary(linked: usize, skipped: usize) -> String {
+    format!(" \u{b7} {linked} linked, {skipped} skipped")
+}
+
+/// "What comes over" for an empty server, line by line.
+pub fn comes_over(p: &Preview, guild: Option<&str>, linked: usize) -> Vec<String> {
+    let mut out = vec![
+        format!("\u{2713} Name and picture: \u{201c}{}\u{201d} becomes {}", p.name.as_deref().unwrap_or("this server"), guild.unwrap_or("the Discord name")),
+        format!("\u{2713} {} roles, with names and colours. People get theirs when they\u{2019}re linked.", p.roles),
+        format!("\u{2713} {linked} channels, with names, topics, folders and order. Voice channels too, without the voice."),
+    ];
+    if p.emoji > 0 {
+        out.push(format!("\u{2713} {} custom emoji", p.emoji));
+    }
+    out.push("\u{2713} Every message, back to the first one, with replies, reactions, pins, threads and files".into());
+    out
+}
+
+pub fn becomes_copy(guild: Option<&str>) -> String {
+    format!("This server is still empty, so it becomes a copy of {}.", guild.unwrap_or("the Discord server"))
+}
+
+pub fn keep_or_take(p: &Preview, guild: Option<&str>) -> String {
+    format!(
+        "Keep \u{201c}{}\u{201d}, or take {}\u{2019}s name and icon.",
+        p.name.as_deref().unwrap_or("this server"),
+        guild.unwrap_or("the Discord server")
+    )
+}
+
+pub const HISTORY_BODY: &str = "Every Discord message back to the first one, with files and reactions. It slots in by date around the messages already here. Messages from before today don\u{2019}t go to Discord.";
+
+pub fn emoji_line(p: &Preview) -> String {
+    let mut s = if p.emoji == 0 { "The Discord server has none.".to_string() } else { format!("{} come over.", p.emoji) };
+    if !p.emoji_clashes.is_empty() {
+        let names: Vec<String> = p.emoji_clashes.iter().map(|n| format!(":{n}:")).collect();
+        s.push_str(&format!(
+            " {} share a name with yours ({}), so those stay as yours and Discord's aren't copied.",
+            p.emoji_clashes.len(),
+            names.join(", ")
+        ));
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,5 +513,28 @@ mod tests {
         assert_eq!(toggle_off(&[], "files", false), vec!["files".to_string()]);
         assert_eq!(refusal(br#"{"error":"x","message":"Nope"}"#), "Nope");
         assert_eq!(refusal(b"{}"), FAILED);
+    }
+
+    #[test]
+    fn channel_matches() {
+        let c: Channels = serde_json::from_value(serde_json::json!({
+            "gryt": [{ "id": "g1", "name": "general", "kind": "text" }, { "id": "g2", "name": "lobby", "kind": "voice" }, { "id": "g3", "name": "memes", "kind": "text" }],
+            "discord": [
+                { "id": "d1", "name": "general-chat", "kind": "text", "category": null, "target": "new", "suggested": "g1" },
+                { "id": "d2", "name": "random", "kind": "text", "category": "Cats", "target": "skip", "suggested": null }
+            ]
+        }))
+        .unwrap();
+        let picks = c.picks();
+        assert_eq!((picks["d1"].as_str(), picks["d2"].as_str()), ("g1", "skip"));
+        assert_eq!(linked(&c.discord, &picks), 1);
+        let opts = match_options(&c.discord[1], &c, &picks);
+        assert_eq!(opts.iter().map(|o| o.1.as_str()).collect::<Vec<_>>(), vec!["new", "skip", "g3"]);
+        assert_eq!(match_options(&c.discord[0], &c, &picks)[2].0, "# general \u{b7} suggested");
+        assert_eq!(only_here(&c, &picks).unwrap(), "Only here, not on Discord: \u{1f50a} lobby, # memes. They stay on this server.");
+        assert_eq!(matches_body(&c.discord, &picks)["matches"][0]["target"], "g1");
+        assert_eq!(setup_pages(true).len(), 3);
+        let p = Preview { emoji: 2, emoji_clashes: vec!["pepe".into()], ..Default::default() };
+        assert_eq!(emoji_line(&p), "2 come over. 1 share a name with yours (:pepe:), so those stay as yours and Discord's aren't copied.");
     }
 }
