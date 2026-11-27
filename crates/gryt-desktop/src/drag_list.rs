@@ -214,8 +214,11 @@ fn follow(list: &'static str, p: gpui::Point<gpui::Pixels>) {
 /// Lets go. With `commit` the rows that stepped aside carry on from where they are drawn into their
 /// new slots; either way the held one springs from where it was let go, at the pointer's speed.
 fn release(list: &'static str, commit: bool) -> Option<(usize, usize)> {
+    release_at(list, commit, crate::now_ms())
+}
+
+fn release_at(list: &'static str, commit: bool, now: i64) -> Option<(usize, usize)> {
     let l = LIVE.with(|l| l.borrow_mut().take_if(|l| l.list == list))?;
-    let now = crate::now_ms();
     let to = if commit { l.over } else { l.from };
     let shift = room(&l.slots, l.from) as f64;
     SETTLING.with(|s| {
@@ -316,14 +319,15 @@ mod tests {
     #[test]
     fn a_release_settles_the_held_row_from_where_it_was_with_its_speed() {
         let key = |k: &str| ("t", k.to_string());
+        let now = crate::now_ms();
         LIVE.with(|l| {
             *l.borrow_mut() = Some(Live {
                 list: "t", axis: Axis::Y, key: "a".into(), from: 0, over: 1, grab: 0.0, at: 60.0, slots: slots(),
-                trail: { let now = crate::now_ms(); VecDeque::from([(now - 100, 0.0), (now, 60.0)]) },
+                trail: VecDeque::from([(now - 100, 0.0), (now, 60.0)]),
             })
         });
-        SETTLING.with(|s| s.borrow_mut().insert(key("b"), (Spring::new(-50.0, spring::LIST), crate::now_ms(), false)));
-        assert_eq!(release("t", true), Some((0, 1)));
+        SETTLING.with(|s| s.borrow_mut().insert(key("b"), (Spring::new(-50.0, spring::LIST), now, false)));
+        assert_eq!(release_at("t", true, now), Some((0, 1)));
         SETTLING.with(|s| {
             let s = s.borrow();
             let (a, b) = (&s[&key("a")].0, &s[&key("b")].0);
