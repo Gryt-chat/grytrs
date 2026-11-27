@@ -1,0 +1,14 @@
+# One test plugin for every folder: what it does depends on the id its manifest gives it.
+[package]
+name = "testplug"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gryt-plugin = { path = "../../../crates/gryt-plugin" }
+
+[workspace]
