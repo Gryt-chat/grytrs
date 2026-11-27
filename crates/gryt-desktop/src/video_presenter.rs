@@ -23,6 +23,11 @@ pub fn second_view(_: u64) -> Option<u64> {
     None
 }
 
+/// A popped-out item has left the grid, so its window takes the stream's one layer.
+pub fn popout_view(id: u64) -> u64 {
+    id
+}
+
 /// Where a stream's picture goes: a hole in GPUI's frame with this stream's swap chain under it.
 pub fn video_tile(id: u64, radius: f32) -> impl IntoElement {
     div()
