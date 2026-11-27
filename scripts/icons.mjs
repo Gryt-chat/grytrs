@@ -59,6 +59,7 @@ const WANTED = [
   "MagnifyingGlass:bold",
   "PushPin:fill",
   "Gear:fill",
+  "House:fill",
   "GearSix:fill",
   "Users:bold",
   "UserPlus:fill",

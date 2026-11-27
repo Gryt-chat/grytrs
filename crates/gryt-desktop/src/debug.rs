@@ -367,6 +367,7 @@ fn snapshot(st: &Shared) -> Value {
         "serverSettings": json!({
             "open": st.server_settings_open,
             "tab": st.server_settings_tab,
+            "page": st.server_settings_page,
             "known": st.permissions_known,
             "viewStatus": st.permissions.iter().any(|p| p == "view_server_status"),
             "version": st.version_status.as_ref().map(|v| json!({

@@ -17,8 +17,9 @@ pub const NEUTRAL_5: u32 = 0x262b36;
 pub const NEUTRAL_6: u32 = 0x2b303d;
 
 /// The alpha scale, which is a tint over whatever is behind rather than a
-/// flat step. These two are what the emoji upload box and its rows are drawn
+/// flat step. A3 is a hover tint; A4 and A5 are what the emoji upload box and its rows are drawn
 /// with. RGBA, so they go to `rgba` rather than `rgb`.
+pub const NEUTRAL_A3: u32 = 0xcdcfff12;
 pub const NEUTRAL_A4: u32 = 0xbcd2ff1a;
 pub const NEUTRAL_A5: u32 = 0xb3ccff21;
 pub const NEUTRAL_7: u32 = 0x363c4a;
