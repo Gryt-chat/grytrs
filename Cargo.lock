@@ -2350,6 +2350,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "gryt-core",
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
  "tokio",

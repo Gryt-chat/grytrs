@@ -2,7 +2,9 @@
 //! bot account type and no bypass, so what it may do is what its role says.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -10,16 +12,18 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use gryt_core::socketio::{self, Packet};
 use serde_json::{json, Map, Value};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{sleep_until, Instant};
 use tokio_tungstenite::tungstenite::Message as Frame;
 
+use crate::commands::{build_help_text, parse_command, split_args, CommandOptions};
 use crate::identity::{load_identity, BotIdentity};
 use crate::types::{Attachment, Channel, Member, Message, ServerInfo};
 use crate::{Error, Permission, PERMISSIONS_BEFORE_CATALOGUE};
 
 const DEFAULT_PREFIX: &str = "!";
 const DEFAULT_IDENTITY_PATH: &str = "./gryt-bot-identity.json";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// A little before the 15-minute access token actually expires.
 const TOKEN_REFRESH: Duration = Duration::from_secs(10 * 60);
 const WAITING_REJOIN: Duration = Duration::from_secs(15);
@@ -75,6 +79,50 @@ pub enum Event {
     Disconnected(String),
 }
 
+pub struct CommandContext {
+    /// The message that invoked it.
+    pub message: Message,
+    /// Everything after the command word, trimmed.
+    pub rest: String,
+    /// `rest` split on whitespace.
+    pub args: Vec<String>,
+    bot: GrytBot,
+}
+
+impl CommandContext {
+    /// Reply in the channel the command came from.
+    pub async fn reply(&self, text: &str) -> Result<(), Error> {
+        self.bot.send(&self.message.conversation_id, text, SendOptions::default()).await.map(drop)
+    }
+
+    /// React to the message that invoked it.
+    pub fn react(&self, emoji: &str) -> Result<(), Error> {
+        self.bot.react(&self.message.conversation_id, &self.message.message_id, emoji)
+    }
+}
+
+type Handler = Arc<dyn Fn(CommandContext) -> Pin<Box<dyn Future<Output = Result<(), Error>> + Send>> + Send + Sync>;
+
+struct Registered {
+    name: String,
+    options: CommandOptions,
+    handler: Handler,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SendOptions {
+    pub reply_to: Option<String>,
+    pub thread_id: Option<String>,
+}
+
+struct Waiter {
+    id: u64,
+    reply: &'static str,
+    errors: &'static [&'static str],
+    matches: Box<dyn Fn(&Value) -> bool + Send>,
+    tx: oneshot::Sender<Result<Value, Error>>,
+}
+
 #[derive(Default)]
 struct State {
     out: Option<mpsc::UnboundedSender<String>>,
@@ -88,6 +136,8 @@ struct State {
     members: Vec<Member>,
     channels: Vec<Channel>,
     announced_wait: bool,
+    waiters: Vec<Waiter>,
+    next_waiter: u64,
     refresh_at: Option<Instant>,
     rejoin_at: Option<Instant>,
 }
@@ -96,6 +146,7 @@ struct Inner {
     host: String,
     options: GrytBotOptions,
     identity: OnceLock<BotIdentity>,
+    commands: Mutex<Vec<Registered>>,
     state: Mutex<State>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<Event>>>,
     stop: Notify,
@@ -118,6 +169,15 @@ fn ws_target(host: &str, secure: Option<bool>) -> (String, bool) {
         .iter()
         .any(|l| trimmed.strip_prefix(l).is_some_and(|r| r.is_empty() || r.starts_with(':')));
     (trimmed.into(), secure.unwrap_or(!is_local))
+}
+
+fn uuid_v4() -> String {
+    let mut b = [0u8; 16];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut b);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
 fn str_of(v: &Value) -> Option<String> {
@@ -150,10 +210,15 @@ impl GrytBot {
             host: options.host.clone(),
             options,
             identity,
+            commands: Mutex::new(Vec::new()),
             state: Mutex::new(State { server_knows: PERMISSIONS_BEFORE_CATALOGUE.iter().map(|p| p.to_string()).collect(), ..State::default() }),
             subscribers: Mutex::new(Vec::new()),
             stop: Notify::new(),
         }));
+        if bot.0.options.help_command {
+            let options = CommandOptions { description: Some("What I can do here".into()), requires: vec!["send_messages".into()] };
+            bot.command("help", |ctx| async move { ctx.reply(&ctx.bot.help_text()).await }, options);
+        }
         bot
     }
 
@@ -199,6 +264,22 @@ impl GrytBot {
         rx
     }
 
+    /// Register a command. A later registration of the same name replaces the earlier.
+    pub fn command<F, Fut>(&self, name: &str, handler: F, options: CommandOptions) -> &Self
+    where
+        F: Fn(CommandContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), Error>> + Send + 'static,
+    {
+        let name = name.to_lowercase();
+        let handler: Handler = Arc::new(move |ctx| Box::pin(handler(ctx)));
+        let mut commands = self.0.commands.lock().unwrap();
+        match commands.iter_mut().find(|c| c.name == name) {
+            Some(c) => (c.options, c.handler) = (options, handler),
+            None => commands.push(Registered { name, options, handler }),
+        }
+        self
+    }
+
     /// Connect, join, and return once the server has said who this bot is. On a first run it
     /// waits at the door until an admin approves it; `Waiting` says so.
     pub async fn start(&self) -> Result<ServerInfo, Error> {
@@ -224,6 +305,61 @@ impl GrytBot {
         self.0.stop.notify_one();
     }
 
+    /// Post in a channel. Fails before sending if the bot lacks `send_messages`.
+    pub async fn send(&self, conversation_id: &str, text: &str, opts: SendOptions) -> Result<Message, Error> {
+        self.require("send_messages")?;
+        let nonce = uuid_v4();
+        let mut payload = json!({ "conversationId": conversation_id, "text": text, "nonce": nonce });
+        if let Some(r) = opts.reply_to {
+            payload["replyToMessageId"] = r.into();
+        }
+        if let Some(t) = opts.thread_id {
+            payload["threadId"] = t.into();
+        }
+        let raw = self
+            .request("chat:new", &["chat:error", "thread:error"], move |raw| raw["nonce"] == nonce.as_str(), || self.emit_authed("chat:send", payload))
+            .await?;
+        self.to_message(&raw).ok_or_else(|| Error::new("the server sent a message without an id"))
+    }
+
+    pub fn react(&self, conversation_id: &str, message_id: &str, reaction_src: &str) -> Result<(), Error> {
+        self.require("add_reactions")?;
+        self.emit_authed("chat:react", json!({ "conversationId": conversation_id, "messageId": message_id, "reactionSrc": reaction_src }))
+    }
+
+    /// Its own message is `delete_own_messages`; anybody else's is `manage_messages`.
+    pub fn delete(&self, conversation_id: &str, message_id: &str, own: bool) -> Result<(), Error> {
+        self.require(if own { "delete_own_messages" } else { "manage_messages" })?;
+        self.emit_authed("chat:delete", json!({ "conversationId": conversation_id, "messageId": message_id }))
+    }
+
+    /// Shows "typing…" for about 8 seconds. Call again to keep it up.
+    pub fn typing(&self, conversation_id: &str, thread_id: Option<&str>) -> Result<(), Error> {
+        self.require("send_messages")?;
+        self.emit_raw("chat:typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
+        Ok(())
+    }
+
+    pub fn stop_typing(&self, conversation_id: &str, thread_id: Option<&str>) {
+        self.emit_raw("chat:stop_typing", json!({ "conversationId": conversation_id, "threadId": thread_id }));
+    }
+
+    /// The line under the bot's name in the member list. None clears it.
+    pub fn set_activity(&self, text: Option<&str>) -> Result<(), Error> {
+        if text.is_some() {
+            self.require("set_activity")?;
+        }
+        self.emit_raw("presence:activity", json!({ "activity": text.unwrap_or("") }));
+        Ok(())
+    }
+
+    /// Ask for the last `limit` messages in a channel. The server answers with `chat:history`.
+    pub fn fetch(&self, conversation_id: &str, limit: u32) -> Result<(), Error> {
+        self.require("read_messages")?;
+        self.emit_raw("chat:fetch", json!({ "conversationId": conversation_id, "limit": limit }));
+        Ok(())
+    }
+
     /// Emit anything this SDK does not wrap. Dropped while not connected.
     pub fn emit_raw(&self, event: &str, payload: Value) {
         if let Some(out) = &self.state().out {
@@ -239,6 +375,70 @@ impl GrytBot {
 
     fn emit(&self, event: Event) {
         self.0.subscribers.lock().unwrap().retain(|s| s.send(event.clone()).is_ok());
+    }
+
+    fn require(&self, permission: &str) -> Result<(), Error> {
+        let held = self.permissions();
+        if held.iter().any(|p| p == permission) {
+            return Ok(());
+        }
+        let list = if held.is_empty() { "nothing".to_string() } else { held.join(", ") };
+        Err(Error::new(format!(
+            "This bot does not have \"{permission}\" on {}. Give its role that permission in the server's role editor. It currently holds: {list}.",
+            self.0.host
+        )))
+    }
+
+    fn not_joined(&self) -> Error {
+        Error::new(format!("Not joined to {} yet — await bot.start() first.", self.0.host))
+    }
+
+    fn emit_authed(&self, event: &str, mut payload: Value) -> Result<(), Error> {
+        let s = self.state();
+        let (Some(out), Some(token)) = (&s.out, &s.access_token) else { return Err(self.not_joined()) };
+        payload["accessToken"] = token.as_str().into();
+        let _ = out.send(socketio::encode_event(event, &[payload]));
+        Ok(())
+    }
+
+    /// Emit, then answer with the first `reply` that `matches`. Any of `errors` fails it: the
+    /// server mostly does not say which call a refusal answers.
+    async fn request(
+        &self,
+        reply: &'static str,
+        errors: &'static [&'static str],
+        matches: impl Fn(&Value) -> bool + Send + 'static,
+        emit: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<Value, Error> {
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut s = self.state();
+            if s.out.is_none() {
+                return Err(self.not_joined());
+            }
+            s.next_waiter += 1;
+            let id = s.next_waiter;
+            s.waiters.push(Waiter { id, reply, errors, matches: Box::new(matches), tx });
+            id
+        };
+        let forget = || self.state().waiters.retain(|w| w.id != id);
+        if let Err(e) = emit() {
+            forget();
+            return Err(e);
+        }
+        match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err(self.not_joined()),
+            Err(_) => {
+                forget();
+                Err(Error::new(format!("{} did not answer {reply} within {}s.", self.0.host, REQUEST_TIMEOUT.as_secs())))
+            }
+        }
+    }
+
+    fn help_text(&self) -> String {
+        let commands = self.0.commands.lock().unwrap();
+        build_help_text(commands.iter().map(|c| (c.name.as_str(), &c.options)), self.prefix(), |p| self.can(p))
     }
 
     fn to_message(&self, raw: &Value) -> Option<Message> {
@@ -287,6 +487,7 @@ impl GrytBot {
                 s.out = None;
                 s.access_token = None;
                 s.rejoin_at = None;
+                s.waiters.clear();
             }
             if connected {
                 delay = Duration::from_secs(1);
@@ -362,6 +563,7 @@ impl GrytBot {
     }
 
     fn on_event(&self, name: &str, payload: Value) {
+        self.answer_waiters(name, &payload);
         match name {
             "server:challenge" => {
                 let Some(identity) = self.0.identity.get() else { return };
@@ -397,7 +599,8 @@ impl GrytBot {
             "chat:new" => {
                 // A bot answering its own messages loops.
                 let Some(message) = self.to_message(&payload).filter(|m| !m.is_own) else { return };
-                self.emit(Event::Message(message));
+                self.emit(Event::Message(message.clone()));
+                tokio::spawn(self.clone().run_command(message));
             }
             "server:error" => {
                 let code = str_of(&payload["error"]).or_else(|| str_of(&payload["code"]));
@@ -419,6 +622,27 @@ impl GrytBot {
             }
             "chat:error" => self.emit(Event::Error(to_error(&payload))),
             _ => {}
+        }
+    }
+
+    fn answer_waiters(&self, name: &str, payload: &Value) {
+        let mut s = self.state();
+        let mut i = 0;
+        while i < s.waiters.len() {
+            let w = &s.waiters[i];
+            let answer = if w.reply == name && (w.matches)(payload) {
+                Some(Ok(payload.clone()))
+            } else if w.errors.contains(&name) {
+                Some(Err(to_error(payload)))
+            } else {
+                None
+            };
+            match answer {
+                Some(a) => {
+                    let _ = s.waiters.swap_remove(i).tx.send(a);
+                }
+                None => i += 1,
+            }
         }
     }
 
@@ -458,6 +682,25 @@ impl GrytBot {
         // Re-sent whenever anybody's role changes, which is how a bot learns it was promoted.
         if !was_ready {
             self.emit(Event::Ready(ready));
+        }
+    }
+
+    async fn run_command(self, message: Message) {
+        let prefix = self.prefix();
+        let Some(text) = message.text.as_deref().filter(|_| !prefix.is_empty() && !message.is_system) else { return };
+        let Some(parsed) = parse_command(text, prefix) else { return };
+        let Some((requires, handler)) = self.0.commands.lock().unwrap().iter().find(|c| c.name == parsed.name).map(|c| (c.options.requires.clone(), c.handler.clone())) else {
+            return;
+        };
+        // Skipped rather than attempted, so a command that cannot post does not look like it ran.
+        let missing: Vec<String> = requires.into_iter().filter(|p| !self.can(p)).collect();
+        if !missing.is_empty() {
+            let err = format!("Skipped \"{}\": this bot is missing {} on {}.", parsed.name, missing.join(", "), self.0.host);
+            return self.emit(Event::Error(Error::new(err)));
+        }
+        let ctx = CommandContext { args: split_args(&parsed.rest), rest: parsed.rest, message, bot: self.clone() };
+        if let Err(e) = handler(ctx).await {
+            self.emit(Event::Error(e));
         }
     }
 }
@@ -500,5 +743,16 @@ mod tests {
         assert!(bot.can("send_messages"));
         assert!(!bot.can("kick_members"));
         assert!(bot.can("from_a_newer_server"));
+        assert!(bot.require("kick_members").unwrap_err().message.contains("It currently holds: send_messages."));
+    }
+
+    #[test]
+    fn a_help_listing_comes_first_and_a_re_registration_keeps_its_place() {
+        let bot = GrytBot::new(GrytBotOptions { host: "h".into(), ..Default::default() });
+        let none = || CommandOptions::default();
+        bot.command("Ping", |_| async { Ok(()) }, none()).command("say", |_| async { Ok(()) }, none());
+        bot.command("ping", |_| async { Ok(()) }, CommandOptions { description: Some("again".into()), requires: vec![] });
+        bot.absorb_details(&json!({ "server_info": { "permissions": ["send_messages"] } }));
+        assert_eq!(bot.help_text(), "`!help` — What I can do here\n`!ping` — again\n`!say`");
     }
 }
