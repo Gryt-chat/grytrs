@@ -64,7 +64,7 @@ pub fn asked(view: &Shared, url: &str, provider: &Provider) -> bool {
 ///
 /// It is drawn at full opacity here. GPUI has no `:hover` on an ancestor, and
 /// a per-container hover state would be one entry per URL per message.
-fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
+pub fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
     let url = url.to_string();
     div()
         .id(("embed-dismiss", n as u64))
@@ -78,6 +78,7 @@ fn dismiss(n: usize, url: &str, cx: &mut Context<Client>) -> AnyElement {
         .rounded(px(t::radius_md()))
         .bg(rgba(0x0000008c))
         .cursor_pointer()
+        .occlude()
         .hover(|d| d.bg(rgba(0x000000cc)))
         .child(icons::icon(icons::X_BOLD, 14.0, 0xffffff))
         .on_mouse_down(
@@ -226,6 +227,13 @@ pub fn consent(n: usize, url: &str, provider: &Provider, cx: &mut Context<Client
 /// the one place `ConfirmDialog` narrows from `AlertDialog`'s own 32rem.
 pub fn dismiss_dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let url = view.dismissing_embed.clone()?;
+    let weak = cx.entity().downgrade();
+    crate::confirm_dialog::on_escape(move |_, cx| {
+        let _ = weak.update(cx, |this, cx| {
+            this.shared.lock().expect("ui state").dismissing_embed = None;
+            cx.notify();
+        });
+    });
     let card = div()
         .flex()
         .flex_col()

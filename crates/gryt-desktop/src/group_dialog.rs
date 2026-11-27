@@ -15,11 +15,8 @@
 //! Adding is one way once picked: there is no Save to cancel out of, so a
 //! click goes straight to the server (GRYT-1350). A ticked row is locked.
 //!
-//! Two gaps. Choosing a picture is an upload through
-//! `uploadGroupPicture`, which this port has no file picker for, so the
-//! button says so. And the egg is `@gryt/owl`, a TypeScript package this
-//! crate does not carry, so the square is a letter on the group's own
-//! colour.
+//! One gap. The egg is `@gryt/owl`, a TypeScript package this crate does not
+//! carry, so a group with no picture shows a letter on its own colour.
 
 use std::collections::BTreeSet;
 
@@ -61,7 +58,10 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 
     let typed = view.group_name.clone();
     let seed = gd::seed(&typed, &title).to_string();
-    let has_icon = c.icon_file_id.is_some();
+    let picture = c
+        .icon_file_id
+        .as_deref()
+        .map(|file| view.file_url(file, true).and_then(|url| crate::images::cache().get(&url)));
 
     let mut card = div()
         .flex()
@@ -88,7 +88,7 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .text_color(rgb(t::MUTED))
                 .child(gd::description(can_add)),
         )
-        .child(face_fields(&seed, has_icon, &typed, &title, cx));
+        .child(face_fields(&seed, picture, &conversation_id, &typed, &title, cx));
 
     if can_add {
         card = card.child(
@@ -172,12 +172,15 @@ pub fn dialog(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
 /// name with its hint.
 fn face_fields(
     seed: &str,
-    has_icon: bool,
+    picture: Option<Option<std::sync::Arc<gpui::Image>>>,
+    conversation_id: &str,
     typed: &str,
     placeholder: &str,
     cx: &mut Context<Client>,
 ) -> AnyElement {
     let empty = typed.trim().is_empty();
+    let has_icon = picture.is_some();
+    let conversation_id = conversation_id.to_string();
     div()
         .flex()
         .flex_col()
@@ -202,7 +205,11 @@ fn face_fields(
                         .bg(rgb(t::tile_colour(seed)))
                         .text_size(px(24.0))
                         .text_color(rgb(t::ON_ACCENT))
-                        .child(t::initial(seed)),
+                        .overflow_hidden()
+                        .child(match picture.flatten() {
+                            Some(image) => gpui::img(image).size(px(FACE)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                            None => t::initial(seed).into_any_element(),
+                        }),
                 )
                 .child(
                     div()
@@ -216,12 +223,7 @@ fn face_fields(
                                 .child(crate::ui::lift(gd::CHOOSE_PICTURE))
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        // `uploadGroupPicture` wants a file
-                                        // picker this port has not got.
-                                        this.say_not_ported(gd::CHOOSE_PICTURE);
-                                        cx.notify();
-                                    }),
+                                    cx.listener(move |this, _, _, cx| choose_picture(this, conversation_id.clone(), cx)),
                                 ),
                         )
                         .children(has_icon.then(|| {
@@ -357,4 +359,56 @@ fn checkbox(checked: bool) -> AnyElement {
         .when(checked, |d| d.bg(rgb(t::ACCENT_9)).opacity(0.5))
         .children(checked.then(|| icons::icon(icons::CHECK_BOLD, 12.0, t::ON_ACCENT)))
         .into_any_element()
+}
+
+/// `uploadGroupPicture`: the platform picker, then the file to `/api/uploads/group-icon`, then
+/// the group's `icon_file_id`. A file the server would not take says so in a toast.
+fn choose_picture(c: &mut Client, conversation_id: String, cx: &mut Context<Client>) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+    cx.spawn(async move |this, cx| {
+        let Ok(Ok(Some(paths))) = picked.await else { return };
+        let Some(path) = paths.into_iter().next() else { return };
+        let _ = this.update(cx, |this, _| upload(this, conversation_id, path));
+    })
+    .detach();
+}
+
+fn upload(c: &Client, conversation_id: String, path: std::path::PathBuf) {
+    let (shared, commands) = (c.shared.clone(), c.commands.clone());
+    let (base, token) = {
+        let st = shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    std::thread::spawn(move || {
+        let sent = (|| -> Result<String, String> {
+            let bytes = std::fs::read(&path).map_err(|_| "That file couldn't be read.".to_string())?;
+            let mime = crate::avatar_change::mime_of(&bytes).ok_or("That isn't a picture the server takes.")?;
+            let boundary = gryt_core::http::boundary();
+            let form = gryt_core::http::multipart(&[], "file", "group.png", mime, &bytes, &boundary);
+            let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+            let url = format!("{base}/api/uploads/group-icon");
+            let r = rt
+                .block_on(gryt_core::http::send("POST", &url, 64 * 1024, (!token.is_empty()).then_some(token.as_str()), Some(&body)))
+                .map_err(|e| e.to_string())?;
+            if r.status == 404 {
+                return Err("This server needs an update before groups can have their own picture.".into());
+            }
+            let data: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+            match data["fileId"].as_str() {
+                Some(id) if (200..300).contains(&r.status) => Ok(id.to_string()),
+                _ => Err(data["message"].as_str().unwrap_or("The server would not take that picture").to_string()),
+            }
+        })();
+        match sent {
+            Ok(id) => {
+                let _ = commands.send(gryt_core::session::Command::UpdateGroup { conversation_id, name: None, icon_file_id: Some(id) });
+            }
+            Err(text) => {
+                let mut st = shared.lock().expect("ui state");
+                crate::toasts::push(&mut st, crate::toasts::line("group-icon", text, crate::toasts::Tone::Bad, crate::now_ms()));
+            }
+        }
+        crate::wake();
+    });
 }

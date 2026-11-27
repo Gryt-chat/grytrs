@@ -11759,6 +11759,7 @@ impl Client {
 
 impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        confirm_dialog::begin_frame();
         let _timed = frame_timing::Timed::start();
         appearance::follow(window.appearance());
         if !FONTS_KNOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -14366,8 +14367,13 @@ fn main() {
                 // Base UI shuts a menu on Escape wherever focus is. An interceptor runs before the
                 // focused field's own Escape binding, which would otherwise take it.
                 let weak = cx.entity().downgrade();
-                cx.intercept_keystrokes(move |e, _, cx| {
+                cx.intercept_keystrokes(move |e, window, cx| {
                     if e.keystroke.key == "escape" {
+                        if confirm_dialog::escape(window, cx) {
+                            cx.stop_propagation();
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                            return;
+                        }
                         // Base UI shuts any open menu on Escape, before the field under it sees the key.
                         let _ = weak.update(cx, |this, cx| {
                             let (more, other) = {
