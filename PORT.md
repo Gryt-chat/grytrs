@@ -3181,9 +3181,11 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       programs every ten seconds, but only while the list has something on
       it. A change to the list makes it look again straight away. The list
       and the consent go in `gryt-global.json`, as Gryt keeps them. The
-      process list comes from a Toolhelp snapshot rather than `tasklist`,
-      so nothing gets spawned. While a listed program runs, servers get its
-      name as your activity line in place of the typed one. Each server
+      process list comes from a Toolhelp snapshot rather than `tasklist` on
+      Windows, so nothing gets spawned, `ps -axo comm=` on macOS and
+      `/proc/<pid>/comm` on Linux, as TS reads them. While a listed
+      program runs, servers get its name as your activity line in place of
+      the typed one. Each server
       also gets the line again on every join now, since it's kept per
       connection and a reconnect left it blank. `node scripts/gq.mjs
       "profile watch ..."` drives it. Checked with `PING.EXE` added as
