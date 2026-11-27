@@ -25,6 +25,17 @@ pub const BOUNCY: Preset = preset(500.0, 25.0);
 /// No overshoot, settled to the eye in about 0.15s: for the 0.12 to 0.2s colour and opacity fades.
 pub const QUICK: Preset = preset(1400.0, 75.0);
 
+static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `prefers-reduced-motion`: every spring lands on its target in the next frame, as `duration: 0` does.
+pub fn set_reduced(on: bool) {
+    REDUCED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn reduced() -> bool {
+    REDUCED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Spring {
     pub value: f64,
@@ -49,7 +60,7 @@ impl Spring {
 
     /// Value and velocity `dt` seconds on, without moving it.
     pub fn at(&self, dt: f64) -> (f64, f64) {
-        if self.is_settled() {
+        if self.is_settled() || reduced() {
             return (self.target, 0.0);
         }
         let (d, v) = solve(self.value - self.target, self.velocity, self.preset, dt.max(0.0));

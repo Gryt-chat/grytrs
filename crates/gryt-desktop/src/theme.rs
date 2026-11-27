@@ -210,6 +210,9 @@ pub fn message_fade_ease(t: f32) -> f32 {
 /// motion/react's `{ type: "spring", stiffness, damping }` with mass 1, from 0 to 1 and starting still:
 /// how far along it is `secs` in, and whether it has come to rest (within 1/1000 of the distance).
 pub fn spring(stiffness: f32, damping: f32, secs: f32) -> (f32, bool) {
+    if gryt_core::spring::reduced() {
+        return (1.0, true);
+    }
     let w0 = stiffness.sqrt();
     let zeta = damping / (2.0 * w0);
     let decay = zeta * w0;
