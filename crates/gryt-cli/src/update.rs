@@ -11,6 +11,9 @@ use crate::updater::{github_json, newer};
 
 const LIMIT: Duration = Duration::from_secs(120);
 const BINARY_CAP: usize = 128 << 20;
+// goreleaser ships Windows as a .zip and everything else as a .tar.gz.
+const ARCHIVE: &str = if cfg!(windows) { ".zip" } else { ".tar.gz" };
+const BINARY: &str = if cfg!(windows) { "gryt.exe" } else { "gryt" };
 
 #[derive(Deserialize)]
 struct Asset {
@@ -116,7 +119,7 @@ fn apply(release: &Release, path: &Path) -> Result<(), String> {
         release.assets.iter().map(|a| (a.name.as_str(), a.browser_download_url.as_str())).collect();
     let Some((name, url)) = assets.iter().find(|(n, _)| {
         let lower = n.to_lowercase();
-        lower.ends_with(".tar.gz") && lower.contains(os) && lower.contains(arch)
+        lower.ends_with(ARCHIVE) && lower.contains(os) && lower.contains(arch)
     }) else {
         return Err(format!("{} has no {os}/{arch} build", release.tag_name));
     };
@@ -124,7 +127,7 @@ fn apply(release: &Release, path: &Path) -> Result<(), String> {
     if let Some(sums) = assets.get("checksums.txt") {
         verify(&download(sums)?, name, &archive)?;
     }
-    let binary = extract(&archive)?;
+    let binary = if ARCHIVE == ".zip" { extract_zip(&archive)? } else { extract(&archive)? };
 
     let dir = path.parent().unwrap_or(Path::new("."));
     let temp = dir.join(format!(".gryt-update-{}", std::process::id()));
@@ -132,10 +135,18 @@ fn apply(release: &Release, path: &Path) -> Result<(), String> {
     let result = written.and_then(|()| {
         #[cfg(unix)]
         std::fs::set_permissions(&temp, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
+        // Windows won't overwrite a running exe but will rename it away.
+        #[cfg(windows)]
+        let _ = std::fs::rename(path, old_path(path));
         std::fs::rename(&temp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
     });
     let _ = std::fs::remove_file(&temp);
     result
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn old_path(path: &Path) -> std::path::PathBuf {
+    path.with_extension(if cfg!(windows) { "exe.old" } else { "old" })
 }
 
 fn verify(sums: &[u8], name: &str, archive: &[u8]) -> Result<(), String> {
@@ -175,10 +186,52 @@ fn extract(archive: &[u8]) -> Result<Vec<u8>, String> {
         let body = at + 512;
         let end = body.checked_add(size).filter(|&e| e <= tar.len()).ok_or("unexpected EOF")?;
         let regular = header[156] == b'0' || header[156] == 0;
-        if regular && Path::new(&name).file_name().is_some_and(|f| f == "gryt") {
+        if regular && Path::new(&name).file_name().is_some_and(|f| f == BINARY) {
             return Ok(tar[body..end.min(body + BINARY_CAP)].to_vec());
         }
         at = body + size.div_ceil(512) * 512;
+    }
+    Err("no gryt binary in the archive".into())
+}
+
+/// The gryt binary out of a .zip, in memory, by the central directory.
+// shortcut: no zip64, encryption or multi-disk archives and no CRC check (checksums.txt covers the archive); add them if a release ever needs them.
+fn extract_zip(zip: &[u8]) -> Result<Vec<u8>, String> {
+    let bad = || "zip: invalid archive".to_string();
+    let le = |at: usize, n: usize| -> Result<usize, String> {
+        let b = zip.get(at..at + n).ok_or_else(bad)?;
+        Ok(b.iter().rev().fold(0, |v, &x| v << 8 | x as usize))
+    };
+    let eocd = (0..=zip.len().saturating_sub(22)).rev().find(|&i| zip[i..].starts_with(b"PK\x05\x06")).ok_or_else(bad)?;
+    let (count, mut at) = (le(eocd + 10, 2)?, le(eocd + 16, 4)?);
+    for _ in 0..count {
+        if !zip.get(at..).ok_or_else(bad)?.starts_with(b"PK\x01\x02") {
+            return Err(bad());
+        }
+        let (method, csize, usize_, name_len) = (le(at + 10, 2)?, le(at + 20, 4)?, le(at + 24, 4)?, le(at + 28, 2)?);
+        let (extra, comment, local) = (le(at + 30, 2)?, le(at + 32, 2)?, le(at + 42, 4)?);
+        let name = String::from_utf8_lossy(zip.get(at + 46..at + 46 + name_len).ok_or_else(bad)?);
+        at += 46 + name_len + extra + comment;
+        if !Path::new(name.as_ref()).file_name().is_some_and(|f| f == BINARY) {
+            continue;
+        }
+        if !zip.get(local..).ok_or_else(bad)?.starts_with(b"PK\x03\x04") {
+            return Err(bad());
+        }
+        let start = local + 30 + le(local + 26, 2)? + le(local + 28, 2)?;
+        let data = zip.get(start..start + csize).ok_or("unexpected EOF")?;
+        let mut out = Vec::new();
+        match method {
+            0 => out.extend_from_slice(data),
+            8 => {
+                flate2::read::DeflateDecoder::new(data).take(BINARY_CAP as u64).read_to_end(&mut out).map_err(|e| format!("deflate: {e}"))?;
+            }
+            m => return Err(format!("zip: unsupported compression method {m}")),
+        }
+        if out.len() != usize_.min(BINARY_CAP) {
+            return Err(bad());
+        }
+        return Ok(out);
     }
     Err("no gryt binary in the archive".into())
 }
@@ -198,6 +251,12 @@ mod tests {
     }
 
     #[test]
+    fn old_name_keeps_the_exe_on_windows() {
+        let old = old_path(Path::new("gryt.exe"));
+        assert_eq!(old.to_str().unwrap(), if cfg!(windows) { "gryt.exe.old" } else { "gryt.old" });
+    }
+
+    #[test]
     fn extracts_the_binary_from_a_tar_gz() {
         let mut tar = [entry("LICENSE", b'0', b"agpl"), entry("bin/gryt", b'5', b""), entry("bin/gryt", b'0', b"\x7fELF")].concat();
         tar.extend_from_slice(&[0u8; 1024]);
@@ -212,5 +271,70 @@ mod tests {
         assert!(verify(format!("{sum}  a.tar.gz\n").as_bytes(), "a.tar.gz", b"x").is_ok());
         assert_eq!(verify(b"00  a.tar.gz", "a.tar.gz", b"x").unwrap_err(), "checksum mismatch for a.tar.gz");
         assert_eq!(verify(b"", "a.tar.gz", b"x").unwrap_err(), "a.tar.gz is not listed in checksums.txt");
+    }
+
+    /// One zip entry: local header + data, and its central directory record.
+    fn zip_of(entries: &[(&str, u16, &[u8], usize)]) -> Vec<u8> {
+        let (mut out, mut central) = (Vec::new(), Vec::new());
+        for &(name, method, data, size) in entries {
+            let local = out.len() as u32;
+            let mut head = b"PK\x03\x04".to_vec();
+            head.extend_from_slice(&[20, 0, 0, 0]);
+            head.extend_from_slice(&method.to_le_bytes());
+            head.extend_from_slice(&[0; 16]);
+            head.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            head.extend_from_slice(&[0, 0]);
+            head.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(&head);
+            out.extend_from_slice(data);
+            let mut c = b"PK\x01\x02".to_vec();
+            c.extend_from_slice(&[20, 0, 20, 0, 0, 0]);
+            c.extend_from_slice(&method.to_le_bytes());
+            c.extend_from_slice(&[0; 8]);
+            c.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            c.extend_from_slice(&(size as u32).to_le_bytes());
+            c.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            c.extend_from_slice(&[0; 12]);
+            c.extend_from_slice(&local.to_le_bytes());
+            c.extend_from_slice(name.as_bytes());
+            central.extend_from_slice(&c);
+        }
+        let mut end = b"PK\x05\x06".to_vec();
+        end.extend_from_slice(&[0; 4]);
+        end.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        end.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        end.extend_from_slice(&(central.len() as u32).to_le_bytes());
+        end.extend_from_slice(&(out.len() as u32).to_le_bytes());
+        end.extend_from_slice(&[0, 0]);
+        [out, central, end].concat()
+    }
+
+    const BINARY_PATH: &str = if cfg!(windows) { "dist/gryt.exe" } else { "dist/gryt" };
+
+    fn deflate(data: &[u8]) -> Vec<u8> {
+        let mut e = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut e, data).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[test]
+    fn extracts_the_binary_from_a_zip() {
+        let exe = b"MZ".repeat(5000);
+        let packed = deflate(&exe);
+        let zip = zip_of(&[("LICENSE", 0, b"agpl", 4), ("gryt_1.0_windows_amd64/", 0, b"", 0), (BINARY_PATH, 8, &packed, exe.len())]);
+        assert_eq!(extract_zip(&zip).unwrap(), exe);
+        let stored = zip_of(&[(BINARY_PATH, 0, b"MZ!", 3)]);
+        assert_eq!(extract_zip(&stored).unwrap(), b"MZ!");
+    }
+
+    #[test]
+    fn zip_errors() {
+        assert_eq!(extract_zip(b"").unwrap_err(), "zip: invalid archive");
+        assert_eq!(extract_zip(&zip_of(&[("LICENSE", 0, b"x", 1)])).unwrap_err(), "no gryt binary in the archive");
+        assert_eq!(extract_zip(&zip_of(&[(BINARY_PATH, 9, b"x", 1)])).unwrap_err(), "zip: unsupported compression method 9");
+        assert_eq!(extract_zip(&zip_of(&[(BINARY_PATH, 0, b"x", 2)])).unwrap_err(), "zip: invalid archive");
+        let mut cut = zip_of(&[(BINARY_PATH, 0, b"xyz", 3)]);
+        cut.truncate(cut.len() - 30);
+        assert!(extract_zip(&cut).is_err());
     }
 }
