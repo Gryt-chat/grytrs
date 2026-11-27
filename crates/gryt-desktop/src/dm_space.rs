@@ -279,7 +279,7 @@ fn groups(
                     )
                     .child(div().ml_auto().child("Drag to reorder")),
             )
-            .child(crate::dm_list::list(view, pinned, false, cx))
+            .child(crate::dm_list::pinned(view, pinned, cx))
             .child(group_label("Messages"));
     }
 

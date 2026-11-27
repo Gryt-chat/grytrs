@@ -399,6 +399,7 @@ fn snapshot(st: &Shared) -> Value {
         "tileLayout": format!("{:?}", st.tile_layout),
         "twoPerson": format!("{:?}", st.two_person),
         "tileOrder": st.tile_order,
+        "reorder": crate::drag_list::snapshot(),
         "ringing": st.ringing.as_ref().map(|r| r.from_nickname.clone()),
         "callBubbles": st.call_bubbles.bubbles.iter().map(|(who, list)| json!({
             "who": who,
@@ -864,6 +865,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "create" => send(Request::Create(rest.trim().into())),
         "picker" => send(Request::Picker(rest.into())),
         "hover" => send(Request::Hover(rest.into())),
+        // pointer press|hold|release x y: a drag a step at a time; `bounds drag-<list>-` finds the rows
         "pointer" => send(Request::Pointer(rest.trim().into())),
         // mlsproblem undecryptable <n> | lost <reason> | removed | clear: the open DM's MLS state
         "mlsproblem" => send(Request::MlsProblem(rest.trim().into())),

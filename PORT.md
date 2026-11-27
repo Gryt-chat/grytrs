@@ -444,9 +444,8 @@ here, ahead of everything else, against the TSX.
       nothing here reads channel overrides yet.
 - [x] `PollDialog` — a question, two to ten options with an empty row always
       waiting at the end, three switches, the role pills and the duration
-      pills. Three gaps: the options cannot be dragged, because GPUI has no
-      HTML drag and drop and the real reorder is `draggable` plus `onDrop`;
-      the role pills are the roles visible on the member list rather than the
+      pills. The options move by their grip through `drag_list.rs`. Two
+      gaps: the role pills are the roles visible on the member list rather than the
       server's own registry, so a role nobody present holds is not offered;
       and the `Switch` is drawn here rather than taken from `@gryt/ui`,
       because nothing else in this client has one yet.
@@ -1322,9 +1321,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       The list lives in a Messages panel off the rail's own button, which was
       decoration until now. `DmSpaceSidebar` is the column it really belongs
       in, and the pinned/listed/hidden split with it.
-      One gap left: the pinned group is a `Reorder.Group` there —
-      `Pins::reorder` is ready and no row is draggable yet. `GroupFace`
-      landed later and the rows draw it now.
+      The pinned group is a `Reorder.Group` there and `drag_list.rs` here,
+      into `Pins::reorder`. `GroupFace` landed later and the rows draw it now.
 - [x] `DmSpaceSidebar`'s column, with its arithmetic in `dm_rows.rs`. 320px
       of `--gryt-neutral-2`: the Messages header with New, the Chats and
       Friends tabs, the search, then up to three groups — Pinned with its
@@ -1757,10 +1755,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       rank order; the owner's colour-only panel; and Moderator reading
       "id: mod — built in" with 25 permissions held. See
       `findings/role-editor.md`.
-      Three gaps. The grid of every role against every permission is
-      `RolePermissionGrid` and has its own row. Dragging is `dnd-kit` there.
-      `ranks_after_move` is ported and tested, but no row is draggable yet.
-      And the name field draws its text rather than taking the caret.
+      Two gaps. The grid of every role against every permission is
+      `RolePermissionGrid` and has its own row. Dragging a role is
+      `drag_list.rs` into `ranks_after_move`, the owner staying put. And the
+      name field draws its text rather than taking the caret.
 - [x] `ServerBansTab`, `ServerAuditTab`, `ServerJoinRequestsTab`, with
       `actorName.ts`, as `moderation.rs` and `actor.rs` in Core.
       An empty actor is the server rather than a gap. The server writes

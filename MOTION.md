@@ -140,12 +140,18 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | What | TS | Have |
 |---|---|---|
 | Channels, folders | `ChannelList`, native drag | yes, moves on the drop |
-| Rail servers | `sidebar.tsx` `Reorder`, whileDrag scale 1.1, spring 400/30 | yes, no lift |
+| Rail servers | `sidebar.tsx` `Reorder`, whileDrag scale 1.1, spring 400/30 | yes, moves on the drop; the lift is 1.1 on 400/30 with the shadow (`rail_order.rs`) |
 | Voice tiles | `VoiceView` dnd-kit | yes |
-| Pinned DMs | `DmSpaceList` `Reorder` | no (`Pins::reorder` ready) |
-| Poll options | `PollDialog` `draggable` | no |
-| Role rows | `ServerRoleEditorTab` dnd-kit | no (`ranks_after_move` ready) |
-| Composer attachments | `ChatEditor` `draggable` when more than one | no |
+| Pinned DMs | `DmSpaceList` `Reorder` | yes, `drag_list.rs` |
+| Poll options | `PollDialog` `draggable` on the grip | yes, `drag_list.rs`, by the grip |
+| Role rows | `ServerRoleEditorTab` dnd-kit, 0.85 while dragged | yes, `drag_list.rs`; the owner stays put |
+| Composer attachments | `ChatEditor` `draggable` when more than one | yes, `drag_list.rs`, sideways |
+
+`drag_list.rs` is `Reorder.Group` for all four: the row follows the pointer along the list, the
+others step aside on `LIST`, and on release the held row springs from where it was let go with
+the pointer's speed over the last 100ms. HTML drag and drop there shows a ghost and moves on the
+drop; here those two move like `Reorder` too. Driven without a mouse by `pointer press|hold|release
+x y`, with `bounds drag-<list>-` for the rows and `reorder` in `state` for the drag.
 
 ### Resize
 
@@ -166,7 +172,8 @@ The member list, thread panel and DM panels are fixed widths in Gryt, with no ha
   smaller round its centre instead.
 - Hover styles switch at once: a colour transition needs its own state per element.
 - No scroll timeline, no blur filter on a subtree, no HTML drag and drop. `on_drag` /
-  `on_drop` are GPUI's own, and the source isn't told when a drag ends.
+  `on_drop` are GPUI's own, and the source isn't told when a drag ends: `drag_list` hears the
+  release as a mouse-up on its list, inside or out.
 - Layout happens before measuring: an element entering is drawn invisible for one frame
   before it can move from where it was (`channel_motion.rs`).
 - No reduced-motion preference is read yet; Gryt honours `prefers-reduced-motion`.
