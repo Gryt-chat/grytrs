@@ -2153,14 +2153,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
 
 ## Client — identity, devices and onboarding
 
-- [x] `MainIdentity`, `identityClaimPrompt`, `keyResetDialog`, `saveWordsDialog`
+- [x] `MainIdentity`, `identityClaimPrompt`, `saveWordsDialog`
       as `identity_prompts.rs` in Core and in the desktop crate.
       `MainIdentity` draws nothing, so it's `main_identity_changes` with
-      tests. The three dialogs draw with their copy and widths: 36rem with
-      the buttons in a row, 28rem, and 30rem with the words panel.
-      7 tests. `node scripts/gq.mjs identity claim|reset [elsewhere]|words [shown]|off`.
-      Checked each dialog, and that a reset on a device without the key
-      shows nothing. See `findings/identity-prompts.md`.
+      tests. The two dialogs draw with their copy and widths: 36rem with
+      the buttons in a row, and 30rem with the words panel.
+      `node scripts/gq.mjs identity claim|words [shown]|off`.
+      See `findings/identity-prompts.md`. `keyResetDialog` is gone, as
+      Gryt dropped it in client #1241 (GRYT-2463).
       The claim's answers work (`guest_claim.rs`, `guest_claims.rs` in Core):
       the guest history and the yes/no per scope in local storage as Gryt keys
       them, the join signing a `gryt:link` proof on a yes, the rejoin, the
@@ -2169,17 +2169,17 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Gryt server trusting a test CA: a yes moved the guest, owner included,
       onto the account; a no kept them apart. 40 seeds' links signed here
       pass the server's own `verifyIdentityLink` with the TS guest sub.
-      Still open: stopping a reset and reading the words. And there's no
-      stored profile for `MainIdentity` to write into.
-- [x] `handoverRequestDialog`, `signInApproval`, `approveThisDevice` and
-      `linkedDeviceToast` as `pairing.rs` in Core and in the desktop crate.
+      There's no stored profile for `MainIdentity` to write into.
+- [x] `signInApproval` and `linkedDeviceToast` as `pairing.rs` in Core and
+      in the desktop crate.
       Core also has the words `linkDevice` and `approveDevice` use:
       `newDeviceWords`, `approverWords`, `deviceCap`, `useSecondsLeft`, and
-      the line and grouping from `linkedDevices`. The three dialogs are 28rem.
-      The toast stays up 30 seconds, with Close and Your devices. 8 tests.
-      `node scripts/gq.mjs pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [servers]|off`.
-      Checked the handover dialog, sign-in with a reset date and the words
-      open, waiting on another device, and the toast on 3 servers.
+      the line and grouping from `linkedDevices`. The dialogs are 28rem.
+      The toast stays up 30 seconds, with Close and Your devices.
+      `node scripts/gq.mjs pairing signin [reset]|warning|words|linked [servers]|off`.
+      Checked sign-in with a reset date and the words open, and the toast
+      on 3 servers. `handoverRequestDialog` and `approveThisDevice` are
+      gone, as Gryt dropped them in client #1240 and #1241 (GRYT-2463).
       The sign-in half works now (`account_key.rs`): a certificate the
       identity service holds for approval opens `SignInApproval` with the
       sign-in kept, Use these words takes the words' seed and certifies that
@@ -2199,8 +2199,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       status, reset, reset/cancel and both certificate requests pass the
       service's own `verifyProof` and name the seed key `identity-seed.ts`
       works out, and after the words the second request named the new
-      seed's key. `ApproveThisDevice` and handover still say they aren't
-      ported. Gryt's words field is a password field. The port's
+      seed's key. Gryt's words field is a password field. The port's
       field can't mask, so the words show as you type them. And Use these
       words isn't greyed out while the field's empty.
 - [x] `linkDevice`, `approveDevice`, `pairingParts` as `linking.rs`, with

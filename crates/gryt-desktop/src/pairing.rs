@@ -1,6 +1,4 @@
-//! `HandoverRequestDialog`, `SignInApproval`, `ApproveThisDevice` and the
-//! linked-device toast. What their answers do needs an account, MLS or the
-//! linking relay, so those say they aren't ported.
+//! `SignInApproval` and the linked-device toast.
 
 use crate::identity_prompts::{backdrop, button, popup, title};
 use crate::{theme as t, toasts, ui, Client, Shared};
@@ -11,17 +9,11 @@ use gryt_core::pairing as p;
 
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// `handoverRequests`: device name, host and code. The first one shows.
-    pub handover: Vec<(String, String, String)>,
     /// `needed`, with its `resetAt`.
     pub sign_in: Option<Option<i64>>,
     pub warning: Option<i64>,
-    /// `words !== null`, the words panel open in either dialog.
+    /// `words !== null`, the words panel open.
     pub words: bool,
-    /// A host awaiting approval, with `ownHandover` for it if there is one.
-    pub this_device: Option<Option<p::OwnHandover>>,
-    pub this_later: bool,
-    pub fresh: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,44 +197,6 @@ fn later(c: &mut Client) {
     }
 }
 
-/// `HandoverRequestDialog`, 28rem.
-pub fn handover(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let (device, host, code) = view.pairing.handover.first()?.clone();
-    let body = div()
-        .mt_3()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .text_size(px(t::TEXT_SM))
-        .child(p::handover_body(&host))
-        .child(
-            boxed()
-                .items_center()
-                .gap_1()
-                .child(p::HANDOVER_ASK)
-                .child(
-                    div()
-                        .font_family(t::font_mono_semibold())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_size(px(24.0))
-                        .line_height(px(32.0))
-                        .child(code),
-                ),
-        )
-        .child(
-            row()
-                .child(button("handover-yes", ui::Tone::Primary, ui::Size::Medium, p::HANDOVER_YES, |c| {
-                    c.say_not_ported("Handing a server over to your key");
-                }, cx))
-                .child(button("handover-no", ui::Tone::Neutral, ui::Size::Medium, p::HANDOVER_NO, |c| {
-                    edit(c, |s| {
-                        s.handover.remove(0);
-                    });
-                }, cx)),
-        );
-    Some(backdrop("handover", popup(448.0).child(title(p::handover_title(&device))).child(body)))
-}
-
 /// `SignInApproval`'s first dialog, 28rem. Hidden while the link dialog is up.
 pub fn sign_in(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
     let reset_at = view.pairing.sign_in?;
@@ -301,72 +255,6 @@ pub fn warning(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 }, cx)),
         );
     Some(backdrop("sign-in-warning", popup(448.0).child(title(p::WARNING_TITLE)).child(body)))
-}
-
-/// `ApproveThisDevice`, 28rem.
-pub fn this_device(view: &Shared, field: &Entity<crate::composer::Composer>, cx: &mut Context<Client>) -> Option<AnyElement> {
-    let handover = view.pairing.this_device.as_ref().filter(|_| !view.pairing.this_later)?;
-    let waiting = handover.as_ref().filter(|h| !h.denied);
-    let panel = waiting.map(|h| {
-        let (before, after) = p::WAITING_CHECK;
-        boxed()
-            .gap_1()
-            .child(
-                div()
-                    .font_family(t::font_body_semibold())
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(p::waiting_for(h.holder.as_deref(), h.seen_at.map(short_date).as_deref())),
-            )
-            .child(
-                gpui::StyledText::new(format!("{before}{}{after}", h.code)).with_highlights(vec![(
-                    before.len()..before.len() + h.code.len(),
-                    gpui::HighlightStyle { font_weight: Some(gpui::FontWeight::SEMIBOLD), ..Default::default() },
-                )])
-                .with_font_family_overrides(vec![(before.len()..before.len() + h.code.len(), t::font_mono_semibold().into())]),
-            )
-            .children(h.at.map(|at| div().text_color(rgb(t::MUTED)).child(p::takes_over(&short_date(at)))))
-    });
-    let lower = if view.pairing.words {
-        words_panel(field, false, cx)
-    } else if view.pairing.fresh {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(alert(Severity::Warning, p::THIS_FRESH))
-            .child(
-                row()
-                    .child(button("this-reset", ui::Tone::Danger, ui::Size::Small, p::THIS_RESET, |c| {
-                        c.say_not_ported("Resetting your key");
-                    }, cx))
-                    .child(button("this-fresh-cancel", ui::Tone::Neutral, ui::Size::Small, p::CANCEL, |c| {
-                        edit(c, |s| s.fresh = false);
-                    }, cx)),
-            )
-    } else {
-        row()
-            .child(button("this-no-phone", ui::Tone::Neutral, ui::Size::Small, p::THIS_NO_PHONE, |c| {
-                edit(c, |s| s.words = true);
-            }, cx))
-            .child(button("this-lost", ui::Tone::Ghost, ui::Size::Small, p::THIS_LOST, |c| {
-                edit(c, |s| s.fresh = true);
-            }, cx))
-    };
-    let body = div()
-        .mt_3()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .text_size(px(t::TEXT_SM))
-        .child(p::THIS_BODY)
-        .children(panel)
-        .children(handover.as_ref().filter(|h| h.denied).map(|_| alert(Severity::Warning, p::THIS_DENIED)))
-        .child(show_code("this-code", if waiting.is_some() { ui::Tone::Neutral } else { ui::Tone::Primary }, cx))
-        .child(lower)
-        .child(row().child(button("this-later", ui::Tone::Ghost, ui::Size::Small, p::THIS_LATER, |c| {
-            edit(c, |s| s.this_later = true);
-        }, cx)));
-    Some(backdrop("approve-this-device", popup(448.0).child(title(p::THIS_TITLE)).child(body)))
 }
 
 /// `showLinkedDeviceToast`: 30 seconds, one per device, redrawn rather than

@@ -743,12 +743,12 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         // | job running|paused|asked|missing|stopped|done|off: the Discord import
         "discord" => send(Request::Discord(rest.trim().into())),
         "media" => send(Request::Media(rest.trim().into())),
-        // identity claim [never] | reset [elsewhere] | words [shown] | off: the
-        // guest-claim question, a key reset, and the 24-words dialog
+        // identity claim [never] | words [shown] | off: the guest-claim
+        // question and the 24-words dialog
         "identity" => send(Request::Identity(rest.trim().into())),
         // game <app id> [name] | game off: GameDetectPrompt, as if the scan saw it
         "game" => send(Request::Game(rest.trim().into())),
-        // pairing handover|signin [reset]|warning|words|this [waiting|denied]|fresh|linked [n]|off
+        // pairing signin [reset]|warning|words|linked [n]|off
         "pairing" => send(Request::Pairing(rest.trim().into())),
         // link new <phase> | link approve <phase> | link off: the two linking dialogs
         "link" => send(Request::Link(rest.trim().into())),

@@ -1,6 +1,6 @@
 //! What the device-linking screens say: `newDeviceWords`, `approverWords`,
 //! `deviceCap`, `linkedDevices`' line and grouping, `useSecondsLeft`, and the
-//! copy of `HandoverRequestDialog`, `SignInApproval` and `ApproveThisDevice`.
+//! copy of `SignInApproval`.
 //! Dates come in already formatted, so this stays off the clock.
 
 /* ── Both sides ─────────────────────────────────────────────────────── */
@@ -190,26 +190,6 @@ pub const LINKED_TOAST_MS: i64 = 30_000;
 pub const LINKED_CLOSE: &str = "Close";
 pub const LINKED_YOUR_DEVICES: &str = "Your devices";
 
-/* ── HandoverRequestDialog ──────────────────────────────────────────── */
-
-pub fn handover_title(device: &str) -> String {
-    format!("Is this your {device}?")
-}
-
-pub fn handover_body(host: &str) -> String {
-    format!("It wants {host} to use the same key as your other servers. Only approve it if it\u{2019}s a device you\u{2019}re holding right now.")
-}
-
-pub const HANDOVER_ASK: &str = "Does it show this code?";
-pub const HANDOVER_YES: &str = "Yes, approve";
-pub const HANDOVER_NO: &str = "No, that\u{2019}s not mine";
-
-pub fn handover_done(device: &str) -> String {
-    format!("{device} now uses the same key as your other servers.")
-}
-
-pub const HANDOVER_FAILED: &str = "That didn't go through. Ask again from the other device.";
-
 /* ── Words, shared by the two dialogs that take them ────────────────── */
 
 pub const WORDS_LABEL: &str = "Your 24 words";
@@ -259,50 +239,6 @@ pub fn warning_body(date: &str) -> String {
 pub const WARNING_STOP: &str = "It wasn\u{2019}t me, stop it";
 pub const WARNING_ME: &str = "It was me";
 pub const WARNING_STOPPED: &str = "Stopped. Change your password if that wasn't you.";
-
-/* ── ApproveThisDevice ──────────────────────────────────────────────── */
-
-pub const THIS_TITLE: &str = "Approve this device";
-pub const THIS_BODY: &str = "You\u{2019}re signed in. To open your private messages here too, approve it once from a device you already use. Servers and channels work right away; only DMs wait for this.";
-pub const THIS_NO_PHONE: &str = "My phone isn\u{2019}t here";
-pub const THIS_LOST: &str = "Lost everything?";
-pub const THIS_LATER: &str = "Not now";
-pub const THIS_FRESH: &str = "Only if you\u{2019}ve lost every device and your 24 words. This device\u{2019}s key takes over in 30 days. Your devices can stop it until then, so a thief with your password can\u{2019}t do this quietly. Old messages won\u{2019}t come over, and people you message will be asked to check it\u{2019}s you.";
-pub const THIS_RESET: &str = "Reset my key";
-pub const THIS_DENIED: &str = "Your other device said no, so nothing changed. If that was a mistake, approve from another device below.";
-
-/// `ownHandover[host]`: this device asking another of yours for the key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OwnHandover {
-    pub holder: Option<String>,
-    pub seen_at: Option<i64>,
-    pub code: String,
-    pub at: Option<i64>,
-    pub denied: bool,
-}
-
-/// The panel's first line. `seen` is the formatted `seenAt`.
-pub fn waiting_for(holder: Option<&str>, seen: Option<&str>) -> String {
-    let who = holder.filter(|h| !h.is_empty()).unwrap_or("your other device");
-    match seen {
-        Some(date) => format!("Waiting for {who}, last used {date}"),
-        None => format!("Waiting for {who}"),
-    }
-}
-
-/// Around the code, which is drawn in mono between the two halves.
-pub const WAITING_CHECK: (&str, &str) =
-    ("Open Gryt there and check it shows ", ", then approve. This server then uses the same key as your other servers.");
-
-pub fn takes_over(date: &str) -> String {
-    format!("If nobody answers, this device takes over by itself on {date}.")
-}
-
-pub fn reset_requested(date: &str) -> String {
-    format!("Your key resets on {date}, unless one of your devices stops it.")
-}
-
-pub const RESET_PARTIAL: &str = "Some servers didn't take the request. Try again in a moment.";
 
 #[cfg(test)]
 mod tests {
@@ -395,11 +331,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn waiting_for_falls_back_on_a_blank_holder() {
-        assert_eq!(waiting_for(Some(""), None), "Waiting for your other device");
-        assert_eq!(waiting_for(Some("Pixel"), Some("11/2/2026")), "Waiting for Pixel, last used 11/2/2026");
-    }
 }
 
 /// `parsePairingCode`: typed text back to the 8-character Crockford code, or

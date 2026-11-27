@@ -982,8 +982,6 @@ pub struct Shared {
     /// narrow window until the field changes.
     pub user_settings_picked_query: Option<String>,
     pub user_settings_picker_open: bool,
-    pub key_resets: Vec<gryt_core::identity_prompts::KeyReset>,
-    pub key_seen: std::collections::HashSet<String>,
     pub save_words: Option<Option<String>>,
     /// `PluginPanels`, filled by addons and by the debug verb.
     pub panels: gryt_core::server_plugins::Panels,
@@ -2616,30 +2614,15 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let (verb, arg) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                     match verb {
-                        "handover" => {
-                            let host = st.host.clone();
-                            st.pairing.handover.push(("Pixel 8".into(), host, "4821".into()));
-                        }
                         "signin" => st.pairing.sign_in = Some((arg == "reset").then_some(now + 30 * 86_400_000)),
                         "warning" => st.pairing.warning = Some(now + 30 * 86_400_000),
                         "words" => st.pairing.words = arg != "off",
-                        "this" => {
-                            st.pairing.this_later = false;
-                            st.pairing.this_device = Some((arg == "waiting" || arg == "denied").then(|| gryt_core::pairing::OwnHandover {
-                                holder: Some("Pixel 8".into()),
-                                seen_at: Some(now - 2 * 86_400_000),
-                                code: "4821".into(),
-                                at: Some(now + 7 * 86_400_000),
-                                denied: arg == "denied",
-                            }));
-                        }
-                        "fresh" => st.pairing.fresh = arg != "off",
                         "linked" => {
                             let servers = arg.parse().unwrap_or(1);
                             pairing::linked_toast(&mut st, "dev-1", Some("Pixel 8"), servers, now);
                         }
                         "off" => st.pairing = pairing::State::default(),
-                        _ => println!("pairing  usage: pairing handover|signin [reset]|warning|words [off]|this [waiting|denied]|fresh [off]|linked [servers]|off"),
+                        _ => println!("pairing  usage: pairing signin [reset]|warning|words [off]|linked [servers]|off"),
                     }
                 }
                 R::Game(rest) => {
@@ -2660,14 +2643,6 @@ impl Client {
                             let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
                             st.claim_ask = Some((name, (arg != "never").then_some(now - 3 * 86_400_000)));
                         }
-                        "reset" => {
-                            let host = st.host.clone();
-                            st.key_resets.push(gryt_core::identity_prompts::KeyReset {
-                                host,
-                                at: now + 7 * 86_400_000,
-                                holds_current_key: arg != "elsewhere",
-                            });
-                        }
                         "words" => {
                             st.save_words = Some(match arg {
                                 "shown" => Some("abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual".into()),
@@ -2676,11 +2651,9 @@ impl Client {
                         }
                         "off" => {
                             st.claim_ask = None;
-                            st.key_resets.clear();
-                            st.key_seen.clear();
                             st.save_words = None;
                         }
-                        _ => println!("identity usage: claim [never]|reset [elsewhere]|words [shown]|off"),
+                        _ => println!("identity usage: claim [never]|words [shown]|off"),
                     }
                 }
                 #[cfg(target_os = "macos")]
@@ -12419,12 +12392,9 @@ impl Render for Client {
                 full
             })
             .children(pop("identity_prompts_claim", &view, |view| identity_prompts::claim(&view, cx)))
-            .children(pop("identity_prompts_key_reset", &view, |view| identity_prompts::key_reset(&view, cx)))
             .children(pop("identity_prompts_save_words", &view, |view| identity_prompts::save_words(&view, cx)))
-            .children(pop("pairing_handover", &view, |view| pairing::handover(&view, cx)))
             .children(pop("pairing_sign_in", &view, |view| pairing::sign_in(&view, &self.pairing_words.clone(), cx)))
             .children(pop("pairing_warning", &view, |view| pairing::warning(&view, cx)))
-            .children(pop("pairing_this_device", &view, |view| pairing::this_device(&view, &self.pairing_words.clone(), cx)))
             .children({
                 let h = f32::from(window.viewport_size().height) - titlebar::HEIGHT;
                 pop("user_settings_dialog", &view, |view| user_settings::dialog(&view, self, &self.settings_search.clone(), h, cx))
