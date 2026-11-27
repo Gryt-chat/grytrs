@@ -204,6 +204,8 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
         let mut offer = json!({ "urls": wt.urls("audio"), "certHash": wt.certs.current().map(|c| c.1).unwrap_or_default(), "ticket": wt.tickets.issue(&c.id, &room_id) });
         if let Some(udp) = &sfu.udp {
             offer["udp"] = udp.offer(&sfu.audio, &c.id, &room_id);
+            // Native clients move to /audio-ws only on an SFU that answers their keep-alive.
+            offer["udp"]["ws"] = true.into();
         }
         if let Some(video) = &sfu.video {
             // Go upgrades any path to signalling, so clients try /video-ws only when this says it's real.
