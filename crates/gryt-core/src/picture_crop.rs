@@ -22,7 +22,19 @@ pub struct Shape {
     pub aspect: f64,
     pub out_w: u32,
     pub name: &'static str,
+    /// The avatar's circle, where the others keep a box.
+    pub round: bool,
 }
+
+/// 256 square: twice the biggest the app draws an avatar.
+pub const AVATAR: Shape = Shape {
+    title: "Frame your picture",
+    hint: "Drag the circle to move it, pull a corner to resize. The circle is what everyone sees.",
+    aspect: 1.0,
+    out_w: 256,
+    name: "avatar",
+    round: true,
+};
 
 pub const SERVER_ICON: Shape = Shape {
     title: "Frame the server picture",
@@ -30,6 +42,7 @@ pub const SERVER_ICON: Shape = Shape {
     aspect: 1.0,
     out_w: 256,
     name: "server-icon",
+    round: false,
 };
 
 pub const MAX_PICTURE_BYTES: u64 = 25 * 1024 * 1024;
