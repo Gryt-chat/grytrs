@@ -1,0 +1,172 @@
+# Motion: animations, transitions, drags and resizes
+
+Every moving thing in the TS client (`packages/client/src` on origin/main, 2026-11-27) and
+whether `gryt-desktop` has it. Read with [PORT.md](PORT.md) and the frame-rate section of
+[GPUI.md](GPUI.md).
+
+## The spring
+
+`gryt_core::spring::Spring` is motion's spring: stiffness, damping and mass, and a velocity it
+keeps. Each `step(dt)` is the exact solution over `dt`, so a frame of 4.17ms (240 Hz) or 16.7ms
+(60 Hz) lands on the same curve, a long gap (the window was covered) lands where it would have
+been, and a new target mid-flight carries the speed it had. Rest is motion's: 0.005 and 0.01/s
+for a move under 5 units (opacity, scale, 0 to 1), 0.5 and 2/s otherwise. Tests: settling,
+no overshoot when critically damped, velocity carried through a retarget and a release, and
+60, 120, 144, 240 Hz and uneven gaps against the exact curve.
+
+| Preset | k / c / m | From | Used for |
+|---|---|---|---|
+| `PANEL` | 380 / 34 / 1 | `SIDEBAR_SPRING` | side lists (`side_fold.rs`), composer height (`composer.rs`); next: DM list, DM info, thread panel |
+| `SNAPPY` | 520 / 34 / 1 | `ComposerFormatBar` | next: format bar, small pop-ins |
+| `LIST` | 350 / 30 / 1 | `ChannelList` `layout` | `channel_motion.rs` uses the same numbers through `theme::spring` |
+| `BOUNCY` | 500 / 25 / 1 | `MessageRow` reactions and hover bar | next: reaction chips |
+| `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | next: hover colours, small fades |
+
+A TS spring with its own numbers keeps them (call bubbles 420/30, lightbox 380/36, rail drag
+400/30, voice panel 300/30, MobileSheet 400/36, VoiceSheetButton 400/24). A tween maps to the
+preset that settles in about its time: 0.36s height/width → `PANEL`, 0.15s colour → `QUICK`.
+Stay linear or constant: progress bars, spinners, the splash runner, ring sweep and deplete,
+the call timer.
+
+## Frames
+
+- Motion asks for its next frame with `window.request_animation_frame()` or GPUI's
+  `with_animation`, which come from the display: `CAMetalDisplayLink` (macOS 14+, default
+  frame-rate range, which follows the display and power policy) or `CVDisplayLink`, and on
+  Windows a `VSyncProvider` thread on `DwmFlush` with `Present(0, 0)`. Nothing in GPUI caps
+  either below the monitor's rate.
+- `start_frames` in `main.rs` wakes every 16ms, but only to `notify` when `WAKE` moved or a
+  call is up. It doesn't pace motion. In a call that means 60 redraws a second for what
+  changes without an event (levels): fine while nothing there animates, wrong once the
+  speaking ring's fade is ported, which must ask for animation frames itself.
+- The debug socket's `drag` verb sends a move every 16ms. That's input, not drawing.
+- Moving to a screen with another rate: macOS restarts the display link on
+  `windowDidChangeScreen`; Windows reads the DWM interval once per vsync thread, but it
+  only uses it as a fallback sleep. The spring steps by elapsed time, so either way the
+  next frame lands on the curve with no jump.
+- Windows limit: `DwmFlush` waits for DWM's composition, which on a mixed-rate setup is
+  the compositor's clock rather than this window's monitor. Not checked on hardware.
+
+**Measuring.** `animate <ms>` keeps the window drawing and resets the counters; `state` then
+has `frameTiming`: `fps` (1000 / median gap), `displayHz` (what the window's display reports,
+the maximum on a variable-rate one), `gap`, `render` (the root view's `render`) and `build`
+(render start to the last element painted, so layout, prepaint and paint), each as median,
+95th percentile and worst, in ms. On the Windows PC at 240 Hz:
+
+```
+echo "animate 3000" | nc 127.0.0.1 <debug port>; sleep 3.2; echo state | nc 127.0.0.1 <debug port>
+```
+
+and read `frameTiming`: `displayHz` 240, `fps` near 240, `build` under 4.17. To time a real
+animation instead, send `leftlist pin` right after `animate`.
+
+This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked here.
+
+## Inventory
+
+`Have` is yes, part or no. Ordered roughly by how often somebody sees it.
+
+### Chat
+
+| What | TS | Motion | Have |
+|---|---|---|---|
+| Message enters | `.gryt-message-enter` | 160ms `cubic-bezier(0.2,0.8,0.2,1)` | yes (`ui.rs`) |
+| Composer grows | `.chat-editor-textarea` | height 0.36s `(0.4,0,0.2,1)` | yes, `PANEL` |
+| Attachment preview height | `.chat-editor-file-preview` | height 0.36s | no |
+| Typing line | `TypingIndicator` | height+opacity 0.15s easeOut | no |
+| Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | no |
+| Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | no |
+| Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | no |
+| Failed message dims | `MessageRow` | opacity 0.5, 0.2s | no |
+| Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | no |
+| Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | colour 0.15s | no |
+| Poll result bars | `.poll-bar` | width 300ms ease | no |
+| Audio seek and level | `.chat-audio-*` | height, width, opacity 150ms | no |
+| Lightbox | `react-motion-lightbox` | springs 380/36, flick | yes |
+| Spoiler/profanity reveal | `ProfanityBlur` | transition | no |
+
+### Lists and panels
+
+| What | TS | Motion | Have |
+|---|---|---|---|
+| Channel/DM list and member list fold | `ServerSidebar`, `MemberSidebarPanel` | width spring 380/34 | yes, `PANEL`, keeps velocity now |
+| DM list width | `serverView` | width spring 380/34 | no |
+| DM info panel | `serverView` | width + marginLeft spring 380/34 | no |
+| Thread panel | `.gryt-thread-panel` | width 0.36s | no |
+| Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | no |
+| Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
+| Folder opens | `ChannelList` | height+opacity 0.25s | no |
+| Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
+| Filtered contacts | `FilteredContacts` | opacity 0.15s | no |
+| Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | no: GPUI hover styles switch at once |
+| Unread scroller pill | `UnreadScroller` | transition | no |
+
+### Call
+
+| What | TS | Motion | Have |
+|---|---|---|---|
+| Call bubbles | `CallBubbles` | opacity, scale 0.8, y 8, spring 420/30; dots 0.9s | part: drawn, no pop-in, dots still |
+| Speaking halo | `VoiceParticipantCard` | scale and opacity from level | yes |
+| Incoming ring | `.gryt-ring-sweep` / `-deplete` | 1.6s linear, deplete linear | no |
+| Fullscreen chrome fade | `VoiceView`, `FullscreenChrome` | opacity 0.2s | part: hides on idle, no fade |
+| Mini controls | `miniControls` | x 15, 0.2s backOut, stagger 75ms | no |
+| Voice sheet button | `VoiceSheetButton` | scale 0→1, spring 400/24 | no |
+| Mobile sheet | `MobileSheet` | backdrop 0.2s, sheet spring 400/36 | no |
+
+### Overlays and pages
+
+| What | TS | Motion | Have |
+|---|---|---|---|
+| Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity only (`ui::appear`) |
+| Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
+| Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | no |
+| Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | no |
+| Setting found by search | `gryt-setting-hit` | keyframes, ease-out | no |
+| Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | no |
+| Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
+| Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
+| Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
+| Skeleton pulse | `animate-pulse` | 2s | no: `with_animation(...).repeat()` would do it |
+| Tour spotlight | `OnboardingTour` | top/left/size, dur-spring ease-spring | no |
+| Guide owl | `GuideOwl` | its own tweens | no |
+| Confetti, cheering owl | `.gryt-confetti`, `.cheer-owl` | 3.2s, 1.6s, 0.8s keyframes | no |
+| Discord import shine | `.discord-import-bar` | 1.6s | no |
+| Chat poster strip | `.chat-strip-*` | scroll-driven | no: GPUI has no scroll timeline |
+| Debug overlay | `debugOverlay` | drag with momentum, spring 300/10 | no |
+| Theme editor motion preview | `theme/motion` | the draft's curve | yes |
+
+### Drag to reorder
+
+| What | TS | Have |
+|---|---|---|
+| Channels, folders | `ChannelList`, native drag | yes, moves on the drop |
+| Rail servers | `sidebar.tsx` `Reorder`, whileDrag scale 1.1, spring 400/30 | yes, no lift |
+| Voice tiles | `VoiceView` dnd-kit | yes |
+| Pinned DMs | `DmSpaceList` `Reorder` | no (`Pins::reorder` ready) |
+| Poll options | `PollDialog` `draggable` | no |
+| Role rows | `ServerRoleEditorTab` dnd-kit | no (`ranks_after_move` ready) |
+| Composer attachments | `ChatEditor` `draggable` when more than one | no |
+
+### Resize
+
+| What | TS | Have |
+|---|---|---|
+| Voice panel grip | `VoiceGrip` | yes (`voice_grip.rs`) |
+| Picture crop | `PictureCropDialog` | yes |
+| Video pop-out window | Electron | yes |
+| The window | OS | yes |
+
+The member list, thread panel and DM panels are fixed widths in Gryt, with no handle.
+
+## GPUI limits
+
+- A covered window doesn't render, so nothing animates there; on return it jumps to where
+  the clock says. Springs land on their curve; `with_animation` resumes by its start time.
+- No scale on a `div`: press scale and the 0.94/0.98 pop-ins draw the element larger or
+  smaller round its centre instead.
+- Hover styles switch at once: a colour transition needs its own state per element.
+- No scroll timeline, no blur filter on a subtree, no HTML drag and drop. `on_drag` /
+  `on_drop` are GPUI's own, and the source isn't told when a drag ends.
+- Layout happens before measuring: an element entering is drawn invisible for one frame
+  before it can move from where it was (`channel_motion.rs`).
+- No reduced-motion preference is read yet; Gryt honours `prefers-reduced-motion`.

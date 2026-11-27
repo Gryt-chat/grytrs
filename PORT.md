@@ -11,6 +11,9 @@ components, 52 settings components, 35 top-level components, 14 webRTC
 components** and 385 other TypeScript files. This file lists all of them, so
 the size of the job is written down rather than discovered.
 
+Animations, transitions, drags and resizes have their own list in
+[MOTION.md](MOTION.md).
+
 ## Order of work
 
 One area at a time, finished against the web client before the next one
@@ -253,8 +256,9 @@ here, ahead of everything else, against the TSX.
       The box wraps and grows as `.chat-editor-textarea` does, to 66vh, then
       scrolls to keep the caret in view. Shift+Enter starts a line, and a
       paste keeps its newlines. Up, Down, Home and End move by row when no
-      suggestion list is open. Not here: the 0.36s height transition, and
-      scrolling the box with the wheel.
+      suggestion list is open. Its height springs the way the 0.36s
+      transition moves (`MOTION.md`). Not here: scrolling the box with the
+      wheel.
 - [x] `VoiceParticipantCard`, `lib/voiceLayout.ts` — the tile grid
 - [x] `SearchPanel`
 - [x] `PinsButton` — the popover under the pin button, `w-80` with its
@@ -485,8 +489,8 @@ here, ahead of everything else, against the TSX.
       and the eleven buttons. The real one toggles formats on a Lexical node
       tree; this composer holds the Markdown itself, so the markers go in
       directly. Two gaps: there is no link field, so `link` puts `https://`
-      in with the caret on it; and the bar does not animate in, because a
-      GPUI window that is not drawing has no animation clock.
+      in with the caret on it; and the bar does not animate in yet
+      (`MOTION.md`).
 - [x] `composerLexical` — not applicable. It turns a Lexical node tree into
       the Markdown the server receives, and this composer's text *is* that
       Markdown. Its rules live in `format_bar.rs` instead, which is where the
@@ -527,16 +531,15 @@ here, ahead of everything else, against the TSX.
       upgrade to the first that answered. `media` and `call` report as
       skipped with the reason — this client's voice is a separate engine
       process which owns the only peer connection. The spinner is a still
-      mark, because a GPUI window that is not drawing has no animation
-      clock.
+      mark, though `ui::spinner` turns now.
 - [x] `LocalHistoryProblem` (client-rs#221): an archive that won't open is
       left alone, with Try again and a confirmed Clear, and DMs wait.
 - [x] skeletons — `ChannelSkeleton`, `UserSkeleton`, `ServerDetailsSkeleton`,
       `VoiceViewSkeleton`, and `@gryt/ui`'s `Skeleton` itself. White at 9%
       rather than a surface colour, for the reason its own comment gives: four
       points of luminance is invisible on a laptop at an angle. The pulse is
-      not here, because a GPUI window that is not drawing has no animation
-      clock and a paused pulse sits at whatever the last frame left it on.
+      not here yet: `with_animation(...).repeat()` would draw it while the
+      window draws (`MOTION.md`).
 
 ## Client — channels and threads
 

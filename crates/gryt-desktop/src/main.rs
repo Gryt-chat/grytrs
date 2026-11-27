@@ -11801,6 +11801,7 @@ impl Render for Client {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         confirm_dialog::begin_frame();
         let _timed = frame_timing::Timed::start();
+        frame_timing::display(window.refresh_interval(cx));
         appearance::follow(window.appearance());
         if !FONTS_KNOWN.swap(true, std::sync::atomic::Ordering::Relaxed) {
             appearance::know_fonts(window.text_system().all_font_names());
@@ -12436,6 +12437,7 @@ impl Render for Client {
             }))
             .child(titlebar::bar(window))
             .child(app)
+            .child(frame_timing::painted())
             .into_any_element()
     }
 }
