@@ -176,9 +176,18 @@ impl Identity {
     /// Proof that this identity holds the key, bound to one server's challenge
     /// so it cannot be replayed at another.
     pub fn assertion(&self, audience: &str, nonce: &str) -> Result<String, Error> {
+        self.bound_assertion(audience, nonce, None)
+    }
+
+    /// `assertion` that also names the server key this connection proved, as `server_key`.
+    pub fn bound_assertion(&self, audience: &str, nonce: &str, server_key: Option<&str>) -> Result<String, Error> {
         let iat = now()?;
+        let bound = match server_key {
+            Some(k) => format!(r#""server_key":{},"#, serde_json::to_string(k)?),
+            None => String::new(),
+        };
         let claims = format!(
-            r#"{{"nonce":{},"iss":"{}","sub":"{}","aud":{},"iat":{},"exp":{}}}"#,
+            r#"{{{bound}"nonce":{},"iss":"{}","sub":"{}","aud":{},"iat":{},"exp":{}}}"#,
             serde_json::to_string(nonce)?,
             self.subject,
             self.subject,

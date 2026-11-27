@@ -126,9 +126,9 @@ fn a_real_client_identity_joins() {
 #[test]
 fn a_challenge_is_used_once() {
     let c = Challenges::default();
-    let nonce = c.create("sock", "chat.test", "Kari", None, None);
+    let nonce = c.create("sock", "chat.test", None, "Kari", None, None);
     assert_eq!(nonce.len(), 43);
-    assert_ne!(c.create("other", "chat.test", "Kari", None, None), nonce);
+    assert_ne!(c.create("other", "chat.test", None, "Kari", None, None), nonce);
     let got = c.consume("sock").unwrap();
     assert_eq!((got.nonce.as_str(), got.nickname.as_str()), (nonce.as_str(), "Kari"));
     assert!(c.consume("sock").is_none());
