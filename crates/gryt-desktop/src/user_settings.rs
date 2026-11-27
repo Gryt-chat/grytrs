@@ -1356,6 +1356,8 @@ fn page(view: &Shared, c: &Client, active: &str, page: Option<&str>, cx: &mut Co
                 ))
                 .into_any_element()
         }
+        #[cfg(target_os = "macos")]
+        ("about", Some("updates")) => return crate::updates_page::page(cx),
         ("servers", Some("my-servers")) if crate::embedded_server::available() => return crate::my_servers::page(c, cx),
         ("servers", Some("my-servers")) => {
             return container()
