@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gryt_core::sfu::AudioUdp;
+use gryt_core::sfu::VideoOffer;
 use gryt_core::video_assembly::{Assembler, Frame};
 use gryt_core::video_link::{Incoming, VideoLink};
 use gryt_core::video_wire::{Codec, Header};
@@ -178,12 +178,15 @@ fn id_of(f: &Frame) -> u64 {
 }
 
 /// Runs for as long as the call: the caller's runtime drives it and drops it when the call ends.
-pub async fn run(offer: AudioUdp) {
-    let link = match VideoLink::open(&offer).await {
+pub async fn run(offer: VideoOffer) {
+    let link = match VideoLink::connect(&offer).await {
         Ok(l) => l,
         Err(e) => return eprintln!("video    {e}"),
     };
-    eprintln!("video    session {} to {}", offer.session, offer.addrs.join(", "));
+    match (&offer.udp, link.is_websocket()) {
+        (Some(u), false) => eprintln!("video    session {} to {}", u.session, u.addrs.join(", ")),
+        _ => eprintln!("video    over /video-ws"),
+    }
     let (frames, decode) = mpsc::channel::<Frame>();
     *LOCAL.lock().unwrap() = Some(frames.clone());
     std::thread::Builder::new().name("video-decode".into()).spawn(move || decode_and_present(decode)).ok();

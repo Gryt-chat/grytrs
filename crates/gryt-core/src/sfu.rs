@@ -120,6 +120,26 @@ pub struct VideoTransport {
     pub ticket: String,
     #[serde(default)]
     pub udp: Option<AudioUdp>,
+    /// The SFU also serves `/video-ws`, for when UDP is blocked.
+    #[serde(default)]
+    pub ws: bool,
+}
+
+/// Everything the video link needs: UDP, the WebSocket fallback, and word of when the hub has us.
+#[derive(Debug, Clone)]
+pub struct VideoOffer {
+    pub udp: Option<AudioUdp>,
+    /// `/video-ws` on the SFU's own address with the video ticket in the query.
+    pub ws_url: Option<String>,
+    /// True once `video_senders` lists this user, which is what tells UDP got through.
+    pub joined: tokio::sync::watch::Receiver<bool>,
+}
+
+/// `new URL("/video-ws", sfuUrl)`: the signalling URL's scheme and host, this path.
+fn video_ws_url(signalling: &str, ticket: &str) -> String {
+    let host_at = signalling.find("://").map_or(0, |i| i + 3);
+    let end = signalling[host_at..].find(['/', '?', '#']).map_or(signalling.len(), |i| host_at + i);
+    format!("{}/video-ws?ticket={ticket}", &signalling[..end])
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -233,9 +253,14 @@ pub async fn join(grant: &crate::protocol::VoiceGrant) -> Result<(AudioUdp, SfuL
             events::ROOM_JOINED => {
                 let joined: RoomJoined = env.payload().unwrap_or_default();
                 let transport = joined.audio_transport.ok_or(Error::NoUdpOffer)?;
-                let video = transport.video.and_then(|v| v.udp);
+                let (joined_tx, joined) = tokio::sync::watch::channel(false);
+                let video = transport.video.and_then(|v| {
+                    let ws_url = v.ws.then(|| video_ws_url(&url, &v.ticket));
+                    (v.udp.is_some() || ws_url.is_some()).then_some(VideoOffer { udp: v.udp, ws_url, joined })
+                });
                 let udp = transport.udp.ok_or(Error::NoUdpOffer)?;
-                return Ok((udp, SfuLink { stream, video }));
+                let me = grant.join_token.user_id.clone();
+                return Ok((udp, SfuLink { stream, video, me, joined: joined_tx }));
             }
             events::ROOM_ERROR => {
                 return Err(Error::Refused(if env.data.is_empty() {
@@ -275,8 +300,10 @@ pub struct SfuLink {
     stream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
-    /// The video hub's UDP session, when the SFU runs with VIDEO_TRANSPORT on.
-    pub video: Option<AudioUdp>,
+    /// The video hub's session, when the SFU runs with VIDEO_TRANSPORT on.
+    pub video: Option<VideoOffer>,
+    me: String,
+    joined: tokio::sync::watch::Sender<bool>,
 }
 
 impl SfuLink {
@@ -311,7 +338,9 @@ impl SfuLink {
                         if env.event == events::AUDIO_SENDERS {
                             on_senders(parse_audio_senders(&env.data));
                         } else if env.event == events::VIDEO_SENDERS {
-                            on_video(parse_audio_senders(&env.data));
+                            let senders = parse_audio_senders(&env.data);
+                            let _ = self.joined.send(senders.values().any(|u| *u == self.me));
+                            on_video(senders);
                         }
                     }
                 }
@@ -394,6 +423,7 @@ mod tests {
         let video = joined.audio_transport.unwrap().video.unwrap();
         assert_eq!(video.ticket, "v");
         assert_eq!(video.udp.unwrap().session, 9);
+        assert!(!video.ws);
 
         let none = r#"{"message":"ok"}"#;
         let joined: RoomJoined = Envelope { event: "room_joined".into(), data: none.into() }
@@ -412,6 +442,13 @@ mod tests {
         let empty = Envelope::bare("keep_alive");
         assert!(empty.payload::<RoomJoined>().is_none());
         assert_eq!(empty.encode().unwrap(), r#"{"event":"keep_alive","data":""}"#);
+    }
+
+    #[test]
+    fn the_video_websocket_is_on_the_signalling_host() {
+        assert_eq!(video_ws_url("wss://sfu.example:5005/", "t"), "wss://sfu.example:5005/video-ws?ticket=t");
+        assert_eq!(video_ws_url("ws://10.0.0.1:5005", "t"), "ws://10.0.0.1:5005/video-ws?ticket=t");
+        assert_eq!(video_ws_url("wss://example/sfu?x=1", "t"), "wss://example/video-ws?ticket=t");
     }
 
     #[test]
