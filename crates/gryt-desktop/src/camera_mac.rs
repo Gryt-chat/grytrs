@@ -16,6 +16,8 @@ use objc2_core_foundation::CFRetained;
 use objc2_core_video::{CVImageBuffer, CVPixelBuffer};
 
 use crate::h264::Encoder;
+use crate::video_send::{UNWATCHED, viewer_report};
+use gryt_core::video_rate::{MIN_BITRATE, RateControl, STATS_EVERY};
 
 pub const CAMERA_TRACK: u8 = 0;
 
@@ -251,6 +253,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
     };
     *RUNNING.lock().unwrap() = Some(session);
     KEYFRAME.store(true, Ordering::Relaxed);
+    UNWATCHED[CAMERA_TRACK as usize].store(false, Ordering::Relaxed);
     for counter in [&SENT, &BYTES, &ENCODE_US] {
         counter.store(0, Ordering::Relaxed);
     }
@@ -266,6 +269,9 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
             let own = crate::video_receive::underlay_of(crate::video_receive::OWN_SENDER, CAMERA_TRACK);
             let mut presenter = crate::video_presenter::Presenter::new(own).ok();
             let mut last: Option<Instant> = None;
+            // As a share's: the bitrate follows the viewers' worst loss and queueing.
+            let (mut rate, mut set_kbps, mut sent, mut paused) = (None::<RateControl>, 0, 0u64, false);
+            let (started, mut read) = (Instant::now(), Instant::now());
             loop {
                 let Captured(image, stamp) = match frames.recv_timeout(Duration::from_millis(500)) {
                     Ok(f) => f,
@@ -287,12 +293,29 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                 if encoder.is_none() {
                     let (w, h) = (objc2_core_video::CVPixelBufferGetWidth(picture) as u32, objc2_core_video::CVPixelBufferGetHeight(picture) as u32);
                     *SIZE.lock().unwrap() = (w, h);
-                    match Encoder::new(w, h, fps, kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps))) {
+                    set_kbps = kbps.max(gryt_core::stream_quality::share_kbps_floor(w, h, fps));
+                    rate = Some(RateControl::new(set_kbps as f64 * 1000.0, MIN_BITRATE, set_kbps as f64 * 1000.0));
+                    match Encoder::new(w, h, fps, set_kbps) {
                         Ok(e) => encoder = Some(e),
                         Err(e) => return eprintln!("camera   {e}"),
                     }
                 }
-                let Some(enc) = encoder.as_mut() else { return };
+                let (Some(enc), Some(rate)) = (encoder.as_mut(), rate.as_mut()) else { return };
+                let sending = SENDING.load(Ordering::Relaxed);
+                if sending && UNWATCHED[CAMERA_TRACK as usize].load(Ordering::Relaxed) {
+                    paused = true;
+                    continue;
+                }
+                if std::mem::take(&mut paused) {
+                    KEYFRAME.store(true, Ordering::Relaxed);
+                }
+                if sending && began.duration_since(read) >= STATS_EVERY {
+                    let want = (rate.update(began.duration_since(started).as_secs_f64() * 1000.0, sent, viewer_report(CAMERA_TRACK)) / 1000.0) as u32;
+                    if want != set_kbps && enc.set_kbps(want).is_ok() {
+                        set_kbps = want;
+                    }
+                    read = began;
+                }
                 let key = KEYFRAME.swap(false, Ordering::Relaxed);
                 match enc.encode(picture, key) {
                     Ok(Some(e)) => {
@@ -309,6 +332,7 @@ pub fn start(device: &str, quality: &str, fps: u32, kbps: u32, send: bool) -> Re
                         BYTES.fetch_add(e.data.len() as u64, Ordering::Relaxed);
                         SENT.fetch_add(1, Ordering::Relaxed);
                         if SENDING.load(Ordering::Relaxed) {
+                            sent += e.data.len() as u64;
                             crate::video_receive::send(head, e.data);
                         }
                     }

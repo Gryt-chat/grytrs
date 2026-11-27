@@ -34,6 +34,8 @@ static TARGET_KBPS: Mutex<u32> = Mutex::new(0);
 static VIEWER_LOSS: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_DELAY: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 static VIEWER_HEARD: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
+/// Per track, the SFU's last sum said nobody draws it: nothing is encoded or sent until somebody does.
+pub static UNWATCHED: [AtomicBool; 64] = [const { AtomicBool::new(false) }; 64];
 static STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 struct Running {
@@ -83,6 +85,7 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
     let (frames_in, frames) = std::sync::mpsc::sync_channel::<Captured>(1);
     let (stop_tx, stop_rx) = std::sync::mpsc::sync_channel::<()>(1);
     KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+    UNWATCHED[track as usize].store(false, Ordering::Relaxed);
     if RUNNING.lock().unwrap().is_empty() {
         for counter in [&SENT, &BYTES, &ENCODE_US, &DROPPED] {
             counter.store(0, Ordering::Relaxed);
@@ -102,7 +105,7 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
             };
             let mut rate = RateControl::new(kbps as f64 * 1000.0, MIN_BITRATE, kbps as f64 * 1000.0);
             let (mut set_kbps, mut sent, epoch) = (kbps, 0u64, Instant::now());
-            let mut read = epoch;
+            let (mut read, mut paused) = (epoch, false);
             loop {
                 if stop_rx.try_recv().is_ok() {
                     return;
@@ -112,6 +115,13 @@ pub fn start_on(track: u8, source: &Source, fps: u32, height: u32, kbps: u32, so
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 };
+                if UNWATCHED[track as usize].load(Ordering::Relaxed) {
+                    paused = true;
+                    continue;
+                }
+                if std::mem::take(&mut paused) {
+                    KEYFRAMES.fetch_or(1 << track, Ordering::Relaxed);
+                }
                 let began = Instant::now();
                 // A report is read as it comes, so a cut doesn't wait for the next reading.
                 if began.duration_since(read) >= STATS_EVERY || VIEWER_HEARD[track as usize].load(Ordering::Relaxed) {
@@ -282,12 +292,21 @@ pub fn share_audio(seq: u16, opus: &[u8]) {
 }
 
 /// The SFU's sum of what the viewers of `track` draw and how it reaches them; the encoder reads it.
-pub fn demanded(track: u8, demand: &gryt_core::video_wire::Demand) {
+pub fn demanded(track: u8, watchers: u8, demand: &gryt_core::video_wire::Demand) {
     if let (Some(loss), Some(delay), Some(heard)) = (VIEWER_LOSS.get(track as usize), VIEWER_DELAY.get(track as usize), VIEWER_HEARD.get(track as usize)) {
         loss.fetch_max(demand.loss, Ordering::Relaxed);
         delay.fetch_max(demand.delay, Ordering::Relaxed);
         heard.store(true, Ordering::Relaxed);
+        UNWATCHED[track as usize].store(watchers == 0, Ordering::Relaxed);
     }
+}
+
+/// The viewers' worst loss (0 to 1) and delay (ms) on `track` since the last call, or None if none reported.
+pub fn viewer_report(track: u8) -> Option<(f64, f64)> {
+    let t = track as usize;
+    let loss = VIEWER_LOSS[t].swap(0, Ordering::Relaxed) as f64 / 255.0;
+    let delay = VIEWER_DELAY[t].swap(0, Ordering::Relaxed) as f64 * 4.0;
+    VIEWER_HEARD[t].swap(false, Ordering::Relaxed).then_some((loss, delay))
 }
 
 /// A viewer asked the SFU for a keyframe of the window on `track`.

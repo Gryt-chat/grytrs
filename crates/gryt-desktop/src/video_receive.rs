@@ -234,7 +234,7 @@ pub async fn run(offer: VideoOffer) {
                         crate::camera::keyframe_wanted();
                     }
                 }
-                Ok(Incoming::Demanded { track, demand, .. }) => crate::video_send::demanded(track, &demand),
+                Ok(Incoming::Demanded { track, watchers, demand }) => crate::video_send::demanded(track, watchers, &demand),
                 Err(e) => return eprintln!("video    {e}"),
             },
             _ = poll.tick() => {
