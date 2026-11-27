@@ -1,6 +1,6 @@
 //! The tray icon, with the voice state on it and the right-click menu, as Gryt's Electron
 //! `Tray` has it. GPUI has none, so this is `Shell_NotifyIconW` on a thread of its own, with a
-//! hidden window to take the icon's clicks.
+//! hidden window to take the icon's clicks, and an `NSStatusItem` in the macOS menu bar.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
@@ -15,8 +15,24 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<VoiceState>> = Mutex::new(None);
 static COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
 
-/// What the menu asked of the window: mute, deafen, quit.
+/// What the menu asked of the window: mute, deafen, quit. Called on the main thread.
 pub fn take() -> Vec<Command> {
+    #[cfg(target_os = "macos")]
+    if HIDE_ASKED.swap(false, Ordering::Relaxed) {
+        println!("tray     hide {}", hide_window());
+    }
+    #[cfg(target_os = "macos")]
+    mac::menu_asked(MENU_ASKED.swap(i64::MIN, Ordering::Relaxed));
+    #[cfg(target_os = "macos")]
+    if CLOSE_ASKED.swap(false, Ordering::Relaxed) {
+        // Not the first window: the menu-bar item has a window of its own.
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            if let Some(window) = objc2_app_kit::NSApplication::sharedApplication(mtm).windows().iter().find(|w| w.canBecomeMainWindow()) {
+                // On the next turn of the run loop: GPUI's close hook can't run while the app is borrowed.
+                let _: () = unsafe { objc2::msg_send![&*window, performSelector: objc2::sel!(performClose:), withObject: std::ptr::null::<objc2::runtime::AnyObject>(), afterDelay: 0.0f64] };
+            }
+        }
+    }
     std::mem::take(&mut *COMMANDS.lock().expect("tray"))
 }
 
@@ -25,7 +41,7 @@ pub fn running() -> bool {
 }
 
 fn config_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("gryt-rs").join("gryt-config.json"))
+    crate::local_store::config_base().map(|b| b.join("gryt-rs").join("gryt-config.json"))
 }
 
 fn config() -> Option<serde_json::Value> {
@@ -37,10 +53,21 @@ pub fn close_to_tray() -> bool {
     rules::close_to_tray(config().as_ref())
 }
 
-/// `set-close-to-tray`: written into `gryt-config.json` beside whatever else is there.
-pub fn set_close_to_tray(on: bool) {
+/// What closing the window does: hide while `closeToTray` is on, and on macOS while in a call too,
+/// since Gryt's Electron never quits there when its window closes.
+pub fn keep_on_close() -> bool {
+    close_to_tray() || (cfg!(target_os = "macos") && state().in_voice)
+}
+
+/// A switch in `gryt-config.json`, as Electron's `readBoolConfig` reads it.
+pub fn config_bool(key: &str, default: bool) -> bool {
+    config().and_then(|c| c.get(key).and_then(serde_json::Value::as_bool)).unwrap_or(default)
+}
+
+/// `writeConfig`: one switch written into `gryt-config.json` beside whatever else is there.
+pub fn set_config(key: &str, on: bool) {
     let mut all = config().filter(serde_json::Value::is_object).unwrap_or_else(|| serde_json::json!({}));
-    all["closeToTray"] = serde_json::Value::Bool(on);
+    all[key] = serde_json::Value::Bool(on);
     if let (Some(path), Ok(text)) = (config_path(), serde_json::to_string_pretty(&all)) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -305,6 +332,12 @@ pub fn remember_window() {
 
 /// Hides the window into the tray, as `closeToTray` does. False when there's no tray to hide in.
 pub fn hide_window() -> bool {
+    #[cfg(target_os = "macos")]
+    if let (true, Some(mtm)) = (running(), objc2::MainThreadMarker::new()) {
+        objc2_app_kit::NSApplication::sharedApplication(mtm).hide(None);
+        VISIBLE.store(false, Ordering::Relaxed);
+        return true;
+    }
     #[cfg(windows)]
     {
         let hwnd = WINDOW.load(Ordering::Relaxed);
@@ -319,6 +352,18 @@ pub fn hide_window() -> bool {
 
 /// `toggleMainWindow`: hidden while it's shown and in front, shown and raised otherwise.
 pub fn toggle_window() {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        if !app.isHidden() && app.isActive() {
+            hide_window();
+        } else {
+            app.unhide(None);
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+            VISIBLE.store(true, Ordering::Relaxed);
+        }
+    }
     #[cfg(windows)]
     {
         use win::*;
@@ -339,6 +384,8 @@ pub fn toggle_window() {
 }
 
 fn window_visible() -> bool {
+    #[cfg(target_os = "macos")]
+    return VISIBLE.load(Ordering::Relaxed);
     #[cfg(windows)]
     {
         let hwnd = WINDOW.load(Ordering::Relaxed);
@@ -351,10 +398,14 @@ fn window_visible() -> bool {
 
 /// The voice state the icon shows. Only a change reaches the tray's thread.
 pub fn show(state: VoiceState) {
+    #[cfg(target_os = "macos")]
+    mac::seen();
     let mut held = STATE.lock().expect("tray");
     if held.as_ref() == Some(&state) {
         return;
     }
+    #[cfg(target_os = "macos")]
+    mac::show(&state);
     *held = Some(state);
     #[cfg(windows)]
     {
@@ -492,6 +543,24 @@ fn popup_menu(hwnd: isize) {
 /// `tray <toggle|mute|deafen|quit|hide>` on the debug socket: what the menu would do.
 pub fn verb(word: &str) {
     match word {
+        #[cfg(target_os = "macos")]
+        "hide" => {
+            HIDE_ASKED.store(true, Ordering::Relaxed);
+            crate::wake();
+        }
+        // The red button's path, through `windowShouldClose:`.
+        #[cfg(target_os = "macos")]
+        "close" => {
+            CLOSE_ASKED.store(true, Ordering::Relaxed);
+            crate::wake();
+        }
+        // `menu` lists the menu-bar menu as it would open, `menu <n>` picks its nth item.
+        #[cfg(target_os = "macos")]
+        w if w.starts_with("menu") => {
+            MENU_ASKED.store(w[4..].trim().parse().unwrap_or(-1), Ordering::Relaxed);
+            crate::wake();
+        }
+        #[cfg(not(target_os = "macos"))]
         "hide" => println!("tray     hide {}", hide_window()),
         "visible" => println!("tray     visible {}", window_visible()),
         "toggle" => run(Some(Command::ToggleWindow)),
@@ -504,7 +573,8 @@ pub fn verb(word: &str) {
 
 fn run(command: Option<Command>) {
     match command {
-        Some(Command::ToggleWindow) => toggle_window(),
+        // AppKit wants the main thread, so on macOS it's queued like the rest.
+        Some(Command::ToggleWindow) if cfg!(windows) => toggle_window(),
         Some(c) => {
             println!("tray     {c:?}");
             COMMANDS.lock().expect("tray").push(c);
@@ -536,7 +606,8 @@ unsafe extern "system" fn window_proc(hwnd: isize, msg: u32, wparam: usize, lpar
     0
 }
 
-/// Starts the tray on its own thread. Off Windows there's no tray yet, and nothing starts.
+/// Starts the tray on its own thread. On macOS the menu-bar item is made on the first `show`
+/// instead, from the main thread; elsewhere there's no tray.
 pub fn start() {
     #[cfg(windows)]
     std::thread::spawn(|| {
@@ -586,6 +657,141 @@ pub fn stop() {
         let hwnd = TRAY.swap(0, Ordering::Relaxed);
         if hwnd != 0 {
             notify(win::NIM_DELETE, hwnd, &state(), 0);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+static HIDE_ASKED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static CLOSE_ASKED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static MENU_ASKED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+#[cfg(target_os = "macos")]
+static VISIBLE: AtomicBool = AtomicBool::new(true);
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::cell::OnceCell;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength};
+    use objc2_foundation::{NSData, NSSize, NSString};
+
+    use super::{rules, Command, Item, Ordering, VoiceState};
+
+    const COMMANDS: [Command; 4] = [Command::ToggleWindow, Command::ToggleMute, Command::ToggleDeafen, Command::Quit];
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "GrytTrayTarget"]
+        #[ivars = ()]
+        struct Target;
+
+        unsafe impl NSObjectProtocol for Target {}
+
+        unsafe impl NSMenuDelegate for Target {
+            #[unsafe(method(menuNeedsUpdate:))]
+            fn menu_needs_update(&self, menu: &NSMenu) {
+                fill(menu, self);
+            }
+        }
+
+        impl Target {
+            #[unsafe(method(pick:))]
+            fn pick(&self, item: &NSMenuItem) {
+                super::run(COMMANDS.get(item.tag() as usize).copied());
+            }
+        }
+    );
+
+    thread_local! {
+        static ITEM: OnceCell<(Retained<NSStatusItem>, Retained<NSMenu>, Retained<Target>)> = const { OnceCell::new() };
+    }
+
+    /// `buildTrayContextMenu`, made again each time the menu opens so Show/Hide reads true.
+    fn fill(menu: &NSMenu, target: &Target) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        menu.removeAllItems();
+        for item in rules::menu(&super::state(), super::window_visible()) {
+            let made = match item {
+                Item::Separator => NSMenuItem::separatorItem(mtm),
+                Item::Label(label) => {
+                    let made = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str(&label), None, &NSString::new()) };
+                    made.setEnabled(false);
+                    made
+                }
+                Item::Action { label, command, checked, enabled } => {
+                    let made = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(mtm.alloc(), &NSString::from_str(&label), Some(sel!(pick:)), &NSString::new()) };
+                    // SAFETY: the target outlives the menu; both live in ITEM for the process.
+                    unsafe { made.setTarget(Some(target)) };
+                    made.setTag(COMMANDS.iter().position(|c| *c == command).unwrap_or(0) as isize);
+                    made.setEnabled(enabled);
+                    if let Some(on) = checked {
+                        made.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
+                    }
+                    made
+                }
+            };
+            menu.addItem(&made);
+        }
+    }
+
+    /// `createTray` on macOS: Gryt's `trayTemplate` in the menu bar, a click opening the menu.
+    pub fn show(state: &VoiceState) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        ITEM.with(|cell| {
+            let (item, _, _) = cell.get_or_init(|| {
+                let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+                let target: Retained<Target> = unsafe { msg_send![super(mtm.alloc::<Target>().set_ivars(())), init] };
+                let menu = NSMenu::new(mtm);
+                menu.setAutoenablesItems(false);
+                menu.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+                item.setMenu(Some(&menu));
+                if let Some(button) = item.button(mtm) {
+                    let png = NSData::with_bytes(include_bytes!("../assets/tray/trayTemplate@2x.png"));
+                    if let Some(image) = NSImage::initWithData(mtm.alloc(), &png) {
+                        image.setSize(NSSize::new(17.5, 16.0));
+                        image.setTemplate(true);
+                        button.setImage(Some(&image));
+                    }
+                }
+                super::RUNNING.store(true, Ordering::Relaxed);
+                println!("tray     up");
+                (item, menu, target)
+            });
+            if let Some(button) = item.button(mtm) {
+                button.setToolTip(Some(&NSString::from_str(&rules::tooltip(state))));
+            }
+        });
+    }
+
+    /// The debug socket's `tray menu [n]`: the menu filled as AppKit fills it on open, then listed or picked from.
+    pub fn menu_asked(asked: i64) {
+        if asked == i64::MIN {
+            return;
+        }
+        ITEM.with(|cell| {
+            let Some((_, menu, target)) = cell.get() else { return };
+            fill(menu, target);
+            if asked >= 0 {
+                menu.performActionForItemAtIndex(asked as isize);
+                return;
+            }
+            for item in menu.itemArray().iter() {
+                let mark = if item.isSeparatorItem() { "---".into() } else { format!("{} on={} enabled={}", item.title(), item.state() == NSControlStateValueOn, item.isEnabled()) };
+                println!("tray     menu {mark}");
+            }
+        });
+    }
+
+    /// Whether the window shows, kept for the debug socket's thread, which can't ask AppKit.
+    pub fn seen() {
+        if let Some(mtm) = MainThreadMarker::new() {
+            super::VISIBLE.store(!objc2_app_kit::NSApplication::sharedApplication(mtm).isHidden(), Ordering::Relaxed);
         }
     }
 }

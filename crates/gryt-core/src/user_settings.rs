@@ -72,9 +72,11 @@ pub const NO_ACCOUNT_TEXT: &str = "Gryt works without an account. What one adds 
 pub const SIGN_IN_KEEPS: &str = "Signing in keeps the servers you have already joined. They move to your account the next time you connect to each one.";
 pub const SIGN_IN: &str = "Sign in with Gryt";
 pub const SIGN_IN_PHONE: &str = "Sign in with your phone";
-/// `DesktopSettings`. Start with Windows only shows in a packaged Gryt, and Hardware
-/// acceleration has nothing to turn off under GPUI, so the page is the tray switch.
+/// `DesktopSettings`. Open at login only shows in a packaged Gryt, and Hardware acceleration
+/// has nothing to turn off under GPUI.
 pub const DESKTOP_TITLE: &str = "Desktop";
+pub const OPEN_AT_LOGIN: &str = "Open at login";
+pub const OPEN_AT_LOGIN_TEXT: &str = "Opens Gryt when you log in to your Mac.";
 pub const CLOSE_TO_TRAY: &str = "Minimize to tray on close";
 pub const CLOSE_TO_TRAY_TEXT: &str = "Closing the window hides Gryt in the system tray instead of quitting it.";
 pub const KEY_WARNINGS: (&str, &str) = (

@@ -765,7 +765,7 @@ fn handle(line: &str, shared: &Arc<Mutex<Shared>>, tx: &UnboundedSender<Request>
         "update" => send(Request::Update(rest.trim().into())),
         // accept <host> [code|-] [refused] [asked] [guest] | accept join | accept off: InviteAcceptModal, looked up for real
         "accept" => send(Request::InviteAccept(rest.trim().into())),
-        // tray toggle|mute|deafen|quit|hide|visible: what the tray's menu would do
+        // tray toggle|mute|deafen|quit|hide|visible|close|menu [n]: what the tray's menu would do, and close the red button (macOS)
         "tray" => {
             crate::tray::verb(rest.trim());
             json!({"ok": true}).to_string()

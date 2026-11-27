@@ -43,8 +43,8 @@ pub struct Spec {
     builtin: fn(&str) -> &'static [u8],
 }
 
-pub static CONNECT_SOUND: Spec = Spec { enabled: "connectSoundEnabled", volume: "connectSoundVolume", file: "customConnectSoundFile", stored_default: 30.0, reset_to: 10, presets: None, builtin: |_| CONNECT };
-pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", volume: "disconnectSoundVolume", file: "customDisconnectSoundFile", stored_default: 30.0, reset_to: 10, presets: None, builtin: |_| DISCONNECT };
+pub static CONNECT_SOUND: Spec = Spec { enabled: "connectSoundEnabled", volume: "connectSoundVolume", file: "customConnectSoundFile", stored_default: 60.0, reset_to: 60, presets: None, builtin: |_| CONNECT };
+pub static DISCONNECT_SOUND: Spec = Spec { enabled: "disconnectSoundEnabled", volume: "disconnectSoundVolume", file: "customDisconnectSoundFile", stored_default: 60.0, reset_to: 60, presets: None, builtin: |_| DISCONNECT };
 pub static MESSAGE_SOUND: Spec = Spec { enabled: "messageSoundEnabled", volume: "messageSoundVolume", file: "customMessageSoundFile", stored_default: 60.0, reset_to: 60, presets: Some(&MESSAGE_SOUNDS), builtin: preset };
 pub static RINGTONE: Spec = Spec { enabled: "ringtoneEnabled", volume: "ringtoneVolume", file: "customRingtoneFile", stored_default: 40.0, reset_to: 40, presets: Some(&RINGTONES), builtin: ringtone };
 
