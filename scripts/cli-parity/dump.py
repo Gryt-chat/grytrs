@@ -6,7 +6,7 @@ root = sys.argv[1]
 FIXTURE_TIME = "2026-11-01T10:00:00.5Z"  # what cases.sh writes, kept visible
 mask = re.compile(r'("(?:jwtSecret|adminToken|createdAt|updatedAt|minioPassword)": ")([^"]*)"'
                   r'|^((?:JWT_SECRET|GRYT_ADMIN_TOKEN|S3_SECRET_ACCESS_KEY)=)(.*)$'
-                  r'|(MINIO_ROOT_PASSWORD: ")([^"]*)"', re.M)
+                  r'|((?:MINIO_ROOT_PASSWORD|S3_SECRET_ACCESS_KEY): ")([^"]*)"', re.M)
 
 def masked(m):
     for i in (1, 3, 5):

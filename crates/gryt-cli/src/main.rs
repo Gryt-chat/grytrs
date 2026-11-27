@@ -1,6 +1,8 @@
 mod config;
 mod create;
+mod docker;
 mod env;
+mod start;
 
 use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
 
@@ -26,7 +28,8 @@ fn main() {
             show_env(&store, &args[1]);
         }
         "create" => std::process::exit(create::run_cli(&store, &args[1..])),
-        "update" | "start" | "pull" | "remove" | "rm" | "doctor" => not_ported(command),
+        "start" => std::process::exit(start::run_cli(&store, &args[1..])),
+        "update" | "pull" | "remove" | "rm" | "doctor" => not_ported(command),
         other => fatal(format!("unknown command {}; run gryt help", config::go_quote(other))),
     }
 }
