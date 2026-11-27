@@ -3,13 +3,13 @@
 
 use gpui::{div, prelude::*, px, AnyElement, Context};
 
+use gryt_core::spring::{self, Spring};
+
 use crate::{theme as t, Client, Shared};
 
 /// `SIDEBAR_HOVER_PX`, `SIDEBAR_CLOSE_DELAY` and `SIDEBAR_SPRING`.
 pub const HOVER_PX: f32 = 8.0;
 const CLOSE_DELAY_MS: i64 = 1000;
-const STIFFNESS: f32 = 380.0;
-const DAMPING: f32 = 34.0;
 /// The user-store keys Gryt keeps them under, true unless somebody unpinned them.
 pub const LEFT_KEY: &str = "pinChannelsSidebar";
 pub const RIGHT_KEY: &str = "pinMembersSidebar";
@@ -24,20 +24,21 @@ pub struct Fold {
     /// Hidden from inside the list: hovering mustn't reopen it until the pointer has left.
     held: bool,
     close_at: Option<i64>,
-    from: f32,
-    since: i64,
+    spring: Spring,
+    /// When `spring` was last stepped.
+    at: i64,
 }
 
 impl Default for Fold {
     fn default() -> Self {
-        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, close_at: None, from: 1.0, since: 0 }
+        Self { key: LEFT_KEY, pinned: true, room: true, hover: false, held: false, close_at: None, spring: Spring::new(1.0, spring::PANEL), at: 0 }
     }
 }
 
 impl Fold {
     pub fn load(key: &'static str) -> Self {
         let pinned = crate::user_store_file::read().get(key, serde_json::json!(true)).as_bool().unwrap_or(true);
-        Self { key, pinned, from: if pinned { 1.0 } else { 0.0 }, ..Self::default() }
+        Self { key, pinned, spring: Spring::new(if pinned { 1.0 } else { 0.0 }, spring::PANEL), ..Self::default() }
     }
 
     pub fn open(&self) -> bool {
@@ -55,21 +56,19 @@ impl Fold {
 
     /// How open it is, 0 to 1, and whether the spring is still moving.
     pub fn amount(&self, now: i64) -> (f32, bool) {
-        let to = if self.open() { 1.0 } else { 0.0 };
-        let (x, rest) = t::spring(STIFFNESS, DAMPING, (now - self.since).max(0) as f32 / 1000.0);
-        if rest {
-            (to, false)
-        } else {
-            (self.from + (to - self.from) * x, true)
-        }
+        let (x, v) = self.spring.at((now - self.at).max(0) as f64 / 1000.0);
+        (x as f32, v != 0.0 || x != self.spring.target)
     }
 
-    // shortcut: restarts the spring from rest where it is; motion keeps its velocity, which only shows on a reversal mid-flight.
     fn retarget(&mut self, now: i64, change: impl FnOnce(&mut Self)) {
-        let (at, _) = self.amount(now);
+        self.step(now);
         change(self);
-        self.from = at;
-        self.since = now;
+        self.spring.set_target(if self.open() { 1.0 } else { 0.0 });
+    }
+
+    fn step(&mut self, now: i64) {
+        self.spring.step((now - self.at).max(0) as f64 / 1000.0);
+        self.at = now;
     }
 
     pub fn enter(&mut self, now: i64) {
@@ -92,6 +91,7 @@ impl Fold {
 
     /// The close timer, run each frame.
     pub fn tick(&mut self, now: i64) {
+        self.step(now);
         if self.close_at.is_some_and(|at| now >= at) {
             self.close_at = None;
             self.retarget(now, |s| s.hover = false);
