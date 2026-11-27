@@ -1686,9 +1686,15 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a bad token, a missing intent, the invite link while the bot isn't in,
       the copy's progress with Pause and Try again, and Live with which way,
       what crosses and new channels. It asks again every 3 seconds while it
-      waits. Not yet: step 3's setup, the channel matches and the people
-      lists. The token shows as typed, since `Composer` has no masked mode
+      waits. The token shows as typed, since `Composer` has no masked mode
       (GRYT-2466).
+- [x] `ServerDiscordTab`'s `Setup` and `DiscordBridgeSections` (GRYT-2442,
+      part 6), as `discord_setup.rs`: step 3's which way, channels, people
+      and start pages (an empty server skips channels and becomes a copy),
+      the channel matches, the Discord people with their sync switch and
+      member, and Members posted to Discord. Live has the last three too,
+      with Edit matches. The member picker is a `Select` rather than a
+      typeable `Combobox`.
 - [x] `ServerOverviewTab`, as `server_overview.rs` in Core and in the
       client. The name, picture and description, and the nine sections of
       switches under them.

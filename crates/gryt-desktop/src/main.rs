@@ -158,6 +158,7 @@ mod embeds;
 mod debug;
 mod dm_feeds;
 mod discord_bridge;
+mod discord_setup;
 mod discord_import;
 mod discord_job;
 mod discord_members;
