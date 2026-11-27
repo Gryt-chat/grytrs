@@ -18,7 +18,7 @@ pub fn run_cli(store: &Store, args: &[String]) -> i32 {
         }
     }
     let Some(id) = id else { return usage() };
-    let (profile_id, last) = match run(store, id, yes) {
+    let (profile_id, last) = match run(&mut std::io::stdout(), store, id, yes) {
         Ok(done) => done,
         Err(None) => {
             println!("\nThat isn't the server's id, so nothing was removed.");
@@ -45,13 +45,18 @@ pub fn run_cli(store: &Store, args: &[String]) -> i32 {
     0
 }
 
+/// The manager's remove: the same steps with nothing printed, and whether it was the last server.
+pub fn quietly(store: &Store, id: &str) -> Result<bool, String> {
+    run(&mut std::io::sink(), store, id, true).map(|(_, last)| last).map_err(|e| e.unwrap_or_default())
+}
+
 fn usage() -> i32 {
     eprintln!("usage: gryt remove <server-id> [--yes]");
     1
 }
 
 /// Ok((id, last)); Err(None) is a typed answer that wasn't the id.
-fn run(store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<String>> {
+fn run(out: &mut dyn Write, store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<String>> {
     let profiles = store.list().map_err(Some)?;
     let last = profiles.len() == 1;
     let Some(profile) = crate::start::find(profiles, id) else {
@@ -60,24 +65,24 @@ fn run(store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<Stri
     let dir = store.server_dir(&profile.id);
     let shared = store.shared_dir();
 
-    println!("This deletes {} for good:", profile.name);
-    println!("  its containers, gryt-{0} and gryt-{0}-image-worker", profile.id);
-    println!("  {}, which holds its database, its uploads and its settings", dir.display());
+    let _ = writeln!(out, "This deletes {} for good:", profile.name);
+    let _ = writeln!(out, "  its containers, gryt-{0} and gryt-{0}-image-worker", profile.id);
+    let _ = writeln!(out, "  {}, which holds its database, its uploads and its settings", dir.display());
     if profile.storage_backend == SHARED_STORAGE && !last {
-        println!("  Its uploads in the shared object store stay, because other servers here use that store too.");
+        let _ = writeln!(out, "  Its uploads in the shared object store stay, because other servers here use that store too.");
     }
     if last {
-        println!("It's the last server here, so the shared services go too:");
-        println!("  the voice server (gryt-sfu), the gryt network, and {}", shared.display());
+        let _ = writeln!(out, "It's the last server here, so the shared services go too:");
+        let _ = writeln!(out, "  the voice server (gryt-sfu), the gryt network, and {}", shared.display());
         if store.uses_shared_store() {
-            println!("  the object store (gryt-minio) and every upload in it");
+            let _ = writeln!(out, "  the object store (gryt-minio) and every upload in it");
         }
     }
-    println!();
+    let _ = writeln!(out);
 
     if !yes {
-        print!("Type {} to delete it: ", profile.id);
-        let _ = std::io::stdout().flush();
+        let _ = write!(out, "Type {} to delete it: ", profile.id);
+        let _ = out.flush();
         let mut answer = String::new();
         let read = std::io::stdin().lock().read_line(&mut answer);
         if read.is_err() || answer.trim() != profile.id {
@@ -90,16 +95,16 @@ fn run(store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<Stri
         .unwrap_or_else(|| format!("ghcr.io/gryt-chat/server:{}", store.preferences().image_tag()));
 
     if dir.join("compose.yaml").exists() {
-        println!("Removing the containers for {}.", profile.name);
+        let _ = writeln!(out, "Removing the containers for {}.", profile.name);
         docker::compose(&dir, &["down", "--remove-orphans"])
             .map_err(|e| Some(format!("{e}. Its folder was left alone, so running this again is safe")))?;
     }
-    println!("Deleting {}.", dir.display());
+    let _ = writeln!(out, "Deleting {}.", dir.display());
     delete_folder(&dir, &image).map_err(Some)?;
 
     if last {
         if shared.join("compose.yaml").exists() {
-            println!("Removing the shared services.");
+            let _ = writeln!(out, "Removing the shared services.");
             docker::compose(&shared, &["down", "--remove-orphans", "--volumes"])
                 .map_err(|e| Some(format!("{} is gone, but the shared services are not: {e}", profile.name)))?;
         }
@@ -108,7 +113,7 @@ fn run(store: &Store, id: &str, yes: bool) -> Result<(String, bool), Option<Stri
         let _ = fs::remove_dir(dir.parent().unwrap_or(&dir));
         let _ = fs::remove_dir(&store.root);
     }
-    println!("\nRemoved {}.", profile.name);
+    let _ = writeln!(out, "\nRemoved {}.", profile.name);
     Ok((profile.id, last))
 }
 
