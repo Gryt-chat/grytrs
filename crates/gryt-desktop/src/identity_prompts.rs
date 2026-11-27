@@ -1,10 +1,10 @@
-//! `IdentityClaimPrompt`, `KeyResetDialog` and `SaveWordsDialog`. The
-//! dialogs draw here. What their answers do needs a signed-in account or MLS,
-//! which the port has neither of, so those say so.
+//! `IdentityClaimPrompt`, `KeyResetDialog` and `SaveWordsDialog`. The claim's
+//! answers are `guest_claim.rs`'s.
 
 use crate::{icons, theme as t, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use crate::theme::{rgb, rgba};
+use gryt_core::guest_claims::Decision;
 use gryt_core::identity_prompts as ip;
 
 pub(crate) fn backdrop(id: &'static str, popup: impl IntoElement) -> AnyElement {
@@ -68,7 +68,7 @@ pub(crate) fn button(
 pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
     let (server, last_used) = view.claim_ask.clone()?;
     let (before, name, after) = ip::claim_description(&server, last_used, crate::now_ms());
-    let close = |c: &mut Client| c.shared.lock().expect("ui state").claim_ask = None;
+    let host = view.host.clone();
     let p = popup(576.0)
         .child(title(ip::CLAIM_TITLE))
         .child(
@@ -94,14 +94,13 @@ pub fn claim(view: &Shared, cx: &mut Context<Client>) -> Option<AnyElement> {
                 .items_center()
                 .justify_end()
                 .gap_2()
-                .child(div().mr_auto().child(button("claim-later", ui::Tone::Ghost, ui::Size::Small, ip::CLAIM_POSTPONE, close, cx)))
-                .child(button("claim-no", ui::Tone::Neutral, ui::Size::Small, ip::CLAIM_NO, move |c| {
-                    close(c);
-                    c.say_not_ported("Keeping a guest apart from an account");
+                .child(div().mr_auto().child(button("claim-later", ui::Tone::Ghost, ui::Size::Small, ip::CLAIM_POSTPONE, crate::guest_claim::postpone, cx)))
+                .child(button("claim-no", ui::Tone::Neutral, ui::Size::Small, ip::CLAIM_NO, {
+                    let host = host.clone();
+                    move |c| crate::guest_claim::answer(c, &host, Decision::No)
                 }, cx))
                 .child(button("claim-yes", ui::Tone::Primary, ui::Size::Small, ip::CLAIM_YES, move |c| {
-                    close(c);
-                    c.say_not_ported("Moving a guest to an account");
+                    crate::guest_claim::answer(c, &host, Decision::Yes)
                 }, cx)),
         );
     Some(backdrop("claim-prompt", p))

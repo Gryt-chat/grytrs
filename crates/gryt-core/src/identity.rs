@@ -198,6 +198,21 @@ impl Identity {
         self.sign_jws(&claims)
     }
 
+    /// `signIdentityLink`: this guest key vouching that `account_sub` is the same person.
+    pub fn identity_link(&self, audience: &str, nonce: &str, account_sub: &str) -> Result<String, Error> {
+        let iat = now()?;
+        let claims = format!(
+            r#"{{"iss":"gryt:link","aud":{},"jwk":{},"nonce":{},"link_to":{},"iat":{},"exp":{}}}"#,
+            serde_json::to_string(audience)?,
+            self.public.to_json(),
+            serde_json::to_string(nonce)?,
+            serde_json::to_string(account_sub)?,
+            iat,
+            iat + 60
+        );
+        self.sign_jws(&claims)
+    }
+
     /// ES256 over any signing input, as the 64-byte r||s a JWS carries.
     pub fn sign_es256(&self, input: &[u8]) -> [u8; 64] {
         let sig: Signature = self.key.sign(input);

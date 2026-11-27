@@ -700,6 +700,11 @@ pub struct Session {
     seed: Option<[u8; crate::seed::SEED_BYTES]>,
     /// Signed in: the account key and the certificate Gryt's identity service gave it.
     account: Option<(Identity, String)>,
+    /// A yes to moving this device's guest here onto the account: the challenge signs a link.
+    claim_link: bool,
+    answered_as_guest: bool,
+    /// `identityClaim` on the last `server:joined`.
+    identity_claim: Option<Value>,
     identify_nonce: Option<String>,
 }
 
@@ -716,6 +721,9 @@ impl Session {
             pins: None,
             seed: None,
             account: None,
+            claim_link: false,
+            answered_as_guest: false,
+            identity_claim: None,
             identify_nonce: None,
             invite_code: None,
             join_note: None,
@@ -746,6 +754,20 @@ impl Session {
     pub fn with_account(mut self, key: Identity, certificate: String, sub: String) -> Self {
         self.account = Some((key.with_subject(sub), certificate));
         self
+    }
+
+    pub fn with_claim_link(mut self, on: bool) -> Self {
+        self.claim_link = on;
+        self
+    }
+
+    /// The last challenge was answered with the guest key, which is `rememberGuestScope`'s cue.
+    pub fn answered_as_guest(&self) -> bool {
+        self.answered_as_guest
+    }
+
+    pub fn identity_claim(&self) -> Option<&Value> {
+        self.identity_claim.as_ref()
     }
 
     /// The silence timer. A server that never answered `server:identify` offered no proof.
@@ -1687,6 +1709,7 @@ impl Session {
             events::JOINED => {
                 self.recovery = crate::session_recovery::idle_recovery();
                 self.absorb_file_access(&first);
+                self.identity_claim = first.get("identityClaim").cloned();
                 match serde_json::from_value::<Tokens>(first) {
                     Ok(t) => {
                         self.access_token = Some(t.access_token);
@@ -2404,11 +2427,22 @@ impl Session {
         };
         // A server that names no tiers is an older one, which only knew accounts.
         let takes_account = challenge.identity_tiers.is_empty() || challenge.identity_tiers.iter().any(|t| t == "account");
+        self.answered_as_guest = self.account.is_none() || !takes_account;
+        let mut link = None;
         let (certificate, assertion) = match self.account.as_ref().filter(|_| takes_account) {
-            Some((key, certificate)) => match key.bound_assertion(&claimed, &challenge.nonce, server_key) {
-                Ok(a) => (certificate.clone(), a),
-                Err(e) => return self.fail(format!("assertion: {e}")),
-            },
+            Some((key, certificate)) => {
+                let assertion = match key.bound_assertion(&claimed, &challenge.nonce, server_key) {
+                    Ok(a) => a,
+                    Err(e) => return self.fail(format!("assertion: {e}")),
+                };
+                // A failed link costs the carry-over, not the join, as Gryt's `.catch` does.
+                if let Some(seed) = self.seed.filter(|_| self.claim_link) {
+                    link = crate::seed::local_identity(&seed, &self.identity_scope())
+                        .ok()
+                        .and_then(|guest| guest.identity_link(&claimed, &challenge.nonce, key.subject()).ok());
+                }
+                (certificate.clone(), assertion)
+            }
             None => {
                 if let Some(seed) = self.seed {
                     match crate::seed::local_identity(&seed, &self.identity_scope()) {
@@ -2427,10 +2461,11 @@ impl Session {
             }
         };
         self.state = State::Verifying;
-        vec![Action::Send(socketio::encode_event(
-            events::VERIFY,
-            &[json!({ "certificate": certificate, "assertion": assertion })],
-        ))]
+        let mut answer = json!({ "certificate": certificate, "assertion": assertion });
+        if let Some(link) = link {
+            answer["link"] = json!(link);
+        }
+        vec![Action::Send(socketio::encode_event(events::VERIFY, &[answer]))]
     }
 
     fn absorb_details(&mut self, payload: Value) -> Vec<Action> {
@@ -2701,6 +2736,32 @@ mod tests {
         let out = s.on_frame(r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local"]}]"#);
         let v: Value = serde_json::from_str(&sent(&out)[0][2..]).unwrap();
         assert_ne!(v[1]["certificate"], "ca.cert.here");
+    }
+
+    #[test]
+    fn a_yes_to_the_claim_sends_a_link_signed_by_this_servers_guest_key() {
+        let seed: [u8; 32] = core::array::from_fn(|i| i as u8 + 1);
+        let challenge = r#"42["server:challenge",{"nonce":"n1","serverHost":"chat.example.com","identityTiers":["local","account"]}]"#;
+        let mut s = session().with_seed(seed).with_account(Identity::generate(), "ca.cert.here".into(), "user-1".into()).with_claim_link(true);
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let v: Value = serde_json::from_str(&sent(&s.on_frame(challenge))[0][2..]).unwrap();
+        assert!(!s.answered_as_guest());
+        let (_, claims, _) = jws_parts(v[1]["link"].as_str().unwrap()).unwrap();
+        let claims: Value = serde_json::from_str(&claims).unwrap();
+        let guest = crate::seed::local_identity(&seed, "chat.example.com").unwrap();
+        assert_eq!(claims["iss"], "gryt:link");
+        assert_eq!((&claims["aud"], &claims["nonce"], &claims["link_to"]), (&json!("chat.example.com"), &json!("n1"), &json!("user-1")));
+        assert_eq!(claims["jwk"]["x"], json!(guest.public_jwk().x));
+        assert_eq!(claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(), 60);
+
+        let mut s = session().with_seed(seed).with_account(Identity::generate(), "ca.cert.here".into(), "user-1".into());
+        s.start();
+        s.on_frame(r#"40{"sid":"a"}"#);
+        let v: Value = serde_json::from_str(&sent(&s.on_frame(challenge))[0][2..]).unwrap();
+        assert!(v[1].get("link").is_none());
+        s.on_frame(r#"42["server:joined",{"accessToken":"at","identityClaim":"carried"}]"#);
+        assert_eq!(s.identity_claim(), Some(&json!("carried")));
     }
 
     #[test]

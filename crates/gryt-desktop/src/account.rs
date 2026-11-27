@@ -323,6 +323,7 @@ pub fn sign_out(shared: Arc<Mutex<Shared>>) {
         if let Some(s) = stored() {
             let _ = post_form(&oidc::logout_url(&issuer()), &oidc::logout_body(&s.tokens.refresh_token));
         }
+        crate::guest_claim::clear_decisions();
         match save(None) {
             Ok(()) => crate::crash::relaunch(),
             Err(e) => toast(&shared, e),

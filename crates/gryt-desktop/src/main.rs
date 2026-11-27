@@ -16,6 +16,7 @@ mod call_bubbles;
 #[allow(dead_code)]
 mod addon_host;
 mod addons;
+mod guest_claim;
 mod mls_desktop;
 mod sealed_files;
 mod embedded_server;
@@ -914,6 +915,8 @@ pub struct Shared {
     /// The identity prompts: the guest-claim question, key resets and who has
     /// been answered, and the 24-words dialog (inner `Some` once the words show).
     pub claim_ask: Option<(String, Option<i64>)>,
+    /// A claim answer closed this connection on purpose: join again rather than end.
+    pub rejoin: bool,
     /// The voice engine's state, for the debug socket's `state`. The member
     /// list used to print it, which Gryt's doesn't.
     pub engine: &'static str,
@@ -12690,17 +12693,19 @@ fn spawn_session(
             }
             let came_up = std::cell::Cell::new(false);
             let refused = std::cell::Cell::new(false);
+            let rejoin = std::cell::Cell::new(false);
             let identity = Identity::from_secret(&secret, SELF_ISSUER).expect("our own key");
             let mut session = Session::new(identity, &nickname, &host).with_pins(pins_store::shared());
             if let Some(seed) = seed {
                 session = session.with_seed(seed);
             }
             if let Some((key, certificate, sub)) = account::for_session() {
-                session = session.with_account(key, certificate, sub);
+                session = session.with_account(key, certificate, sub).with_claim_link(guest_claim::signs_link(&host));
             }
             if let Some(code) = invite.clone() {
                 session = session.with_invite(code);
             }
+            guest_claim::offer(&mut shared.lock().expect("ui state"));
             let signed_out = gryt_core::signed_out::is_signed_out(SIGNED_OUT.lock().expect("signed-out record").as_deref(), &host);
             session = session.with_signed_out(signed_out);
             // Every connection is a new session, and Gryt sends both again on each one.
@@ -12757,6 +12762,7 @@ fn spawn_session(
                             if let Some(info) = s.info() {
                                 st.server = info.name.clone();
                             }
+                            guest_claim::joined(&mut st, s);
                             // Said out loud: the dialog that asked closed long ago.
                             if std::mem::take(&mut st.awaiting_approval) {
                                 let name = if st.server.is_empty() { st.host.clone() } else { st.server.clone() };
@@ -13875,7 +13881,10 @@ fn spawn_session(
                             toasts::push(&mut st, toast);
                             hang_up(&mut st, "session_replaced");
                         }
-                        Event::Closed => return false,
+                        Event::Closed => {
+                            rejoin.set(std::mem::take(&mut st.rejoin));
+                            return false;
+                        }
                         Event::MediaRefused(text) => {
                             toasts::push(&mut st, toasts::line("media-refused", &text, toasts::Tone::Bad, now_ms()));
                         }
@@ -13963,6 +13972,7 @@ fn spawn_session(
                     nudge.notified().await;
                     shared.lock().expect("ui state").link = gryt_core::server_ring::Link::Connecting;
                 }
+                Ok(()) if rejoin.get() => {}
                 Ok(()) => return,
                 Err(e) => {
                     if came_up.get() {
