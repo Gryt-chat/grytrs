@@ -12,21 +12,80 @@
 //!
 //! `RolePermissionGrid` draws in its own Surface under the two columns.
 //!
+//! A new role is held in `role_new` until its name field loses focus, then
+//! saved under the slug of that name.
+//!
 //! Gaps. Dragging a role is `dnd-kit` there; `ranks_after_move` is ported
-//! and tested, and no row is draggable here yet. The name field draws its
-//! text rather than taking the caret, and so do the two auto-grant fields.
-//! Creating a role isn't ported, so "Create role" never draws.
+//! and tested, and no row is draggable here yet. An existing role's name
+//! field draws its text rather than taking the caret, and so do the two
+//! auto-grant fields.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, MouseButton};
 use crate::theme::{rgb};
 
 use gryt_core::role_order as ro;
 
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::composer::Composer;
+use crate::{icons, theme as t, toasts, ui, Client, Shared};
 
 const LIST: f32 = 260.0;
 
-pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
+impl Client {
+    /// `createRole`: a colour nobody has yet, and nothing granted.
+    pub fn new_role(&self, cx: &mut Context<Client>) {
+        {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.role_editing.as_deref() == Some(ro::NEW_ROLE) {
+                return;
+            }
+            let taken: Vec<Option<String>> = st.roles.iter().map(|r| r.color.clone()).collect();
+            st.role_new = Some(gryt_core::invites::Definition {
+                id: ro::NEW_ROLE.into(),
+                rank: ro::NEW_RANK,
+                color: Some(ro::next_unused_preset(&taken).into()),
+                mentionable: Some(false),
+                ..Default::default()
+            });
+            st.role_editing = Some(ro::NEW_ROLE.into());
+        }
+        self.overview_fields.role_name.update(cx, |f, cx| f.set_text_quietly("", cx));
+    }
+
+    /// `commitSettings` while creating: the slug becomes the id, once.
+    pub fn commit_new_role(&self, cx: &mut Context<Client>) {
+        let name = self.overview_fields.role_name.read(cx).text().to_string();
+        let id = ro::slugify(&name);
+        let payload = {
+            let mut st = self.shared.lock().expect("ui state");
+            if st.role_editing.as_deref() != Some(ro::NEW_ROLE) || id.is_empty() {
+                return;
+            }
+            let Some(mut def) = st.role_new.clone() else { return };
+            let refused = gryt_core::moderation::refusal(!st.failed, Some(st.token.as_str())).map(|r| r.text().to_string());
+            let why = refused.or_else(|| st.roles.iter().any(|r| r.id == id).then(|| ro::taken(&name)));
+            if let Some(why) = why {
+                toasts::push(&mut st, toasts::line("roles", why, toasts::Tone::Bad, crate::now_ms()));
+                return;
+            }
+            def.id = id.clone();
+            def.name = name;
+            st.role_editing = Some(id);
+            st.role_new = None;
+            st.role_saves += 1;
+            gryt_core::role_grid::save_payload(&def, &[])
+        };
+        let _ = self.commands.send(gryt_core::session::Command::SaveRole(payload));
+    }
+
+    /// The bin on a role nobody has saved: back to the first role that isn't the owner.
+    pub fn discard_new_role(&self) {
+        let mut st = self.shared.lock().expect("ui state");
+        st.role_new = None;
+        st.role_editing = st.roles.iter().find(|r| r.id != ro::OWNER_ROLE).map(|r| r.id.clone());
+    }
+}
+
+pub fn tab(view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     if view.roles.is_empty() {
         return div()
             .text_size(px(t::TEXT_SM))
@@ -63,8 +122,8 @@ pub fn tab(view: &Shared, cx: &mut Context<Client>) -> AnyElement {
                 .gap_4()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(list(view, &ordered, picked.as_deref(), cx))
-                .child(panel(view, picked.as_deref(), cx)),
+                .child(list(view, &ordered, picked.as_deref(), name, cx))
+                .child(panel(view, picked.as_deref(), name, cx)),
         )
         .child(crate::role_grid::section(view, cx))
         .children(joins(view))
@@ -75,8 +134,12 @@ fn list(
     view: &Shared,
     ordered: &[ro::Ranked],
     picked: Option<&str>,
+    name: &Entity<Composer>,
     cx: &mut Context<Client>,
 ) -> AnyElement {
+    let creating = picked == Some(ro::NEW_ROLE);
+    let typed = name.read(cx).text().to_string();
+    let focus = name.read(cx).focus_handle.clone();
     div()
         .id("role-list")
         .flex()
@@ -91,6 +154,25 @@ fn list(
                 .map(|r| row(view, &r.id, picked == Some(r.id.as_str()), cx))
                 .collect::<Vec<_>>(),
         )
+        .children(creating.then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .rounded(px(t::radius_md()))
+                .bg(rgb(t::SURFACE_RAISED))
+                .px_3()
+                .py_2()
+                .text_size(px(t::TEXT_SM))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(if typed.is_empty() { "New role".to_string() } else { typed.clone() }),
+                )
+                .child(div().text_size(px(t::TEXT_XS)).text_color(rgb(t::MUTED)).child(ro::UNSAVED))
+        }))
         .child(
             ui::button("role-add", ui::Tone::Neutral, ui::Size::Small)
                 .flex_none()
@@ -99,8 +181,9 @@ fn list(
                 .child(crate::ui::lift("New role"))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.new_role();
+                    cx.listener(move |this, _, window, cx| {
+                        this.new_role(cx);
+                        window.focus(&focus, cx);
                         cx.notify();
                     }),
                 ),
@@ -170,7 +253,7 @@ fn row(view: &Shared, id: &str, picked: bool, cx: &mut Context<Client>) -> AnyEl
         .into_any_element()
 }
 
-fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyElement {
+fn panel(view: &Shared, picked: Option<&str>, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
     let page = div()
         .id("role-panel")
         .flex()
@@ -190,6 +273,9 @@ fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
             )
             .into_any_element();
     };
+    if id == ro::NEW_ROLE {
+        return creating(page, view, name, cx);
+    }
     let Some(role) = view.roles.iter().find(|r| r.id == id) else {
         return page.into_any_element();
     };
@@ -268,6 +354,55 @@ fn panel(view: &Shared, picked: Option<&str>, cx: &mut Context<Client>) -> AnyEl
     .child(label("Colour"))
     .child(swatches(role.color.as_deref(), cx))
     .children(settings(view, &role.id, role.is_system, cx))
+    .into_any_element()
+}
+
+/// A role nobody has saved: the name takes the caret, and the id line follows it.
+fn creating(page: gpui::Stateful<gpui::Div>, view: &Shared, name: &Entity<Composer>, cx: &mut Context<Client>) -> AnyElement {
+    let typed = name.read(cx).text().to_string();
+    let colour = view.role_new.as_ref().and_then(|d| d.color.clone());
+    page.child(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().w(px(240.0)).child(name.clone()))
+                    .child(
+                        div()
+                            .text_size(px(t::TEXT_XS))
+                            .text_color(rgb(t::MUTED))
+                            .child(ro::id_line(true, ro::NEW_ROLE, &typed, false)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("role-discard")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(28.0))
+                    .rounded(px(t::radius_control()))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(t::SURFACE_HOVER)))
+                    .child(icons::icon(icons::TRASH_SIMPLE_BOLD, 14.0, t::DANGER))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.discard_new_role();
+                            cx.notify();
+                        }),
+                    ),
+            ),
+    )
+    .child(label("Colour"))
+    .child(swatches(colour.as_deref(), cx))
     .into_any_element()
 }
 

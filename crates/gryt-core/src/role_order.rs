@@ -124,6 +124,14 @@ pub const NEW_ROLE: &str = "__new__";
 
 pub const MAX_NAME: usize = 32;
 
+/// What `createRole` starts a new role at.
+pub const NEW_RANK: i64 = 5;
+
+/// A slug that's already an id. Ids can't be renamed, so the save would overwrite that role.
+pub fn taken(name: &str) -> String {
+    format!("There is already a role called \"{name}\".")
+}
+
 pub const HEADING: &str = "A role is a set of permissions and a rank. Permissions are what somebody may do; rank is who they may act on. Kicks, bans and role changes always refuse against an equal or higher rank.";
 pub const LOADING: &str = "Loading roles\u{2026}";
 pub const PICK_ONE: &str = "Pick a role to edit.";

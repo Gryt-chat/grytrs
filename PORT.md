@@ -1678,8 +1678,10 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       a live emoji switch — `findings/server-overview.md`.
       `server:settings:get` on open (again after 3 s if unanswered), and
       `server:settings:update` with the changed field from every switch,
-      picker and text field (GRYT-2336). One gap: the icon is an upload with
-      no file picker here.
+      picker and text field (GRYT-2336). Clear icon shows only while
+      `iconUrl` is set, confirms, then sends the DELETE and asks for the
+      settings again. Checked on a Rust server: the file and the row went.
+      One gap: the icon is an upload with no file picker here.
 - [x] `ServerRolesTab`, with `lib/memberFacts.ts` as `member_facts.rs` in
       Core. Who holds which role, and the facts every surface showing a
       member has to answer the same way.
@@ -1770,7 +1772,8 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       actor kinds, the audit log with its pretty-printed `meta`, two people
       waiting, one row mid-decision, and the empty queue. See
       `findings/moderation-tabs.md`.
-      One gap. Unban has no command in this POC, so that button says so.
+      Unban sends `server:unban` with the Gryt id, as the modal does.
+      Checked on a Rust server: the ban row went and "Unbanned." showed.
       The note's "Who can join" is bold, through `ui::with_bold`, which
       came with the user replace row.
 - [x] `ServerBotsTab` as `bots.rs` in Core and in the client. 448 lines on
@@ -1948,8 +1951,14 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       Checked with filled definitions: Trusted's panel with both checkboxes
       and the 7 days and 50 messages, and "When somebody joins" with the tier
       unknown and with accounts only. See `findings/role-settings.md`.
-      Two gaps. Creating a role isn't ported, so "Create role" never draws, and
-      the fields and pickers draw their values rather than taking input.
+      New role is ported: held as `role_new` with the next free colour and
+      rank 5, its name field takes the caret, and leaving it saves under the
+      slug. A taken slug toasts instead, and the bin discards it. The list
+      now comes from `server:roles:definitions` too, or a new role stays
+      missing until the next `server:details`. Checked on a Rust server:
+      "Trusted Friends" saved as `trusted-friends` with `#df6862`.
+      Gap. An existing role's fields and pickers draw their values rather
+      than taking input, and a new role shows only its name and colour.
 - [x] `ReportsPanel` as `reports.rs` in Core and in the desktop crate: the
       Reports tab, fetched each time it opens. People come first, then
       messages. Each attachment gets its image or file card. A message card
