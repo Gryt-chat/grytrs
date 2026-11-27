@@ -107,15 +107,16 @@ pub mod messaging {
 }
 
 type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
+// Boxed twice so a handler stays put while the list grows under it.
 
 thread_local! {
-    static HANDLERS: RefCell<Vec<Handler>> = RefCell::new(Vec::new());
+    static HANDLERS: RefCell<Vec<Box<Handler>>> = RefCell::new(Vec::new());
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn subscribe(req: Value, handler: Handler) {
     call(&req);
-    HANDLERS.with(|h| h.borrow_mut().push(handler));
+    HANDLERS.with(|h| h.borrow_mut().push(Box::new(handler)));
 }
 
 /// Hear `message:created`, `member:joined` or `member:left`. Without the capability for it, the
@@ -139,8 +140,11 @@ pub fn __alloc(len: u32) -> u32 {
 
 #[doc(hidden)]
 pub fn __activate(activate: fn() -> Result<(), String>) -> u64 {
+    // The message alone, as a throw's `err.message` is in TS.
     std::panic::set_hook(Box::new(|info| {
-        call(&json!({ "op": "panic", "message": info.to_string() }));
+        let p = info.payload();
+        let message = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| info.to_string());
+        call(&json!({ "op": "panic", "message": message }));
     }));
     activate().err().map_or(0, fail)
 }
@@ -150,12 +154,11 @@ pub fn __deliver(ptr: u32, len: u32) -> u64 {
     let bytes = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as usize as *mut u8, len as usize)) };
     let Ok(delivery) = serde_json::from_slice::<Value>(&bytes) else { return fail("the server sent a delivery that is not JSON".into()) };
     let n = delivery["handler"].as_u64().unwrap_or(u64::MAX) as usize;
-    // Taken out while it runs, so the handler can subscribe again.
-    let Some(mut handler) = HANDLERS.with(|h| h.borrow_mut().get_mut(n).map(|slot| std::mem::replace(slot, Box::new(|_| Ok(()))))) else {
+    // No borrow is held while it runs: it may subscribe again, and a trap mid-handler unwinds nothing.
+    let Some(handler) = HANDLERS.with(|h| h.borrow_mut().get_mut(n).map(|b| &mut **b as *mut Handler)) else {
         return fail(format!("no handler {n}"));
     };
-    let result = handler(delivery["payload"].clone());
-    HANDLERS.with(|h| h.borrow_mut()[n] = handler);
+    let result = unsafe { (*handler)(delivery["payload"].clone()) };
     result.err().map_or(0, fail)
 }
 

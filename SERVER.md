@@ -136,7 +136,8 @@ server has its own small one. Sivert picked these two new ones on 2026-11-25:
    TS, with the 30 s timeout and the ring ending with the caller's last
    socket, being answered by joining the room, and a block withdrawing it.
    Automatic roles are in (`auto_roles.rs`): checked after a send and at join,
-   audited with no actor. Still to come: plugins and Discord. The spam filter
+   audited with no actor. Plugins run as wasm (PLUGINS.md). Still to come:
+   Discord. The spam filter
    (`spam.rs`) scores sends as TS does and times a sender out the same way,
    strikes and audit row included. The profanity filter is a port of
    `obscenity` (`profanity/`, MIT notice beside it) and censors, flags or
