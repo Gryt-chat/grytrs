@@ -34,26 +34,39 @@ function route(req, res, url, body, raw) {
     if (text.includes("FAIL-G")) return send(res, 400, { message: "no" });
     return send(res, 200, {});
   }
+  if (url.pathname.startsWith("/vikunja/api/v1/projects/") && req.method === "PUT") return vikunja(res, body, req);
   if (url.pathname === "/anthropic/v1/messages") return anthropic(res, body);
   if (url.pathname === "/ollama/api/chat") return ollama(res, body);
   send(res, 404, { message: "no such fake" });
+}
+
+let taskIds = 100;
+function vikunja(res, body, req) {
+  if (req.headers.authorization !== "Bearer vk-token") return send(res, 401, { message: "no token" });
+  const title = String(body?.title ?? "");
+  if (title.includes("REFUSE")) return send(res, 403, { code: 11, message: "token scope: tasks.create is missing" });
+  if (title.includes("NOID")) return send(res, 201, {});
+  if (title.includes("BADBODY")) { res.writeHead(201, { "content-type": "text/plain" }); return res.end("not json"); }
+  if (title.includes("NULLBODY")) { res.writeHead(201); return res.end("null"); }
+  if (title.includes("STRID")) return send(res, 201, { id: "7" });
+  send(res, 201, { id: taskIds++, title });
 }
 
 const flaky = new Map();
 
 // What the model says to a prompt. Words in the report pick the odd answers.
 function decide(system, prompt) {
+  if (prompt.includes("AUTH")) return { status: 401, body: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
+  if (prompt.includes("TEAPOT")) return { status: 418, raw: "I am a teapot" };
+  if (prompt.includes("FLAKY") && !flaky.has(prompt)) { flaky.set(prompt, 1); return { status: 500, body: { type: "error", error: { type: "api_error", message: "oops" } } }; }
+  if (prompt.includes("REFUSE")) return { refusal: true };
+  if (prompt.includes("EMPTY") && !prompt.includes("EMPTYDRAFT")) return { text: "" };
   if (system.startsWith("You are writing a task")) {
     if (prompt.includes("EMPTYDRAFT")) return { text: JSON.stringify({ title: "  ", description: "x" }) };
     if (prompt.includes("BADDRAFT")) return { text: "not json" };
     if (prompt.includes("NODRAFT")) return { text: "" };
     return { text: JSON.stringify({ title: "  Fix the voice drop \u00e9 ", description: "  What happened.\n\nWhat it means.  " + (prompt.includes("LONGDRAFT") ? "y".repeat(9000) : "") }) };
   }
-  if (prompt.includes("AUTH")) return { status: 401, body: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
-  if (prompt.includes("TEAPOT")) return { status: 418, raw: "I am a teapot" };
-  if (prompt.includes("FLAKY") && !flaky.has(prompt)) { flaky.set(prompt, 1); return { status: 500, body: { type: "error", error: { type: "api_error", message: "oops" } } }; }
-  if (prompt.includes("REFUSE")) return { refusal: true };
-  if (prompt.includes("EMPTY")) return { text: "" };
   if (prompt.includes("BADJSON")) return { text: "not json" };
   if (prompt.includes("NULLJSON")) return { text: "null" };
   if (prompt.includes("STRJSON")) return { text: '"hello"' };
@@ -74,6 +87,7 @@ function anthropic(res, body) {
 
 function ollama(res, body) {
   const prompt = body.messages?.[1]?.content ?? "";
+  if (prompt.includes("OSLOW") && (body.messages?.[0]?.content ?? "").startsWith("You are writing")) return void setTimeout(() => { res.writeHead(200); res.end(JSON.stringify({ done: true }) + "\n"); }, 7000);
   if (prompt.includes("O500")) { res.writeHead(500, { "content-type": "text/plain" }); return res.end("model crashed"); }
   if (prompt.includes("OERR")) { res.writeHead(200); return res.end(JSON.stringify({ error: "model gone" }) + "\n"); }
   const d = decide(body.messages?.[0]?.content ?? "", prompt);

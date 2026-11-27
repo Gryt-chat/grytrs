@@ -28,8 +28,58 @@ async function settled() {
 }
 const each = async (list) => { const out = []; for (const r of list) { out.push(await post(...r)); await sleep(50); await settled(); } return out; };
 
+const A = { authorization: "Bearer admin-tok" };
+async function admin(method, path, body, headers = {}) {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { ...A, ...headers }, body, redirect: "manual" });
+  return { status: res.status, body: await res.text() };
+}
+const idOf = (message) => {
+  const d = new DatabaseSync(`${dataDir}/reports.db`);
+  const row = d.prepare("SELECT id FROM reports WHERE message LIKE ?").get(`%${message}%`);
+  d.close();
+  return row?.id;
+};
+
 const long = (n, c = "x") => c.repeat(n);
 const modes = {
+  task: async () => {
+    await each([
+      [{ type: "bug", message: "plain report", app: { version: "1.0.0" } }],
+      [{ type: "bug", message: "LONGDRAFT long" }],
+      [{ type: "bug", message: "EMPTYDRAFT" }],
+      [{ type: "bug", message: "BADDRAFT" }],
+      [{ type: "bug", message: "NODRAFT" }],
+      [{ type: "bug", message: "AUTH draft fails" }],
+      [{ type: "bug", message: "REFUSE draft" }],
+      [{ type: "bug", message: "O500 draft ollama down" }],
+      [{ type: "bug", message: "OSLOW draft" }],
+      [{ type: "feedback", message: "file me one" }],
+      [{ type: "feedback", message: "file me two" }],
+      [{ type: "feedback", message: "file me three" }],
+    ]);
+    const out = {};
+    const post = (path, body, h) => admin("POST", path, body, h);
+    for (const m of ["plain report", "LONGDRAFT", "EMPTYDRAFT", "BADDRAFT", "NODRAFT", "AUTH draft", "REFUSE draft", "O500 draft", "OSLOW draft"]) out[`draft ${m}`] = await post(`/admin/api/reports/${idOf(m)}/task/draft`, "");
+    out.draftMissing = await post("/admin/api/reports/rep_nope/task/draft", "");
+    out.draftGet = await admin("GET", `/admin/api/reports/${idOf("plain report")}/task/draft`);
+    const one = idOf("file me one"), two = idOf("file me two"), three = idOf("file me three");
+    out.fileMissing = await post("/admin/api/reports/rep_nope/task", "{}");
+    out.fileEmpty = await post(`/admin/api/reports/${one}/task`, "");
+    out.fileBlank = await post(`/admin/api/reports/${one}/task`, JSON.stringify({ title: "   ", description: "x" }));
+    out.fileNoDesc = await post(`/admin/api/reports/${one}/task`, JSON.stringify({ title: "x" }));
+    out.fileBadJson = await post(`/admin/api/reports/${one}/task`, "{nope");
+    out.fileNull = await post(`/admin/api/reports/${one}/task`, "null");
+    out.fileString = await post(`/admin/api/reports/${one}/task`, '"x"');
+    out.fileNumbers = await post(`/admin/api/reports/${three}/task`, JSON.stringify({ title: 5, description: [1, null, "a"] }));
+    out.fileOk = await post(`/admin/api/reports/${one}/task`, JSON.stringify({ title: "  Fix \u00e9 the thing ", description: " Because.\n\nTwice. " }));
+    out.fileAgain = await post(`/admin/api/reports/${one}/task`, JSON.stringify({ title: "t", description: "d" }));
+    out.fileRefused = await post(`/admin/api/reports/${two}/task`, JSON.stringify({ title: "REFUSE", description: "d" }));
+    for (const w of ["NOID", "BADBODY", "NULLBODY", "STRID"]) out[`file ${w}`] = await post(`/admin/api/reports/${two}/task`, JSON.stringify({ title: w, description: "d" }));
+    out.fileTwo = await post(`/admin/api/reports/${two}/task`, JSON.stringify({ title: "Second", description: "d2" }));
+    out.fileThreeBadAuth = await post(`/admin/api/reports/${three}/task`, JSON.stringify({ title: "Third", description: "d3" }), { authorization: "Bearer wrong" });
+    out.fileNoAuth = await fetch(`http://127.0.0.1:${port}/admin/api/reports/${three}/task`, { method: "POST", body: "{}" }).then(async (r) => ({ status: r.status, body: await r.text() }));
+    return out;
+  },
   triage: () => each([
     [{ type: "bug", title: "Voice drops", message: "It drops after a minute", app: { version: "1.2.3", build: "40", channel: "beta" }, device: { platform: "ios", osVersion: "19.1", model: "iPhone 17" } }],
     [{ type: "feedback", message: "Nice app VOICE" }],
@@ -71,7 +121,7 @@ const modes = {
   },
 };
 
-const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode]();
+const statuses = await modes[mode.startsWith('triage') ? 'triage' : mode.startsWith('task') ? 'task' : mode]();
 await sleep(Number(process.env.SETTLE_MS ?? 1500));
 
 const mask = (s) => s.replace(/rep_[0-9a-z]+/g, "rep_<id>").replace(/\b(ban|adm)_[0-9a-z]{12,}/g, "$1_<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(new RegExp(`127\\.0\\.0\\.1:(${port}|${fakePort})`, "g"), "127.0.0.1:<port>");
@@ -79,7 +129,8 @@ const walk = (v) => typeof v === "string" ? mask(v) : Array.isArray(v) ? v.map(w
 
 const calls = walk(await (await fetch(`http://127.0.0.1:${fakePort}/__log`)).json()).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 const d = new DatabaseSync(`${dataDir}/reports.db`);
-const out = { statuses, calls, db: {} };
+const maskBody = (x) => (typeof x === "object" && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, maskBody(v)])) : typeof x === "string" ? mask(x) : x);
+const out = { statuses: maskBody(statuses), calls, db: {} };
 for (const table of (process.env.TABLES ?? "reports,bans").split(",")) {
   const cols = d.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   const rows = d.prepare(`SELECT ${cols.map((c) => `typeof("${c}") AS "t_${c}", "${c}"`).join(", ")} FROM ${table} ORDER BY rowid`).all();

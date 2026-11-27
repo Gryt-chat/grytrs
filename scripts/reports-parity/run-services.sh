@@ -15,11 +15,15 @@ env_for() {
     REPORTS_DISCORD_WEBHOOK_URL=http://127.0.0.1:$2/discord REPORTS_GRYT_WEBHOOK_URL=http://127.0.0.1:$2/gryt
   case $MODE in
     notify) export REPORTS_NOTIFY_ON=receive ;;
-    triage*) export REPORTS_TRIAGE_POLL_MS=1000 REPORTS_NOTIFY_ON=triage ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:$2/anthropic ;;
+    triage*|task*) export REPORTS_TRIAGE_POLL_MS=1000 REPORTS_NOTIFY_ON=triage ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:$2/anthropic ;;
   esac
   case $MODE in
-    triage-ollama*) export REPORTS_OLLAMA_URL=http://127.0.0.1:$2/ollama ;;
+    task|task-ollama) export REPORTS_VIKUNJA_URL=http://127.0.0.1:$2/vikunja REPORTS_VIKUNJA_TOKEN=vk-token ;;
   esac
+  case $MODE in
+    triage-ollama*|task-ollama*) export REPORTS_OLLAMA_URL=http://127.0.0.1:$2/ollama ;;
+  esac
+  [ "$MODE" = task-ollama ] && export REPORTS_TRIAGE_TIMEOUT_MS=5000
   [ "$MODE" = triage-ollama-think ] && export REPORTS_TRIAGE_THINK=true
 }
 sleep 1
