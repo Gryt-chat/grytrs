@@ -52,6 +52,18 @@ fn a_fresh_file_is_seeded_and_opens_again() {
 }
 
 #[test]
+fn a_missing_table_or_column_is_added_as_ts_adds_it() {
+    let dir = scratch();
+    open(&dir).unwrap();
+    let conn = Connection::open(dir.join("gryt.db")).unwrap();
+    conn.execute_batch("DROP TABLE dm_key_asks; ALTER TABLE bots DROP COLUMN declined_permissions").unwrap();
+    open(&dir).unwrap();
+    let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE name = 'bots'", [], |r| r.get(0)).unwrap();
+    assert!(sql.ends_with(", declined_permissions TEXT NOT NULL DEFAULT '[]')"), "{sql}");
+    conn.query_row("SELECT count(*) FROM dm_key_asks", [], |r| r.get::<_, i64>(0)).unwrap();
+}
+
+#[test]
 fn column_order_and_sql_text_from_a_ts_migration_still_match() {
     let dir = scratch();
     open(&dir).unwrap();
@@ -70,8 +82,10 @@ fn an_unknown_object_or_migration_is_refused() {
     let dir = scratch();
     open(&dir).unwrap();
     let conn = Connection::open(dir.join("gryt.db")).unwrap();
-    conn.execute_batch("INSERT INTO schema_meta VALUES ('from_the_future', '1')").unwrap();
+    conn.execute_batch("INSERT INTO schema_meta VALUES ('from_the_future', '1'); DROP TABLE dm_key_asks").unwrap();
     assert_eq!(schema_error(&dir), ["unknown migration from_the_future"]);
+    let left: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'dm_key_asks'", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "a refused file is left as it was");
     conn.execute_batch("DELETE FROM schema_meta WHERE key = 'from_the_future'; INSERT INTO schema_meta VALUES ('default_channels_seeded', '1')").unwrap();
     open(&dir).expect("TS stamps this once it has seeded channels");
     conn.execute_batch("UPDATE schema_meta SET value = '12' WHERE key = 'permission_schema_version'").unwrap();
