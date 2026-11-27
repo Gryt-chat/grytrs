@@ -1,4 +1,5 @@
 mod config;
+mod env;
 
 use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
 
@@ -17,7 +18,13 @@ fn main() {
         "help" | "--help" | "-h" => println!("{}", include_str!("help.txt").trim()),
         "channel" => std::process::exit(run_channel(&store, &args[1..])),
         "list" => list(&store),
-        "update" | "create" | "start" | "pull" | "remove" | "rm" | "doctor" | "env" => not_ported(command),
+        "env" => {
+            if args.len() != 2 {
+                fatal("usage: gryt env <server-id>");
+            }
+            show_env(&store, &args[1]);
+        }
+        "update" | "create" | "start" | "pull" | "remove" | "rm" | "doctor" => not_ported(command),
         other => fatal(format!("unknown command {}; run gryt help", config::quote(other))),
     }
 }
@@ -53,6 +60,17 @@ fn list(store: &Store) {
     }
     for p in profiles {
         println!("{:<24} {:<22} {}", p.id, p.address(), p.name);
+    }
+}
+
+fn show_env(store: &Store, id: &str) {
+    let profiles = store.list().unwrap_or_else(|e| fatal(e));
+    let Some(profile) = profiles.iter().find(|p| p.id == config::slug(id)) else {
+        fatal(format!("server {} not found", config::quote(id)));
+    };
+    for s in store.settings(profile).unwrap_or_else(|e| fatal(e)) {
+        let value = if s.sensitive { "••••••••" } else { s.value.as_str() };
+        println!("{:<32} {:<10} {}", s.key, if s.live { "live" } else { "restart" }, value);
     }
 }
 
