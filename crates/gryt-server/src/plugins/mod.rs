@@ -3,20 +3,35 @@
 mod actions;
 mod host;
 pub(crate) mod manifest;
+pub(crate) mod messaging;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 static ANNOUNCED: OnceLock<Vec<Value>> = OnceLock::new();
-static QUEUE: OnceLock<std::sync::mpsc::Sender<(&'static str, Value)>> = OnceLock::new();
+static QUEUE: OnceLock<std::sync::mpsc::Sender<Job>> = OnceLock::new();
+/// Plugins with a topic subscription, so a message for any other id is dropped before it's parsed.
+static LISTENING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// `pluginEvents().emit`: queued for the plugin thread, so it never waits and never fails the caller.
 pub(crate) fn emit(event: &'static str, payload: Value) {
     if let Some(q) = QUEUE.get() {
-        let _ = q.send((event, payload));
+        let _ = q.send(Job::Event(event, payload));
     }
+}
+
+/// `pluginMessages().deliver`, queued the same way.
+fn deliver(plugin_id: &str, message: Value) {
+    if let Some(q) = QUEUE.get() {
+        let _ = q.send(Job::Message(plugin_id.into(), message));
+    }
+}
+
+fn is_listening(plugin_id: &str) -> bool {
+    LISTENING.lock().unwrap().contains(plugin_id)
 }
 
 /// `announcedPlugins`: what joining members are told this server runs.
@@ -31,25 +46,49 @@ fn dir() -> Option<PathBuf> {
     (!raw.is_empty()).then(|| std::env::current_dir().unwrap_or_default().join(raw))
 }
 
+enum Job {
+    Event(&'static str, Value),
+    /// From a member's client, for one plugin's topic subscriptions.
+    Message(String, Value),
+}
+
 /// The bus: subscriptions in the order they were made, across plugins, as `createPluginBus` keeps them.
-fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<(&'static str, Value)>) {
+fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<Job>) {
     let mut bus: Vec<(usize, usize)> = vec![];
     let mut seen = vec![0; plugins.len()];
     let mut take_new = |plugins: &[host::Plugin], bus: &mut Vec<(usize, usize)>| {
         for (i, p) in plugins.iter().enumerate() {
-            bus.extend((seen[i]..p.store.data().subs.len()).map(|n| (i, n)));
-            seen[i] = p.store.data().subs.len();
+            let subs = &p.store.data().subs;
+            bus.extend((seen[i]..subs.len()).map(|n| (i, n)));
+            seen[i] = subs.len();
+            if subs.iter().any(|s| matches!(s, host::Sub::Topic(_))) {
+                LISTENING.lock().unwrap().insert(p.store.data().manifest.id.clone());
+            }
         }
     };
     take_new(&plugins, &mut bus);
-    for (event, payload) in jobs {
-        for (i, n) in bus.clone() {
-            let p = &mut plugins[i];
-            if p.store.data().subs[n] != host::Sub::Event(event) {
-                continue;
+    for job in jobs {
+        let (targets, what, payload): (Vec<(usize, usize)>, String, Value) = match job {
+            Job::Event(event, payload) => {
+                let want = host::Sub::Event(event);
+                (bus.iter().copied().filter(|&(i, n)| plugins[i].store.data().subs[n] == want).collect(), event.into(), payload)
             }
-            if let Err(e) = p.deliver(&serde_json::json!({ "handler": n, "event": event, "payload": payload })) {
-                eprintln!("plugin {} threw handling {event}: {e}", p.store.data().manifest.id);
+            Job::Message(id, message) => {
+                let want = host::Sub::Topic(message["topic"].as_str().unwrap_or_default().to_string());
+                let i = plugins.iter().position(|p| p.store.data().manifest.id == id);
+                let subs = i.map(|i| plugins[i].store.data().subs.clone()).unwrap_or_default();
+                let targets = subs.iter().enumerate().filter(|(_, s)| **s == want).map(|(n, _)| (i.unwrap(), n)).collect();
+                (targets, format!("message {}", message["topic"].as_str().unwrap_or_default()), message)
+            }
+        };
+        for (i, n) in targets {
+            let p = &mut plugins[i];
+            let delivery = match &p.store.data().subs[n] {
+                host::Sub::Event(e) => json!({ "handler": n, "event": e, "payload": payload }),
+                host::Sub::Topic(t) => json!({ "handler": n, "topic": t, "payload": payload }),
+            };
+            if let Err(e) = p.deliver(&delivery) {
+                eprintln!("plugin {} threw handling {what}: {e}", p.store.data().manifest.id);
             }
             take_new(&plugins, &mut bus);
         }

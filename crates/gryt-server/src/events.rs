@@ -122,6 +122,7 @@ impl Handler for State {
             "server:folders:scope:get" => crate::channels_admin::folder_scope_get(self, conn, &payload),
             "server:folders:scope:set" => crate::channels_admin::folder_scope_set(self, conn, &payload),
             "server:leave" => join::leave(self, conn),
+            "plugin:message" => crate::plugins::messaging::from_client(self, conn, &payload),
             "server:user:replace" => crate::admin::user_replace(self, conn, &payload),
             "diagnostics:ping" => crate::diagnostics::ping(conn, &payload),
             "plugin:message" => plugin_message(self, conn, &payload),
