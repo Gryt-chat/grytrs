@@ -298,9 +298,11 @@ here, ahead of everything else, against the TSX.
       way `availableGroups` drops an empty group. Search runs over them first,
       and the shortcode list puts them above the catalogue with the "custom"
       chip. Picking one inserts `:name:`, which is `pickedText`.
-      Half blocked: inside a message a shortcode stays text, because a GPUI
-      text run takes no inline picture. Most real custom emoji are AVIF too,
-      which GPUI cannot decode — see `findings/custom-emoji.md`.
+      Inside a message it is a blank run of 1.4em with the picture painted over
+      it (`Pills`), 1.0em of the standalone size when the message is only
+      emoji. A wrapped one that straddles two rows draws nothing, and an
+      animated one shows its first frame. Checked against a Rust server
+      with two emoji: inline, bold, adjacent, and alone.
 - [x] `EmojiList` — the rename and delete half. A 32px picture, the shortcode,
       a pencil and a trash per row, "Delete all" at the top, and both
       `ConfirmDialog`s. Rename checks the shape and the name being taken
@@ -424,11 +426,9 @@ here, ahead of everything else, against the TSX.
       payload colour as one dot and never behind text, fields on
       `--gryt-surface-raised` with a non-inline one taking its own row, and
       `drawsMessageText`, so the summary the server writes for a client that
-      cannot draw cards is hidden by one that can. Two gaps: `url` makes the
+      cannot draw cards is hidden by one that can. One gap: `url` makes the
       whole card a link there and here the title is the click target, because
-      a card-wide handler would eat the author link and the picture; and a
-      Markdown image inside a description draws as its alt text, since a GPUI
-      text run takes no inline picture.
+      a card-wide handler would eat the author link and the picture.
 - [x] `PollCard` — and `utils/polls.ts`: picks before you vote, bars after,
       and `poll:updated` patching the row rather than resending the message.
       Who picked an option is a tooltip, as in Gryt, with you as You and
@@ -3040,8 +3040,6 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       for 20 seconds with 5 fakes: a link preview, two lines landing
       together, and no `chat:send` in the server's log. `dev chat on|off`
       starts and stops it.
-      Not done: a custom emoji line shows as `:no:`, the gap the custom
-      emoji row describes.
       Muted and deafened fakes only go silent, since the voice tiles draw nobody's mute badge but yours. Fake
       screen share does nothing, because screen share is blocked. The query
       string doesn't apply, since the port has no URL. The choices live in
@@ -4072,8 +4070,7 @@ The server and the SFU are next after the client (decided 2026-11-18, see
       a link with its alt text, so reading the message doesn't show your
       address to that host. 501 rows from Gryt's own `imageIsLocal` and
       `isGrytEmojiUrl` match, run under node so `new URL` reads each
-      address. A custom emoji's image reads as its `:name:`, since the port
-      draws no picture inside a line yet. Run on server A.
+      address. An emoji image is drawn inline now. Run on server A.
 
 Read `GPUI.md` first: it holds the things GPUI does that cost time to find,
 and every one of them is silent rather than an error.
