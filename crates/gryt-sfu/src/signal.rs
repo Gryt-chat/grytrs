@@ -188,7 +188,7 @@ async fn client(sfu: &Sfu, c: &Conn, reader: &mut Reader) -> Ended {
             offer["udp"] = udp.offer(&sfu.audio, &c.id, &room_id);
         }
         if let Some(video) = &sfu.video {
-            offer["video"] = json!({ "urls": wt.urls("video"), "ticket": "" });
+            offer["video"] = json!({ "urls": wt.urls("video"), "ticket": wt.video_tickets.issue(&c.id, &room_id) });
             if let Some(udp) = &sfu.udp {
                 offer["video"]["udp"] = udp.offer(video, &c.id, &room_id);
             }
