@@ -19,7 +19,7 @@ no overshoot when critically damped, velocity carried through a retarget and a r
 | `PANEL` | 380 / 34 / 1 | `SIDEBAR_SPRING` | side lists (`side_fold.rs`), composer height (`composer.rs`), thread panel expanding (`panel_motion.rs`) |
 | `SNAPPY` | 520 / 34 / 1 | `ComposerFormatBar` | format bar (`chat.rs`) |
 | `LIST` | 350 / 30 / 1 | `ChannelList` `layout` | `channel_motion.rs` uses the same numbers through `theme::spring` |
-| `BOUNCY` | 500 / 25 / 1 | `MessageRow` reactions and hover bar | next: reaction chips |
+| `BOUNCY` | 500 / 25 / 1 | `MessageRow` reactions and hover bar | reaction chips, hover bar (`chat_motion.rs`) |
 | `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | typing line, hover colours (`fade.rs`) |
 
 A TS spring with its own numbers keeps them (call bubbles 420/30, lightbox 380/36, rail drag
@@ -73,12 +73,12 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 |---|---|---|---|
 | Message enters | `.gryt-message-enter` | 160ms `cubic-bezier(0.2,0.8,0.2,1)` | yes (`ui.rs`) |
 | Composer grows | `.chat-editor-textarea` | height 0.36s `(0.4,0,0.2,1)` | yes, `PANEL` |
-| Attachment preview height | `.chat-editor-file-preview` | height 0.36s | no |
+| Attachment preview height | `.chat-editor-file-preview` | height 0.36s, 70 focused / 36 not | yes, `PANEL` (`composer.rs`) |
 | Typing line | `TypingIndicator` | height+opacity 0.15s easeOut | yes, `QUICK` (`chat_motion.rs`) |
-| Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | no |
-| Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | no |
-| Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | no |
-| Failed message dims | `MessageRow` | opacity 0.5, 0.2s | no |
+| Reaction chip in/out | `MessageRow` | scale 0.6→1, spring 500/25, `popLayout` | yes, `BOUNCY`; drawn smaller round its middle, a leaving one shrinks to 0 so the rest close up |
+| Row makes room for reactions | `MessageRow` | marginBottom 34, spring 500/30 | yes, `chat_motion::ROOM` (the chips sit in the row here, so it's their height) |
+| Hover toolbar | `MessageRow` `HoverBar` | opacity, scale 0.9, y 4, spring 500/25 | part: opacity and y on `BOUNCY`, no scale |
+| Failed message dims | `MessageRow` | opacity 0.5, 0.2s | no: the port has no failed send state to dim |
 | Format bar | `ComposerFormatBar` | opacity, y 6, scale 0.94, spring 520/34; rows y 8 | part: opacity and y on `SNAPPY`, no scale; no link row to animate |
 | Mention/emoji list | `MentionAutocomplete`, `EmojiAutocomplete` | colour 0.15s | no |
 | Poll result bars | `.poll-bar` | width 300ms ease | no |
