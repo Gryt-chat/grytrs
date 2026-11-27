@@ -1,5 +1,6 @@
 //! Server plugins: Rust built to wasm, run sandboxed in wasmtime. PLUGINS.md has the design.
 
+mod actions;
 mod host;
 pub(crate) mod manifest;
 
@@ -56,7 +57,7 @@ fn run(mut plugins: Vec<host::Plugin>, jobs: std::sync::mpsc::Receiver<(&'static
 }
 
 /// `initPlugins`. Never fails the server: everything refused is logged with its folder.
-pub(crate) fn start() {
+pub(crate) fn start(state: std::sync::Weak<crate::http::State>) {
     let Some(dir) = dir() else { return };
     println!("Loading plugins from {}", dir.display());
     let (tx, rx) = std::sync::mpsc::channel();
@@ -69,7 +70,7 @@ pub(crate) fn start() {
         let mut started = vec![];
         for f in &found {
             let m = &f.manifest;
-            match host::Plugin::load(&engine, &linker, f).and_then(|mut p| p.activate().map(|_| p)) {
+            match host::Plugin::load(&engine, &linker, f, state.clone()).and_then(|mut p| p.activate().map(|_| p)) {
                 Ok(p) => {
                     let caps = if m.capabilities.is_empty() { "no capabilities declared".into() } else { m.capabilities.join(", ") };
                     println!("plugin {} {} started ({caps})", m.id, m.version);
