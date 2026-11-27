@@ -106,6 +106,7 @@ impl Handler for State {
             "storage:purge" => crate::storage_admin::purge(self, conn, &payload),
             "server:channels:list" => crate::channels_admin::list(self, conn, &payload),
             "server:channels:upsert" => crate::channels_admin::upsert(self, conn, &payload),
+            "server:channels:look" => crate::channels_admin::look(self, conn, &payload),
             "server:channels:delete" => crate::channels_admin::delete(self, conn, &payload),
             "server:channels:reorder" => crate::channels_admin::reorder(self, conn, &payload),
             "server:sidebar:list" => crate::channels_admin::sidebar(self, conn, &payload),

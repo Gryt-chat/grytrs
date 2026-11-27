@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value, json};
 
-fn hex(v: Option<&Value>) -> Option<String> {
+pub(crate) fn hex(v: Option<&Value>) -> Option<String> {
     let s = crate::js::trim(v?.as_str()?);
     let h = s.strip_prefix('#').unwrap_or(s);
     (h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_lowercase()))
@@ -90,4 +90,22 @@ pub fn normalise(value: &Value) -> Option<Value> {
 pub fn fields(card_style: Option<&str>, bio: Option<&str>, pronouns: Option<&str>, status_line: Option<&str>) -> Value {
     let style = card_style.and_then(|s| serde_json::from_str(s).ok()).and_then(|v: Value| normalise(&v));
     json!({ "cardStyle": style, "bio": bio, "pronouns": pronouns, "statusLine": status_line })
+}
+
+/// `normaliseChannelPoster` in `utils/channelPoster.ts`: a layout, then the card fields it shares.
+pub fn poster(value: &Value) -> Option<Value> {
+    let raw = value.as_object()?;
+    let layout = raw.get("layout").and_then(Value::as_str).filter(|l| ["classic", "centred", "quiet"].contains(l))?;
+    let picked: Map<String, Value> = ["fill", "c1", "c2", "angle", "pattern"].iter().filter_map(|k| raw.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
+    let mut out = Map::new();
+    out.insert("layout".into(), layout.into());
+    if let Some(Value::Object(card)) = normalise(&Value::Object(picked)) {
+        out.extend(card);
+    }
+    Some(Value::Object(out))
+}
+
+/// `readStoredChannelPoster`.
+pub fn stored_poster(stored: Option<&str>) -> Option<Value> {
+    poster(&serde_json::from_str(stored.filter(|s| !s.is_empty())?).ok()?)
 }

@@ -198,7 +198,7 @@ CREATE TABLE channels (
       follows_folder INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
-    );
+    , poster TEXT, color TEXT);
 
 CREATE TABLE channel_permission_scopes (
       scope_id TEXT PRIMARY KEY,
