@@ -1,11 +1,14 @@
 # Drives a gryt binary's manager in a pty with the fake docker and records the docker calls,
 # so the Go and Rust managers can be compared on what they run: tui-keys.py <bin> <cfg> <log>.
-import os, pty, sys, time, select, struct, fcntl, termios
+# A fourth argument replaces the keypresses: a Python list of (bytes, seconds to wait).
+import ast, os, pty, sys, time, select, struct, fcntl, termios
 
 binary, cfg, log = sys.argv[1:4]
 fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake")
 keys = [(b"", 1.5), (b"s", 2.5), (b"j", 0.3), (b"s", 2.5), (b"k", 0.3), (b"r", 0.5), (b"l", 1.0), (b"\x1b", 0.5),
         (b"\r", 0.5), (b"\x1b", 0.5), (b"D", 0.3), (b"smoke", 0.3), (b"\r", 2.5), (b"q", 1.0)]
+if len(sys.argv) > 4:
+    keys = ast.literal_eval(sys.argv[4])
 pid, fd = pty.fork()
 if pid == 0:
     os.environ.update(GRYT_CONFIG_DIR=cfg, PATH=fake + ":" + os.environ["PATH"], FAKE_DOCKER_LOG=log, TERM="xterm")

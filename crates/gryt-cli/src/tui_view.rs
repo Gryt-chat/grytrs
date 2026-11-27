@@ -263,17 +263,108 @@ impl App {
         format!("{head}\n{}\n{}", lines.join("\n"), self.footer(" enter delete   esc cancel"))
     }
 
+    pub(crate) fn setting_rows(&self) -> Vec<SettingRow> {
+        let Some(s) = &self.settings else { return Vec::new() };
+        let on_off = |b: bool| if b { "on" } else { "off" }.to_string();
+        let yes_no: &'static [&'static str] = &["on", "off"];
+        vec![
+            SettingRow {
+                key: "joinPolicy",
+                label: "Who can join",
+                help: "Invite means somebody needs a link. Open means anybody who can reach the address.",
+                options: &["invite", "open"],
+                value: s.join_policy.clone(),
+            },
+            SettingRow {
+                key: "discoverable",
+                label: "LAN discovery",
+                help: "Advertises the server over mDNS, so clients on this network list it without being given the address.",
+                options: yes_no,
+                value: on_off(s.discoverable),
+            },
+            SettingRow {
+                key: "lanOpen",
+                label: "Open on the LAN",
+                help: "Lets anybody already on this network join without an invite.",
+                options: yes_no,
+                value: on_off(s.lan_open),
+            },
+            SettingRow {
+                key: "profanityMode",
+                label: "Profanity filter",
+                help: "off leaves messages alone · flag marks them · censor hides the word · block refuses the message.",
+                options: &["off", "flag", "censor", "block"],
+                value: s.profanity_mode.clone(),
+            },
+        ]
+    }
+
+    fn view_settings(&self) -> String {
+        let Some(p) = self.selected_profile() else { return self.view_dashboard() };
+        let head = self.header(&MUTED.render("SETTINGS"));
+        let footer = self.footer(" ↑/↓ select   space change   esc back");
+        let mut lines = vec![String::new(), format!("  {}", BOLD.render(&p.name))];
+        if !self.settings_err.is_empty() {
+            lines.extend([String::new(), format!("  {}", WARNING.render(&self.settings_err))]);
+            if self.settings_unreachable {
+                lines.extend([String::new(), format!("  {}", MUTED.render("Start it with s, then come back."))]);
+            }
+        } else if self.settings.is_none() {
+            lines.extend([String::new(), format!("  {}", MUTED.render("Reading settings…"))]);
+        } else {
+            for (i, row) in self.setting_rows().iter().enumerate() {
+                if i == self.settings_cursor {
+                    lines.push(format!("› {}{}", BOLD.render(&pad(row.label, 20)), ACCENT.render(&row.value)));
+                    let wrap_at = 30.max(72.min(self.width as isize - 4) as usize);
+                    lines.push(format!("  {}", MUTED.render(&wrap_text(row.help, wrap_at))));
+                } else {
+                    lines.push(format!("  {}{}", MUTED.render(&pad(row.label, 20)), MUTED.render(&row.value)));
+                }
+            }
+            if self.settings_busy {
+                lines.extend([String::new(), format!("  {}", ACCENT.render("Applying…"))]);
+            }
+        }
+        let body_h = 4.max(self.height as isize - 2) as usize;
+        format!("{head}\n{}\n{footer}", lip::block(&lines.join("\n"), 0, body_h))
+    }
+
     pub fn view(&self) -> String {
         let content = match self.mode {
             Mode::Logs => self.view_logs(),
             Mode::Dashboard => self.view_dashboard(),
             Mode::Detail => self.view_detail(),
             Mode::Remove => self.view_remove(),
+            Mode::Settings => self.view_settings(),
         };
         lip::block(&content, self.width, self.height)
     }
 }
 
+
+pub(crate) struct SettingRow {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    pub options: &'static [&'static str],
+    pub value: String,
+}
+
+/// wrapText: words broken onto lines of at most `w` cells, continued with the same indent.
+pub(crate) fn wrap_text(text: &str, w: usize) -> String {
+    let mut words = text.split_whitespace();
+    let Some(first) = words.next() else { return String::new() };
+    let (mut lines, mut current) = (Vec::new(), first.to_string());
+    for word in words {
+        if lip::width(&current) + 1 + lip::width(word) > w {
+            lines.push(std::mem::replace(&mut current, word.to_string()));
+        } else {
+            current = format!("{current} {word}");
+        }
+    }
+    lines.push(current);
+    lines.join("\n  ")
+}
 
 /// A style with Width set: wrap the plain text, style each line, pad to the width.
 fn styled_block(style: Style, text: &str, w: usize) -> String {
@@ -379,6 +470,19 @@ mod tests {
         m.remove_input = "al".into();
         m.profiles.truncate(1);
         emit("remove-last", &m);
+        let mut m = full(base(2, false));
+        m.mode = Mode::Settings;
+        emit("settings-reading", &m);
+        (m.settings_err, m.settings_unreachable) = ("The server is not answering.".into(), true);
+        emit("settings-unreachable", &m);
+        m.settings_unreachable = false;
+        emit("settings-error", &m);
+        m.settings_err.clear();
+        m.settings = Some(crate::management::Settings { join_policy: "invite".into(), discoverable: true, profanity_mode: "censor".into(), ..Default::default() });
+        (m.settings_cursor, m.settings_busy) = (3, true);
+        emit("settings-rows", &m);
+        (m.width, m.settings_cursor) = (40, 1);
+        emit("settings-narrow", &m);
         std::fs::write(out, text).unwrap();
         for d in dirs {
             let _ = std::fs::remove_dir_all(d);

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Gryt-chat/cli/internal/config"
+	"github.com/Gryt-chat/cli/internal/management"
 	gruntime "github.com/Gryt-chat/cli/internal/runtime"
 )
 
@@ -96,4 +97,17 @@ func TestZZDump(t *testing.T) {
 	m.removeInput = "al"
 	m.profiles = m.profiles[:1]
 	emit("remove-last", m)
+	m = full(base(false))
+	m.mode = modeSettings
+	emit("settings-reading", m)
+	m.settingsErr, m.settingsErrKind = "The server is not answering.", management.ErrUnreachable
+	emit("settings-unreachable", m)
+	m.settingsErrKind = nil
+	emit("settings-error", m)
+	m.settingsErr = ""
+	m.settings = &management.Settings{JoinPolicy: "invite", Discoverable: true, ProfanityMode: "censor"}
+	m.settingsCursor, m.settingsBusy = 3, true
+	emit("settings-rows", m)
+	m.width, m.settingsCursor = 40, 1
+	emit("settings-narrow", m)
 }
