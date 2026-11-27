@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use crate::config::Config;
 use crate::json::{self, Obj, Value};
 use crate::limits::{self, Submitter};
-use crate::{auth, db, report, time};
+use crate::{auth, db, report, time, unknown_apps};
 
 pub type Res = Response<Full<Bytes>>;
 
@@ -61,6 +61,7 @@ pub struct State {
     pub cfg: Config,
     pub db: Mutex<Connection>,
     named_proxies: Mutex<Vec<String>>,
+    unknown_recent: Mutex<unknown_apps::Recent>,
 }
 
 const KEPT_FIRST: [&str; 18] = [
@@ -135,13 +136,13 @@ fn normalise_ip(a: &str) -> &str {
 
 /// `clientIp`. Forwarding headers are believed only when REPORTS_TRUST_PROXY says something in
 /// front sets them, and only from a pinned proxy when there is one.
-fn client_ip(st: &State, h: &HeaderMap, peer: &str) -> String {
+fn client_ip(st: &State, h: &HeaderMap, peer: &str, announce: bool) -> String {
     let (trust, pinned) = (st.cfg.trust_proxy, &st.cfg.trusted_proxies);
     if !trust || !(pinned.is_empty() || pinned.iter().any(|p| p == normalise_ip(peer))) {
         return peer.into();
     }
     let (cf, real, fwd) = (header(h, "cf-connecting-ip"), header(h, "x-real-ip"), header(h, "x-forwarded-for"));
-    if pinned.is_empty() && (cf.is_some() || real.is_some() || fwd.is_some()) {
+    if announce && pinned.is_empty() && (cf.is_some() || real.is_some() || fwd.is_some()) {
         name_the_proxy(st, normalise_ip(peer));
     }
     if let Some(ip) = cf.or(real) {
@@ -201,6 +202,10 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
     }
     let result = if path == "/v1/reports" && parts.method == Method::POST {
         ingest(&st, h, body, &peer).await?
+    } else if path == "/v1/unknown-apps" && parts.method == Method::POST {
+        take_unknown_apps(&st, h, body, &peer).await?
+    } else if path == "/v1/unknown-apps" && parts.method == Method::GET {
+        give_unknown_apps(&st, h)
     } else {
         Err(HttpError::new(404, "not_found", "No such endpoint"))
     };
@@ -245,7 +250,7 @@ async fn ingest(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result
 
         let now = time::now_ms();
         let now_iso = time::iso(now);
-        let who = Submitter { ip: client_ip(st, h, peer), app_id: app_id.clone(), install_id: r.field(&["app", "installId"]), subject };
+        let who = Submitter { ip: client_ip(st, h, peer, true), app_id: app_id.clone(), install_id: r.field(&["app", "installId"]), subject };
         let id = report::new_id(now, &random_hex());
         let ty = r.field(&["type"]).unwrap_or_default();
         let accepted = obj(&[("id", json::s(&id)), ("receivedAt", json::s(&now_iso))]);
@@ -288,6 +293,42 @@ async fn ingest(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result
     })())
 }
 
+/// `takeUnknownApps`: the limit is charged before the body is read.
+async fn take_unknown_apps(st: &State, h: &HeaderMap, body: Incoming, peer: &str) -> Result<Result<(u16, Value), HttpError>, Reset> {
+    let cfg = &st.cfg;
+    if let Err(e) = auth::check_app_key(header(h, "x-gryt-app").as_deref(), header(h, "x-gryt-app-key").as_deref(), &cfg.app_keys, cfg.allow_unkeyed) {
+        return Ok(Err(e));
+    }
+    let ip = client_ip(st, h, peer, false);
+    if !st.unknown_recent.lock().unwrap_or_else(|e| e.into_inner()).within_limit(&ip, time::now_ms()) {
+        let mut e = HttpError::new(429, "rate_limited", "Too many");
+        e.retry_after = Some(3600);
+        return Ok(Err(e));
+    }
+    let raw = read_body(body, 4096).await?;
+    Ok((|| {
+        let text: Vec<u16> = String::from_utf8_lossy(&raw).encode_utf16().collect();
+        let Some(parsed) = json::parse(&text) else { return Err(HttpError::new(400, "invalid_json", "Body is not valid JSON")) };
+        let ids = unknown_apps::clean_ids(&parsed)?;
+        if !ids.is_empty() {
+            let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+            db::record_unknown_apps(&db, &ids, &time::iso_now()).map_err(|_| HttpError::internal())?;
+        }
+        Ok((202, obj(&[("accepted", Value::Num(ids.len() as f64))])))
+    })())
+}
+
+/// `giveUnknownApps`: 404 for anyone without the token, so the route isn't there to find.
+fn give_unknown_apps(st: &State, h: &HeaderMap) -> Result<(u16, Value), HttpError> {
+    if !unknown_apps::may_read(header(h, "authorization").as_deref(), st.cfg.unknown_apps_token.as_deref()) {
+        return Err(HttpError::new(404, "not_found", "No such endpoint"));
+    }
+    let since = time::iso(time::now_ms() - unknown_apps::LISTED_FOR_MS);
+    let db = st.db.lock().unwrap_or_else(|e| e.into_inner());
+    let ids = db::prune_unknown_apps(&db, &since).and_then(|_| db::list_unknown_apps(&db, &since, unknown_apps::MAX_LISTED)).map_err(|_| HttpError::internal())?;
+    Ok((200, obj(&[("ids", Value::Arr(ids.iter().map(|i| json::s(i)).collect()))])))
+}
+
 pub async fn run(cfg: Config) -> std::io::Result<()> {
     let db = db::open(&cfg.data_dir).map_err(std::io::Error::other)?;
     let listener = tokio::net::TcpListener::bind((cfg.host.as_str(), cfg.port)).await?;
@@ -296,7 +337,7 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     if cfg.trust_proxy && cfg.trusted_proxies.is_empty() {
         eprintln!("[reports] Forwarding headers are believed from any peer. Anything that can reach this port directly can name its own address and opt out of every rate limit and ban. Set REPORTS_TRUSTED_PROXIES.");
     }
-    let st = Arc::new(State { cfg, db: Mutex::new(db), named_proxies: Mutex::new(Vec::new()) });
+    let st = Arc::new(State { cfg, db: Mutex::new(db), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
     scrub(&st);
     let hourly = st.clone();
     tokio::spawn(async move {
