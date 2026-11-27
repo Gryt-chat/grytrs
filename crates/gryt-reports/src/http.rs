@@ -61,6 +61,7 @@ pub struct State {
     pub cfg: Config,
     pub db: Mutex<Connection>,
     pub oidc: crate::oidc::Runtime,
+    pub dashboard: Option<crate::dashboard::Dashboard>,
     named_proxies: Mutex<Vec<String>>,
     unknown_recent: Mutex<unknown_apps::Recent>,
 }
@@ -392,7 +393,8 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
         eprintln!("[reports] Forwarding headers are believed from any peer. Anything that can reach this port directly can name its own address and opt out of every rate limit and ban. Set REPORTS_TRUSTED_PROXIES.");
     }
     eprintln!("{}", cfg.oidc.as_ref().map_or("[reports] admin token only".to_string(), |o| format!("[reports] sign in through {}", o.issuer)));
-    let st = Arc::new(State { cfg, db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
+    let dashboard = crate::dashboard::Dashboard::open(&cfg.ui_dir);
+    let st = Arc::new(State { cfg, dashboard, db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
     scrub(&st);
     let hourly = st.clone();
     tokio::spawn(async move {

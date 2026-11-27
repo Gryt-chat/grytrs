@@ -32,6 +32,7 @@ pub struct Config {
     pub unknown_apps_token: Option<String>,
     pub admin_token: Option<String>,
     pub public_url: Option<String>,
+    pub ui_dir: String,
     pub oidc: Option<crate::oidc::OidcConfig>,
     pub started_at: i64,
 }
@@ -127,6 +128,7 @@ impl Config {
             unknown_apps_token: trimmed("REPORTS_UNKNOWN_APPS_TOKEN"),
             admin_token: trimmed("REPORTS_ADMIN_TOKEN"),
             public_url,
+            ui_dir: env("REPORTS_UI_DIR").unwrap_or("./dist-ui".into()),
             oidc,
             started_at: crate::time::now_ms(),
         })
