@@ -116,6 +116,8 @@ mod camera_settings;
 mod recovery_key;
 #[cfg(target_os = "macos")]
 mod updater;
+#[cfg(target_os = "macos")]
+mod updates_page;
 mod account;
 #[cfg(target_os = "macos")]
 #[path = "face_mac.rs"]
@@ -2371,6 +2373,16 @@ impl Client {
                     let mut st = self.shared.lock().expect("ui state");
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let status = match words.as_slice() {
+                        #[cfg(target_os = "macos")]
+                        ["check"] => return updater::check_now(),
+                        #[cfg(target_os = "macos")]
+                        ["restart"] => return updater::restart_now(),
+                        #[cfg(target_os = "macos")]
+                        ["auto", on] => return updater::set_auto_update(*on == "on"),
+                        #[cfg(target_os = "macos")]
+                        ["beta", on] => return updates_page::ask_beta(*on == "on"),
+                        #[cfg(target_os = "macos")]
+                        ["confirm"] => return updates_page::confirm_beta(),
                         ["announce", v, how @ ..] => Some(Status::Announced {
                             version: Some(v.to_string()),
                             reannounce: false,
@@ -11778,6 +11790,7 @@ impl Render for Client {
             let in_call = self.servers.iter().any(|s| s.shared.lock().expect("ui state").in_voice.is_some());
             let host = self.servers.get(self.active).map(|s| s.host.clone()).unwrap_or_default();
             updater::tick(in_call, window.is_window_active(), window.window_bounds(), &host);
+            updater::pump(&mut self.shared.lock().expect("ui state"));
             if window.is_window_active() {
                 updater::announce(&mut self.shared.lock().expect("ui state"));
             }
@@ -12309,6 +12322,13 @@ impl Render for Client {
             .children(user_settings::unused_devices_confirm(self, cx))
             .children(user_settings::linked_device_confirm(self, cx))
             .children(my_servers::delete_dialog(self, cx))
+            .children({
+                #[cfg(target_os = "macos")]
+                let d = updates_page::switch_dialog(cx);
+                #[cfg(not(target_os = "macos"))]
+                let d: Option<gpui::AnyElement> = None;
+                d
+            })
             .children(profile::remove_confirm(self, cx))
             .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
             .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))

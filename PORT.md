@@ -2207,9 +2207,9 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       draws it, the same as Gryt's Electron build.
       Blocked in part. Gryt only watches the status page for a signed-in
       account or after a bad launch check, and the port has neither, so the
-      strip comes from the debug socket. GrytRS's updater doesn't raise this
-      toast: it updates without asking (see `updater.rs` below), so the
-      toast still comes from the debug socket. A dismissed strip
+      strip comes from the debug socket. On macOS the updater raises the
+      toast itself, and its action downloads or restarts (see `updater.rs`
+      below). A dismissed strip
       comes back on the next run, where Gryt keeps it in `localStorage`.
 - [x] `InviteAcceptModal` and `leaveServer` as `invite_dialog.rs` in Core
       and `invite_accept.rs` in the desktop crate. Core has
@@ -3002,7 +3002,7 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       closes settings and starts the tour. Checked the page with
       `usersettings about`.
       Blocked in part. The version is 0.1.0, the port's own. The Updates
-      page beside it needs an updater, so it stays on the list below.
+      page beside it is `updates_page.rs`, with the updater below.
 - [x] `developerSettings`, in `developer.rs`, as Settings > Developer.
       Gryt shows it in a dev build, and this port is one. It has the Dev
       build only chip, both groups and the query-string note. A bare `h2`
@@ -3068,7 +3068,22 @@ Out of the POC's scope: they need MLS, and `packages/crypto` is read-only here.
       it at a stand-in; `scripts/update-manifest.sh` writes the manifest.
       The restart comes back to the same window frame (windowed, maximized
       or fullscreen) and server, with each server's last channel as before.
-      Not yet: a translocated app (it waits until moved), and the page.
+      Settings > About > Updates is `updates_page.rs` (GRYT-2439): the
+      running version and What's new, Automatic updates (off, a check only
+      announces and nothing downloads until asked), Beta releases behind
+      Gryt's confirm (it takes the newest release on that channel, older
+      when leaving beta, and restarts into it), the status line, and Check
+      for Updates or Restart and update to vX. The toast follows the same
+      checks: download now and try again download, restart and update now
+      swaps straight away. Stored as `gryt_rs_auto_update` and
+      `gryt_rs_beta_channel`. Gryt's Built-in server switch is left out,
+      since GrytRS has no slim build. `node scripts/gq.mjs update
+      check|restart|auto on|off|beta on|off|confirm`. Checked against a
+      stand-in feed: auto off announced v0.1.1 with download now, beta on
+      downloaded 0.2.0-beta.1 to ready, and Restart and update from a
+      Gryt-signed scratch bundle swapped the app.
+      Not yet: a translocated app (it waits until moved). The download
+      has no percentage, since it's fetched in one piece.
       Running a plugin needs a JavaScript engine the port doesn't have.
       Desktop is in, as far as it goes. It has Minimize to tray on close,
       which writes `closeToTray` into `gryt-config.json`, and only shows

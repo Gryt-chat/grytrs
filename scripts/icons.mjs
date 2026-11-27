@@ -95,6 +95,7 @@ const WANTED = [
   "ShieldSlash:fill",
   "ArrowsClockwise:fill",
   "Clock:fill",
+  "ClockClockwise:fill",
   "WarningCircle:fill",
   "WifiSlash:fill",
   "Plugs:fill",
