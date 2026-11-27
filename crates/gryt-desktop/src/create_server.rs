@@ -4,7 +4,7 @@
 use crate::add_server::Step;
 use crate::embedded_server as es;
 use crate::theme::{rgb, rgba};
-use crate::{icons, theme as t, ui, Client, Shared};
+use crate::{icons, theme as t, toasts, ui, Client, Shared};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton};
 use gryt_core::hosted_servers as h;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,6 +40,8 @@ static SUGGESTED: Mutex<Option<Option<u16>>> = Mutex::new(None);
 static CHECKED: Mutex<Option<(u64, bool)>> = Mutex::new(None);
 static CHECKS: AtomicU64 = AtomicU64::new(0);
 static CREATED: Mutex<Option<Option<es::State>>> = Mutex::new(None);
+/// `setPendingServerIcon`: a picture picked on Create waits for the first join, which makes its creator owner.
+static PENDING_ICON: Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>> = Mutex::new(Vec::new());
 
 /// Into the host step: the name back to My Server, and a free port offered.
 pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
@@ -49,6 +51,7 @@ pub fn enter(c: &mut Client, cx: &mut Context<Client>) {
         s.step = Step::Host;
         s.draft = Draft::default();
     }
+    crate::picture_crop::forget();
     std::thread::spawn(|| {
         *SUGGESTED.lock().expect("suggested") = Some(gryt_core::embedded_config::suggest_server_port());
         crate::wake();
@@ -60,8 +63,13 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
     if let Some(made) = CREATED.lock().expect("created").take() {
         match made {
             Some(state) => {
+                let host = gryt_core::invites::normalize_host(&state.server_url());
+                if let Some(p) = crate::picture_crop::picked() {
+                    PENDING_ICON.lock().expect("pending icon").push((host.clone(), p.png));
+                }
+                crate::picture_crop::forget();
                 crate::add_server::close(c);
-                c.add_server(&gryt_core::invites::normalize_host(&state.server_url()), None);
+                c.add_server(&host, None);
             }
             None => {
                 if let Some(s) = c.shared.lock().expect("ui state").add_server.as_mut() {
@@ -71,6 +79,7 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
             }
         }
     }
+    upload_pending_icon(c);
     if c.shared.lock().expect("ui state").add_server.as_ref().map(|s| s.step) != Some(Step::Host) {
         return;
     }
@@ -110,6 +119,32 @@ pub fn sync(c: &mut Client, cx: &mut Context<Client>) {
         std::thread::sleep(Duration::from_millis(h::PORT_DEBOUNCE_MS));
         if CHECKS.load(Ordering::SeqCst) == check {
             *CHECKED.lock().expect("checked") = Some((check, gryt_core::embedded_config::is_port_available(port)));
+            crate::wake();
+        }
+    });
+}
+
+/// `uploadPendingServerIcon`, once the server has given this app its access token.
+fn upload_pending_icon(c: &Client) {
+    let mut pending = PENDING_ICON.lock().expect("pending icon");
+    let Some(ix) = pending.iter().position(|(host, _)| c.servers.iter().any(|s| &s.host == host && !s.shared.lock().expect("ui state").token.is_empty())) else { return };
+    let (host, png) = pending.remove(ix);
+    let Some(s) = c.servers.iter().find(|s| s.host == host) else { return };
+    let (base, token) = {
+        let st = s.shared.lock().expect("ui state");
+        (st.http_base(), st.token.clone())
+    };
+    let shared = c.shared.clone();
+    std::thread::spawn(move || {
+        let boundary = gryt_core::http::boundary();
+        let form = gryt_core::http::multipart(&[], "file", "server-icon.png", "image/png", &png, &boundary);
+        let body = gryt_core::http::Body { content_type: &format!("multipart/form-data; boundary={boundary}"), bytes: &form };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+        let sent = rt.block_on(gryt_core::http::send("POST", &format!("{base}/api/server/icon"), 64 * 1024, Some(&token), Some(&body)));
+        println!("icon     {host} {:?}", sent.as_ref().map(|r| r.status));
+        if !sent.is_ok_and(|r| (200..300).contains(&r.status)) {
+            let mut st = shared.lock().expect("ui state");
+            toasts::push(&mut st, toasts::line("server-icon", gryt_core::picture_crop::ICON_FAILED, toasts::Tone::Bad, crate::now_ms()));
             crate::wake();
         }
     });
@@ -287,6 +322,40 @@ pub fn create_step(cx: &mut Context<Client>) -> AnyElement {
         .into_any_element()
 }
 
+/// The picture beside the name, with a camera badge: the generated icon until one is picked.
+fn picture_button(seed: &str, creating: bool, side: f32, cx: &mut Context<Client>) -> AnyElement {
+    let image = match crate::picture_crop::picked() {
+        Some(p) => gpui::ImageSource::Render(p.shown),
+        None => crate::owls::for_server(seed).into(),
+    };
+    div()
+        .id("create-picture")
+        .relative()
+        .flex_none()
+        .size(px(side))
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_label("Choose a server picture")
+        .tooltip(ui::tip(gryt_core::picture_crop::best_size(&gryt_core::picture_crop::SERVER_ICON)))
+        .child(gpui::img(image).size_full().rounded(px(t::radius_md())))
+        .child(
+            div()
+                .absolute()
+                .right(px(-4.0))
+                .bottom(px(-4.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(20.0))
+                .rounded_full()
+                .bg(rgb(t::ACCENT_9))
+                .shadow(vec![gpui::BoxShadow { color: gpui::Hsla::from(rgba(t::NEUTRAL_A5)), offset: gpui::point(px(0.0), px(1.0)), blur_radius: px(4.0), spread_radius: px(0.0), inset: false }])
+                .child(icons::icon(icons::CAMERA_FILL, 11.0, t::ON_ACCENT)),
+        )
+        .when(!creating, |b| b.on_mouse_down(MouseButton::Left, cx.listener(|_, _, _, cx| crate::picture_crop::choose(cx))))
+        .into_any_element()
+}
+
 fn port_line(state: PortState) -> AnyElement {
     let line = |text: &'static str, ink: u32| div().text_size(px(t::TEXT_XS)).text_color(rgb(ink)).child(text);
     match state {
@@ -297,8 +366,7 @@ fn port_line(state: PortState) -> AnyElement {
     }
 }
 
-/// `CreateServerPanel`: name, port, whether the network can find it, and Create.
-// shortcut: no server picture yet, since the crop dialog isn't wired here; the generated icon stands in.
+/// `CreateServerPanel`: the picture, name, port, whether the network can find it, and Create.
 pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElement {
     let Some(d) = view.add_server.as_ref().map(|s| s.draft.clone()) else { return div().into_any_element() };
     let name = name_of(c, cx);
@@ -315,7 +383,7 @@ pub fn host_step(view: &Shared, c: &Client, cx: &mut Context<Client>) -> AnyElem
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().flex().items_center().gap_3().child(gpui::img(crate::owls::for_server(&seed)).size(px(col)).flex_none().rounded(px(t::radius_md()))).child(div().flex_1().min_w_0().child(c.host_name.clone())))
+                .child(div().flex().items_center().gap_3().child(picture_button(&seed, d.creating, col, cx)).child(div().flex_1().min_w_0().child(c.host_name.clone())))
                 .child(
                     div()
                         .flex()
