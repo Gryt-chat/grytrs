@@ -1,0 +1,60 @@
+services:
+  server:
+    image: ghcr.io/gryt-chat/server:{tag}
+    container_name: gryt-{id}
+    env_file:
+      - .env
+      # The management token, in a file of its own so .env stays safe to paste
+      # into a report. A file rather than the CLI's environment, so the nightly
+      # update timer recreates the server with it too.
+      - admin.env
+    ports:
+      - "{host}:{port}:{port}"
+      # Management, on loopback only. The port above is bound to whatever the
+      # operator chose and is meant to be reachable; this one never is. Docker
+      # enforces that at the host, before anything reaches the container.
+      - "127.0.0.1:{admin_port}:{admin_port}"
+    environment:
+      GRYT_ADMIN_PORT: "{admin_port}"
+    volumes:
+      - ./data:/data
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+    networks:
+      - gryt
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:{port}/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+
+  data-init:
+    image: ghcr.io/gryt-chat/server:{tag}
+    container_name: gryt-{id}-data-init
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown -R 1001:1001 /data || echo 'gryt: could not hand /data to uid 1001' >&2"]
+    volumes:
+      - ./data:/data
+    network_mode: none
+    restart: "no"
+
+  image-worker:
+    image: ghcr.io/gryt-chat/image-worker:{tag}
+    container_name: gryt-{id}-image-worker
+    environment:
+{worker_env}    volumes:
+      - ./data:/data
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - gryt
+    restart: unless-stopped
+
+# Created by the shared project, which holds the SFU.
+networks:
+  gryt:
+    external: true

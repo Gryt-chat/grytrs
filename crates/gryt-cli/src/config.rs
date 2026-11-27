@@ -10,6 +10,7 @@ pub const CHANNEL_STABLE: &str = "stable";
 pub const CHANNEL_BETA: &str = "beta";
 pub const SECURITY_LEVELS: [&str; 3] = ["strict", "balanced", "community"];
 pub const SHARED_STORAGE: &str = "shared";
+pub const DEFAULT_PORT: u16 = 5000;
 pub const ADMIN_PORT_BASE: u16 = 5090;
 const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
 
@@ -44,6 +45,24 @@ fn is_zero(n: &i64) -> bool {
 }
 
 impl Profile {
+    pub fn new(name: &str) -> Profile {
+        let now = now_rfc3339();
+        Profile {
+            id: slug(name),
+            name: name.trim().into(),
+            host: "0.0.0.0".into(),
+            port: DEFAULT_PORT as i64,
+            security: "balanced".into(),
+            data_dir: "/data".into(),
+            storage_backend: "filesystem".into(),
+            jwt_secret: new_secret(),
+            admin_token: new_secret(),
+            created_at: now.clone(),
+            updated_at: now,
+            ..Default::default()
+        }
+    }
+
     pub fn address(&self) -> String {
         if self.host.contains(':') {
             format!("[{}]:{}", self.host, self.port)
@@ -60,7 +79,7 @@ impl Profile {
             return Err("server id must contain letters, numbers, or hyphens".into());
         }
         if self.host.parse::<IpAddr>().is_err() && self.host != "localhost" {
-            return Err(format!("host {} is not a valid IP address or localhost", quote(&self.host)));
+            return Err(format!("host {} is not a valid IP address or localhost", go_quote(&self.host)));
         }
         if self.jwt_secret.is_empty() {
             return Err("server has no JWT secret".into());
@@ -69,7 +88,7 @@ impl Profile {
             return Err("port must be between 1 and 65535".into());
         }
         if !SECURITY_LEVELS.contains(&self.security.as_str()) {
-            return Err(format!("unknown security level {}", quote(&self.security)));
+            return Err(format!("unknown security level {}", go_quote(&self.security)));
         }
         if !(0..=100000).contains(&self.voice_max_users) {
             return Err("voice seats must be between 0 and 100000".into());
@@ -84,9 +103,25 @@ impl Profile {
     }
 }
 
-/// Go's %q for the strings this CLI prints, which are plain text.
-pub fn quote(value: &str) -> String {
-    serde_json::to_string(value).unwrap_or_default()
+/// strconv.Quote, which is also what %q prints.
+pub fn go_quote(value: &str) -> String {
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '"' => out += "\\\"",
+            '\\' => out += "\\\\",
+            '\x07' => out += "\\a",
+            '\x08' => out += "\\b",
+            '\x0c' => out += "\\f",
+            '\n' => out += "\\n",
+            '\r' => out += "\\r",
+            '\t' => out += "\\t",
+            '\x0b' => out += "\\v",
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => out += &format!("\\x{:02x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
 }
 
 pub fn slug(value: &str) -> String {
@@ -273,6 +308,10 @@ pub fn ports_in_use(profiles: &[Profile]) -> Vec<i64> {
     ports
 }
 
+pub fn free_port(taken: &[i64]) -> u16 {
+    free_port_from(DEFAULT_PORT, taken)
+}
+
 pub fn free_admin_port(taken: &[i64]) -> u16 {
     free_port_from(ADMIN_PORT_BASE, taken)
 }
@@ -292,6 +331,11 @@ mod tests {
         assert_eq!(slug("  My Server! 2 "), "my-server-2");
         assert_eq!(slug("--a__b--"), "a-b");
         assert_eq!(slug("Blåbær"), "bl-b-r");
+    }
+
+    #[test]
+    fn quotes_like_strconv() {
+        assert_eq!(go_quote("a\"b\\c\n\x01ø"), "\"a\\\"b\\\\c\\n\\x01ø\"");
     }
 
     #[test]
