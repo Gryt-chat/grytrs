@@ -169,6 +169,17 @@ is unmeasured as well.
 
 The desktop app's media sandbox (`desktopSandbox.ts`), where the Electron app decodes in a
 sandboxed renderer over Node IPC. A Rust worker has no Node parent to talk to, so on the desktop
-the Node worker stays until the app has another way in. The Docker image for this worker is also
-left out: it has to serve the image jail with this binary, which `jail/entrypoint.sh` does with
-node now.
+the Node worker stays until the app has another way in. Nor is there a jail on Windows.
+
+## Docker image
+
+`crates/gryt-image-worker/Dockerfile`, built from the repository root. It's the Node worker's image
+with this binary in place of node and sharp: the same pinned ffmpeg, dav1d and SVT-AV1, ffjail.c
+fetched from the image-worker repository by commit and hash, and `docker/entrypoint.sh` starting
+the image jail as `/gryt-image-worker reencode <use>`. The binary is static musl, so the jail
+holds that one file. Nothing deploys or publishes it yet.
+
+Checked on 2026-11-27 with `scripts/image-parity`'s queue under a 512 MB memory limit: both jails
+pass their test run, and against the same binary run outside Docker 145 / 146 jobs, 153 / 153
+rows and 91 / 91 output files are identical. The rest is the jail's own error text and a poster
+job that has ffmpeg in the image. A real H.264 clip got its poster through the ffmpeg jail.
