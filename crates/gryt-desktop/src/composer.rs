@@ -1980,22 +1980,6 @@ impl Render for Composer {
     }
 }
 
-/// A staged file being dragged, and where it came from.
-#[derive(Clone)]
-pub struct StagedDrag {
-    from: usize,
-    name: String,
-}
-
-/// What follows the pointer while a staged file is dragged: its name.
-struct StagedGhost(String);
-
-impl Render for StagedGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px_3().py(px(6.0)).rounded(px(t::radius_md())).bg(rgb(t::SURFACE_RAISED)).shadow_md().text_size(px(t::TEXT_SM)).text_color(rgb(t::TEXT)).child(self.0.clone())
-    }
-}
-
 impl Composer {
     /// `.chat-editor-file-preview-bar`: a 100px tile per staged file, the picture or an icon
     /// over its name and size, folded to 36px while the field is elsewhere.
@@ -2004,7 +1988,8 @@ impl Composer {
             return None;
         }
         let tall = if has_focus { 70.0 } else { 36.0 };
-        let tiles = self.staged.iter().enumerate().map(|(ix, f)| {
+        let n = self.staged.len();
+        let tiles: Vec<AnyElement> = self.staged.iter().enumerate().map(|(ix, f)| {
             let top = if f.mime.starts_with("image/") {
                 // GPUI doesn't clip to the tile's corners, so the picture rounds its own.
                 // `chat-editor-file-preview-open`: the staged pictures in the lightbox, at this one.
@@ -2037,18 +2022,9 @@ impl Composer {
                     .into_any_element()
             };
             let group = gpui::SharedString::from(format!("staged-{ix}"));
-            div()
+            let key = f.path.to_string_lossy().into_owned();
+            let tile = div()
                 .id(("staged", ix))
-                // `moveFile`: staged files are dragged into the order they'll be sent in.
-                .on_drag(StagedDrag { from: ix, name: f.name.clone() }, |d, _, _, cx| cx.new(|_| StagedGhost(d.name.clone())))
-                .drag_over::<StagedDrag>(|style, _, _, _| style.border_color(rgb(t::ACCENT_9)))
-                .on_drop(cx.listener(move |this, d: &StagedDrag, _, cx| {
-                    if d.from < this.staged.len() && d.from != ix {
-                        let moved = this.staged.remove(d.from);
-                        this.staged.insert(ix.min(this.staged.len()), moved);
-                        cx.notify();
-                    }
-                }))
                 .group(group.clone())
                 .relative()
                 .flex()
@@ -2116,11 +2092,18 @@ impl Composer {
                             }
                             cx.notify();
                         })),
-                )
-        });
+                );
+            crate::drag_list::row("staged", crate::drag_list::Axis::X, ix, n, &key, n > 1, tile.into_any_element(), |d| d.shadow_md(), cx)
+        }).collect();
         Some(
-            div()
-                .id("staged-files")
+            // `moveFile`: staged files are dragged into the order they'll be sent in, when there are two or more.
+            crate::drag_list::list("staged", div().id("staged-files"), |this: &mut Self, from, to, cx| {
+                if from < this.staged.len() && to < this.staged.len() {
+                    let moved = this.staged.remove(from);
+                    this.staged.insert(to, moved);
+                }
+                cx.notify();
+            }, cx)
                 .flex()
                 .gap(px(8.0))
                 .px(px(10.0))
