@@ -4,11 +4,15 @@ mod docker;
 mod doctor;
 mod env;
 mod http;
-#[allow(dead_code)] // used by the manager screens in the next slice
+#[cfg_attr(not(test), allow(dead_code))]
 mod lip;
 mod pull;
 mod remove;
 mod start;
+#[cfg_attr(not(test), allow(dead_code))] // gryt with no arguments runs it from the next PR
+mod tui;
+#[cfg_attr(not(test), allow(dead_code))]
+mod tui_view;
 mod update;
 mod updater;
 
@@ -23,7 +27,7 @@ fn main() {
     let root = config::default_root().unwrap_or_else(|e| fatal(e));
     let store = Store { root };
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let Some(command) = args.first() else { not_ported("the interactive manager") };
+    let Some(command) = args.first() else { fatal("the interactive manager isn't in the Rust port yet; use the Go gryt for it") };
     match command.as_str() {
         "version" | "--version" | "-v" => println!("gryt {VERSION}"),
         "help" | "--help" | "-h" => println!("{}", include_str!("help.txt").trim()),
@@ -43,10 +47,6 @@ fn main() {
         "update" => std::process::exit(update::run_cli(VERSION, &args[1..])),
         other => fatal(format!("unknown command {}; run gryt help", config::go_quote(other))),
     }
-}
-
-fn not_ported(what: &str) -> ! {
-    fatal(format!("{what} isn't in the Rust port yet; use the Go gryt for it"))
 }
 
 fn run_channel(store: &Store, args: &[String]) -> i32 {

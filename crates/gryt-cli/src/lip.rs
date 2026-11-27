@@ -31,7 +31,6 @@ pub fn width(s: &str) -> usize {
 #[derive(Clone, Copy)]
 pub struct Style(pub &'static str);
 
-pub const PLAIN: Style = Style("");
 pub const BRAND: Style = Style("1;34");
 pub const BOLD: Style = Style("1");
 pub const MUTED: Style = Style("90");
