@@ -1,0 +1,17 @@
+[package]
+name = "gryt-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "gryt"
+path = "src/main.rs"
+
+[dependencies]
+# All already in Cargo.lock.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+getrandom = "0.3"
+dirs = "6"
