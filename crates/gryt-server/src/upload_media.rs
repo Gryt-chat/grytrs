@@ -1,6 +1,4 @@
 //! The picture routes in `routes/uploads.ts`: avatar, banner, group picture and webhook avatar.
-//! shortcut: a raster picture goes through the image worker only. With no worker it is refused
-//! until that is ported (GRYT-2313).
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -162,55 +160,106 @@ fn store_svg(state: &State, db: &Connection, purpose: Purpose, sid: &str, path: 
     json(StatusCode::OK, &json!({ "fileId": id, "processing": false }))
 }
 
-/// `storeAvatarImage`, after the form is read.
-fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_post::Upload) -> Res {
+/// `storeAvatarImage`, after the form is read. Err is a raster picture with no worker, and its limit.
+fn store(state: &Arc<State>, purpose: Purpose, sid: &str, file: &crate::upload_post::Upload) -> Result<Res, (Vec<u8>, i64)> {
     let crate::upload_post::Upload { path, size, mime, name, .. } = file;
     let lower = mime.to_lowercase();
     let video = VIDEO_TYPES.contains(&lower.as_str()) && matches!(purpose, Purpose::Avatar | Purpose::Banner);
     if video && !crate::upload_post::VIDEO.load(Ordering::Relaxed) {
-        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_unsupported", "This server can't take a video here. Use a picture instead.");
+        return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_unsupported", "This server can't take a video here. Use a picture instead."));
     }
     if !video && !mime.starts_with("image/") {
-        return error(StatusCode::BAD_REQUEST, "invalid_file", "Only image files are allowed");
+        return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "Only image files are allowed"));
     }
     if crate::storage::disabled() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "s3_disabled", "File uploads are turned off on this server. Let whoever runs it know if you need them.");
+        return Ok(error(StatusCode::SERVICE_UNAVAILABLE, "s3_disabled", "File uploads are turned off on this server. Let whoever runs it know if you need them."));
     }
-    let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+    let Some(db) = &state.db else { return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error")) };
     let db = db.lock().unwrap();
     let cfg = crate::db::members::server_config(&db).ok().flatten();
     if video && cfg.as_ref().is_some_and(|c| !c.video_profiles_enabled) {
-        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_disabled", "This server's owner has turned off video avatars and banners. Use a picture instead.");
+        return Ok(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "video_disabled", "This server's owner has turned off video avatars and banners. Use a picture instead."));
     }
     let max = if video { cfg.as_ref().and_then(|c| c.upload_max_bytes).unwrap_or(DEFAULT_UPLOAD_MAX) } else { cfg.as_ref().and_then(|c| c.avatar_max_bytes).unwrap_or(DEFAULT_AVATAR_MAX) };
     if max > 0 && *size as i64 > max {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &format!("{} too large. Max {}MB.", purpose.what(), megabytes(max)));
+        return Ok(error(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &format!("{} too large. Max {}MB.", purpose.what(), megabytes(max))));
     }
     if lower == "image/svg+xml" {
         if purpose == Purpose::Banner {
-            return error(StatusCode::BAD_REQUEST, "invalid_file", "A banner can't be an SVG.");
+            return Ok(error(StatusCode::BAD_REQUEST, "invalid_file", "A banner can't be an SVG."));
         }
-        return store_svg(state, &db, purpose, sid, path, name);
-    }
-    if !video && !crate::upload_post::worker_clears() {
-        return error(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.");
+        return Ok(store_svg(state, &db, purpose, sid, path, name));
     }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
-        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+        Err(e) => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
     };
+    if !video && !crate::upload_post::worker_clears() {
+        return Err((bytes, max));
+    }
     let stored_mime = if mime.is_empty() { "application/octet-stream".to_string() } else { lower };
     let id = match quarantine(state, &db, purpose, &bytes, &stored_mime, Some(name.as_str()).filter(|n| !n.is_empty()), sid) {
         Ok(id) => id,
-        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+        Err(e) => return Ok(error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string())),
     };
-    match purpose {
+    Ok(match purpose {
         Purpose::Avatar | Purpose::Banner => {
             tokio::spawn(apply_when_settled(state.clone(), purpose, sid.to_string(), id.clone()));
             let field = if purpose == Purpose::Avatar { "avatarFileId" } else { "bannerFileId" };
             json(StatusCode::CREATED, &json!({ field: id, "processing": true }))
         }
         _ => json(StatusCode::CREATED, &json!({ "fileId": id, "processing": true })),
+    })
+}
+
+/// `storeAvatarPicture` and what the route does after it, for a server with no worker.
+async fn store_here(state: &Arc<State>, purpose: Purpose, sid: &str, bytes: Vec<u8>, mime: String, name: Option<&str>, max: i64) -> Res {
+    let (bx, prefix) = if purpose == Purpose::Banner { (crate::picture::BANNER_BOX, "banners") } else { (crate::picture::AVATAR_BOX, "avatars") };
+    let (bytes, cut) = match tokio::task::spawn_blocking(move || {
+        let cut = crate::picture::cut_avatar(&bytes, &mime, bx, prefix, max);
+        (bytes, cut)
+    })
+    .await
+    {
+        Ok((b, Ok(cut))) => (b, cut),
+        Ok((_, Err(message))) => return error(StatusCode::BAD_REQUEST, "invalid_file", &message),
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string()),
+    };
+    let processing = cut.processing.is_some();
+    let Some(db) = &state.db else { return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "Internal Server Error") };
+    let id = {
+        let db = db.lock().unwrap();
+        let id = match crate::picture::save_avatar(state, &db, cut, bx, prefix, name, sid, purpose.what(), &bytes) {
+            Ok(id) => id,
+            Err(message) => return error(StatusCode::BAD_GATEWAY, "s3_error", &message),
+        };
+        let applied = match purpose {
+            _ if processing && matches!(purpose, Purpose::Avatar | Purpose::Banner) => Ok(()),
+            Purpose::Avatar => db.execute("UPDATE users SET avatar_file_id = ? WHERE server_user_id = ?", [&id, sid]).map(drop),
+            Purpose::Banner => (|| {
+                let previous = crate::db::members::user_by_server_id(&db, sid)?.and_then(|u| u.banner_file_id);
+                db.execute("UPDATE users SET banner_file_id = ? WHERE server_user_id = ?", [&id, sid])?;
+                match previous.filter(|p| *p != id) {
+                    Some(prev) => crate::media::delete_unreferenced(&db, &state.cfg.data_dir, &[prev]).map(drop),
+                    None => Ok(()),
+                }
+            })(),
+            _ => Ok(()),
+        };
+        if let Err(e) = applied {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", &e.to_string());
+        }
+        id
+    };
+    match purpose {
+        Purpose::Avatar | Purpose::Banner if processing => {
+            tokio::spawn(apply_when_settled(state.clone(), purpose, sid.to_string(), id.clone()));
+            let field = if purpose == Purpose::Avatar { "avatarFileId" } else { "bannerFileId" };
+            json(StatusCode::CREATED, &json!({ field: id, "processing": true }))
+        }
+        Purpose::Avatar => json(StatusCode::CREATED, &json!({ "avatarFileId": id, "processing": false })),
+        Purpose::Banner => json(StatusCode::CREATED, &json!({ "bannerFileId": id, "processing": false })),
+        _ => json(StatusCode::CREATED, &json!({ "fileId": id, "processing": processing })),
     }
 }
 
@@ -243,7 +292,10 @@ pub(crate) async fn post(state: Arc<State>, req: Request<Incoming>, host: String
         Err(res) => return res,
     };
     let Some(file) = form.file() else { return error(StatusCode::BAD_REQUEST, "file_required", "file is required") };
-    let res = store(&state, purpose, &p.server_user_id, file);
+    let res = match store(&state, purpose, &p.server_user_id, file) {
+        Ok(res) => res,
+        Err((bytes, max)) => store_here(&state, purpose, &p.server_user_id, bytes, file.mime.clone(), Some(file.name.as_str()).filter(|n| !n.is_empty()), max).await,
+    };
     form.discard().await;
     res
 }

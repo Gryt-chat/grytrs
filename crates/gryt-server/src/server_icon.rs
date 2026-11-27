@@ -1,5 +1,4 @@
 //! `GET /icon` from `index.ts`, and `POST` and `DELETE /api/server/icon` from `routes/server.ts`.
-//! shortcut: with no image worker a raster icon is refused until the server can resize (GRYT-2367).
 
 use std::sync::Arc;
 
@@ -12,6 +11,8 @@ use serde_json::json;
 use crate::http::{Res, State, full, json};
 
 const ICON_TYPES: [&str; 6] = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
+/// Eight seconds at 60fps, `MAX_ICON_FRAMES`.
+const MAX_ICON_FRAMES: u64 = 480;
 const INVALID: &str = "Could not process image. Please upload a valid PNG/JPEG/WebP/GIF/AVIF under the size limit.";
 
 /// `GRYT_SERVER_ICON_MAX_MB`, then `SERVER_ICON_MAX_MB`, at least 1 and 25 by default.
@@ -96,7 +97,19 @@ async fn store(state: &State, p: &crate::auth::tokens::TokenPayload, host: &str,
             Err(_) => return refuse(StatusCode::BAD_REQUEST, "invalid_file", INVALID),
         }
     } else {
-        return refuse(StatusCode::BAD_REQUEST, "invalid_file", "This server can't check pictures yet.");
+        let animated = matches!(mime.as_str(), "image/gif" | "image/webp" | "image/avif");
+        let frames = match crate::image_check::validate(&bytes, animated) {
+            Ok(c) => c.pages.unwrap_or(1),
+            Err(reason) => return refuse(StatusCode::BAD_REQUEST, "invalid_file", reason),
+        };
+        if animated && frames > MAX_ICON_FRAMES {
+            let message = format!("This icon has {frames} frames and the limit is {MAX_ICON_FRAMES} — about {} seconds at 60fps. Shorten it or lower its frame rate and upload it again.", MAX_ICON_FRAMES / 60);
+            return refuse(StatusCode::BAD_REQUEST, "too_many_frames", &message);
+        }
+        let cut = tokio::task::spawn_blocking(move || crate::picture::server_icon(&bytes, animated)).await;
+        let Ok(Ok(body)) = cut else { return refuse(StatusCode::BAD_REQUEST, "invalid_file", INVALID) };
+        let (mime, ext) = if animated { ("image/webp", "webp") } else { ("image/avif", "avif") };
+        (format!("{folder}.{ext}"), body, mime.to_string())
     };
     if let Err(e) = crate::upload_post::put_bytes(&state.cfg.data_dir, &key, &body, &stored_mime) {
         eprintln!("icon upload s3 error {key} {e}");

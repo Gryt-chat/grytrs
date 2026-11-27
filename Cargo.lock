@@ -2476,6 +2476,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gryt-core",
+ "gryt-image-worker",
  "hmac 0.12.1",
  "http-body-util",
  "hyper",
