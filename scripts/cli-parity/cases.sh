@@ -86,3 +86,31 @@ CASES+=(
   "start-shared-fails|profile a A 0.0.0.0 5270 '$full'|start a|FAKE_DOCKER_FAIL=shared"
   "start-server-fails|profile a A 0.0.0.0 5270 '$full'|start a|FAKE_DOCKER_FAIL=servers/a"
 )
+# Answers /health on three of the harness's ports: 200, a stranger's 404, and Gryt's own 503.
+serve() {
+  python3 -I -c '
+import http.server, sys
+code, body = int(sys.argv[2]), sys.argv[3].encode()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()' "$@" &
+  SERVED+=($!)
+}
+SERVED=()
+serve 5276 200 '{"status":"ok"}'
+serve 5277 404 'nope'
+serve 5278 503 '{"status":"unhealthy","service":"signaling-server","reason":"database is","detail":"read-only"}'
+trap 'kill "${SERVED[@]}" 2>/dev/null' EXIT
+sleep 0.5
+CASES+=(
+  "doctor-empty|-|doctor"
+  "doctor-healthy|profile a A 127.0.0.1 5276 '$full'; profile b B 127.0.0.1 5279 '$full'|doctor"
+  "doctor-dup|profile a A 127.0.0.1 5270 '$full'; profile b B 127.0.0.1 5270 '$full'|doctor"
+  "doctor-squat|profile a A 127.0.0.1 5277 '$full'|doctor"
+  "doctor-unhealthy|profile a A 127.0.0.1 5278 '$full'|doctor"
+  "doctor-down|-|doctor|FAKE_DOCKER_DOWN=1"
+  "doctor-no-docker|-|doctor|PATH=/usr/bin:/bin"
+  "doctor-readonly|chmod 500 .|doctor"
+)

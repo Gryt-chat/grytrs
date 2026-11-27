@@ -2569,9 +2569,11 @@ dependencies = [
  "base64 0.22.1",
  "dirs",
  "getrandom 0.3.4",
+ "gryt-core",
  "libc",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
