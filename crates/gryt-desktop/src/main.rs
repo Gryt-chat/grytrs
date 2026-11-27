@@ -16,6 +16,7 @@ mod call_bubbles;
 mod call_motion;
 mod fade;
 mod reduced_motion;
+mod panel_motion;
 #[allow(dead_code)]
 mod addon_host;
 mod addons;
@@ -12074,14 +12075,10 @@ impl Render for Client {
                 None => self.set_voice_fullscreen(false, window, cx),
             }
         }
-        let voice_panel = voice_view::panel(
-            &view,
-            view.open.as_deref(),
-            gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32,
-            voice_view::PANEL_HEIGHT,
-            true,
-            cx,
-        );
+        let voice_open = view.open.as_deref().filter(|id| view.channels.iter().any(|c| c.id == *id && c.kind == "voice"));
+        let width = gryt_core::voice_grip::shown_width(view.voice_stop, voice_view::ROOM) as f32;
+        let voice_panel = panel_motion::voice(voice_open, width, view.grip_target.is_some())
+            .and_then(|(id, width, full)| voice_view::panel(&view, Some(&id), full, voice_view::PANEL_HEIGHT, true, cx).map(|p| panel_motion::voice_slot(p, width, full)));
         // `memberListMode`. The strip of faces it allows beside a call isn't drawn yet, so that folds too.
         {
             let shown = voice_panel.is_some();
@@ -12260,6 +12257,7 @@ impl Render for Client {
                             this.composer.update(cx, |c, cx| c.stage(paths, cx));
                         }))
                         .child(chat)
+                        .child(probe::probe("thread-slot"))
                         // `.chat-view-drop-overlay`, shown only while files are dragged over the chat.
                         .child(
                             div()
