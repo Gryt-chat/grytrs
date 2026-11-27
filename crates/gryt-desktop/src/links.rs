@@ -65,7 +65,8 @@ pub fn drain(c: &mut Client, window: &mut Window, cx: &mut Context<Client>) {
                     toasts::push(&mut st, toasts::line("link", deep_link::NO_CARD, toasts::Tone::Bad, crate::now_ms()));
                 }
             }
-            DeepLink::Auth(_) => c.say_not_ported("Signing in"),
+            // The sign-in comes back to the loopback listener account.rs opened, so a link has nothing to do.
+            DeepLink::Auth(_) => {}
         }
     }
     window.activate_window();
