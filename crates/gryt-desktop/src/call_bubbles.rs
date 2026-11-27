@@ -70,10 +70,10 @@ pub fn stack(
                 bubbles
                     .iter()
                     .enumerate()
-                    .map(|(ix, b)| one(view, b, ix < newest, most, glass, cx))
+                    .map(|(ix, b)| pop(&b.id, true, one(view, b, ix < newest, most, glass, cx)))
                     .collect::<Vec<_>>(),
             )
-            .children(typing.then(|| dots(glass)))
+            .children(typing.then(|| pop(&format!("typing-{user_id}"), false, dots(glass))))
             .into_any_element(),
     )
 }
@@ -88,8 +88,7 @@ fn one(
 ) -> AnyElement {
     let hovered = view.bubble_hover.as_deref() == Some(b.id.as_str());
     // `animate={{ opacity: old && hovered !== b.id ? 0.55 : 1, scale: old ? 0.94 : 1 }}`.
-    // The scale is a transform GPUI has no equivalent for on a laid-out box,
-    // so an older bubble only fades.
+    // GPUI can't scale a laid-out box, so an older bubble only fades.
     let faded = old && !hovered;
     let (fill, ink) = if glass { (0x141620, 0xffffff) } else { (PAPER, INK) };
 
@@ -240,10 +239,24 @@ fn actions(b: &gryt_core::call_bubbles::Bubble, cx: &mut Context<Client>) -> Any
         .into_any_element()
 }
 
-/// Three dots that bob, 150ms apart. The bob is a keyframe loop there; here
-/// they sit still at their three opacities, which is what the animation
-/// reads as between bounces.
+/// `initial={{ opacity: 0, scale: 0.8, y: 8 }}` on the 420/30 spring: the fade and the rise, without
+/// the scale, which a laid-out box can't take in GPUI. The typing bubble only fades.
+fn pop(key: &str, rise: bool, bubble: AnyElement) -> AnyElement {
+    let now = crate::now_ms();
+    let p = crate::call_motion::sprung(crate::call_motion::BUBBLE, crate::call_motion::mounted(&format!("bubble-{key}"), now), now);
+    div().relative().when(rise, |d| d.top(px(8.0 * (1.0 - p)))).opacity(p.clamp(0.0, 1.0)).child(bubble).into_any_element()
+}
+
+/// `y: [0, -3, 0]` over 0.9s on repeat, each dot 150ms after the last, on motion's `easeInOut`.
+fn bob(now: i64, dot: usize) -> f32 {
+    let p = (now - dot as i64 * 150).rem_euclid(900) as f32 / 900.0;
+    -3.0 * t::motion_ease_in_out(if p < 0.5 { p * 2.0 } else { 2.0 - p * 2.0 })
+}
+
+/// Three dots that bob, 150ms apart, at their three opacities.
 fn dots(glass: bool) -> AnyElement {
+    let now = crate::now_ms();
+    crate::ANIMATE_UNTIL.fetch_max(now + 50, std::sync::atomic::Ordering::Relaxed);
     div()
         .flex()
         .gap_1()
@@ -257,8 +270,10 @@ fn dots(glass: bool) -> AnyElement {
             d.bg(rgba(0x1416209e)).border_1().border_color(rgba(0xffffff2e))
         })
         .when(!glass, |d| d.bg(rgb(PAPER)))
-        .children([1.0_f32, 0.7, 0.45].into_iter().map(|o| {
+        .children([1.0_f32, 0.7, 0.45].into_iter().enumerate().map(|(i, o)| {
             div()
+                .relative()
+                .top(px(bob(now, i)))
                 .size(px(7.0))
                 .rounded_full()
                 .bg(if glass { rgb(0xffffff) } else { rgb(QUOTE_INK) })
@@ -344,4 +359,17 @@ fn link_card(
             )
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod motion_tests {
+    #[test]
+    fn each_dot_bobs_three_up_and_back_a_step_behind_the_last() {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        assert!(near(super::bob(0, 0), 0.0));
+        assert!(near(super::bob(450, 0), -3.0));
+        assert!(near(super::bob(900, 0), 0.0));
+        assert!(near(super::bob(600, 1), -3.0));
+        assert!(near(super::bob(150, 1), 0.0));
+    }
 }

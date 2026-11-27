@@ -70,7 +70,7 @@ pub fn idle(view: &Shared) -> bool {
 }
 
 /// `FullscreenLabel`: top left, which call this is and how to leave.
-fn fullscreen_label(channel_name: &str, server: &str, people: usize, hidden: bool) -> AnyElement {
+fn fullscreen_label(channel_name: &str, server: &str, people: usize, shown: f32) -> AnyElement {
     div()
         .absolute()
         .left(px(20.0))
@@ -84,7 +84,7 @@ fn fullscreen_label(channel_name: &str, server: &str, people: usize, hidden: boo
         .text_size(px(13.0))
         .text_color(rgb(t::TEXT))
         .bg(rgba(0x111318d9))
-        .opacity(if hidden { 0.0 } else { 1.0 })
+        .opacity(shown)
         .child(div().size(px(8.0)).rounded_full().bg(rgb(t::SUCCESS_9)))
         .child(div().font_family(t::font_body_bold()).font_weight(gpui::FontWeight::BOLD).child(crate::emoji::shortcodes(channel_name).into_owned()))
         .child(div().text_color(rgb(t::MUTED)).child(format!("{server} \u{b7} {}", gryt_core::voice_call::people_line(people))))
@@ -212,6 +212,8 @@ pub fn panel(
     let tiles: Vec<Tile> = here.iter().filter(|m| !out.contains(&camera_focus_id(&m.id))).cloned().collect();
     let connected = view.in_voice.as_deref() == Some(open);
     let (fullscreen, hidden) = (view.voice_fullscreen, idle(view));
+    // `transition-opacity duration-300` on the label and motion's opacity tween on the bar.
+    let shown = crate::call_motion::fade("voice-chrome", !hidden, 300.0, crate::now_ms(), |p| t::cubic_bezier(0.4, 0.0, 0.2, 1.0, p));
     let popout = in_popout();
 
     // `VoiceViewSkeleton`: asked for a seat and not in yet, so the tiles have
@@ -249,7 +251,7 @@ pub fn panel(
                             d
                         } else if fullscreen {
                             let server = if view.server.is_empty() { view.host.clone() } else { view.server.clone() };
-                            d.child(fullscreen_label(&channel.name, &server, here.len(), hidden))
+                            d.child(fullscreen_label(&channel.name, &server, here.len(), shown))
                         } else {
                             d.child(header(view, &channel.name, here.len(), cx))
                         }
@@ -263,7 +265,7 @@ pub fn panel(
                             .flex_1()
                             .min_h(px(0.0))
                             .child(body)
-                            .children((connected && !popout).then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, hidden, cx))),
+                            .children((connected && !popout).then(|| bar(view, width >= CORNER_FULLSCREEN_MIN, shown, cx))),
                     ),
             )
             .into_any_element(),
@@ -1473,7 +1475,8 @@ fn tile(
         .size(px(avatar + 2.0 * (2.0 + voice_layout::SPEAKING_RING)))
         .rounded_full()
         .border(px(voice_layout::SPEAKING_RING))
-        .border_color(if speaking { hsl(65.0, 68.0) } else { gpui::transparent_black() });
+        // `transition: outline-color 0.1s ease`, timed by itself: the 16ms wake in a call isn't a frame clock.
+        .border_color(gpui::Hsla { a: crate::call_motion::fade(&format!("ring-{}", m.id), speaking, 100.0, crate::now_ms(), |p| t::cubic_bezier(0.25, 0.1, 0.25, 1.0, p)), ..hsl(65.0, 68.0) });
     div()
         .relative()
         .flex()
@@ -1682,7 +1685,7 @@ fn fullscreen_button(on: bool, cx: &mut Context<Client>) -> AnyElement {
     }
 }
 
-fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> AnyElement {
+fn bar(view: &Shared, corner: bool, shown: f32, cx: &mut Context<Client>) -> AnyElement {
     use gryt_core::call_controls::{control_state, State};
     let (muted, deafened) = (view.muted, view.deafened);
     let mic = control_state(view.server_muted, muted);
@@ -1703,7 +1706,7 @@ fn bar(view: &Shared, corner: bool, hidden: bool, cx: &mut Context<Client>) -> A
         .justify_center()
         .gap_3()
         .py_3()
-        .opacity(if hidden { 0.0 } else { 1.0 })
+        .opacity(shown)
         .child(
             div()
                 .flex()
