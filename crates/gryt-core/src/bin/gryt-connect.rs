@@ -340,6 +340,14 @@ async fn main() {
             println!("storage  {} bytes used", o.used);
             true
         }
+        Event::StoragePurged(p) => {
+            println!("storage  purge {p:?}");
+            true
+        }
+        Event::StorageError(why) => {
+            println!("storage  {why}");
+            true
+        }
         Event::MemberRoleUpdated(one) => {
             println!("roles    {} now {:?}", one.server_user_id, one.held());
             true

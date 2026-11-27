@@ -150,6 +150,10 @@ pub enum Event {
     ServerSettings(Box<crate::server_overview::Settings>),
     /// `storage:overview`.
     StorageOverview(Box<crate::storage::Overview>),
+    /// `storage:purge`: a count, or what a delete freed.
+    StoragePurged(crate::storage::Purged),
+    /// `storage:error`, in the server's words.
+    StorageError(String),
     /// `server:role:updated`: one member's roles after a give or take landed.
     MemberRoleUpdated(crate::protocol::MemberRoles),
     /// `server:bans`: every ban on this server.
@@ -465,6 +469,8 @@ pub enum Command {
     GetServerSettings,
     /// `storage:overview`, for `manage_server`.
     StorageOverview,
+    /// `storage:purge` with `storage::purge_payload`.
+    StoragePurge(Value),
     /// `server:settings:update` with only the fields that changed.
     UpdateServerSettings(serde_json::Map<String, Value>),
     ListBans,
@@ -1347,6 +1353,7 @@ impl Session {
                 }),
             ),
             Command::StorageOverview => self.emit(events::STORAGE_OVERVIEW, json!({})),
+            Command::StoragePurge(payload) => self.emit(events::STORAGE_PURGE, payload),
             Command::GetServerSettings => self.access_token.as_ref().map(|_| Action::Send(socketio::encode_event(events::SERVER_SETTINGS_GET, &[]))),
             Command::UpdateServerSettings(patch) => self.emit(events::SERVER_SETTINGS_UPDATE, Value::Object(patch)),
             Command::ListBans => {
@@ -1998,6 +2005,14 @@ impl Session {
                 Ok(o) => vec![Action::Event(Event::StorageOverview(Box::new(o)))],
                 Err(_) => Vec::new(),
             },
+            events::STORAGE_PURGE => match serde_json::from_value(first.clone()) {
+                Ok(p) => vec![Action::Event(Event::StoragePurged(p))],
+                Err(_) => Vec::new(),
+            },
+            events::STORAGE_ERROR => {
+                let why = first.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(crate::storage::REFUSED);
+                vec![Action::Event(Event::StorageError(why.to_string()))]
+            }
             events::SERVER_ROLES => {
                 let list = first
                     .get("roles")

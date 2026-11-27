@@ -44,6 +44,10 @@ pub fn meter(pct: f32) -> gpui::Div {
         sg::Tone::Warning => t::WARNING,
         sg::Tone::Danger => t::DANGER,
     };
+    bar(pct, fill)
+}
+
+pub fn bar(pct: f32, fill: u32) -> gpui::Div {
     div()
         .w_full()
         .h(px(6.0))
