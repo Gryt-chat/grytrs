@@ -5,6 +5,7 @@ mod doctor;
 mod env;
 mod http;
 mod lip;
+mod management;
 mod pull;
 mod remove;
 mod start;

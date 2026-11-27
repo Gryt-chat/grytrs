@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use crate::config::{Profile, SHARED_STORAGE, Store};
+use crate::management::{self, Settings};
 use crate::{docker, http, updater};
 
 const STATUS_INTERVAL: Duration = Duration::from_secs(5);
@@ -24,6 +25,7 @@ pub enum Mode {
     Logs,
     Detail,
     Remove,
+    Settings,
 }
 
 #[derive(Default)]
@@ -44,6 +46,7 @@ pub enum Msg {
     ServerLatest(String),
     Applied(Result<String, String>),
     PublicIp(String),
+    Settings(Result<Settings, management::Error>),
 }
 
 pub struct App {
@@ -69,6 +72,11 @@ pub struct App {
     pub public_ip: String,
     public_checked: bool,
     pub remove_input: String,
+    pub settings: Option<Settings>,
+    pub settings_cursor: usize,
+    pub settings_busy: bool,
+    pub settings_err: String,
+    pub settings_unreachable: bool,
     refreshing: bool,
     tx: Sender<Msg>,
 }
@@ -161,6 +169,11 @@ impl App {
             public_ip: String::new(),
             public_checked: false,
             remove_input: String::new(),
+            settings: None,
+            settings_cursor: 0,
+            settings_busy: false,
+            settings_err: String::new(),
+            settings_unreachable: false,
             refreshing: false,
             tx,
         }
@@ -325,6 +338,13 @@ impl App {
                     self.server_latest = tag;
                 }
             }
+            Msg::Settings(result) => {
+                self.settings_busy = false;
+                match result {
+                    Err(e) => (self.settings_err, self.settings_unreachable) = (e.text(), matches!(e, management::Error::Unreachable)),
+                    Ok(s) => (self.settings, self.settings_err, self.settings_unreachable) = (Some(s), String::new(), false),
+                }
+            }
             Msg::PublicIp(ip) => {
                 if !ip.is_empty() {
                     self.public_ip = ip;
@@ -424,6 +444,39 @@ impl App {
         false
     }
 
+    fn settings_call(&self, profile: Profile, patch: Option<serde_json::Value>) {
+        let limit = Duration::from_secs(if patch.is_some() { 10 } else { 6 });
+        spawn(&self.tx, move || Msg::Settings(management::call(&profile, patch, limit)));
+    }
+
+    /// The settings screen: one key changed at a time, shown at once, then what the server says.
+    fn settings_key(&mut self, key: &str, profile: Profile) {
+        let rows = self.setting_rows();
+        match key {
+            "esc" | "q" => self.mode = Mode::Dashboard,
+            "up" | "k" => self.settings_cursor = self.settings_cursor.saturating_sub(1),
+            "down" | "j" if self.settings_cursor + 1 < rows.len() => self.settings_cursor += 1,
+            " " | "space" | "left" | "right" | "h" | "l" | "enter" if !rows.is_empty() && !self.settings_busy => {
+                let row = &rows[self.settings_cursor];
+                let at = row.options.iter().position(|o| *o == row.value).map_or(0, |i| (i + 1) % row.options.len());
+                let next = row.options[at];
+                let toggle = row.options.len() == 2 && row.options[0] == "on";
+                let send = if toggle { serde_json::Value::Bool(next == "on") } else { next.into() };
+                if let Some(s) = &mut self.settings {
+                    match row.key {
+                        "joinPolicy" => s.join_policy = next.into(),
+                        "discoverable" => s.discoverable = next == "on",
+                        "lanOpen" => s.lan_open = next == "on",
+                        _ => s.profanity_mode = next.into(),
+                    }
+                }
+                (self.settings_busy, self.settings_err) = (true, String::new());
+                self.settings_call(profile, Some(serde_json::json!({ row.key: send })));
+            }
+            _ => {}
+        }
+    }
+
     /// Handles one key, named as bubbletea names it, with the text it types. True means quit.
     pub fn key(&mut self, key: &str, text: &str) -> bool {
         if self.mode == Mode::Logs {
@@ -435,6 +488,13 @@ impl App {
         }
         if self.mode == Mode::Remove {
             return self.remove_key(key, text);
+        }
+        if self.mode == Mode::Settings {
+            match self.selected_profile() {
+                Some(p) => self.settings_key(key, p),
+                None => self.mode = Mode::Dashboard,
+            }
+            return false;
         }
         if self.mode == Mode::Detail && (key == "esc" || key == "q") {
             self.mode = Mode::Dashboard;
@@ -513,6 +573,13 @@ impl App {
                 (self.mode, self.remove_input) = (Mode::Remove, String::new());
                 self.notice.clear();
                 self.err.clear();
+            }
+            "c" => {
+                if let Some(p) = profile {
+                    self.mode = Mode::Settings;
+                    (self.settings, self.settings_err, self.settings_unreachable, self.settings_cursor) = (None, String::new(), false, 0);
+                    self.settings_call(p, None);
+                }
             }
             "g" => self.load_statuses(),
             _ => {}
