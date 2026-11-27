@@ -165,6 +165,8 @@ await run("sessExtraPart", () => get(forge({ sub: "u-ada", name: "ada", exp: fut
 await run("sessNoSig", () => get(forge({ sub: "u-ada", name: "ada", exp: future }).split(".")[0]));
 await run("sessGarbage", () => get("abc"));
 await run("sessBadEscape", () => get("%E0%A4%A"));
+await run("sessPeoplePage", () => get(forge({ sub: "u-ada", name: "ada", exp: future }), "/admin/people"));
+await run("sessListPage", () => get(forge({ sub: "u-ada", name: "a<b>", exp: future }), "/admin/plain"));
 await run("sessPost", () => request({ method: "POST", path: "/admin/api/reports/x/read", headers: { cookie: `gryt_reports_session=${forge({ sub: "u-ada", name: "ada", exp: future })}` } }).then(shown));
 await run("sessAddPerson", () => request({ method: "POST", path: "/admin/api/people", headers: { cookie: `gryt_reports_session=${forge({ sub: "u-ada", name: "ada", exp: future })}`, "content-type": "application/json" }, body: JSON.stringify({ identifier: "zed" }) }).then(shown));
 await run("sessZedOk", () => get(forge({ sub: "u-zed", name: "zed", exp: future })));

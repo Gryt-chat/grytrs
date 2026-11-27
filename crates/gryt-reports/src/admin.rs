@@ -9,7 +9,7 @@ use rusqlite::types::Value as Sql;
 
 use crate::http::{HttpError, Reset, State, header, obj, read_body};
 use crate::json::{self, Obj, Value};
-use crate::{db, oidc, time};
+use crate::{db, oidc, pages, time};
 
 const COOKIE: &str = "gryt_reports_admin";
 const SESSION_COOKIE: &str = "gryt_reports_session";
@@ -22,6 +22,7 @@ pub enum Out {
     Json(u16, Value),
     Redirect(u16, String, Vec<String>),
     Html(u16, String, Vec<String>),
+    Raw(u16, Vec<(&'static str, String)>, Vec<u8>),
 }
 
 type Answer = Result<Out, HttpError>;
@@ -109,7 +110,7 @@ fn cookie(h: &HeaderMap, want: &str) -> Result<Option<String>, HttpError> {
 }
 
 /// Who is asking: a person signed in with their account, or a script holding the static token.
-enum Actor {
+pub enum Actor {
     Token,
     Person(String),
 }
@@ -365,7 +366,7 @@ pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, 
     if *method != Method::GET {
         return Ok(Err(err(405, "method_not_allowed", "GET or POST")));
     }
-    Ok(get(st, path, q))
+    Ok(get(st, path, pathname, q, &actor))
 }
 
 /// `sendToKeycloak`: Lax rather than Strict, because the cookie has to survive the trip back.
@@ -416,7 +417,17 @@ fn admit(st: &State, o: &oidc::OidcConfig, person: &oidc::Person) -> Result<Opti
     db::find_admin(&db, &person.subject, &person.name, person.email.as_deref()).map_err(internal)
 }
 
-fn get(st: &State, path: &str, q: &[(String, String)]) -> Answer {
+fn plain_base(path: &str) -> &'static str {
+    if path.starts_with("/admin/plain") { "/admin/plain" } else { "/admin" }
+}
+
+/// `sendHtml`.
+fn page(html: String) -> Out {
+    let csp = "default-src 'none'; style-src 'unsafe-inline'".to_string();
+    Out::Raw(200, vec![("content-type", "text/html; charset=utf-8".into()), ("content-security-policy", csp), ("referrer-policy", "no-referrer".into()), ("x-content-type-options", "nosniff".into())], html.into_bytes())
+}
+
+fn get(st: &State, path: &str, pathname: &str, q: &[(String, String)], actor: &Actor) -> Answer {
     let db = lock(st);
     match path {
         "/admin/api/stats" => {
@@ -448,7 +459,21 @@ fn get(st: &State, path: &str, q: &[(String, String)]) -> Answer {
             let list = db::list_reports(&db, &f, PAGE_SIZE, offset_from(q)).map_err(internal)?;
             Ok(Out::Json(200, obj(&[("total", Value::Num(total as f64)), ("reports", rows(list))])))
         }
+        "/admin/people" | "/admin/plain/people" => Ok(page(pages::people(&db::list_admins(&db).map_err(internal)?, actor, st.cfg.oidc.is_some()))),
+        "/admin" | "/admin/plain" => {
+            let f = filter_from(q);
+            let offset = offset_from(q);
+            let rows = db::list_reports(&db, &f, PAGE_SIZE, offset).map_err(internal)?;
+            let total = db::count_reports(&db, &f).map_err(internal)?;
+            let stats = db::stats(&db).map_err(internal)?;
+            Ok(page(pages::list(&rows, total, pathname, q, offset, actor, plain_base(path), &stats)?))
+        }
         _ => {
+            if let Some((variant, id, _)) = route(path, &["", "/plain"], "/reports/", &[""]) {
+                let Some(report) = db::get_report(&db, id).map_err(internal)? else { return Err(err(404, "not_found", "No such report")) };
+                db::mark_read(&db, id, &time::iso_now()).map_err(internal)?;
+                return Ok(page(pages::detail(&report, actor, plain_base(&format!("/admin{variant}")))?));
+            }
             let Some((_, id, _)) = route(path, &["/api"], "/reports/", &[""]) else { return Err(err(404, "not_found", "No such page")) };
             let Some(report) = db::get_report(&db, id).map_err(internal)? else { return Err(err(404, "not_found", "No such report")) };
             let payload = match report.get("payload") {
