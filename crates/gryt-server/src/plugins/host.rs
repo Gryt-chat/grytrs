@@ -17,6 +17,7 @@ pub const EVENTS: [(&str, &str); 3] = [("message:created", "messages:read"), ("m
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sub {
     Event(&'static str),
+    Topic(String),
 }
 
 pub struct Ctx {
@@ -67,6 +68,16 @@ fn op(ctx: &mut Ctx, req: &Value) -> wasmtime::Result<Value> {
             needs(m, name, capability)?;
             ctx.subs.push(Sub::Event(name));
             Ok(json!({}))
+        }
+        "messaging.on" => {
+            needs(m, "messaging", "messaging")?;
+            let topic = super::messaging::read_topic(req.get("topic")).map_err(|r| wasmtime::format_err!("plugin {} subscribed to an invalid topic: {r}", m.id))?;
+            ctx.subs.push(Sub::Topic(topic));
+            Ok(json!({}))
+        }
+        "messaging.send" => {
+            needs(m, "messaging", "messaging")?;
+            Ok(json!({ "ok": super::messaging::send(&ctx.state, &m.id, req) }))
         }
         "moderation.kick" | "moderation.ban" | "moderation.deleteMessage" => {
             needs(m, "moderation", "moderation")?;
@@ -248,6 +259,17 @@ mod tests {
         let kick = r#"{"op":"moderation.kick","userId":"u1"}"#;
         assert_eq!(plugin(&["members:read"], &requests(&[kick])).unwrap().activate(), Err("plugin p reached for moderation without declaring moderation in its manifest".into()));
         assert_eq!(answer(&["moderation"], kick), r#"{"ok":false,"reason":"the server is not accepting connections yet"}"#);
+    }
+
+    #[test]
+    fn topics_need_messaging_and_a_valid_name() {
+        let on = |t: &str| requests(&[&format!(r#"{{"op":"messaging.on","topic":"{t}"}}"#)]);
+        assert_eq!(plugin(&["members:read"], &on("roster")).unwrap().activate(), Err("plugin p reached for messaging without declaring messaging in its manifest".into()));
+        let mut p = plugin(&["messaging"], &on(" roster ")).unwrap();
+        assert_eq!(p.activate(), Ok(()));
+        assert_eq!(p.store.data().subs, [Sub::Topic("roster".into())]);
+        assert_eq!(plugin(&["messaging"], &on("-x")).unwrap().activate(), Err("plugin p subscribed to an invalid topic: a topic may contain letters, digits, dot, dash, colon and underscore, starting with a letter or digit".into()));
+        assert_eq!(answer(&["messaging"], r#"{"op":"messaging.send","topic":"roster","data":[]}"#), r#"{"ok":false}"#);
     }
 
     #[test]

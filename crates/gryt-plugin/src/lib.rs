@@ -79,6 +79,33 @@ pub mod moderation {
     }
 }
 
+/// Messages to and from the client half of this plugin, the one with the same id.
+pub mod messaging {
+    use super::{Value, call, json};
+
+    /// What a member's client sent. `data` is their bytes and only capped in size, so check it.
+    pub struct Message {
+        pub topic: String,
+        pub data: Value,
+        pub user_id: String,
+        pub nickname: Option<String>,
+    }
+
+    /// Hear one topic. An invalid name stops the plugin, as a wrong capability does.
+    pub fn on(topic: &str, mut handler: impl FnMut(Message) -> Result<(), String> + 'static) {
+        let handler = move |p: Value| {
+            let s = |k: &str| p[k].as_str().map(str::to_string);
+            handler(Message { topic: s("topic").unwrap_or_default(), data: p["data"].clone(), user_id: s("userId").unwrap_or_default(), nickname: s("nickname") })
+        };
+        super::subscribe(json!({ "op": "messaging.on", "topic": topic }), Box::new(handler));
+    }
+
+    /// To everybody connected, or to these member ids. False when refused, with the reason in the log.
+    pub fn send(topic: &str, data: &Value, to: Option<&[&str]>) -> bool {
+        call(&json!({ "op": "messaging.send", "topic": topic, "data": data, "to": to }))["ok"] == true
+    }
+}
+
 type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
 
 thread_local! {
