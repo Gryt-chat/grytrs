@@ -15,7 +15,12 @@ env_for() {
     REPORTS_DISCORD_WEBHOOK_URL=http://127.0.0.1:$2/discord REPORTS_GRYT_WEBHOOK_URL=http://127.0.0.1:$2/gryt
   case $MODE in
     notify) export REPORTS_NOTIFY_ON=receive ;;
+    triage*) export REPORTS_TRIAGE_POLL_MS=1000 REPORTS_NOTIFY_ON=triage ANTHROPIC_API_KEY=sk-test ANTHROPIC_BASE_URL=http://127.0.0.1:$2/anthropic ;;
   esac
+  case $MODE in
+    triage-ollama*) export REPORTS_OLLAMA_URL=http://127.0.0.1:$2/ollama ;;
+  esac
+  [ "$MODE" = triage-ollama-think ] && export REPORTS_TRIAGE_THINK=true
 }
 sleep 1
 (env_for $TS_PORT $TS_FAKE; cd "$TS_DIR" && DATA_DIR="$OUT/svc-ts-data" PORT=$TS_PORT exec node --experimental-strip-types src/index.ts) > "$OUT/svc-ts.log" 2>&1 &

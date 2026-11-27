@@ -62,6 +62,8 @@ pub struct State {
     pub db: Mutex<Connection>,
     pub oidc: crate::oidc::Runtime,
     pub dashboard: Option<crate::dashboard::Dashboard>,
+    pub model: crate::models::Model,
+    pub triaging: std::sync::atomic::AtomicBool,
     named_proxies: Mutex<Vec<String>>,
     unknown_recent: Mutex<unknown_apps::Recent>,
 }
@@ -344,12 +346,14 @@ async fn ingest(st: &Arc<State>, h: &HeaderMap, body: Incoming, peer: &str) -> R
         limits::record_submission(&db, &who, now).map_err(internal)?;
         // The version isn't cleaned, so control characters in it reach this line (GRYT-2341).
         eprintln!("[reports] {id} {ty} from {app_id} {}", new.app_version.as_deref().unwrap_or("?"));
-        if cfg.notify_on == "receive" {
-            if let Ok(Some(stored)) = db::get_report(&db, &id) {
-                let st = st.clone();
-                tokio::spawn(async move { crate::notify::notify(&st, &stored).await });
+        let stored = (cfg.notify_on == "receive").then(|| db::get_report(&db, &id).ok().flatten()).flatten();
+        let st = st.clone();
+        tokio::spawn(async move {
+            if let Some(stored) = stored {
+                crate::notify::notify(&st, &stored).await;
             }
-        }
+            crate::triage::tick(st).await;
+        });
         Ok((202, accepted))
     })())
 }
@@ -400,7 +404,9 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     }
     eprintln!("{}", cfg.oidc.as_ref().map_or("[reports] admin token only".to_string(), |o| format!("[reports] sign in through {}", o.issuer)));
     let dashboard = crate::dashboard::Dashboard::open(&cfg.ui_dir);
-    let st = Arc::new(State { cfg, dashboard, db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
+    let model = crate::models::Model::new(&cfg.triage);
+    let st = Arc::new(State { cfg, dashboard, model, triaging: Default::default(), db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
+    crate::triage::start(&st);
     scrub(&st);
     let hourly = st.clone();
     tokio::spawn(async move {

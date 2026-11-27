@@ -251,6 +251,59 @@ pub fn set_notified(db: &Connection, id: &str, at: &str) -> rusqlite::Result<()>
     db.execute("UPDATE reports SET notified_at = ? WHERE id = ?", params![at, id]).map(|_| ())
 }
 
+/// Reports waiting for the triage pass, oldest first.
+pub fn pending_triage(db: &Connection, limit: i64, max_attempts: i64) -> rusqlite::Result<Vec<Obj>> {
+    objects(db, "SELECT * FROM reports WHERE triage_status = 'pending' AND triage_attempts < ? ORDER BY received_at ASC LIMIT ?", &[max_attempts.into(), limit.into()])
+}
+
+/// The last N triaged reports, for duplicate spotting.
+pub fn recent_summaries(db: &Connection, limit: i64) -> rusqlite::Result<Vec<Obj>> {
+    objects(db, "SELECT * FROM reports WHERE triage_summary IS NOT NULL ORDER BY received_at DESC LIMIT ?", &[limit.into()])
+}
+
+/// verdict, priority, summary, area, duplicate_of, reasoning, model, at, id.
+pub fn save_triage(db: &Connection, args: &[Sql; 9]) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE reports SET
+         triage_status = 'done',
+         triage_attempts = triage_attempts + 1,
+         triage_verdict = ?, triage_priority = ?, triage_summary = ?,
+         triage_area = ?, triage_duplicate_of = ?, triage_reasoning = ?,
+         triage_model = ?, triage_at = ?, triage_error = NULL
+       WHERE id = ?",
+        rusqlite::params_from_iter(args),
+    )
+    .map(|_| ())
+}
+
+pub fn fail_triage(db: &Connection, id: &str, message: &str, max_attempts: i64) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE reports SET
+         triage_attempts = triage_attempts + 1,
+         triage_error = ?,
+         triage_status = CASE WHEN triage_attempts + 1 >= ? THEN 'error' ELSE 'pending' END
+       WHERE id = ?",
+        params![message, max_attempts, id],
+    )
+    .map(|_| ())
+}
+
+fn noise_column(kind: &str) -> &'static str {
+    if kind == "subject" { "identity_subject" } else { "ip" }
+}
+
+/// How many reports from this submitter triage called `noise` lately.
+pub fn count_noise_from(db: &Connection, kind: &str, value: &str, since: &str) -> rusqlite::Result<i64> {
+    let sql = format!("SELECT COUNT(*) AS n FROM reports WHERE {} = ? AND triage_verdict = 'noise' AND received_at >= ?", noise_column(kind));
+    db.query_row(&sql, params![value, since], |r| r.get(0))
+}
+
+/// The report ids behind that count, for a ban reason somebody can check.
+pub fn noise_report_ids(db: &Connection, kind: &str, value: &str, since: &str, limit: i64) -> rusqlite::Result<Vec<String>> {
+    let sql = format!("SELECT id FROM reports WHERE {} = ? AND triage_verdict = 'noise' AND received_at >= ? ORDER BY received_at DESC LIMIT ?", noise_column(kind));
+    db.prepare(&sql)?.query_map(params![value, since, limit], |r| r.get(0))?.collect()
+}
+
 pub fn reset_triage(db: &Connection, id: &str) -> rusqlite::Result<()> {
     db.execute("UPDATE reports SET triage_status = 'pending', triage_attempts = 0, triage_error = NULL WHERE id = ?", [id]).map(|_| ())
 }

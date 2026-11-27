@@ -34,7 +34,56 @@ function route(req, res, url, body, raw) {
     if (text.includes("FAIL-G")) return send(res, 400, { message: "no" });
     return send(res, 200, {});
   }
+  if (url.pathname === "/anthropic/v1/messages") return anthropic(res, body);
+  if (url.pathname === "/ollama/api/chat") return ollama(res, body);
   send(res, 404, { message: "no such fake" });
+}
+
+const flaky = new Map();
+
+// What the model says to a prompt. Words in the report pick the odd answers.
+function decide(system, prompt) {
+  if (system.startsWith("You are writing a task")) {
+    if (prompt.includes("EMPTYDRAFT")) return { text: JSON.stringify({ title: "  ", description: "x" }) };
+    if (prompt.includes("BADDRAFT")) return { text: "not json" };
+    if (prompt.includes("NODRAFT")) return { text: "" };
+    return { text: JSON.stringify({ title: "  Fix the voice drop \u00e9 ", description: "  What happened.\n\nWhat it means.  " + (prompt.includes("LONGDRAFT") ? "y".repeat(9000) : "") }) };
+  }
+  if (prompt.includes("AUTH")) return { status: 401, body: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
+  if (prompt.includes("TEAPOT")) return { status: 418, raw: "I am a teapot" };
+  if (prompt.includes("FLAKY") && !flaky.has(prompt)) { flaky.set(prompt, 1); return { status: 500, body: { type: "error", error: { type: "api_error", message: "oops" } } }; }
+  if (prompt.includes("REFUSE")) return { refusal: true };
+  if (prompt.includes("EMPTY")) return { text: "" };
+  if (prompt.includes("BADJSON")) return { text: "not json" };
+  if (prompt.includes("NULLJSON")) return { text: "null" };
+  if (prompt.includes("STRJSON")) return { text: '"hello"' };
+  const message = (prompt.split("---BEGIN REPORT---")[1] ?? "").split("---END REPORT---")[0].trim();
+  const answer = { verdict: prompt.includes("NOISE") ? "noise" : "actionable", priority: prompt.includes("URGENT") ? "high" : "normal", summary: `Sum: ${message.slice(0, 24)}`, area: prompt.includes("VOICE") ? "voice" : "client", duplicate_of: prompt.includes("BLANKDUP") ? "  " : prompt.includes("DUP") ? "rep_deadbeef" : null, reasoning: "Because." };
+  if (prompt.includes("NUMSUM")) answer.summary = 42;
+  if (prompt.includes("MISSINGAREA")) delete answer.area;
+  if (prompt.includes("NUMDUP")) answer.duplicate_of = 7;
+  if (prompt.includes("OBJAREA")) answer.area = { a: 1 };
+  return { text: (prompt.includes("THINK") ? "<think>hmm\n</think>\n" : "") + JSON.stringify(answer) };
+}
+
+function anthropic(res, body) {
+  const d = decide(body.system ?? "", body.messages?.[0]?.content ?? "");
+  if (d.status) return d.raw ? (res.writeHead(d.status, { "content-type": "text/plain" }), res.end(d.raw)) : send(res, d.status, d.body);
+  send(res, 200, { id: "msg_1", type: "message", role: "assistant", model: body.model, content: d.text === undefined ? [] : [{ type: "text", text: d.text }], stop_reason: d.refusal ? "refusal" : "end_turn", ...(d.refusal ? { stop_details: { category: "cyber" } } : {}), usage: { input_tokens: 1, output_tokens: 1 } });
+}
+
+function ollama(res, body) {
+  const prompt = body.messages?.[1]?.content ?? "";
+  if (prompt.includes("O500")) { res.writeHead(500, { "content-type": "text/plain" }); return res.end("model crashed"); }
+  if (prompt.includes("OERR")) { res.writeHead(200); return res.end(JSON.stringify({ error: "model gone" }) + "\n"); }
+  const d = decide(body.messages?.[0]?.content ?? "", prompt);
+  if (d.status) return send(res, d.status, d.body ?? {});
+  const text = d.text ?? "";
+  const third = Math.ceil(text.length / 3);
+  const frames = [text.slice(0, third), text.slice(third, 2 * third), text.slice(2 * third)].map((c) => JSON.stringify({ message: { role: "assistant", content: c }, done: false }));
+  frames.push(JSON.stringify({ done: true }));
+  res.writeHead(200, { "content-type": "application/x-ndjson" });
+  res.end(frames.join("\n") + (prompt.includes("NOEOL") ? "" : "\n"));
 }
 
 function send(res, status, body) {
