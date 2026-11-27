@@ -1,4 +1,5 @@
 mod config;
+mod create;
 mod env;
 
 use config::{CHANNEL_BETA, CHANNEL_STABLE, Store};
@@ -24,8 +25,9 @@ fn main() {
             }
             show_env(&store, &args[1]);
         }
-        "update" | "create" | "start" | "pull" | "remove" | "rm" | "doctor" => not_ported(command),
-        other => fatal(format!("unknown command {}; run gryt help", config::quote(other))),
+        "create" => std::process::exit(create::run_cli(&store, &args[1..])),
+        "update" | "start" | "pull" | "remove" | "rm" | "doctor" => not_ported(command),
+        other => fatal(format!("unknown command {}; run gryt help", config::go_quote(other))),
     }
 }
 
@@ -66,7 +68,7 @@ fn list(store: &Store) {
 fn show_env(store: &Store, id: &str) {
     let profiles = store.list().unwrap_or_else(|e| fatal(e));
     let Some(profile) = profiles.iter().find(|p| p.id == config::slug(id)) else {
-        fatal(format!("server {} not found", config::quote(id)));
+        fatal(format!("server {} not found", config::go_quote(id)));
     };
     for s in store.settings(profile).unwrap_or_else(|e| fatal(e)) {
         let value = if s.sensitive { "••••••••" } else { s.value.as_str() };
@@ -74,7 +76,7 @@ fn show_env(store: &Store, id: &str) {
     }
 }
 
-fn fatal(err: impl std::fmt::Display) -> ! {
+pub(crate) fn fatal(err: impl std::fmt::Display) -> ! {
     eprintln!("gryt: {err}");
     std::process::exit(1)
 }
