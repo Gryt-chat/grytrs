@@ -1,0 +1,504 @@
+//! A bot on one Gryt server, as `@gryt/bot`'s `GrytBot`. It joins like any other client: no
+//! bot account type and no bypass, so what it may do is what its role says.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use gryt_core::socketio::{self, Packet};
+use serde_json::{json, Map, Value};
+use tokio::sync::{mpsc, Notify};
+use tokio::time::{sleep_until, Instant};
+use tokio_tungstenite::tungstenite::Message as Frame;
+
+use crate::identity::{load_identity, BotIdentity};
+use crate::types::{Attachment, Channel, Member, Message, ServerInfo};
+use crate::{Error, Permission, PERMISSIONS_BEFORE_CATALOGUE};
+
+const DEFAULT_PREFIX: &str = "!";
+const DEFAULT_IDENTITY_PATH: &str = "./gryt-bot-identity.json";
+/// A little before the 15-minute access token actually expires.
+const TOKEN_REFRESH: Duration = Duration::from_secs(10 * 60);
+const WAITING_REJOIN: Duration = Duration::from_secs(15);
+
+pub struct GrytBotOptions {
+    /// `chat.example.com`, or `localhost:5001`. Scheme optional.
+    pub host: String,
+    pub nickname: Option<String>,
+    /// Where the key lives. The file is the bot.
+    pub identity_path: Option<PathBuf>,
+    /// An already-loaded identity, if you keep the key somewhere of your own.
+    pub identity: Option<BotIdentity>,
+    /// Sent the first time it turns up, and shown to whoever approves it.
+    pub wants: Vec<Permission>,
+    pub description: Option<String>,
+    /// A single-use token from a registration an operator set up in advance.
+    pub bot_token: Option<String>,
+    /// The command prefix. `Some("")` turns the router off.
+    pub prefix: Option<String>,
+    /// Whether to answer `help` with a listing.
+    pub help_command: bool,
+    /// Force wss/ws rather than guessing from the host.
+    pub secure: Option<bool>,
+}
+
+impl Default for GrytBotOptions {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            nickname: None,
+            identity_path: None,
+            identity: None,
+            wants: Vec::new(),
+            description: None,
+            bot_token: None,
+            prefix: None,
+            help_command: true,
+            secure: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    Ready(ServerInfo),
+    Message(Message),
+    Members(Vec<Member>),
+    Channels(Vec<Channel>),
+    /// Something the server refused. Often a permission.
+    Error(Error),
+    /// Turned away pending approval. Not an error.
+    Waiting(String),
+    Disconnected(String),
+}
+
+#[derive(Default)]
+struct State {
+    out: Option<mpsc::UnboundedSender<String>>,
+    access_token: Option<String>,
+    refresh_token: Option<String>,
+    info: Option<ServerInfo>,
+    permissions: Vec<Permission>,
+    server_knows: HashSet<Permission>,
+    server_user_id: Option<String>,
+    stopped: bool,
+    members: Vec<Member>,
+    channels: Vec<Channel>,
+    announced_wait: bool,
+    refresh_at: Option<Instant>,
+    rejoin_at: Option<Instant>,
+}
+
+struct Inner {
+    host: String,
+    options: GrytBotOptions,
+    identity: OnceLock<BotIdentity>,
+    state: Mutex<State>,
+    subscribers: Mutex<Vec<mpsc::UnboundedSender<Event>>>,
+    stop: Notify,
+}
+
+/// Cheap to clone; every clone is the same bot.
+#[derive(Clone)]
+pub struct GrytBot(Arc<Inner>);
+
+/// `host` without its scheme, and whether to use TLS: on unless the host is this machine.
+fn ws_target(host: &str, secure: Option<bool>) -> (String, bool) {
+    let trimmed = host.trim_end_matches('/');
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        return (rest.into(), true);
+    }
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        return (rest.into(), false);
+    }
+    let is_local = ["localhost", "127.0.0.1", "[::1]"]
+        .iter()
+        .any(|l| trimmed.strip_prefix(l).is_some_and(|r| r.is_empty() || r.starts_with(':')));
+    (trimmed.into(), secure.unwrap_or(!is_local))
+}
+
+fn str_of(v: &Value) -> Option<String> {
+    v.as_str().map(String::from)
+}
+
+fn to_error(payload: &Value) -> Error {
+    if let Some(s) = payload.as_str() {
+        return Error::new(s);
+    }
+    let code = str_of(&payload["error"]).or_else(|| str_of(&payload["code"]));
+    let message = str_of(&payload["message"]).filter(|m| !m.is_empty()).or_else(|| code.clone().filter(|c| !c.is_empty()));
+    Error { message: message.unwrap_or_else(|| "Server refused".into()), code }
+}
+
+/// This bot's own id, read unverified out of the token it was just handed.
+fn server_user_id_of(token: &str) -> Option<String> {
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
+    str_of(&serde_json::from_slice::<Value>(&bytes).ok()?["serverUserId"])
+}
+
+impl GrytBot {
+    pub fn new(mut options: GrytBotOptions) -> Self {
+        let identity = OnceLock::new();
+        if let Some(id) = options.identity.take() {
+            let _ = identity.set(id);
+        }
+        let bot = Self(Arc::new(Inner {
+            host: options.host.clone(),
+            options,
+            identity,
+            state: Mutex::new(State { server_knows: PERMISSIONS_BEFORE_CATALOGUE.iter().map(|p| p.to_string()).collect(), ..State::default() }),
+            subscribers: Mutex::new(Vec::new()),
+            stop: Notify::new(),
+        }));
+        bot
+    }
+
+    pub fn host(&self) -> &str {
+        &self.0.host
+    }
+
+    pub fn prefix(&self) -> &str {
+        self.0.options.prefix.as_deref().unwrap_or(DEFAULT_PREFIX)
+    }
+
+    /// What the server says this bot may do here. Empty until `Ready`.
+    pub fn permissions(&self) -> Vec<Permission> {
+        self.state().permissions.clone()
+    }
+
+    /// The last member list the server sent.
+    pub fn members(&self) -> Vec<Member> {
+        self.state().members.clone()
+    }
+
+    /// The channels this bot can see. Empty until `Ready`.
+    pub fn channels(&self) -> Vec<Channel> {
+        self.state().channels.clone()
+    }
+
+    /// The server's own view of this bot. None until `Ready`.
+    pub fn server_info(&self) -> Option<ServerInfo> {
+        self.state().info.clone()
+    }
+
+    /// False before `Ready`. True for a permission the server's catalogue does not have: that
+    /// is a server older than the permission, not a refusal.
+    pub fn can(&self, permission: &str) -> bool {
+        let s = self.state();
+        s.info.is_some() && (s.permissions.iter().any(|p| p == permission) || !s.server_knows.contains(permission))
+    }
+
+    /// Everything that happens from now on. Subscribe before `start` to see `Waiting`.
+    pub fn events(&self) -> mpsc::UnboundedReceiver<Event> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.0.subscribers.lock().unwrap().push(tx);
+        rx
+    }
+
+    /// Connect, join, and return once the server has said who this bot is. On a first run it
+    /// waits at the door until an admin approves it; `Waiting` says so.
+    pub async fn start(&self) -> Result<ServerInfo, Error> {
+        if self.0.identity.get().is_none() {
+            let path = self.0.options.identity_path.clone().unwrap_or_else(|| DEFAULT_IDENTITY_PATH.into());
+            let _ = self.0.identity.set(load_identity(path)?);
+        }
+        let mut events = self.events();
+        tokio::spawn(self.clone().run());
+        while let Some(e) = events.recv().await {
+            match e {
+                Event::Ready(info) => return Ok(info),
+                Event::Error(err) => return Err(err),
+                _ => {}
+            }
+        }
+        Err(Error::new("the bot stopped before it was ready"))
+    }
+
+    /// Leave, and stop reconnecting.
+    pub fn stop(&self) {
+        self.state().stopped = true;
+        self.0.stop.notify_one();
+    }
+
+    /// Emit anything this SDK does not wrap. Dropped while not connected.
+    pub fn emit_raw(&self, event: &str, payload: Value) {
+        if let Some(out) = &self.state().out {
+            let _ = out.send(socketio::encode_event(event, &[payload]));
+        }
+    }
+
+    // ── Internals ──
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.0.state.lock().unwrap()
+    }
+
+    fn emit(&self, event: Event) {
+        self.0.subscribers.lock().unwrap().retain(|s| s.send(event.clone()).is_ok());
+    }
+
+    fn to_message(&self, raw: &Value) -> Option<Message> {
+        let conversation_id = str_of(&raw["conversation_id"]).filter(|s| !s.is_empty())?;
+        let message_id = str_of(&raw["message_id"]).filter(|s| !s.is_empty())?;
+        let sender = str_of(&raw["sender_server_id"]).unwrap_or_default();
+        let is_own = !sender.is_empty() && self.state().server_user_id.as_deref() == Some(sender.as_str());
+        Some(Message {
+            conversation_id,
+            message_id,
+            sender_nickname: str_of(&raw["sender_nickname"]),
+            text: str_of(&raw["text"]),
+            attachments: serde_json::from_value::<Vec<Attachment>>(raw["enriched_attachments"].clone()).unwrap_or_default(),
+            created_at: str_of(&raw["created_at"]).unwrap_or_default(),
+            edited_at: str_of(&raw["edited_at"]).filter(|s| !s.is_empty()),
+            reply_to_message_id: str_of(&raw["reply_to_message_id"]),
+            thread_id: str_of(&raw["thread_id"]),
+            is_system: sender == "system",
+            is_own,
+            sender_server_user_id: sender,
+        })
+    }
+
+    fn join(&self) {
+        let o = &self.0.options;
+        let mut bot = Map::new();
+        bot.insert("permissions".into(), json!(o.wants));
+        if let Some(d) = &o.description {
+            bot.insert("description".into(), d.as_str().into());
+        }
+        if let Some(t) = &o.bot_token {
+            bot.insert("claimToken".into(), t.as_str().into());
+        }
+        let nickname = o.nickname.as_deref().unwrap_or("Bot");
+        self.emit_raw("server:join", json!({ "nickname": nickname, "bot": bot }));
+    }
+
+    /// Reconnects with a doubling delay, as socket.io-client does, until stopped or the
+    /// server itself disconnects us.
+    async fn run(self) {
+        let mut delay = Duration::from_secs(1);
+        loop {
+            let (connected, reason) = self.connection().await;
+            {
+                let mut s = self.state();
+                s.out = None;
+                s.access_token = None;
+                s.rejoin_at = None;
+            }
+            if connected {
+                delay = Duration::from_secs(1);
+                self.emit(Event::Disconnected(reason.into()));
+            }
+            if self.state().stopped || reason == "io server disconnect" {
+                return;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = self.0.stop.notified() => return,
+            }
+            delay = (delay * 2).min(Duration::from_secs(30));
+        }
+    }
+
+    /// One socket, until it closes. Says whether it got as far as connecting, and why it ended.
+    async fn connection(&self) -> (bool, &'static str) {
+        let (host, secure) = ws_target(&self.0.host, self.0.options.secure);
+        let Ok((stream, _)) = tokio_tungstenite::connect_async(socketio::url(&host, secure)).await else {
+            return (false, "transport error");
+        };
+        let (mut write, mut read) = stream.split();
+        let (out, mut outgoing) = mpsc::unbounded_channel::<String>();
+        self.state().out = Some(out);
+        let mut connected = false;
+        let far = Instant::now() + Duration::from_secs(365 * 24 * 3600);
+
+        loop {
+            let (refresh_at, rejoin_at) = {
+                let s = self.state();
+                (s.refresh_at, s.rejoin_at)
+            };
+            tokio::select! {
+                frame = read.next() => {
+                    let text = match frame {
+                        Some(Ok(Frame::Text(t))) => t,
+                        Some(Ok(Frame::Ping(p))) => { let _ = write.send(Frame::Pong(p)).await; continue; }
+                        Some(Ok(Frame::Close(_))) | None => return (connected, "transport close"),
+                        Some(Err(_)) => return (connected, "transport error"),
+                        Some(Ok(_)) => continue,
+                    };
+                    match socketio::decode(&text) {
+                        Ok(Packet::Open(_)) => { let _ = write.send(Frame::Text(socketio::encode_connect().into())).await; }
+                        Ok(Packet::Ping) => { let _ = write.send(Frame::Text(socketio::encode_pong().into())).await; }
+                        Ok(Packet::Connect(_)) => { connected = true; self.join(); }
+                        Ok(Packet::Disconnect) => return (connected, "io server disconnect"),
+                        Ok(Packet::Close) => return (connected, "transport close"),
+                        Ok(Packet::Event { name, data }) => self.on_event(&name, data.into_iter().next().unwrap_or(Value::Null)),
+                        _ => {}
+                    }
+                }
+                Some(frame) = outgoing.recv() => {
+                    if write.send(Frame::Text(frame.into())).await.is_err() {
+                        return (connected, "transport error");
+                    }
+                }
+                _ = self.0.stop.notified() => {
+                    let _ = write.send(Frame::Text("41".into())).await;
+                    let _ = write.close().await;
+                    return (connected, "io client disconnect");
+                }
+                _ = sleep_until(refresh_at.unwrap_or(far)), if refresh_at.is_some() => {
+                    let token = { let mut s = self.state(); s.refresh_at = None; s.refresh_token.clone() };
+                    self.emit_raw("token:refresh", json!({ "refreshToken": token }));
+                }
+                _ = sleep_until(rejoin_at.unwrap_or(far)), if rejoin_at.is_some() => {
+                    self.state().rejoin_at = None;
+                    if !self.state().stopped { self.join(); }
+                }
+            }
+        }
+    }
+
+    fn on_event(&self, name: &str, payload: Value) {
+        match name {
+            "server:challenge" => {
+                let Some(identity) = self.0.identity.get() else { return };
+                let nonce = str_of(&payload["nonce"]).unwrap_or_default();
+                let audience = str_of(&payload["serverHost"]).unwrap_or_default();
+                match identity.certificate().and_then(|c| Ok((c, identity.assertion(&audience, &nonce)?))) {
+                    Ok((certificate, assertion)) => self.emit_raw("server:verify", json!({ "certificate": certificate, "assertion": assertion })),
+                    Err(e) => self.emit(Event::Error(Error::new(e.to_string()))),
+                }
+            }
+            "server:joined" => {
+                let mut s = self.state();
+                s.rejoin_at = None;
+                s.access_token = str_of(&payload["accessToken"]);
+                s.refresh_token = str_of(&payload["refreshToken"]);
+                if let Some(id) = s.access_token.as_deref().and_then(server_user_id_of) {
+                    s.server_user_id = Some(id);
+                }
+                s.refresh_at = (!s.stopped && s.refresh_token.is_some()).then(|| Instant::now() + TOKEN_REFRESH);
+            }
+            "token:refreshed" => {
+                let mut s = self.state();
+                s.access_token = str_of(&payload["accessToken"]);
+                s.refresh_at = (!s.stopped && s.refresh_token.is_some()).then(|| Instant::now() + TOKEN_REFRESH);
+            }
+            "server:details" => self.absorb_details(&payload),
+            "members:list" => {
+                let Value::Array(rows) = payload else { return };
+                let members: Vec<Member> = rows.into_iter().filter_map(|r| serde_json::from_value(r).ok()).collect();
+                self.state().members = members.clone();
+                self.emit(Event::Members(members));
+            }
+            "chat:new" => {
+                // A bot answering its own messages loops.
+                let Some(message) = self.to_message(&payload).filter(|m| !m.is_own) else { return };
+                self.emit(Event::Message(message));
+            }
+            "server:error" => {
+                let code = str_of(&payload["error"]).or_else(|| str_of(&payload["code"]));
+                // Waiting to be let in is the ordinary first run. The server does not tell a
+                // waiting socket about the approval, so knock again.
+                if code.as_deref() == Some("bot_not_approved") {
+                    let announce = {
+                        let mut s = self.state();
+                        s.rejoin_at = Some(Instant::now() + WAITING_REJOIN);
+                        !std::mem::replace(&mut s.announced_wait, true)
+                    };
+                    if announce {
+                        let message = payload.as_str().map(String::from).or_else(|| str_of(&payload["message"]));
+                        self.emit(Event::Waiting(message.unwrap_or_else(|| "Waiting to be approved by a server admin.".into())));
+                    }
+                    return;
+                }
+                self.emit(Event::Error(to_error(&payload)));
+            }
+            "chat:error" => self.emit(Event::Error(to_error(&payload))),
+            _ => {}
+        }
+    }
+
+    fn absorb_details(&self, details: &Value) {
+        let info = &details["server_info"];
+        if !info.is_object() {
+            return;
+        }
+        let strings = |v: &Value| -> Option<Vec<String>> { v.as_array().map(|a| a.iter().filter_map(str_of).collect()) };
+        let mut permissions: Vec<String> = Vec::new();
+        for p in strings(&info["permissions"]).unwrap_or_default() {
+            if !permissions.contains(&p) {
+                permissions.push(p);
+            }
+        }
+        let ready = ServerInfo {
+            server_id: str_of(&info["server_id"]).unwrap_or_default(),
+            name: str_of(&info["name"]).unwrap_or_else(|| self.0.host.clone()),
+            description: str_of(&info["description"]).unwrap_or_default(),
+            permissions: permissions.clone(),
+            role: str_of(&info["role"]).unwrap_or_default(),
+        };
+        let was_ready = {
+            let mut s = self.state();
+            s.server_knows = match strings(&info["permission_catalogue"]) {
+                Some(c) => c.into_iter().collect(),
+                None => PERMISSIONS_BEFORE_CATALOGUE.iter().map(|p| p.to_string()).collect(),
+            };
+            s.permissions = permissions;
+            s.info.replace(ready.clone()).is_some()
+        };
+        if let Value::Array(rows) = &details["channels"] {
+            let channels: Vec<Channel> = rows.iter().filter_map(|r| serde_json::from_value(r.clone()).ok()).collect();
+            self.state().channels = channels.clone();
+            self.emit(Event::Channels(channels));
+        }
+        // Re-sent whenever anybody's role changes, which is how a bot learns it was promoted.
+        if !was_ready {
+            self.emit(Event::Ready(ready));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guesses_tls_from_the_host() {
+        assert_eq!(ws_target("chat.example.com", None), ("chat.example.com".into(), true));
+        assert_eq!(ws_target("localhost:5001", None), ("localhost:5001".into(), false));
+        assert_eq!(ws_target("127.0.0.1", None), ("127.0.0.1".into(), false));
+        assert_eq!(ws_target("localhost.example.com", None), ("localhost.example.com".into(), true));
+        assert_eq!(ws_target("http://chat.example.com/", None), ("chat.example.com".into(), false));
+        assert_eq!(ws_target("localhost:5001", Some(true)), ("localhost:5001".into(), true));
+    }
+
+    #[test]
+    fn a_refusal_reads_error_then_code_then_message() {
+        let e = to_error(&json!({ "error": "rate_limited", "message": "" }));
+        assert_eq!((e.message.as_str(), e.code.as_deref()), ("rate_limited", Some("rate_limited")));
+        assert_eq!(to_error(&json!({ "code": "x", "message": "Nope" })).message, "Nope");
+        assert_eq!(to_error(&json!("plain")).message, "plain");
+        assert_eq!(to_error(&json!({})).message, "Server refused");
+    }
+
+    #[test]
+    fn reads_its_own_id_out_of_the_token() {
+        let claims = gryt_core::identity::b64url(br#"{"serverUserId":"u_7"}"#);
+        assert_eq!(server_user_id_of(&format!("e30.{claims}.sig")).as_deref(), Some("u_7"));
+        assert_eq!(server_user_id_of("not a token"), None);
+    }
+
+    #[test]
+    fn can_is_false_before_ready_and_true_for_what_the_server_does_not_know() {
+        let bot = GrytBot::new(GrytBotOptions { host: "localhost:1".into(), ..Default::default() });
+        assert!(!bot.can("send_messages"));
+        bot.absorb_details(&json!({ "server_info": { "permissions": ["send_messages"], "permission_catalogue": ["send_messages", "kick_members"] } }));
+        assert!(bot.can("send_messages"));
+        assert!(!bot.can("kick_members"));
+        assert!(bot.can("from_a_newer_server"));
+    }
+}
