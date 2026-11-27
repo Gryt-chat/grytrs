@@ -2,7 +2,7 @@ use std::io::Write;
 use std::time::Duration;
 
 use crate::config::{Profile, Store, go_quote};
-use crate::docker::{self, inspect};
+use crate::docker::{self, container_env, inspect, running};
 use crate::{fatal, updater};
 
 pub fn run_cli(store: &Store, args: &[String]) -> i32 {
@@ -37,20 +37,6 @@ pub fn run_cli(store: &Store, args: &[String]) -> i32 {
 fn usage() -> i32 {
     eprintln!("usage: gryt pull <server-id> [--force]  |  gryt pull --shared  |  gryt pull --auto on|off|status");
     1
-}
-
-fn running(name: &str) -> bool {
-    inspect(name, "{{.State.Running}}").as_deref() == Some("true")
-}
-
-fn container_env(name: &str, key: &str) -> String {
-    let format = "{{range .Config.Env}}{{println .}}{{end}}";
-    let out = std::process::Command::new("docker").args(["inspect", "--format", format, name]).output();
-    let Some(all) = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()) else {
-        return String::new();
-    };
-    let prefix = format!("{key}=");
-    all.lines().find_map(|l| l.trim().strip_prefix(&prefix).map(String::from)).unwrap_or_default()
 }
 
 fn run_server(store: &Store, id: &str, force: bool) -> Result<(), String> {

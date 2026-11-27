@@ -93,6 +93,20 @@ pub fn inspect(name: &str, format: &str) -> Option<String> {
     (out.status.success() && !text.is_empty()).then_some(text)
 }
 
+pub fn running(name: &str) -> bool {
+    inspect(name, "{{.State.Running}}").as_deref() == Some("true")
+}
+
+pub fn container_env(name: &str, key: &str) -> String {
+    let format = "{{range .Config.Env}}{{println .}}{{end}}";
+    let out = std::process::Command::new("docker").args(["inspect", "--format", format, name]).output();
+    let Some(all) = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()) else {
+        return String::new();
+    };
+    let prefix = format!("{key}=");
+    all.lines().find_map(|l| l.trim().strip_prefix(&prefix).map(String::from)).unwrap_or_default()
+}
+
 fn compose_args(dir: &Path, args: &[&str]) -> Vec<String> {
     let dir = dir.to_string_lossy();
     let mut all = vec!["compose".into(), "--project-directory".into(), dir.to_string(), "--file".into(), format!("{dir}/compose.yaml")];
