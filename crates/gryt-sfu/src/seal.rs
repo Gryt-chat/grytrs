@@ -41,6 +41,11 @@ pub struct Replay {
 }
 
 impl Replay {
+    /// Above every counter seen so far: the only kind of packet that may move a session's address.
+    pub fn newest(&self, c: u32) -> bool {
+        !self.started || c > self.top
+    }
+
     fn fresh(&self, c: u32) -> bool {
         if !self.started || c > self.top {
             return true;
