@@ -16,14 +16,14 @@ no overshoot when critically damped, velocity carried through a retarget and a r
 
 | Preset | k / c / m | From | Used for |
 |---|---|---|---|
-| `PANEL` | 380 / 34 / 1 | `SIDEBAR_SPRING` | side lists (`side_fold.rs`), composer height (`composer.rs`); next: DM list, DM info, thread panel |
+| `PANEL` | 380 / 34 / 1 | `SIDEBAR_SPRING` | side lists (`side_fold.rs`), composer height (`composer.rs`), thread panel expanding (`panel_motion.rs`) |
 | `SNAPPY` | 520 / 34 / 1 | `ComposerFormatBar` | format bar (`chat.rs`) |
 | `LIST` | 350 / 30 / 1 | `ChannelList` `layout` | `channel_motion.rs` uses the same numbers through `theme::spring` |
 | `BOUNCY` | 500 / 25 / 1 | `MessageRow` reactions and hover bar | next: reaction chips |
 | `QUICK` | 1400 / 75 / 1 | stands in for 0.12–0.2s tweens | typing line, hover colours (`fade.rs`) |
 
 A TS spring with its own numbers keeps them (call bubbles 420/30, lightbox 380/36, rail drag
-400/30, voice panel 300/30, MobileSheet 400/36, VoiceSheetButton 400/24). A tween maps to the
+400/30, voice panel 300/30 in `panel_motion.rs`, MobileSheet 400/36, VoiceSheetButton 400/24). A tween maps to the
 preset that settles in about its time: 0.36s height/width → `PANEL`, 0.15s colour → `QUICK`.
 Stay linear or constant: progress bars, spinners, the splash runner, ring sweep and deplete,
 the call timer.
@@ -91,10 +91,10 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | What | TS | Motion | Have |
 |---|---|---|---|
 | Channel/DM list and member list fold | `ServerSidebar`, `MemberSidebarPanel` | width spring 380/34 | yes, `PANEL`, keeps velocity now |
-| DM list width | `serverView` | width spring 380/34 | no |
-| DM info panel | `serverView` | width + marginLeft spring 380/34 | no |
-| Thread panel | `.gryt-thread-panel` | width 0.36s | no |
-| Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | no |
+| DM list width | `serverView` | width spring 380/34 | yes, the left `Fold` in `side_fold.rs` folds it as it does the channel list |
+| DM info panel | `serverView` | width + marginLeft spring 380/34 | no: the port has no `dm-info-toggle`, so it never opens or shuts |
+| Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, `PANEL` (`panel_motion.rs`) |
+| Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | yes, 300/30 (`panel_motion.rs`), drawn at its full width in a clipped slot that also takes back the row's gaps |
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
 | Folder opens | `ChannelList` | height+opacity 0.25s | no |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |

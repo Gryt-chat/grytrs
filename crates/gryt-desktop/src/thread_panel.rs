@@ -404,17 +404,21 @@ pub fn panel(
         .flex_col()
         .min_w(px(0.0))
         .bg(rgb(t::NEUTRAL_1));
-    aside = if open.expanded {
+    // `.gryt-thread-panel`'s width transition, across the chat it sits in.
+    let k = crate::panel_motion::expand(open.expanded).min(1.0);
+    let room = crate::probe::bounds("thread-slot").map_or(WIDTH, |b| f32::from(b.size.width)).max(WIDTH);
+    aside = if k >= 1.0 {
         aside.left_0()
     } else {
         aside
-            .w(px(WIDTH))
+            .w(px(WIDTH + (room - WIDTH) * k))
             .border_l_1()
             .border_color(rgb(t::NEUTRAL_6))
     };
 
     Some(
         aside
+            .child(crate::probe::probe("thread-panel"))
             .child(header(&open, beside, cx))
             .children(tags(&open, &palette, true, cx))
             .child(body)
