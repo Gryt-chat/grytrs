@@ -848,6 +848,8 @@ pub struct Shared {
     pub roles_query: String,
     /// `ServerRoleEditorTab`: which role the right-hand panel is showing.
     pub role_editing: Option<String>,
+    /// The role being made while `role_editing` is `NEW_ROLE`, held here until it has a name.
+    pub role_new: Option<gryt_core::invites::Definition>,
     /// `ServerBansTab`. `loaded` is its own flag rather than an empty
     /// list, because "nobody is banned" and "the list has not come yet"
     /// are different lines.
@@ -1416,6 +1418,8 @@ pub struct Overview {
     pub external_emojis: Option<bool>,
     pub uploading_icon: bool,
     pub clearing_icon: bool,
+    pub has_icon: bool,
+    pub confirm_clear_icon: bool,
     pub saving: bool,
     pub saves: gryt_core::server_overview::Saves,
     /// Counts the answers that set the text fields, which refill when it moves.
@@ -2981,12 +2985,27 @@ impl Client {
                         _ => println!("role usage: give|take <server user id> <role id>"),
                     }
                 }
+                R::Role(rest) if matches!(rest.split_whitespace().next(), Some("new" | "name" | "discard")) => {
+                    match rest.trim().split_once(' ').unwrap_or((rest.trim(), "")) {
+                        ("new", _) => self.new_role(cx),
+                        ("discard", _) => self.discard_new_role(),
+                        (_, name) => {
+                            let f = self.overview_fields.role_name.clone();
+                            f.update(cx, |f, cx| f.set_text_quietly(name.to_string(), cx));
+                            self.commit_new_role(cx);
+                        }
+                    }
+                }
                 R::Role(rest) => {
                     let which = rest.trim();
                     let mut st = self.shared.lock().expect("ui state");
                     st.role_editing =
                         (which != "none" && !which.is_empty()).then(|| which.to_string());
                 }
+                R::Overview(rest) if rest.trim().starts_with("clearicon") => match rest.trim() {
+                    "clearicon yes" => self.clear_icon(),
+                    _ => self.shared.lock().expect("ui state").overview.confirm_clear_icon = true,
+                },
                 R::Overview(rest) => {
                     use gryt_core::server_overview as so;
                     let mut st = self.shared.lock().expect("ui state");
@@ -7116,11 +7135,9 @@ impl Client {
         st.bot_token = None;
     }
 
-    /// `onUnban`. The shell owns that emit there, and this POC has no
-    /// unban command, so the button says so rather than looking as if it
-    /// took.
+    /// `onUnban`. Answered by `server:unban:success`, which asks for the list again.
     pub fn unban(&self, gryt_user_id: &str) {
-        self.say_not_ported(&format!("Unbanning {gryt_user_id}"));
+        let _ = self.commands.send(Command::Unban { gryt_user_id: gryt_user_id.to_string() });
     }
 
     /// `bots ...`: the bots tab filled from the debug socket, so a shot can
@@ -7342,6 +7359,7 @@ impl Client {
                 let which = words.next().unwrap_or_default();
                 st.deciding = (which != "none" && !which.is_empty()).then(|| which.to_string());
             }
+            "unban" => self.unban(words.next().unwrap_or_default()),
             other => println!("mod unknown: {other}"),
         }
     }
@@ -7354,12 +7372,6 @@ impl Client {
     pub fn edit_role(&self, id: &str) {
         let mut st = self.shared.lock().expect("ui state");
         st.role_editing = Some(id.to_string());
-    }
-
-    /// A new role is held locally until it has a name rather than minted on
-    /// the button press, because an id cannot be renamed afterwards.
-    pub fn new_role(&self) {
-        self.say_not_ported("New role");
     }
 
     pub fn toggle_filtered(&self) {
@@ -12272,6 +12284,7 @@ impl Render for Client {
             .children(pop("new_message_dialog", &view, |view| new_message::dialog(&view, cx)))
             // Both are above the card, since both are opened from one.
             .children(pop("server_settings_dialog", &view, |view| server_settings::dialog(&view, &self.emoji_fields(), &self.overview_fields, &self.settings_scroll, cx)))
+            .children(pop("overview_clear_icon", &view, |view| server_overview::clear_icon_confirm(&view, cx)))
             .children(pop("group_dialog_dialog", &view, |view| group_dialog::dialog(&view, cx)))
             .children(pop("friend_button_request_dialog", &view, |view| friend_button::request_dialog(&view, cx)))
             .children(pop("friend_button_confirm", &view, |view| friend_button::confirm(&view, cx)))
@@ -13376,6 +13389,7 @@ fn spawn_session(
                             o.video_profiles = s.video_profiles;
                             o.external_emojis = s.external_emojis;
                             o.media = s.media;
+                            o.has_icon = s.has_icon;
                             if !toast {
                                 o.display_name = s.display_name.clone();
                                 o.description = s.description.clone();
@@ -13610,7 +13624,10 @@ fn spawn_session(
                                 let _ = auto_tx.send(Command::ListRoleDefinitions);
                             }
                         }
-                        Event::RoleDefinitions { roles: defs, permissions, defaults, identity_tiers } => {
+                        Event::RoleDefinitions { roles: defs, listed, permissions, defaults, identity_tiers } => {
+                            if !listed.is_empty() {
+                                st.roles = listed;
+                            }
                             st.role_defaults = defaults;
                             st.identity_tiers = identity_tiers;
                             // The auto-grant fields start from what the server holds.
@@ -14429,15 +14446,19 @@ fn main() {
                     avatar: overview_field("e.g. 5", 0, cx),
                     upload: overview_field("e.g. 25", 0, cx),
                     emoji: overview_field("e.g. 5", 0, cx),
+                    role_name: overview_field(gryt_core::role_order::NAME_PLACEHOLDER, 0, cx),
                     seen: Default::default(),
                 };
-                let _overview_blur = ["name", "description", "avatar", "upload", "emoji"]
+                let role_focus = overview_fields.role_name.read(cx).focus_handle.clone();
+                let role_blur = cx.on_blur(&role_focus, window, |this: &mut Client, _, cx| this.commit_new_role(cx));
+                let mut _overview_blur: Vec<gpui::Subscription> = ["name", "description", "avatar", "upload", "emoji"]
                     .into_iter()
                     .map(|which| {
                         let focus = overview_fields.get(which).expect("field").read(cx).focus_handle.clone();
                         cx.on_blur(&focus, window, move |this: &mut Client, _, cx| this.save_overview_field(which, cx))
                     })
                     .collect();
+                _overview_blur.push(role_blur);
                 let name_focus = profile_name.read(cx).focus_handle.clone();
                 let activity_focus = profile_activity.read(cx).focus_handle.clone();
                 let _profile_blur = vec![
