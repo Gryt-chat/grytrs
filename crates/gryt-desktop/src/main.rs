@@ -17,6 +17,7 @@ mod call_motion;
 mod fade;
 mod reduced_motion;
 mod panel_motion;
+mod reveal;
 #[allow(dead_code)]
 mod addon_host;
 mod addons;

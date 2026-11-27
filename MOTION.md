@@ -96,7 +96,7 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Thread panel | `.gryt-thread-panel` | width 0.36s, when it expands over the chat | yes, `PANEL` (`panel_motion.rs`) |
 | Voice panel opens | `VoiceView` | width + paddingRight spring 300/30, none while dragging | yes, 300/30 (`panel_motion.rs`), drawn at its full width in a clipped slot that also takes back the row's gaps |
 | Channel rows in/out/move | `ChannelList` | opacity, y 8, 200ms easeInOut; layout 350/30 | yes (`channel_motion.rs`) |
-| Folder opens | `ChannelList` | height+opacity 0.25s | no |
+| Folder opens | `ChannelList` | height+opacity 0.25s | no: its rows fade in and the ones below spring down (`channel_motion.rs`), but there's no height; `reveal.rs` doesn't fit a flat list |
 | Voice seats in/out | `connectedUser` | height+opacity 0.25s; peek x 6 | yes |
 | Filtered contacts | `FilteredContacts` | opacity 0.15s | no |
 | Row and button hover colours | `style.css`, Tailwind `transition` | 0.12–0.15s ease | part, `QUICK` through `fade::fill`: the server menu, folder names and the call's face strip. Next: `ui::button` and `ui::icon_button`, then the rows that use `group_hover` |
@@ -122,9 +122,9 @@ This Mac (2026-11-27): `displayHz` 60, `fps` 60, so the 120 Hz path is unchecked
 | Dialog, popover, menu | `@gryt/ui` | `--gryt-dur-spring` 500ms `--ease-spring`, scale 0.98 | part: opacity and a 4px drop for the scale (`ui::appear`, `ui::disappear`), see below |
 | Nested dialog | `.gryt-dialog[data-nested-dialog-open]` | blur 3px + brightness, 160ms | no |
 | Settings rail drawer | `.gryt-settings-drawer` | translateX 180ms ease-out | no: the port still has the older picker there, no drawer (GRYT-2468) |
-| Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | no |
+| Settings section opens | `settings.tsx` | height+opacity 0.18s `(0.4,0,0.2,1)` | yes, `QUICK` (`reveal.rs`) |
 | Setting found by search | `gryt-setting-hit` | keyframes, ease-out | no |
-| Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | no |
+| Add/create server steps | `addServer`, `createServer` | height+opacity; glide 1s `(0.2,0,0,1)`, y 12 | part: the join step's preview, code, note, waiting and error blocks on `PANEL` (`reveal.rs`); not `createServer`'s steps or the glide |
 | Press scale | `@gryt/ui` buttons, tiles | `--gryt-dur-spring` `ease-spring` | yes (`press_scale.rs`) |
 | Splash | `AuthLoadingOverlay` | runner 1.4s easeInOut, fades 0.25s | yes |
 | Spinner | `animate-spin` | 1s linear | yes (`ui::spinner`) |
