@@ -38,7 +38,7 @@ struct Session {
     live: Mutex<Live>,
 }
 
-/// Seals a forwarded packet for this receiver and sends it where its own last genuine packet came
+/// Seals a forwarded packet for this receiver and sends it where its newest genuine packet came
 /// from, so a phone that changes network is followed.
 struct SessionOut(Weak<Session>);
 
@@ -138,8 +138,12 @@ impl Udp {
         let Some(s) = self.sessions.lock().unwrap().get(&u32::from_be_bytes([b[0], b[1], b[2], b[3]])).cloned() else { return };
         let (opened, member) = {
             let mut l = s.live.lock().unwrap();
+            let newest = l.replay.newest(u32::from_be_bytes([b[4], b[5], b[6], b[7]]));
             let Some(opened) = seal::open(&s.key, TO_SFU, b, s.hub.kind.header, &mut l.replay) else { return };
-            l.addr = Some(addr);
+            // QUIC's migration rule: a late packet from the old path doesn't pull the session back.
+            if newest {
+                l.addr = Some(addr);
+            }
             (opened, l.member.clone())
         };
         let m = member.unwrap_or_else(|| {
@@ -191,5 +195,41 @@ mod tests {
         assert_eq!(u32::from_be_bytes(got.0[..4].try_into().unwrap()), hub.senders("room")["a"]);
         hub.drop_peer("a");
         assert_eq!(udp.sessions.lock().unwrap().len(), 1);
+    }
+
+    struct Count(Arc<Mutex<usize>>);
+    impl Out for Count {
+        fn send(&self, _: &[u8]) {
+            *self.0.lock().unwrap() += 1;
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_genuine_newest_packet_moves_the_session_and_a_keep_alive_goes_nowhere() {
+        let hub = Arc::new(Hub::new(crate::hub::AUDIO));
+        let udp = Udp::listen(0, vec!["127.0.0.1".into()]).unwrap();
+        let o = udp.offer(&hub, "a", "room");
+        let raw: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(o["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let (id, key) = (o["session"].as_u64().unwrap() as u32, seal::key(&raw));
+        let heard = Arc::new(Mutex::new(0));
+        hub.join("room", "b", Box::new(Count(heard.clone())), None);
+        let (old, new): (SocketAddr, SocketAddr) = ("127.0.0.1:40001".parse().unwrap(), "127.0.0.1:40002".parse().unwrap());
+        let keep_alive = |c: u32| seal::seal(&key, TO_SFU, id, c, &[0; 8], &[]);
+        let addr = || udp.sessions.lock().unwrap()[&id].live.lock().unwrap().addr;
+        let now = Instant::now();
+
+        udp.receive(&keep_alive(5), old, now);
+        assert_eq!((addr(), *heard.lock().unwrap()), (Some(old), 0));
+        udp.receive(&keep_alive(5), new, now);
+        let mut forged = keep_alive(6);
+        forged[9] ^= 1;
+        udp.receive(&forged, new, now);
+        udp.receive(&seal::seal(&seal::key(&[9; 32]), TO_SFU, id, 7, &[0; 8], &[]), new, now);
+        udp.receive(&keep_alive(3), new, now);
+        assert_eq!(addr(), Some(old), "a replay, a forgery, another key or a late counter moved the session");
+        udp.receive(&keep_alive(6), new, now);
+        assert_eq!(addr(), Some(new));
+        udp.receive(&seal::seal(&key, TO_SFU, id, 8, &[1, 0, 0, 0, 0, 0, 0, 0], b"opus"), new, now);
+        assert_eq!(*heard.lock().unwrap(), 1);
     }
 }
