@@ -22,4 +22,5 @@ for impl in go rs; do
   python3 -I "$HERE/tui-keys.py" "$bin" "$cfg" "$cfg.log" || { echo "$impl manager exited non-zero"; exit 1; }
   perl -pi -e "s|\Q$cfg\E|<cfg>|g" "$cfg.log"
 done
-diff "$OUT/tui-go.log" "$OUT/tui-rs.log" && echo "docker calls match"
+# The status poll runs on a timer, so how many polls land in the run is left out.
+diff <(grep -v "State.Running" "$OUT/tui-go.log") <(grep -v "State.Running" "$OUT/tui-rs.log") && echo "docker calls match"
