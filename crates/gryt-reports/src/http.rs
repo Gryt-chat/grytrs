@@ -60,6 +60,7 @@ impl std::error::Error for Reset {}
 pub struct State {
     pub cfg: Config,
     pub db: Mutex<Connection>,
+    pub oidc: crate::oidc::Runtime,
     named_proxies: Mutex<Vec<String>>,
     unknown_recent: Mutex<unknown_apps::Recent>,
 }
@@ -213,6 +214,7 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         match admin::handle(&st, h, &parts.method, &path, &q, body).await? {
             Ok(admin::Out::Json(status, v)) => Ok((status, v)),
             Ok(admin::Out::Redirect(status, location, cookies)) => return Ok(redirect(status, &location, &cookies, &cors)),
+            Ok(admin::Out::Html(status, html, cookies)) => return Ok(html_res(status, html, &cookies, &cors)),
             Err(e) => Err(e),
         }
     } else {
@@ -222,6 +224,16 @@ async fn handle(st: Arc<State>, req: Request<Incoming>, peer: String) -> Result<
         Ok((status, v)) => json_res(status, &v, &[], &cors),
         Err(e) => error_res(&e, &cors),
     })
+}
+
+fn html_res(status: u16, html: String, cookies: &[String], cors: &[(&'static str, String)]) -> Res {
+    let mut res = redirect(status, "", cookies, cors);
+    res.headers_mut().remove("location");
+    res.headers_mut().insert("content-type", HeaderValue::from_static("text/html; charset=utf-8"));
+    // Node sends this one page without a length.
+    res.headers_mut().insert("transfer-encoding", HeaderValue::from_static("chunked"));
+    *res.body_mut() = Full::new(Bytes::from(html));
+    res
 }
 
 fn redirect(status: u16, location: &str, cookies: &[String], cors: &[(&'static str, String)]) -> Res {
@@ -366,7 +378,8 @@ pub async fn run(cfg: Config) -> std::io::Result<()> {
     if cfg.trust_proxy && cfg.trusted_proxies.is_empty() {
         eprintln!("[reports] Forwarding headers are believed from any peer. Anything that can reach this port directly can name its own address and opt out of every rate limit and ban. Set REPORTS_TRUSTED_PROXIES.");
     }
-    let st = Arc::new(State { cfg, db: Mutex::new(db), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
+    eprintln!("{}", cfg.oidc.as_ref().map_or("[reports] admin token only".to_string(), |o| format!("[reports] sign in through {}", o.issuer)));
+    let st = Arc::new(State { cfg, db: Mutex::new(db), oidc: Default::default(), named_proxies: Mutex::new(Vec::new()), unknown_recent: Default::default() });
     scrub(&st);
     let hourly = st.clone();
     tokio::spawn(async move {

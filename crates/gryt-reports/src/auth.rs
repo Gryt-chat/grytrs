@@ -48,7 +48,7 @@ pub fn check_app_key(app_id: Option<&str>, app_key: Option<&str>, keys: &HashMap
 }
 
 /// atob after jose's `-`/`_` swap: whitespace dropped, padding only where it completes a block.
-fn jose_b64(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn jose_b64(s: &str) -> Option<Vec<u8>> {
     if s.contains(['+', '/']) {
         return None;
     }

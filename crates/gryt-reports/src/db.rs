@@ -304,12 +304,39 @@ pub fn count_admins(db: &Connection) -> rusqlite::Result<i64> {
     count(db, "SELECT COUNT(*) AS n FROM admins", &[])
 }
 
-pub fn add_admin(db: &Connection, id: &str, identifier: &str, note: Option<&str>, added_at: &str, added_by: &str) -> rusqlite::Result<()> {
+pub fn add_admin(db: &Connection, id: &str, identifier: &str, note: Option<&str>, added_at: &str, added_by: Option<&str>) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO admins (id, identifier, note, added_at, added_by)
        VALUES (?,?,?,?,?)
        ON CONFLICT (identifier) DO UPDATE SET note = excluded.note",
         params![id, identifier, note, added_at, added_by],
+    )
+    .map(|_| ())
+}
+
+/// `findAdmin`: the id of the entry admitting this person, matched on the user id first.
+pub fn find_admin(db: &Connection, subject: &str, username: &str, email: Option<&str>) -> rusqlite::Result<Option<String>> {
+    let mut stmt = db.prepare(
+        "SELECT id FROM admins
+          WHERE subject = ?
+             OR (subject IS NULL AND (
+                   LOWER(identifier) = LOWER(?)
+                OR LOWER(identifier) = LOWER(?)
+                OR identifier = ?))
+          LIMIT 1",
+    )?;
+    let mut rows = stmt.query(params![subject, username, email.unwrap_or("\u{0}no-email"), subject])?;
+    rows.next()?.map(|r| r.get(0)).transpose()
+}
+
+/// `touchAdmin`: pin the entry to the user id; a null email does not overwrite.
+pub fn touch_admin(db: &Connection, id: &str, subject: &str, name: &str, at: &str, email: Option<&str>) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE admins
+          SET subject = ?, name = ?, last_seen_at = ?,
+              email = COALESCE(?, email)
+        WHERE id = ?",
+        params![subject, name, at, email, id],
     )
     .map(|_| ())
 }

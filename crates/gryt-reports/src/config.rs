@@ -31,6 +31,8 @@ pub struct Config {
     pub trusted_proxies: Vec<String>,
     pub unknown_apps_token: Option<String>,
     pub admin_token: Option<String>,
+    pub public_url: Option<String>,
+    pub oidc: Option<crate::oidc::OidcConfig>,
     pub started_at: i64,
 }
 
@@ -38,7 +40,7 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-fn trimmed(name: &str) -> Option<String> {
+pub(crate) fn trimmed(name: &str) -> Option<String> {
     env(name).map(|v| json::utf8(json::trim(&json::u(&v)))).filter(|v| !v.is_empty())
 }
 
@@ -93,6 +95,8 @@ impl Config {
         if trimmed("REPORTS_ADMIN_TOKEN").is_none() {
             eprintln!("[config] No REPORTS_ADMIN_TOKEN set — the admin inbox is off.");
         }
+        let public_url = trimmed("REPORTS_PUBLIC_URL").map(|v| v.strip_suffix('/').map(str::to_string).unwrap_or(v)).filter(|v| !v.is_empty());
+        let oidc = crate::oidc::OidcConfig::from_env(public_url.as_deref())?;
         let lim = |n, f, lo, hi| int(n, f, lo, hi) as usize;
         Ok(Config {
             host: env("HOST").unwrap_or("0.0.0.0".into()),
@@ -122,6 +126,8 @@ impl Config {
             trusted_proxies: list("REPORTS_TRUSTED_PROXIES"),
             unknown_apps_token: trimmed("REPORTS_UNKNOWN_APPS_TOKEN"),
             admin_token: trimmed("REPORTS_ADMIN_TOKEN"),
+            public_url,
+            oidc,
             started_at: crate::time::now_ms(),
         })
     }

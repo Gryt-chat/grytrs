@@ -9,9 +9,11 @@ use rusqlite::types::Value as Sql;
 
 use crate::http::{HttpError, Reset, State, header, obj, read_body};
 use crate::json::{self, Obj, Value};
-use crate::{db, time};
+use crate::{db, oidc, time};
 
 const COOKIE: &str = "gryt_reports_admin";
+const SESSION_COOKIE: &str = "gryt_reports_session";
+const LOGIN_COOKIE: &str = "gryt_reports_login";
 const PAGE_SIZE: i64 = 50;
 const STATUSES: [&str; 5] = ["new", "open", "resolved", "wont_do", "duplicate"];
 const BAN_KINDS: [&str; 4] = ["ip", "install", "subject", "app"];
@@ -19,6 +21,7 @@ const BAN_KINDS: [&str; 4] = ["ip", "install", "subject", "app"];
 pub enum Out {
     Json(u16, Value),
     Redirect(u16, String, Vec<String>),
+    Html(u16, String, Vec<String>),
 }
 
 type Answer = Result<Out, HttpError>;
@@ -105,13 +108,37 @@ fn cookie(h: &HeaderMap, want: &str) -> Result<Option<String>, HttpError> {
     Ok(None)
 }
 
-/// `authorise` with no OIDC: the bearer token, else the cookie it was swapped for.
-fn authorised(st: &State, h: &HeaderMap) -> Result<bool, HttpError> {
-    let Some(token) = st.cfg.admin_token.as_deref() else { return Ok(false) };
-    if let Some(auth) = header(h, "authorization").filter(|a| a.starts_with("Bearer ")) {
-        return Ok(token_matches(json::utf8(json::trim(&json::u(&auth[7..]))).as_str(), token));
+/// Who is asking: a person signed in with their account, or a script holding the static token.
+enum Actor {
+    Token,
+    Person(String),
+}
+
+impl Actor {
+    fn by(&self) -> &str {
+        match self {
+            Actor::Token => "the admin token",
+            Actor::Person(name) => name,
+        }
     }
-    Ok(cookie(h, COOKIE)?.is_some_and(|raw| token_matches(&raw, token)))
+}
+
+/// `authorise`: the bearer token, else the session when sign-in is on, else the token's cookie.
+fn authorise(st: &State, h: &HeaderMap) -> Result<Option<Actor>, HttpError> {
+    let token = st.cfg.admin_token.as_deref();
+    if let (Some(token), Some(auth)) = (token, header(h, "authorization").filter(|a| a.starts_with("Bearer "))) {
+        return Ok(token_matches(json::utf8(json::trim(&json::u(&auth[7..]))).as_str(), token).then_some(Actor::Token));
+    }
+    if let Some(oidc) = &st.cfg.oidc {
+        let Some(raw) = cookie(h, SESSION_COOKIE)? else { return Ok(None) };
+        let Some(session) = oidc::read_session(oidc, &raw, time::now_ms()) else { return Ok(None) };
+        let found = db::find_admin(&lock(st), &session.subject, &session.name, None).map_err(internal)?;
+        return Ok(found.map(|_| Actor::Person(session.name)));
+    }
+    Ok(match (cookie(h, COOKIE)?, token) {
+        (Some(raw), Some(token)) if token_matches(&raw, token) => Some(Actor::Token),
+        _ => None,
+    })
 }
 
 fn query<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
@@ -179,7 +206,7 @@ fn new_id(prefix: &str) -> String {
 }
 
 /// `value.toString()` for what JSON can hold; an object with its own `toString` key throws.
-fn js_to_string(v: &Value) -> Result<String, HttpError> {
+pub(crate) fn js_to_string(v: &Value) -> Result<String, HttpError> {
     Ok(match v {
         Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
@@ -191,7 +218,7 @@ fn js_to_string(v: &Value) -> Result<String, HttpError> {
     })
 }
 
-fn truthy(v: Option<&Value>) -> bool {
+pub(crate) fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -262,23 +289,59 @@ fn spread(base: Obj, extra: &[(&str, Value)]) -> Value {
     Value::Obj(o)
 }
 
+/// `signOutCookies`: every one is cleared every time, with the attributes it was set with.
+fn sign_out_cookies(secure: bool) -> Vec<String> {
+    let flag = if secure { " Secure;" } else { "" };
+    vec![
+        format!("{SESSION_COOKIE}=; HttpOnly;{flag} SameSite=Lax; Path=/admin; Max-Age=0"),
+        format!("{COOKIE}=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0"),
+        clear_login(),
+    ]
+}
+
+fn clear_login() -> String {
+    format!("{LOGIN_COOKIE}=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0")
+}
+
+/// `esc`: the five characters that matter in HTML.
+pub fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+/// What somebody sees when their account is not on the list.
+fn denied_page(name: &str) -> String {
+    include_str!("denied.html").replace("${esc(name)}", &esc(name))
+}
+
 /// `handleAdmin`, for a path that starts with `/admin`.
 pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, q: &[(String, String)], body: Incoming) -> Result<Answer, Reset> {
     let cfg = &st.cfg;
-    let Some(token) = cfg.admin_token.as_deref() else { return Ok(Err(err(404, "not_found", "Nothing configured to guard the inbox"))) };
+    let oidc = cfg.oidc.as_ref();
+    if cfg.admin_token.is_none() && oidc.is_none() {
+        return Ok(Err(err(404, "not_found", "Nothing configured to guard the inbox")));
+    }
     let trimmed = pathname.trim_end_matches('/');
     let path = if trimmed.is_empty() { "/admin" } else { trimmed };
 
     if path == "/admin/logout" {
-        let cookies = [
-            "gryt_reports_session=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0",
-            "gryt_reports_admin=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0",
-            "gryt_reports_login=; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=0",
-        ];
-        return Ok(Ok(Out::Redirect(303, "/admin".into(), cookies.map(String::from).to_vec())));
+        let away = match oidc {
+            Some(o) => st.oidc.end_session(o).await,
+            None => None,
+        };
+        let to = away.unwrap_or_else(|| if oidc.is_some() { "/admin/login" } else { "/admin" }.into());
+        return Ok(Ok(Out::Redirect(303, to, sign_out_cookies(oidc.is_some_and(|o| o.secure())))));
     }
 
-    if let Some(given) = query(q, "token").filter(|t| !t.is_empty()) {
+    if let Some(o) = oidc {
+        if path == "/admin/login" {
+            return Ok(send_to_realm(st, o).await);
+        }
+        if path == "/admin/callback" {
+            return Ok(return_from_realm(st, o, h, q).await);
+        }
+    }
+
+    if let (Some(given), Some(token), None) = (query(q, "token").filter(|t| !t.is_empty()), cfg.admin_token.as_deref(), oidc) {
         if !token_matches(given, token) {
             return Ok(Err(err(401, "unauthorised", "Wrong token")));
         }
@@ -286,18 +349,71 @@ pub async fn handle(st: &State, h: &HeaderMap, method: &Method, pathname: &str, 
         return Ok(Ok(Out::Redirect(302, path.into(), vec![cookie])));
     }
 
-    match authorised(st, h) {
-        Ok(true) => {}
-        Ok(false) => return Ok(Err(err(401, "unauthorised", "Sign in, or send the admin token"))),
+    let actor = match authorise(st, h) {
+        Ok(Some(actor)) => actor,
+        Ok(None) => {
+            if oidc.is_some() && *method == Method::GET && !path.starts_with("/admin/api") && !path.starts_with("/admin/assets") {
+                return Ok(Ok(Out::Redirect(302, "/admin/login".into(), vec![])));
+            }
+            return Ok(Err(err(401, "unauthorised", "Sign in, or send the admin token")));
+        }
         Err(e) => return Ok(Err(e)),
-    }
+    };
     if *method == Method::POST {
-        return post(st, h, path, body).await;
+        return post(st, h, path, actor.by(), body).await;
     }
     if *method != Method::GET {
         return Ok(Err(err(405, "method_not_allowed", "GET or POST")));
     }
     Ok(get(st, path, q))
+}
+
+/// `sendToKeycloak`: Lax rather than Strict, because the cookie has to survive the trip back.
+async fn send_to_realm(st: &State, o: &oidc::OidcConfig) -> Answer {
+    let start = st.oidc.start_login(o).await?;
+    let cookie = format!("{LOGIN_COOKIE}={}; HttpOnly; SameSite=Lax; Path=/admin; Max-Age=600", encode_uri_component(&format!("{}.{}", start.state, start.verifier)));
+    Ok(Out::Redirect(302, start.url, vec![cookie]))
+}
+
+/// `returnFromKeycloak`.
+async fn return_from_realm(st: &State, o: &oidc::OidcConfig, h: &HeaderMap, q: &[(String, String)]) -> Answer {
+    let bad = || err(400, "bad_login", "That sign-in did not come from here");
+    let (code, state, pending) = (query(q, "code").filter(|v| !v.is_empty()), query(q, "state").filter(|v| !v.is_empty()), cookie(h, LOGIN_COOKIE)?.filter(|v| !v.is_empty()));
+    let (Some(code), Some(state), Some(pending)) = (code, state, pending) else { return Err(bad()) };
+    let mut parts = pending.split('.');
+    let expected = parts.next().filter(|s| !s.is_empty());
+    if expected != Some(state) {
+        return Err(bad());
+    }
+    // A cookie without a dot sends the verifier as "undefined", as TS does (GRYT-2420).
+    let person = st.oidc.complete_login(o, code, parts.next().unwrap_or("undefined")).await?;
+    let entry = admit(st, o, &person)?;
+    let Some(entry) = entry else {
+        return Ok(Out::Html(403, denied_page(&person.name), vec![clear_login()]));
+    };
+    db::touch_admin(&lock(st), &entry, &person.subject, &person.name, &time::iso_now(), person.email.as_deref()).map_err(internal)?;
+    let secure = if o.secure() { " Secure;" } else { "" };
+    let session = format!("{SESSION_COOKIE}={}; HttpOnly;{secure} SameSite=Lax; Path=/admin; Max-Age={}", encode_uri_component(&oidc::sign_session(o, &person, time::now_ms())), o.session_max_age_sec);
+    Ok(Out::Redirect(303, "/admin".into(), vec![clear_login(), session]))
+}
+
+/// `admit`: the list decides, with one exception while it is empty.
+fn admit(st: &State, o: &oidc::OidcConfig, person: &oidc::Person) -> Result<Option<String>, HttpError> {
+    let db = lock(st);
+    if let Some(id) = db::find_admin(&db, &person.subject, &person.name, person.email.as_deref()).map_err(internal)? {
+        return Ok(Some(id));
+    }
+    let Some(wanted) = &o.bootstrap else { return Ok(None) };
+    if db::count_admins(&db).map_err(internal)? > 0 {
+        return Ok(None);
+    }
+    let lower = |s: &str| json::utf8(&json::lower(&json::u(s)));
+    let wanted = lower(wanted);
+    if ![person.subject.as_str(), person.name.as_str(), person.email.as_deref().unwrap_or("")].iter().any(|c| lower(c) == wanted) {
+        return Ok(None);
+    }
+    db::add_admin(&db, &new_id("adm"), &person.subject, Some("first in, from REPORTS_BOOTSTRAP_ADMIN"), &time::iso_now(), None).map_err(internal)?;
+    db::find_admin(&db, &person.subject, &person.name, person.email.as_deref()).map_err(internal)
 }
 
 fn get(st: &State, path: &str, q: &[(String, String)]) -> Answer {
@@ -344,9 +460,8 @@ fn get(st: &State, path: &str, q: &[(String, String)]) -> Answer {
     }
 }
 
-async fn post(st: &State, h: &HeaderMap, path: &str, body: Incoming) -> Result<Answer, Reset> {
+async fn post(st: &State, h: &HeaderMap, path: &str, by: &str, body: Incoming) -> Result<Answer, Reset> {
     let at = time::iso_now();
-    let by = "the admin token";
     let all: [&'static str; 3] = ["", "/api", "/plain"];
     let api = path.starts_with("/admin/api/");
 
@@ -419,7 +534,7 @@ async fn post(st: &State, h: &HeaderMap, path: &str, body: Incoming) -> Result<A
                 Some(_) => return Err(HttpError::internal()),
             };
             let identifier = json::utf8(&identifier);
-            db::add_admin(&lock(st), &new_id("adm"), &identifier, note.as_deref().map(json::utf8).as_deref(), &at, by).map_err(internal)?;
+            db::add_admin(&lock(st), &new_id("adm"), &identifier, note.as_deref().map(json::utf8).as_deref(), &at, Some(by)).map_err(internal)?;
             Ok(if api { Out::Json(201, obj(&[("identifier", json::s(&identifier))])) } else { Out::Redirect(303, "/admin/people".into(), vec![]) })
         })());
     }
