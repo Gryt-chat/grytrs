@@ -92,6 +92,7 @@ mod prefs;
 mod user_store_file;
 mod debug_overlay;
 mod avatar_change;
+mod avatar_store;
 mod pins_store;
 mod rail_menu;
 mod list_menu;
@@ -12312,6 +12313,7 @@ impl Render for Client {
             // Over the settings dialog it was opened from.
             .children(pop("user_settings_identity_confirm", &view, |view| user_settings::identity_confirm(&view, cx)))
             .children(my_servers::delete_dialog(self, cx))
+            .children(profile::remove_confirm(self, cx))
             .children(pop("theme_library_delete_dialog", &view, |view| theme_library::delete_dialog(cx)))
             .children(pop("theme_import_dialog", &view, |view| theme_import::dialog(self, cx)))
             .children(pop("ptt_modal_dialog", &view, |view| ptt_modal::dialog(self, cx)))
@@ -12682,6 +12684,7 @@ fn spawn_session(
                         }
                         Event::Ready => {
                             came_up.set(true);
+                            avatar_change::joined(&st.host);
                             st.grace.reconnected();
                             st.link = gryt_core::server_ring::Link::Up;
                             // The grace timer can fire between the connect and Ready and leave the card up.
@@ -12965,6 +12968,7 @@ fn spawn_session(
                                     tier: m.identity_tier.unwrap_or_default(),
                                 })
                                 .collect();
+                            avatar_change::on_members(&st, &auto_tx);
                         }
                         // `onEmojisUpdated`: the list moved for somebody, so
                         // drop what is held and let the next frame ask again.
