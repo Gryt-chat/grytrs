@@ -21,6 +21,8 @@ pub enum Sub {
 
 pub struct Ctx {
     pub manifest: Manifest,
+    /// Dangling until the server is up, and in tests, which is TS's "not accepting connections yet".
+    pub state: std::sync::Weak<crate::http::State>,
     /// In the order the plugin subscribed: a delivery names its handler by position here.
     pub subs: Vec<Sub>,
     limits: StoreLimits,
@@ -65,6 +67,11 @@ fn op(ctx: &mut Ctx, req: &Value) -> wasmtime::Result<Value> {
             needs(m, name, capability)?;
             ctx.subs.push(Sub::Event(name));
             Ok(json!({}))
+        }
+        "moderation.kick" | "moderation.ban" | "moderation.deleteMessage" => {
+            needs(m, "moderation", "moderation")?;
+            let action = &str_of("op").unwrap_or_default()["moderation.".len()..];
+            Ok(super::actions::run(&ctx.state, &m.id, action, req))
         }
         other => bail!("plugin {} asked for {other:?}, which this server does not have", m.id),
     }
@@ -116,7 +123,7 @@ pub struct Plugin {
 
 impl Plugin {
     /// Compiled and instantiated with the limits on. Anything wrong is the reason it was skipped.
-    pub fn load(engine: &Engine, linker: &Linker<Ctx>, found: &Found) -> Result<Plugin, String> {
+    pub fn load(engine: &Engine, linker: &Linker<Ctx>, found: &Found, state: std::sync::Weak<crate::http::State>) -> Result<Plugin, String> {
         let main = &found.manifest.main;
         let size = std::fs::metadata(&found.entry).map_err(|e| format!("{main} could not be read: {e}"))?.len();
         if size > MODULE_BYTES {
@@ -125,7 +132,7 @@ impl Plugin {
         let bytes = std::fs::read(&found.entry).map_err(|e| format!("{main} could not be read: {e}"))?;
         let module = Module::new(engine, &bytes).map_err(|e| format!("{main} is not a wasm module: {e}"))?;
         let limits = StoreLimitsBuilder::new().memory_size(MEMORY_BYTES).memories(1).tables(1).table_elements(TABLE_ELEMENTS).instances(1).build();
-        let ctx = Ctx { manifest: found.manifest.clone(), subs: vec![], limits, answer: vec![], panic: None };
+        let ctx = Ctx { manifest: found.manifest.clone(), state, subs: vec![], limits, answer: vec![], panic: None };
         let mut store = Store::new(engine, ctx);
         store.limiter(|c| &mut c.limits);
         store.set_fuel(FUEL_PER_CALL).map_err(|e| e.to_string())?;
@@ -195,7 +202,7 @@ mod tests {
         std::fs::write(dir.join("p.wasm"), wat).unwrap();
         let manifest = Manifest { id: "p".into(), name: "P".into(), version: "1".into(), main: "p.wasm".into(), description: None, author: None, homepage: None, capabilities: capabilities.to_vec() };
         let (engine, linker) = engine();
-        let p = Plugin::load(&engine, &linker, &Found { manifest, entry: dir.join("p.wasm") });
+        let p = Plugin::load(&engine, &linker, &Found { manifest, entry: dir.join("p.wasm") }, std::sync::Weak::new());
         std::fs::remove_dir_all(&dir).unwrap();
         p
     }
@@ -234,6 +241,13 @@ mod tests {
         assert_eq!(plugin(&[], err).unwrap().activate(), Err("nope".into()));
         let panic = requests(&[r#"{"op":"panic","message":"boom at lib.rs:3"}"#]).replace("(i64.const 0)", "unreachable");
         assert_eq!(plugin(&[], &panic).unwrap().activate(), Err("boom at lib.rs:3".into()));
+    }
+
+    #[test]
+    fn moderation_needs_the_capability_and_a_server() {
+        let kick = r#"{"op":"moderation.kick","userId":"u1"}"#;
+        assert_eq!(plugin(&["members:read"], &requests(&[kick])).unwrap().activate(), Err("plugin p reached for moderation without declaring moderation in its manifest".into()));
+        assert_eq!(answer(&["moderation"], kick), r#"{"ok":false,"reason":"the server is not accepting connections yet"}"#);
     }
 
     #[test]
@@ -276,14 +290,19 @@ mod tests {
         assert_eq!(p.activate(), Err(r#"plugin p asked for "fs.read", which this server does not have"#.into()));
     }
 
+    /// The answer to one request, which the module hands back as its error so the test can read it.
+    fn answer(capabilities: &[&'static str], req: &str) -> String {
+        let wat = format!(r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (import "gryt" "take" (func $take (param i32)))
+            (memory (export "memory") 1) (data (i32.const 0) {req:?})
+            (func (export "gryt_activate") (result i64) (local $n i32)
+              (local.set $n (call $call (i32.const 0) (i32.const {})))
+              (call $take (i32.const 4096))
+              (i64.or (i64.const 0x100000000000) (i64.extend_i32_u (local.get $n)))))"#, req.len());
+        plugin(capabilities, &wat).unwrap().activate().unwrap_err()
+    }
+
     #[test]
     fn info_answers_through_take() {
-        let wat = r#"(module (import "gryt" "call" (func $call (param i32 i32) (result i32))) (import "gryt" "take" (func $take (param i32)))
-            (memory (export "memory") 1) (data (i32.const 0) "{\"op\":\"info\"}")
-            (func (export "gryt_activate") (result i64) (local $n i32)
-              (local.set $n (call $call (i32.const 0) (i32.const 13)))
-              (call $take (i32.const 100))
-              (i64.or (i64.const 0x6400000000) (i64.extend_i32_u (local.get $n)))))"#;
-        assert_eq!(plugin(&["moderation"], wat).unwrap().activate(), Err(r#"{"id":"p","capabilities":["moderation"]}"#.into()));
+        assert_eq!(answer(&["moderation"], r#"{"op":"info"}"#), r#"{"id":"p","capabilities":["moderation"]}"#);
     }
 }

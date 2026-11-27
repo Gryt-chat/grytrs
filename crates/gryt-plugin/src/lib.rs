@@ -59,6 +59,26 @@ pub mod log {
     }
 }
 
+/// Kick, ban and delete, as a moderator would. A refusal comes back as `Err` with the reason.
+pub mod moderation {
+    use super::{Value, call, json};
+
+    fn outcome(v: Value) -> Result<(), String> {
+        if v["ok"] == true { Ok(()) } else { Err(v["reason"].as_str().unwrap_or_default().to_string()) }
+    }
+    pub fn kick(user_id: &str, reason: Option<&str>) -> Result<(), String> {
+        outcome(call(&json!({ "op": "moderation.kick", "userId": user_id, "reason": reason })))
+    }
+    /// `duration_ms` of `None` bans for good.
+    pub fn ban(user_id: &str, reason: Option<&str>, duration_ms: Option<f64>) -> Result<(), String> {
+        outcome(call(&json!({ "op": "moderation.ban", "userId": user_id, "reason": reason, "durationMs": duration_ms })))
+    }
+    /// Channels only: direct messages never reach a plugin.
+    pub fn delete_message(channel_id: &str, message_id: &str) -> Result<(), String> {
+        outcome(call(&json!({ "op": "moderation.deleteMessage", "channelId": channel_id, "messageId": message_id })))
+    }
+}
+
 type Handler = Box<dyn FnMut(Value) -> Result<(), String>>;
 
 thread_local! {
