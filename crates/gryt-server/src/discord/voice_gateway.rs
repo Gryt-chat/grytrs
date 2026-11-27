@@ -30,7 +30,7 @@ pub(crate) enum Event {
     Audio { user_id: String, opus: Vec<u8> },
     /// One of this user's packets didn't decrypt, and none of theirs come after it (GRYT-2407, copied).
     Failed(String),
-    Closed(u16),
+    Closed(#[allow(dead_code)] u16),
 }
 
 enum Cmd {

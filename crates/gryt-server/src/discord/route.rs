@@ -421,7 +421,7 @@ pub(crate) async fn route(state: &Arc<State>, req: Request<Incoming>, rest: &str
             {
                 eprintln!("[DiscordBridge] couldn't release the app {e}");
             }
-            bridge::stop();
+            bridge::stop(state);
             if let Err(e) = super::db::clear(&db.lock().unwrap()) {
                 eprintln!("[DiscordBridge] {e}");
             }
