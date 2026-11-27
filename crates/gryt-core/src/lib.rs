@@ -153,6 +153,7 @@ pub mod preview_retry;
 pub mod protocol;
 pub mod permission_labels;
 pub mod permissions;
+pub mod plan_mode;
 pub mod planets;
 pub mod planets_data;
 pub mod qr;

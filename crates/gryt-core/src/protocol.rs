@@ -297,6 +297,15 @@ pub struct ServerInfo {
     /// The bridge is linked, so members can link their own Discord account.
     #[serde(default)]
     pub discord_live: bool,
+    /// A Gryt Cloud server's `active`, `read_only` or `paused`, and the days each next one starts.
+    #[serde(default)]
+    pub plan_mode: Option<String>,
+    #[serde(default)]
+    pub plan_read_only_at: Option<f64>,
+    #[serde(default)]
+    pub plan_paused_at: Option<f64>,
+    #[serde(default)]
+    pub plan_deleted_at: Option<f64>,
     #[serde(default)]
     pub role: String,
     /// Every role held. An older server sends only `role`.

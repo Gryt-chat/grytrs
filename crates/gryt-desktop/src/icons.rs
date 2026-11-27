@@ -130,6 +130,7 @@ pub const ICONS: &[(&str, &[u8])] = &[
     ("icons/heart-bold.svg", include_bytes!("../assets/icons/heart-bold.svg")),
     ("icons/heart-fill.svg", include_bytes!("../assets/icons/heart-fill.svg")),
     ("icons/house-fill.svg", include_bytes!("../assets/icons/house-fill.svg")),
+    ("icons/credit-card-fill.svg", include_bytes!("../assets/icons/credit-card-fill.svg")),
     ("icons/house-line-fill.svg", include_bytes!("../assets/icons/house-line-fill.svg")),
     ("icons/image-fill.svg", include_bytes!("../assets/icons/image-fill.svg")),
     ("icons/info-bold.svg", include_bytes!("../assets/icons/info-bold.svg")),
@@ -322,6 +323,7 @@ pub const HEADPHONES_FILL: &str = "icons/headphones-fill.svg";
 pub const HEART_BOLD: &str = "icons/heart-bold.svg";
 pub const HEART_FILL: &str = "icons/heart-fill.svg";
 pub const HOUSE_FILL: &str = "icons/house-fill.svg";
+pub const CREDIT_CARD_FILL: &str = "icons/credit-card-fill.svg";
 pub const HOUSE_LINE_FILL: &str = "icons/house-line-fill.svg";
 pub const IMAGE_FILL: &str = "icons/image-fill.svg";
 pub const INFO_BOLD: &str = "icons/info-bold.svg";
