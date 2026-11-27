@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 pub const TICK: Duration = Duration::from_secs(1);
 /// While loss or queueing is up, a demand goes this often: the sender can't cut on what it hasn't heard.
 pub const FAST_TICK: Duration = Duration::from_millis(250);
+/// The SFU counts one demand per viewer and track in 100 ms.
+const EARLY_GAP: Duration = Duration::from_millis(100);
 /// The quickest arrival in the last one or two of these is the delay's zero.
 const BASE_WINDOW: Duration = Duration::from_secs(5);
 
@@ -23,6 +25,8 @@ pub struct Tally {
     base: (Option<i64>, Option<i64>),
     base_since: Option<Instant>,
     fast: bool,
+    /// The last two frames' queueing, µs, newest first.
+    latest_us: (u64, u64),
 }
 
 impl Tally {
@@ -47,18 +51,23 @@ impl Tally {
         }
         let now_min = self.base.0.map_or(rel, |b| b.min(rel));
         self.base.0 = Some(now_min);
-        self.excess_us += (rel - self.base.1.map_or(now_min, |b| b.min(now_min))) as u64;
+        self.latest_us = ((rel - self.base.1.map_or(now_min, |b| b.min(now_min))) as u64, self.latest_us.0);
+        self.excess_us += self.latest_us.0;
         self.frames += 1;
     }
 
     /// Once a tick: the demand's loss (out of 255) and delay (4 ms steps), or None if nothing came.
     pub fn tick(&mut self, now: Instant) -> Option<(u8, u8)> {
         let since = *self.since.get_or_insert(now);
-        if now.duration_since(since) < if self.fast { FAST_TICK } else { TICK } {
+        let waited = now.duration_since(since);
+        // Two frames in a row queued: that goes out at once, as the last saw it, since the window's mean is mostly from before.
+        let floor = DELAY_FLOOR_MS as u64 * 1000;
+        let early = !self.fast && self.frames > 1 && waited >= EARLY_GAP && self.latest_us.0.min(self.latest_us.1) >= floor;
+        if waited < if self.fast { FAST_TICK } else { TICK } && !early {
             return None;
         }
         let loss = if self.got > 0 { (self.asked as f64 / self.got as f64).min(1.0) } else { 0.0 };
-        let delay_ms = if self.frames > 0 { self.excess_us as f64 / self.frames as f64 / 1000.0 } else { 0.0 };
+        let delay_ms = if early { self.latest_us.0 as f64 / 1000.0 } else if self.frames > 0 { self.excess_us as f64 / self.frames as f64 / 1000.0 } else { 0.0 };
         self.fast = loss > LOSS_LIMIT || delay_ms >= FAST_DELAY_MS;
         let out = (self.got > 0).then(|| ((loss * 255.0).round() as u8, (delay_ms / 4.0).round().min(255.0) as u8));
         (self.since, self.got, self.asked, self.excess_us, self.frames) = (Some(now), 0, 0, 0, 0);
@@ -161,19 +170,34 @@ mod tests {
         assert_eq!(t.tick(t0), None);
         for i in 0..90u32 {
             t.received();
-            // Frames 10 ms apart on the sender, the later half 40 ms behind on the way.
-            let late = if i >= 45 { 40_000 } else { 0 };
+            // Frames 10 ms apart on the sender, the later half 20 ms behind on the way.
+            let late = if i >= 45 { 20_000 } else { 0 };
             t.arrived(7_000_000 + i * 10_000, t0 + Duration::from_micros((i * 10_000 + late) as u64));
         }
         t.resent(9);
         assert_eq!(t.tick(t0 + Duration::from_millis(500)), None, "inside the second");
-        assert_eq!(t.tick(t0 + TICK), Some((26, 5)), "10% asked again, 20 ms behind");
+        assert_eq!(t.tick(t0 + TICK), Some((26, 3)), "10% asked again, 10 ms behind");
         t.received();
         assert_eq!(t.tick(t0 + TICK + FAST_TICK), Some((0, 0)), "waited a second after a lossy one");
         t.received();
         assert_eq!(t.tick(t0 + TICK + FAST_TICK * 2), None, "hurried after a clean one");
         assert_eq!(t.tick(t0 + TICK * 2 + FAST_TICK), Some((0, 0)), "a second after the clean one");
         assert_eq!(t.tick(t0 + TICK * 4), None, "nothing came");
+    }
+
+    #[test]
+    fn a_queue_starting_to_build_is_reported_at_once() {
+        let t0 = Instant::now();
+        let mut t = Tally::default();
+        assert_eq!(t.tick(t0), None);
+        // Frames 10 ms apart; 6 and 7 come 30 and 40 ms late, 4 alone 50 ms late.
+        for (i, late) in [0, 0, 0, 0, 50, 0, 30, 40].into_iter().enumerate() {
+            t.received();
+            t.arrived(i as u32 * 10_000, t0 + Duration::from_millis(i as u64 * 10 + late));
+            let at = t0 + Duration::from_millis(100 + i as u64);
+            assert_eq!(t.tick(at), if i == 7 { Some((0, 10)) } else { None }, "frame {i}");
+        }
+        assert_eq!(t.tick(t0 + Duration::from_millis(200)), None, "fast now, and not due");
     }
 
     /// The same steps, and numbers, as `check-video-wire.ts` takes rateControl.ts through. 6 Mbit/s goes.
