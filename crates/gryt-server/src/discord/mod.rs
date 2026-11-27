@@ -8,6 +8,9 @@ pub(crate) mod cache;
 pub(crate) mod commands;
 pub(crate) mod copy;
 pub(crate) mod db;
+// shortcut: unused until the voice bridge lands (BRIDGE-VOICE.md).
+#[allow(dead_code)]
+pub(crate) mod gain;
 pub(crate) mod gateway;
 pub(crate) mod live;
 pub(crate) mod matching;
